@@ -69,7 +69,7 @@ export const sessionRoutes = (purr: Purr) =>
       response: { 200: t.Array(HistoryMessage) },
       detail: {
         summary: "Read a session's messages",
-        description: "The transcript as small drawable blocks, with saved brain recalls after the user message they were made for. Sends an etag; send it back as If-None-Match to get 304 while the transcript is unchanged (the chat page's live mirror).",
+        description: "The transcript as small drawable blocks, with saved brain recalls after the user message they were made for. Of a transcript over 512 MB only the newest 64 MB are read, so its first messages are missing. Sends an etag; send it back as If-None-Match to get 304 while the transcript is unchanged (the chat page's live mirror).",
       },
     }, async ({ purr, params, headers, set, status }) => {
       const h = await purr.history(params.id, headers["if-none-match"]);
