@@ -1,8 +1,9 @@
 // Orchestra: a bot has one main session (the host) and many worktree sessions. `sync` gathers every worktree's
 // state in one shot (branch, git, who is writing, its last answer) and hands it to main as one message, the way
 // herdr's ⌘L (herdr-wtcast) reaches the whole repo. Nat 2026-11-28: "1 call cli to sync one shot to center main".
-import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { theSessionIndex } from "../sessions/index";
+import { claudeFile } from "../sessions/session-home";
+import { sessionMessages } from "../sessions/transcript-tail";
 import type { Session } from "../models/sessions";
 import { existsSync, realpathSync } from "node:fs";
 import { machineName } from "./env";
@@ -42,7 +43,7 @@ function gitInfo(cwd: string): TreeNode["git"] {
 
 async function lastWords(id: string, cwd: string) {
   try {
-    const msgs = await getSessionMessages(id, { dir: cwd });
+    const msgs = await sessionMessages(id, claudeFile(cwd, id), cwd);
     for (let i = msgs.length - 1; i >= 0; i--) {
       const m = msgs[i] as { type?: string; message?: { content?: unknown } };
       if (m.type !== "assistant") continue;

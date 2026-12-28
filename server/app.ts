@@ -1,6 +1,6 @@
 // purrbot server: plain HTTP on 127.0.0.1.
 //   GET  /api/sessions          -> listSessions()            (load: pick a session)
-//   GET  /api/sessions/:id      -> getSessionMessages()      (load: its history)
+//   GET  /api/sessions/:id      -> getSessionMessages()      (load: its history; the end of a huge one, transcript-tail.ts)
 //   POST /api/turn              -> query() one turn, NDJSON  (start a new session, or resume one)
 //   GET  /api/info              -> server facts for the footer
 //   GET  /api/peers             -> the other purrbots on the tailnet (tailnet.ts; the hosted Connect page)
@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, c
 import { tmpdir } from "node:os";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-import { getSessionMessages, listSessions, query, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { listSessions, query, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./engines/probe-sessions";
 import { fillCwd } from "./sessions/session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./sessions/session-home";
@@ -89,6 +89,7 @@ function gitWhere(cwd: string) {
 }
 import { botForPath, getWorkspace, longRunMembers, memberIn, sessionTag } from "./workspaces/workspaces";
 import { readPrefs } from "./workspaces/prefs";
+import { lastLine, sessionMessages } from "./sessions/transcript-tail";
 import { contentFor } from "./sessions/uploads";
 import { tokensOf, TurnClock } from "./sessions/timings";
 import { endAll, type TermSocketData, termHandlers, termRunning, termType } from "./herdr/terminals";
@@ -177,27 +178,25 @@ export function lastContext(cwd: string, sessionId: string): number | null {
   if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
   const f = claudeFile(cwd, sessionId);
   if (!existsSync(f)) return null;
-  const lines = readFileSync(f, "utf8").slice(-400_000).split("\n").reverse();
-  for (const l of lines) {
-    if (!l.includes('"usage"')) continue;
+  return lastLine(f, (l) => {
+    if (!l.includes('"usage"')) return null;
     try {
       const u = JSON.parse(l)?.message?.usage;
-      if (u && typeof u.input_tokens === "number") return u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-    } catch {}
-  }
-  return null;
+      return u && typeof u.input_tokens === "number" ? u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : null;
+    } catch {
+      return null;
+    }
+  }, 1024 * 1024);
 }
 
 // the model a session's last answer came from (its transcript in ~/.claude/projects), or null when it never answered.
-// The last 200 KB usually holds it; a session that ends in one big tool result may not, so then the whole file is read
-// (null from the tail alone would make purrbot pick a model for a session that already has one).
+// Read from the end: its last 1 MB usually holds it, a session that ends in big tool results may need more (null would
+// make purrbot pick a model for a session that already has one). Never the whole file: over 2 GB that read fails.
 export function lastModel(cwd: string, sessionId: string): string | null {
   if (!/^[0-9a-f-]{36}$/.test(sessionId)) return null;
   const f = claudeFile(cwd, sessionId);
   if (!existsSync(f)) return null;
-  const text = readFileSync(f, "utf8");
-  const lastIn = (s: string) => [...s.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>").at(-1) ?? null;
-  return lastIn(text.slice(-200_000)) ?? (text.length > 200_000 ? lastIn(text) : null);
+  return lastLine(f, (l) => [...l.matchAll(/"model":"([^"]+)"/g)].map((m) => m[1]).filter((m) => m !== "<synthetic>").at(-1) ?? null, 256 * 1024 * 1024);
 }
 
 const probeState = { rowsPerChat: 1 }; // rows it took to reach a full page of real chats last time (probe-sessions.ts)
@@ -268,7 +267,7 @@ async function parsedHistory(id: string): Promise<{ version: string | null; out:
   const version = transcriptVersion(id);
   const hit = version ? loaded.get(id) : undefined;
   if (hit && hit.version === version) return { version, out: await hit.out };
-  const out = traced("sdk.getSessionMessages()", { id }, () => getSessionMessages(id)).then((messages) =>
+  const out = traced("sdk.getSessionMessages()", { id }, () => sessionMessages(id, findTranscript(id))).then((messages) =>
     messages.map((m) => ({ role: m.type, uuid: m.uuid, model: (m.message as { model?: string })?.model, blocks: blocks(m.message) })),
   );
   if (version) {
