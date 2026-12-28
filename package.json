@@ -29,7 +29,7 @@
     "@simplewebauthn/server": "^14.2.0",
     "discord.js": "14",
     "dompurify": "^3.5.0",
-    "elysia": "2.0.0-rc.9",
+    "elysia": "2.0.0-rc.13",
     "exact-mirror": "1.2.8",
     "ghostty-web": "^0.4.0",
     "lucide-react": "^1.83.0",
