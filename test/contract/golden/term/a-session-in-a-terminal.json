@@ -15,7 +15,7 @@
         "type": "attached",
         "fresh": true,
         "pid": "<pid>",
-        "command": "claude --resume b2000000-0000-7000-8000-000000000001"
+        "command": "omp --resume b2000000-0000-7000-8000-000000000001"
       },
       {
         "type": "exit",

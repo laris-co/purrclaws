@@ -13,7 +13,7 @@
       {
         "type": "init",
         "sessionId": "<uuid a-provider-of-the-settings.1>",
-        "model": "zai/demo-large",
+        "model": "zai/glm-5.4",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
         "engine": "thclaws",
@@ -97,7 +97,7 @@
           "creds": [
             "ZAI_API_KEY"
           ],
-          "model": "zai/demo-large",
+          "model": "zai/glm-5.4",
           "claudeCode": "<the engine, in its own words>",
           "provider": "demo",
           "keyRef": "providers/demo",

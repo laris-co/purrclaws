@@ -20,6 +20,16 @@
         "createdAt": 1796263200000,
         "engine": "thclaws",
         "origin": "unknown"
+      },
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000002",
+        "summary": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of the",
+        "lastModified": 1796176812000,
+        "firstPrompt": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of them. Count every box in the back room, then the front room, then the shelves near ",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796176800000,
+        "engine": "omp",
+        "origin": "unknown"
       }
     ]
   }

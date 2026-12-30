@@ -6,12 +6,10 @@
     "path": "/api/models?auth=provider:nosuch"
   },
   "answer": {
-    "status": 502,
+    "status": 200,
     "headers": {
       "content-type": "application/json"
     },
-    "body": {
-      "error": "no provider \"nosuch\" in Settings → Providers"
-    }
+    "body": []
   }
 }

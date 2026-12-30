@@ -106,7 +106,7 @@
         "[purrbot sync <sync> → Alpha main] 3 worktree reports for: \"What is left?\""
       ],
       [
-        "2. login-fix · session a1000000 · testbox · purrbot · answered in one purrbot turn",
+        "1. login-fix · session a1000000 · testbox · purrbot · answered in one purrbot turn",
         "   สวัสดี again: [purrbot sync <sync> · from Alpha main on testbox → all Alpha worktrees] What is left? (Your answer is collected by purrbot and handed to Alpha's main session with the others; main sums up for Nat and sends next steps.) Answer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main."
       ],
       [

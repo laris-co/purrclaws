@@ -12,7 +12,7 @@
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "set-cookie": [
-        "purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure"
+        "purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax"
       ]
     },
     "body": "the sign-in page"

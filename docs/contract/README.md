@@ -112,7 +112,8 @@ Answers are recorded with bun 1.4.5, on a Mac or on Linux: both give the same fi
 
 Every route has a case. These have only their refusals, or not their best answer:
 
-- The good case of `POST /api/proof/run` and of `GET /api/models`: they start Claude Code's engines, and there is no Claude Code here.
+- The good case of `POST /api/proof/run`: it starts Claude Code's engines, and there is no Claude Code here. `GET /api/models` has
+  nobody to ask for the same reason, and answers an empty list.
 - A turn of a person with role user who is let in: the old backend runs it on `claude -p` in a sandbox. Every refusal is asked.
 - herdr with panes in it (wake, summon, send, move, answering a menu), and showing one: it would open windows on whoever's desk
   runs the check. What the routes say without herdr is asked.

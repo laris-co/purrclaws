@@ -57,7 +57,9 @@ const fileOf = (id: string) => {
   return null;
 };
 const row = (id: string, o: Record<string, unknown>) => appendFileSync(fileOf(id)!, `${JSON.stringify(o)}\n`);
-const keep = (id: string, message: Record<string, unknown>) => row(id, { type: "message", id: crypto.randomUUID().slice(0, 8), parentId: null, timestamp: iso(), runtime, message });
+/** the entry a new one follows: omp's files are a tree, and a talk is the way from its last entry back to the first */
+const last = (id: string): string | null => readFileSync(fileOf(id)!, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { type: string; id?: string }).reverse().find((e) => e.type !== "title" && e.type !== "session")?.id ?? null;
+const keep = (id: string, message: Record<string, unknown>) => row(id, { type: "message", id: crypto.randomUUID().slice(0, 8), parentId: last(id), timestamp: iso(), runtime, message });
 const tell = (sessionId: string, update: Record<string, unknown>) => say({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
 
 function open(cwd: string): string {

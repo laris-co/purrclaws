@@ -44,7 +44,7 @@
         "git": true,
         "branch": "detached",
         "worktree": null,
-        "did": "sleeps by itself after each answer"
+        "did": "already asleep"
       },
       {
         "bot": "gamma-oracle",
