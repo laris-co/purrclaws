@@ -72,13 +72,13 @@ pub async fn local_api(app: &App, path: &str) -> Option<Value> {
     };
     for s in sockets {
         if let Ok(io) = tokio::net::UnixStream::connect(&s).await {
-            return tokio::time::timeout(WAIT, ask(io, path, None)).await.ok()?;
+            return tokio::time::timeout(app.settings.limit(WAIT), ask(io, path, None)).await.ok()?;
         }
     }
     if app.env.var("TS_SOCKET").is_some() {
         return None;
     }
-    tokio::time::timeout(WAIT, ask_the_app(Path::new(APP), path)).await.ok()?
+    tokio::time::timeout(app.settings.limit(WAIT), ask_the_app(Path::new(APP), path)).await.ok()?
 }
 /// `ipnport` is a link whose target is the port; the password lies beside it. The one for reading is enough here, and
 /// every user of the Mac may read it.

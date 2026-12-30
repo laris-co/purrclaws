@@ -496,13 +496,13 @@ pub fn end_of(app: &App, id: &str, max: u64) -> Option<String> {
 pub async fn last_written(app: &Arc<App>, id: &str) -> Option<u64> {
     let row = index::get(app, id).await?;
     let kept = match app.engines.get(&row.engine) {
-        Some(e) => kept_at(&*e, &row.cwd, id).await,
+        Some(e) => kept_at(app, &*e, &row.cwd, id).await,
         None => None,
     };
     Some(row.last_modified.max(kept.unwrap_or(0)))
 }
-async fn kept_at(e: &dyn Engine, cwd: &str, id: &str) -> Option<u64> {
-    let all = tokio::time::timeout(ENGINE_TIME, e.sessions(Some(Path::new(cwd)), 200)).await.ok()?;
+async fn kept_at(app: &App, e: &dyn Engine, cwd: &str, id: &str) -> Option<u64> {
+    let all = tokio::time::timeout(app.settings.limit(ENGINE_TIME), e.sessions(Some(Path::new(cwd)), 200)).await.ok()?;
     all.into_iter().find(|k| k.id == id).map(|k| k.modified_at)
 }
 

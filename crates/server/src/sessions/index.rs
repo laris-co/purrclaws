@@ -504,9 +504,10 @@ async fn look_at(app: &Arc<App>, what: Look) -> Vec<String> {
 async fn build(app: &Arc<App>) {
     let t0 = Instant::now();
     let engines = app.engines.list();
-    let ask = futures::future::join_all(
-        engines.iter().map(|e| async move { (e.id(), tokio::time::timeout(ENGINE_TIME, e.sessions(None, KEPT_ROWS)).await.ok()) }),
-    );
+    let ask =
+        futures::future::join_all(engines.iter().map(|e| async move {
+            (e.id(), tokio::time::timeout(app.settings.limit(ENGINE_TIME), e.sessions(None, KEPT_ROWS)).await.ok())
+        }));
     let (changed, kept) = tokio::join!(look_at(app, Look::All), ask);
     let ms = t0.elapsed().as_millis() as u64;
     off(app, move |app| {
@@ -579,9 +580,10 @@ pub async fn list(app: &Arc<App>, refresh: bool) -> List {
 pub async fn list_dir(app: &Arc<App>, dir: &Path, limit: usize) -> Vec<Arc<Row>> {
     let place = home::project_dir(app, dir);
     let engines = app.engines.list();
-    let ask = futures::future::join_all(
-        engines.iter().map(|e| async move { (e.id(), tokio::time::timeout(ENGINE_TIME, e.sessions(Some(dir), limit)).await.ok()) }),
-    );
+    let ask =
+        futures::future::join_all(engines.iter().map(|e| async move {
+            (e.id(), tokio::time::timeout(app.settings.limit(ENGINE_TIME), e.sessions(Some(dir), limit)).await.ok())
+        }));
     let (_, kept) = tokio::join!(look_at(app, Look::Folder(place.clone())), ask);
     let (dir, real) = (dir.to_path_buf(), home::real(dir));
     off(app, move |app| {

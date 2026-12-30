@@ -398,7 +398,7 @@ pub async fn of(app: &Arc<App>, id: &str, if_none_match: Option<&str>) -> std::i
 async fn of_engine(app: &Arc<App>, id: &str) -> std::io::Result<Answer> {
     let mut silent = None;
     for e in app.engines.list() {
-        match tokio::time::timeout(index::ENGINE_TIME, e.history(id)).await {
+        match tokio::time::timeout(app.settings.limit(index::ENGINE_TIME), e.history(id)).await {
             Ok(None) => {}
             Ok(Some(all)) => {
                 let sid = id.to_string();
