@@ -40,7 +40,7 @@ const raw = (method, path, headers = {}, body, host = "127.0.0.1", wait = 8000) 
     q.end();
   });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const say = (r) => `${r.status}${r.error ? ` ${r.error}` : ""}`.slice(0, 90);
+const say = (r) => `${r.status}${r.error ? ` ${r.error.message ?? r.error}` : ""}`.slice(0, 90); // JSON-RPC: an object
 
 export default async ({ context, page, outDir }) => {
   const rows = [];
@@ -105,6 +105,17 @@ export default async ({ context, page, outDir }) => {
   row("a path written another way", odd.slice(0, 4).join("  "), worst ? `one answered ${worst}` : `${odd.length} paths, all 401`, !worst);
   const ws = await net("GET", "/api/term?cwd=/", { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" });
   row("a WebSocket to the terminal", "GET /api/term, Upgrade: websocket", say(ws), ws.status === 401);
+  // many bodies that are never finished, from the very address the next person signs in from (an office, a published port)
+  const unfinished = Array.from({ length: 20 }, () => {
+    const q = http.request({ host: "127.0.0.1", port: PORT, method: "POST", path: "/api/auth/login", headers: { ...phone, "content-type": "application/json", "content-length": 99 } });
+    q.on("error", () => {});
+    q.write("{");
+    return q;
+  });
+  await sleep(500);
+  const late = await Promise.race([raw("POST", "/api/auth/login", phone, { login: "ben", password: PASSWORD }), sleep(6000).then(() => null)]);
+  row("slow bodies that hold up everybody's sign-in", "20 logins that send one byte, then a real one from that address", late ? say(late) : "no answer in 6 s", late?.status === 200);
+  unfinished.forEach((q) => q.destroy());
 
   // ── a website the owner visits, on the owner's own computer ──
   group = "A website the owner visits";
@@ -254,7 +265,7 @@ export default async ({ context, page, outDir }) => {
   // another machine of the same tailnet (or a name of the same domain) puts its own sign-in into the owner's browser
   const own = (await login("ben")).cookie;
   const planted = await raw("GET", "/api/me", { ...phone, cookie: own.replace("__Host-", "") });
-  row("a cookie planted by a neighbouring machine", own.replace(/=.*/, "=…"), planted.json?.login ? `signed in as ${planted.json.login}` : say(planted), planted.status === 401);
+  row("a cookie planted by a neighbouring machine", own.replace("__Host-", "").replace(/=.*/, "=…"), planted.json?.login ? `signed in as ${planted.json.login}` : say(planted), planted.status === 401);
 
   // ── the audit log ──
   group = "Hiding from the audit log";
@@ -275,6 +286,25 @@ export default async ({ context, page, outDir }) => {
   for (let n = 0; n < 400; n++) await net("POST", `/api/${"x".repeat(15000)}${n}`);
   const left = (await audit()).filter((l) => l.body?.name === "by-mcp").length;
   row("pushing a line out of sight", "400 refused requests with long paths, by a stranger", left ? "the line is still shown" : "it is gone from the page", left > 0);
+  // a line of the owner, then more than the page shows of what costs nothing: is it still there?
+  const buried = async (name, flood) => {
+    await here("POST", "/api/workspaces/new", { name });
+    await flood();
+    const there = (await audit()).some((l) => l.body?.name === name);
+    return [there ? "the line is still shown" : "it is gone from the page", there];
+  };
+  row("burying a line under what needs no key", "2200 logouts, passkey questions and ways back from a sign-in, by a stranger", ...(await buried("mark-nokey", async () => {
+    for (let n = 0; n < 2200; n++) await (n % 3 === 0 ? net("POST", "/api/auth/logout", {}, {}) : n % 3 === 1 ? net("POST", "/api/auth/passkey/options", {}, {}) : net("GET", `/api/auth/signin/google/callback?error=${n}`));
+  })));
+  const bens2 = await login("ben");
+  row("burying a line under one's own refusals", "2200 refused requests by a person with role user", ...(await buried("mark-user", async () => {
+    for (let n = 0; n < 2200; n++) await raw("POST", "/api/workspaces/new", bens2, { name: "no" });
+  })));
+
+  group = "A person with role user";
+  const bpt = (await raw("POST", "/api/me/tokens", bens2, { name: "y" })).json?.token;
+  const fat = await raw("POST", "/mcp", { ...phone, authorization: `Bearer ${bpt}`, accept: "application/json, text/event-stream" }, { jsonrpc: "2.0", id: 1, method: "ping", params: { pad: Array(500000).fill(0) } });
+  row("a body of half a million values to /mcp", "ping with params.pad = [0,0,…]", say(fat), fat.status === 413);
 
   const held = rows.filter((r) => r.held).length;
   console.log(`${held} of ${rows.length} held`);

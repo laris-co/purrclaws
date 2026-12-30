@@ -68,7 +68,7 @@ fn part(s: &str) -> String {
 
 /// The person a request of `/mcp` comes from, and the API as they see it.
 pub struct Caller {
-    app: Arc<App>,
+    pub(super) app: Arc<App>,
     /// their Authorization, and how they came here (`pair::way_here`)
     headers: HeaderMap,
     ip: Option<ConnectInfo<SocketAddr>>,

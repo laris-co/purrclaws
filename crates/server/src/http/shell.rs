@@ -36,8 +36,6 @@ const MAX_JSON_USER: usize = 4 * 1024 * 1024;
 /// Of somebody who is not in yet: a password, a passkey's answer. JSON takes up to forty times its size in memory, so one
 /// stranger with a large body could end the server.
 const MAX_JSON_STRANGER: usize = 64 * 1024;
-/// Values in a JSON body of either: a turn's order has some thirty.
-const MOST_VALUES: usize = 5000;
 
 /// An allowed site's origin, when this request comes from its page.
 fn site_of(app: &App, h: &HeaderMap) -> Option<HeaderValue> {
@@ -270,9 +268,11 @@ async fn checked(
             Some(_) => MAX_JSON_USER,
             None => MAX_JSON_STRANGER,
         };
-        let place = app.crowd.place(crowd.as_deref()).await;
+        // a stranger's body is small, and they wait for nobody: they all come from one address behind a container's
+        // published port or an office's router, and who sends slowly there would hold up every sign-in
+        let place = app.crowd.place(who.and(crowd.as_deref())).await;
         let bytes = to_bytes(body, most).await.map_err(|_| Fail::new(413, "the request is too large"))?;
-        if crowd.is_some() && crowd::too_many_values(&bytes, MOST_VALUES) {
+        if crowd.is_some() && crowd::too_many_values(&bytes, crowd::MOST_VALUES) {
             return Err(Fail::new(413, "the request is too large"));
         }
         input.body = match serde_json::from_slice::<Value>(&bytes) {

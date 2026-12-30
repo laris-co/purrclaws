@@ -328,6 +328,68 @@ async fn strangers_do_not_push_the_lines_out_of_sight() {
     assert_eq!(p.audit().len(), all.len() + 2, "another address, and everything somebody really did");
 }
 
+// what a stranger may do without a key writes no line without an end either
+#[tokio::test]
+async fn nor_with_what_a_stranger_may_do() {
+    let p = Purr::start().await;
+    let long = "x".repeat(5000);
+    for n in 0..30 {
+        p.post(&format!("/api/auth/logout?pair={n}"), &[PHONE], json!({})).await;
+        p.post("/api/auth/passkey/options", &[PHONE], json!({})).await;
+        p.status(&format!("/api/auth/signin/{long}/callback?error={n}"), &[PHONE]).await;
+    }
+    let all = p.audit();
+    assert_eq!(all.len(), 20, "so many of one address, whatever they are answered");
+    assert!(all.iter().all(|l| l.to_string().len() < 700));
+    // a website the owner visits asks from this computer: its refused requests are nobody's work here
+    let big = json!({ "name": "x", "more": (0..30).map(|_| "y".repeat(150)).collect::<Vec<_>>() });
+    for _ in 0..60 {
+        assert_eq!(p.post("/api/workspaces/new", &[("origin", "https://evil.example")], big.clone()).await.status(), 403);
+    }
+    assert_eq!(p.audit().len(), 40, "and so many of other pages");
+    // who gets in is written down all the same, from that very address
+    p.person("mai", "user").await;
+    p.login("mai").await;
+    p.status(&format!("/?pair={}", pair::token(&p.0.app, false).unwrap()), &[PHONE]).await;
+    let last: Vec<String> = p.audit()[40..].iter().map(|l| l["action"].as_str().unwrap().into()).collect();
+    assert_eq!(last, ["POST /api/users/invite", "POST /api/auth/invite", "POST /api/auth/login", "pair (accepted)"]);
+}
+
+// a sign-in plugin's way back is a GET that anybody may call: it wrote a line each time, without an end
+#[tokio::test]
+async fn nor_through_the_way_back_from_a_sign_in() {
+    let p = Purr::start().await;
+    for n in 0..40 {
+        p.status(&format!("/api/auth/signin/google/callback?error={n}"), &[PHONE]).await;
+    }
+    assert_eq!(p.audit().len(), 20);
+}
+
+// somebody with role user is known by name, and could still bury the lines under what they are refused
+#[tokio::test]
+async fn nor_by_a_person_who_is_refused_again_and_again() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    let before = p.audit().len();
+    for _ in 0..40 {
+        assert_eq!(p.post("/api/workspaces/new", &[PHONE, ("cookie", &mai)], json!({ "name": "x" })).await.status(), 403);
+    }
+    assert_eq!(p.audit().len() - before, 20);
+}
+
+// /mcp reads its body itself: the share of a person with role user holds there too
+#[tokio::test]
+async fn mcp_is_no_way_around_the_share_of_a_person() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    let (_, token) = p.token(&mai).await;
+    let h = [PHONE, ("authorization", token.as_str()), ("accept", "application/json, text/event-stream")];
+    let ping = |n: usize| json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "pad": vec![0; n] } });
+    assert_eq!(p.post("/mcp", &h, ping(10)).await.status(), 200);
+    assert_eq!(p.post("/mcp", &h, ping(6000)).await.status(), 413);
+    assert_eq!(p.post("/mcp", &[("authorization", token.as_str()), h[2]], ping(10)).await.status(), 200);
+}
+
 // ── the hub, newly landed (#47): admins only, deny by default ──
 
 // The hub drives other bots' sessions, so every route is admin-only in the role table. A stranger (no key) is turned
@@ -393,4 +455,24 @@ async fn a_person_does_not_fill_the_disk_or_the_memory() {
     let many = format!("{{\"prompt\":\"x\",\"more\":[{}0]}}", "0,".repeat(10_000));
     let r = p.0.ask(Method::POST, "/api/turn", &[PHONE, ("cookie", &mai)], Some(&many)).await;
     assert_eq!(error(r).await, (413, "the request is too large".into()));
+}
+
+// everybody behind one address (an office, a container's published port) signs in through it
+#[tokio::test]
+async fn a_stranger_who_sends_slowly_keeps_nobody_from_signing_in() {
+    use tokio::io::AsyncWriteExt;
+    let p = Purr::start().await;
+    p.person("mai", "user").await;
+    let mut held = vec![];
+    for _ in 0..20 {
+        let mut c = tokio::net::TcpStream::connect(p.0.base.trim_start_matches("http://")).await.unwrap();
+        let head = format!(
+            "POST /api/auth/login HTTP/1.1\r\nhost: x\r\n{}: {}\r\ncontent-type: application/json\r\ncontent-length: 99\r\n\r\n{{",
+            PHONE.0, PHONE.1
+        );
+        c.write_all(head.as_bytes()).await.unwrap();
+        held.push(c);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::timeout(Duration::from_secs(5), p.login("mai")).await.expect("mai waits for a stranger");
 }

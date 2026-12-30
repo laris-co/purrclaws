@@ -3,7 +3,7 @@
 //! fields with secrets masked and long text cut, status, ms. Nothing is ever rewritten or deleted here.
 //!
 //! The page shows the newest lines, so nobody may push others out of sight: a line has a size at most ([`body`], the path),
-//! and of what strangers are refused only so many are written ([`Refused`]).
+//! and of what somebody can make as many of as they like only so many are written ([`Refused`]).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -142,7 +142,10 @@ pub struct Line<'a> {
     pub ms: Option<u64>,
 }
 
-/// What strangers were refused lately, by address.
+/// The routes a stranger gets in by: what succeeds there is always written.
+const WAYS_IN: [&str; 3] = ["/api/auth/login", "/api/auth/invite", "/api/auth/passkey/verify"];
+
+/// What was refused lately, or done without any key, by who did it.
 #[derive(Default)]
 pub struct Refused(Mutex<HashMap<String, (Instant, u32)>>);
 impl Refused {
@@ -163,12 +166,31 @@ impl Refused {
     }
 }
 
+/// What is added to the last line of one that is written.
+const NO_MORE: &str = " (more of these from here are not written down for 10 minutes)";
+
+/// Under which name a line counts against its share, when somebody can make as many of them as they like: a stranger
+/// (whatever they are answered, but for getting in), a person with role user who is refused, and another website asking
+/// with this computer's rights.
+fn share_of(l: &Line<'_>, from: &str) -> Option<String> {
+    let refused = (400..500).contains(&l.status);
+    match l.who {
+        None => {
+            let got_in = l.status < 400 && WAYS_IN.contains(&l.uri.path()) || l.status == 302 && has_pair(l.uri);
+            (!got_in).then(|| from.into())
+        }
+        Some(w) if !w.is_admin() && refused => Some(format!("person {}", w.id)),
+        Some(_) if matches!(l.status, 403 | 415) => Some(format!("page at {from}")),
+        _ => None,
+    }
+}
+
 pub fn write(app: &App, mut l: Line<'_>) {
     let (who, from) = who_is(app, l.headers, l.ip, l.who);
-    if l.who.is_none() && (400..500).contains(&l.status) {
-        match app.refused.add(from.as_str().unwrap_or_default()) {
+    if let Some(share) = share_of(&l, from.as_str().unwrap_or_default()) {
+        match app.refused.add(&share) {
             None => return,
-            Some(Refused::EACH) => l.action += " (more refused requests from here are not written down for 10 minutes)",
+            Some(Refused::EACH) => l.action += NO_MORE,
             _ => {}
         }
     }
@@ -198,7 +220,15 @@ pub fn write(app: &App, mut l: Line<'_>) {
 /// how it ended.
 pub fn write_sign_in(app: &App, who: Option<&str>, from: &str, plugin: &str, result: &str, status: u16) {
     let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let action = format!("sign in with {plugin}");
+    let mut action = format!("sign in with {}", cut(plugin, 40));
+    // anybody may call the way back, with anything
+    if who.is_none() && status >= 400 {
+        match app.refused.add(from) {
+            None => return,
+            Some(Refused::EACH) => action += NO_MORE,
+            _ => {}
+        }
+    }
     let row = json!({ "at": at, "who": who, "from": from, "action": action, "result": result, "status": status, "machine": app.settings.machine });
     if files::append_line(&app.settings.data("audit.jsonl"), &row).is_ok() {
         app.bus.emit(BusEvent::Audit);

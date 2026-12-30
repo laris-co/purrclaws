@@ -1,7 +1,8 @@
 //! What one person with role user, or one stranger, may use of this server's memory and disk. An admin may use it all.
 //!
-//!   - so many of their bodies are read at the same time ([`Crowd::place`]); the others wait their turn, and only theirs do.
-//!     Whoever sends slowly on many connections holds up themselves;
+//!   - so many of a person's bodies are read at the same time ([`Crowd::place`]); the others wait their turn, and only
+//!     theirs do. Whoever sends slowly on many connections holds up themselves. A stranger has no such queue: their bodies
+//!     are small, and one address may be many people's;
 //!   - a JSON body holds so many values at most ([`too_many_values`]): `[0,0,0…]` takes forty times its size once it is read;
 //!   - so many bytes are staged for turns in a day ([`Crowd::stage`]). Staged files are not cleaned up by themselves.
 
@@ -15,6 +16,8 @@ use super::{Fail, Who, pair};
 use crate::App;
 
 const AT_ONCE: usize = 8;
+/// Values in one JSON body of theirs: a turn's order has some thirty.
+pub const MOST_VALUES: usize = 5000;
 const DAY: Duration = Duration::from_secs(86_400);
 
 struct One {

@@ -149,17 +149,17 @@ too, and so does a sign-out or a new password — a `tokio::sync::watch` wakes e
 takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take that `User` and
 look again, so a reset in the meantime wins.
 
-- **Cookies** are `__Host-purrbot_user` / `__Host-purrbot_pair` / `__Host-purrbot_signin` (Secure, Path=/, no Domain) over
-  HTTPS; a neighbour on `localhost` cannot plant one the server will read. The plain-name cookie is set only over plain
-  loopback, where Safari drops a Secure cookie. The hash of the credential is kept on `Who.key`, so a cookie whose session
-  ended is a 401.
+- **Cookies**: the sign-in cookie and the cookie of a sign-in under way are `__Host-purrbot_user` / `__Host-purrbot_signin`
+  (Secure, Path=/, no Domain) over HTTPS, so another machine of the same tailnet or domain cannot plant one the server will
+  read. Over plain loopback they keep the plain names, where Safari drops a Secure cookie. `purrbot_pair` is one name
+  everywhere. The hash of the credential is kept on `Who.key`, so what stays open ends with it.
 - **The browser** (`http/browser.rs`): a state-changing call must come from our own page (Origin + `Sec-Fetch-*`); a form
   content type (`multipart`, `x-www-form-urlencoded`, `text/plain`) cannot stand in for a JSON call (415); every page carries
-  a CSP with `frame-ancestors 'none'`, the sign-in and `/openapi` pages a per-request nonce. So a cross-site fetch, a form in
+  a CSP with `frame-ancestors 'none'`, the sign-in pages with a per-request nonce. So a cross-site fetch, a form in
   a message, a cross-origin WebSocket, framing and DNS rebinding are all refused.
 - **Limits** (`http/crowd.rs`): a body is read only to a cap by role (413), a body with too many JSON values is refused before
-  it is expanded (413), a person's daily uploads are capped (429), and refused audit lines are capped per address and overall
-  so a stranger cannot push real activity out of the log (`http/audit.rs`).
+  it is expanded (413), a person's daily uploads are capped (429), and the audit lines that can be made without end are
+  capped per name and overall (`http/audit.rs`).
 
 The whole picture — what the server trusts, what each role may do, and what is **not** protected — is in `docs/security.md`,
 with the attack table in `docs/proof/13-attack-web/`.

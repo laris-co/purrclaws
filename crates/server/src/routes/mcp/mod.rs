@@ -22,8 +22,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
 use super::Routes;
-use crate::http::pair;
-use crate::http::{Fail, How, Who};
+use crate::http::{Fail, How, Who, crowd, pair};
 use crate::{App, VERSION};
 
 /// The protocol's versions this server speaks, the newest first.
@@ -54,7 +53,8 @@ async fn mcp(State(app): State<Arc<App>>, who: Who, req: Request) -> Response {
             let ip = req.extensions().get::<ConnectInfo<SocketAddr>>().copied();
             let mut headers = pair::way_here(req.headers());
             headers.insert(header::AUTHORIZATION, auth);
-            post(tools::Caller::new(app, headers, ip, who.is_admin()), req).await.unwrap_or_else(|r| *r)
+            let person = (!who.is_admin()).then(|| who.id.clone());
+            post(tools::Caller::new(app, headers, ip, who.is_admin()), person, req).await.unwrap_or_else(|r| *r)
         }
         // no session to end
         Method::DELETE => match version_ok(req.headers()) {
@@ -95,7 +95,9 @@ fn is_json(h: &HeaderMap) -> bool {
     kind.trim().eq_ignore_ascii_case("application/json") && !rest.contains(',')
 }
 
-async fn post(caller: tools::Caller, req: Request) -> Result<Response, Refusal> {
+/// `person`: who asks, when they have role user. This route reads its body itself, so their share is taken here
+/// (`http::crowd`).
+async fn post(caller: tools::Caller, person: Option<String>, req: Request) -> Result<Response, Refusal> {
     let (parts, body) = req.into_parts();
     let accept = pair::header(&parts.headers, "accept");
     if !accept.contains("application/json") || !accept.contains("text/event-stream") {
@@ -104,9 +106,13 @@ async fn post(caller: tools::Caller, req: Request) -> Result<Response, Refusal> 
     if !is_json(&parts.headers) {
         return Err(refuse(415, SERVER, "Unsupported Media Type: Content-Type must be application/json"));
     }
+    let place = caller.app.crowd.place(person.as_deref()).await;
     let bytes = to_bytes(body, MAX_BODY)
         .await
         .map_err(|_| refuse(413, SERVER, &format!("Payload Too Large: Request body must not exceed {MAX_BODY} bytes")))?;
+    if person.is_some() && crowd::too_many_values(&bytes, crowd::MOST_VALUES) {
+        return Err(refuse(413, SERVER, "Payload Too Large: too many values"));
+    }
     let list = match serde_json::from_slice(&bytes) {
         Ok(Value::Array(a)) => a,
         Ok(v) => vec![v],
@@ -115,6 +121,7 @@ async fn post(caller: tools::Caller, req: Request) -> Result<Response, Refusal> 
     if list.len() > MAX_BATCH {
         return Err(refuse(400, INVALID, &format!("Invalid Request: Batch must not exceed {MAX_BATCH} messages")));
     }
+    drop(place); // read: what a tool does may take long
     let messages: Option<Vec<Message>> = list.into_iter().map(Message::read).collect();
     let messages = messages.ok_or_else(|| refuse(400, PARSE, "Parse error: Invalid JSON-RPC message"))?;
     let starts =
