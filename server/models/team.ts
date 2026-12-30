@@ -24,9 +24,11 @@ export const WsBot = t.Object(
     title: t.Optional(t.String()),
     team: t.Optional(t.String()),
     chief: t.Optional(t.Boolean()),
-    soul: t.Optional(t.String({ description: "Appended to Claude Code's system prompt on every turn (at most 2000 characters)." })),
-    model: t.Optional(t.String({ examples: ["sonnet"] })),
+    soul: t.Optional(t.String({ description: "Who it is (at most 2000 characters): AGENTS.md in its folder, which thClaws and omp read; Claude Code's system prompt." })),
+    engine: t.Optional(t.String({ description: "The engine that answers for it (GET /api/engines), from its team file or Bot settings; none: its folder's choice, then Settings'.", examples: ["thclaws"] })),
+    model: t.Optional(t.String({ description: "That engine's model: provider/id for thClaws and omp.", examples: ["zai/glm-5.4"] })),
     cwd: t.String({ description: "The bot's folder on its machine.", examples: ["/home/you/Code/demo-app"] }),
+    member: t.Optional(t.String({ description: "Its name in the charter it came from (oracles/<member>/config.yaml).", examples: ["alpha"] })),
     token: t.Optional(t.String({ description: "A maw token NAME, never the key." })),
     machine: t.Optional(t.Nullable(t.String({ description: "The machine it lives on; null or absent = this one." }))),
     aliases: t.Optional(t.Array(t.String(), { description: "Other names it answers to." })),
@@ -51,6 +53,7 @@ export const Workspace = t.Object(
     importedAt: t.String({ description: "ISO time it was imported or made." }),
     teams: t.Array(t.Object({ name: t.String(), brief: t.Optional(t.String()) })),
     bots: t.Array(WsBot),
+    changes: t.Optional(t.Array(t.String(), { description: "Only in an import's answer, when the team was here already: what it changed, and what it left as somebody set it in the app.", examples: [["Alpha: engine \"omp\" → \"thclaws\""]] })),
   },
   { description: "An imported or hand-made team: its own world of bots." },
 );
@@ -71,7 +74,7 @@ export type WorkspaceItem = UnwrapSchema<typeof WorkspaceItem>;
 
 export const TeamCheck = t.Object(
   {
-    type: t.Nullable(t.Union([t.Literal("fleet"), t.Literal("openbot")], { description: "What to import it as; null when nothing in it can be imported." })),
+    type: t.Nullable(t.Union([t.Literal("fleet"), t.Literal("openbot"), t.Literal("charter")], { description: "What to import it as; null when nothing in it can be imported." })),
     path: t.String({ description: "The file to import (for a zip holding a team file: the unpacked YAML)." }),
     from: t.Optional(t.String({ description: "The zip it came out of." })),
     bots: t.Number(),
@@ -86,12 +89,17 @@ export type TeamCheck = UnwrapSchema<typeof TeamCheck>;
 export const TeamMember = t.Object(
   {
     name: t.String({ examples: ["alpha"] }),
+    display: t.Nullable(t.String({ description: "The name people see (display:); null = its name.", examples: ["Alpha"] })),
+    aliases: t.Array(t.String(), { description: "Other names it answers to." }),
     role: t.Optional(t.String()),
     lead: t.Boolean(),
     body: t.Nullable(t.String({ description: "Its folder on its machine." })),
+    home: t.Boolean({ description: "purrclaws makes that folder and writes the member's soul there (AGENTS.md)." }),
     machine: t.Nullable(t.String()),
     local: t.Boolean({ description: "Runs on this computer (or no machine is pinned)." }),
     exists: t.Boolean({ description: "Its folder is here." }),
+    engine: t.Nullable(t.String({ description: "The engine that answers for it: its config's, its line's, else the team's.", examples: ["omp"] })),
+    model: t.Nullable(t.String({ description: "That engine's model.", examples: ["zai/glm-5.4"] })),
     token: t.Nullable(t.String({ description: "The Claude token NAME from its config." })),
     session: t.Nullable(t.String()),
     tokenRef: t.Nullable(t.String()),
@@ -126,6 +134,7 @@ export const Team = t.Object(
     lead: t.Optional(t.String()),
     machine: t.Optional(t.String()),
     session: t.Optional(t.String()),
+    bodies: t.Optional(t.String({ description: "Where its members' folders are: repo, wt, a folder, or a rule that gives each a home.", examples: ["~/team/{name}"] })),
     members: t.Array(TeamMember),
   },
   { description: "A team of the charter repo (teams/<team>.yaml)." },
@@ -149,6 +158,11 @@ export const TeamCharter = t.Object(
         kind: t.Optional(t.String({ description: "A file that is not text: its kind (zip, gz, binary...)" })),
         size: t.Optional(t.Number()),
         download: t.Optional(t.String({ description: "Where to download a file that is not text." })),
+      }),
+    ),
+    check: t.Optional(
+      t.Array(t.Object({ level: t.Union([t.Literal("error"), t.Literal("warning")]), where: t.String(), text: t.String() }), {
+        description: "What the team-file checker says about these files now (POST /api/workspaces/check). With an error the team stays as it was at the last import.",
       }),
     ),
   },

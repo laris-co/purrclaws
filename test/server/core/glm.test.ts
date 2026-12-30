@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { glmKey, withGlm } from "../../../server/core/glm";
+import { failure, glmKey, withGlm } from "../../../server/core/glm";
 
 // The GLM key (core/glm.ts): from a file, only into the turn's own environment.
 const dir = mkdtempSync(join(tmpdir(), "purr-glm-"));
@@ -32,6 +32,13 @@ describe("the GLM key", () => {
 
   test("a key the folder or the server brings wins over the file", () => {
     expect(withGlm({ ZAI_API_KEY: "the-folders-own" })).toEqual({ ZAI_API_KEY: "the-folders-own" });
+  });
+
+  test("a turn that failed for want of a key says which one, whatever the engine asks for", () => {
+    expect(failure("error: no API key found for provider 'anthropic' — set ANTHROPIC_API_KEY\n", {})).toBe(`error: no API key found for provider 'anthropic' — set ANTHROPIC_API_KEY\npurrclaws has no GLM key: ${file} is missing or empty. With the key in that file the next message works.`);
+    expect(failure("No model selected.\n\nUse /login", {})).toContain("purrclaws has no GLM key");
+    expect(failure("connection refused", {})).toBe("connection refused");
+    expect(failure("no API key", { ZAI_API_KEY: "made-up-key" })).toBe("no API key");
   });
 
   test("an empty file is no key", () => {

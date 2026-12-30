@@ -11,6 +11,7 @@ export const RoomMessage = t.Object(
     text: t.String({ examples: ["@alpha can you look at the failing test?"] }),
     error: t.Optional(t.Boolean({ description: "Only ever true: a bot's failed turn." })),
     on: t.Optional(t.String({ description: "The machine whose bot wrote it." })),
+    engine: t.Optional(t.String({ description: "The engine the bot answered on.", examples: ["thclaws"] })),
   },
   { description: "One message in a room." },
 );
