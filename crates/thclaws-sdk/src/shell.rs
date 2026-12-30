@@ -1,9 +1,11 @@
 //! Bash. thClaws' own runs a command with the environment of the whole process and has no way to give one more variable
 //! to it (a folder's `.envrc`) or keep one from it. This one looks the same to the model (name, description, input,
 //! output) and uses the same kernel sandbox: files are written only in the turn's folder, the temporary folder and the
-//! package managers' caches, and nothing under /proc is read.
+//! package managers' caches, and nothing under /proc is read. On a Mac the sandbox is Seatbelt (`sandbox-exec`) and there is
+//! no /proc; what a program was started with (its environment) any other program of the same user can read there, and
+//! Seatbelt has no rule against that. So keep keys in a file, not in the environment.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -83,8 +85,33 @@ fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Co
         policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
         policy.deny_read.push(file);
     }
-    let cmd = confine::confined_command(command, &policy).ok_or("the sandbox for commands is not there any more")?;
-    Ok(walls::around(cmd, &policy.write_roots))
+    let gone = || String::from("the sandbox for commands is not there any more");
+    let cmd = confine::confined_command(command, &policy).ok_or_else(gone)?;
+    if cfg!(target_os = "macos") { tighter(&cmd, &policy.deny_read).ok_or_else(gone) } else { Ok(walls::around(cmd, &policy.write_roots)) }
+}
+
+/// What thClaws' Seatbelt profile leaves open:
+/// - It knows a file by its path. In a folder where the command may write, `mv secrets s; cat s/key` would open what is
+///   closed at its own place, and `clonefile` copies a whole folder without a look at the files in it, from anywhere. So
+///   neither what is closed nor a folder above it can be moved or cloned.
+/// - `open some.app`, or an Apple event to a terminal, has another program do the work, and that one is in no sandbox.
+/// - A command may end any program of this user: the server, and every chat with it. Its own it still may.
+fn tighter(cmd: &tokio::process::Command, closed: &[PathBuf]) -> Option<tokio::process::Command> {
+    let cmd = cmd.as_std();
+    let mut args = cmd.get_args();
+    // sandbox-exec -p <profile> sh -c <command>
+    let profile = args.next().filter(|a| *a == "-p").and_then(|_| args.next())?.to_str()?;
+    let places: BTreeSet<&Path> = closed.iter().flat_map(|p| p.ancestors()).collect();
+    let mut rules =
+        String::from("(deny lsopen appleevent-send)\n(deny signal)\n(allow signal (target self))\n(allow signal (target same-sandbox))\n");
+    if !places.is_empty() {
+        let places: String =
+            places.iter().map(|p| format!(" (literal \"{}\")", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))).collect();
+        rules.push_str(&format!("(deny file-write* file-clone{places})\n"));
+    }
+    let mut c = tokio::process::Command::new(cmd.get_program());
+    c.arg("-p").arg(format!("{profile}{rules}")).args(args);
+    Some(c)
 }
 
 fn all_but(root: PathBuf, file: &Path) -> Vec<PathBuf> {
@@ -194,8 +221,13 @@ impl Tool for Bash {
                 if confine::denied_hint(&said).is_some() {
                     said.push_str(
                         "\n\nnote: the sandbox may have refused this. Commands here write only in the working directory, the temporary \
-                         folder and the caches of package managers, and do not read /proc.",
+                         folder and the caches of package managers, and do not ",
                     );
+                    said.push_str(if cfg!(target_os = "macos") {
+                        "start setuid programs (ps, sudo) or apps (open)."
+                    } else {
+                        "read /proc."
+                    });
                 }
                 Ok(said.trim_start_matches('\n').into())
             }
@@ -314,6 +346,20 @@ mod tests {
     fn a_command_is_not_cut_inside_quotes() {
         assert!(whole("npm install ") && whole(r#"echo "it's" "#) && whole(r#"echo \" "#));
         assert!(!whole(r#"echo "a "#) && !whole("echo 'a \\' '") && !whole(r#"echo "a\" "#));
+    }
+
+    #[test]
+    fn what_the_profile_of_a_mac_gets_on_top() {
+        let mut c = tokio::process::Command::new("/usr/bin/sandbox-exec");
+        c.args(["-p", "(version 1)\n", "sh", "-c", "mv a b"]);
+        let c = tighter(&c, &["/h/a \"b\"/key".into(), "/h/.ssh".into()]).unwrap();
+        let args: Vec<_> = c.as_std().get_args().map(|a| a.to_string_lossy()).collect();
+        assert_eq!(
+            args[1],
+            "(version 1)\n(deny lsopen appleevent-send)\n(deny signal)\n(allow signal (target self))\n(allow signal (target same-sandbox))\n(deny file-write* file-clone (literal \"/\") (literal \"/h\") (literal \"/h/.ssh\") (literal \"/h/a \\\"b\\\"\") (literal \"/h/a \\\"b\\\"/key\"))\n"
+        );
+        assert_eq!(args[2..], ["sh", "-c", "mv a b"]);
+        assert!(tighter(&tokio::process::Command::new("bwrap"), &[]).is_none(), "another sandbox than the one we know");
     }
 
     #[test]

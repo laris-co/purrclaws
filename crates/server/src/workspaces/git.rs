@@ -39,12 +39,20 @@ pub fn root(dir: &Path) -> Result<PathBuf, Fail> {
 }
 
 /// `4fee6e1 2026-12-01 09:00 The demo charter`: the commit a folder is at, its time as its author's clock had it.
-pub fn head_line(dir: &Path) -> Option<String> {
-    let r = open(dir).ok()?;
-    let c = r.head_commit().ok()?;
-    let t = c.author().ok()?.time().ok()?;
-    let at = chrono::DateTime::from_timestamp(t.seconds, 0)?.with_timezone(&chrono::FixedOffset::east_opt(t.offset)?);
-    Some(format!("{} {} {}", c.id().shorten().ok()?, at.format("%Y-%m-%d %H:%M"), c.message().ok()?.summary()))
+pub fn head_line(dir: &Path) -> Result<String, Fail> {
+    let r = open(dir)?;
+    let c = r.head_commit().map_err(|_| Fail::bad("git: no commit yet"))?;
+    let line = || {
+        let t = c.author().ok()?.time().ok()?;
+        let at = chrono::DateTime::from_timestamp(t.seconds, 0)?.with_timezone(&chrono::FixedOffset::east_opt(t.offset)?);
+        Some(format!("{} {} {}", c.id().shorten().ok()?, at.format("%Y-%m-%d %H:%M"), c.message().ok()?.summary()))
+    };
+    line().ok_or_else(|| Fail::bad("git: the last commit cannot be read"))
+}
+
+/// Is this folder a repository of its own (not one further up) with a commit in it? Without one no branch can be made.
+pub fn has_commit(dir: &Path) -> bool {
+    gix::open(dir).is_ok_and(|r| r.head_commit().is_ok())
 }
 
 /// A file as it is in the commit the checkout is at (not as somebody is editing it).
@@ -95,10 +103,13 @@ pub fn commit_on_branch(root: &Path, branch: &str, files: &[(String, String)], m
     Ok(Made { commit: short.to_string(), stat: stat(&rows) })
 }
 
-/// Make a folder a git repository of its own, with everything in it as the first commit on `main`.
+/// Make a folder a git repository of its own, with everything in it as the first commit on `main`. One that is a
+/// repository already, without a commit yet, gets the commit where it stands.
 pub fn init(dir: &Path, message: &str) -> Result<(), Fail> {
-    let made = gix::init(dir).map_err(fail("init"))?.git_dir().to_path_buf();
-    std::fs::write(made.join("HEAD"), "ref: refs/heads/main\n")?; // whatever init.defaultBranch says
+    if !dir.join(".git").exists() {
+        let made = gix::init(dir).map_err(fail("init"))?.git_dir().to_path_buf();
+        std::fs::write(made.join("HEAD"), "ref: refs/heads/main\n")?; // whatever init.defaultBranch says
+    }
     let mut r = gix::open(dir).map_err(fail("init"))?;
     somebody(&mut r)?;
     let mut tree = r.empty_tree().edit().map_err(fail("add"))?;
@@ -243,6 +254,6 @@ mod tests {
     fn a_folder_outside_git() {
         let d = tempfile::tempdir().unwrap();
         assert!(root(d.path()).unwrap_err().message.contains("not in a git repository"));
-        assert_eq!(head_line(d.path()), None);
+        assert!(head_line(d.path()).unwrap_err().message.contains("not in a git repository"));
     }
 }
