@@ -1,0 +1,22 @@
+{
+  "case": "sessions/ask-answer-empty-list",
+  "route": "POST /api/sessions/:id/ask",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/ask",
+    "body": {
+      "several": []
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.several: must not have fewer than 1 items",
+      "on": "body",
+      "property": "several"
+    }
+  }
+}

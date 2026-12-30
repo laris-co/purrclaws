@@ -1,0 +1,18 @@
+{
+  "case": "brain/build-broken-json",
+  "route": "POST /api/brain/build",
+  "request": {
+    "method": "POST",
+    "path": "/api/brain/build",
+    "raw": "{"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

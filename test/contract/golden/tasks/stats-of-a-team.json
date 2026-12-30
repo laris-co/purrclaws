@@ -1,0 +1,20 @@
+{
+  "case": "tasks/stats-of-a-team",
+  "route": "GET /api/tasks/stats",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks/stats?workspace=night-notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "todo": 1,
+      "doing": 0,
+      "done": 0,
+      "failed": 0
+    }
+  }
+}

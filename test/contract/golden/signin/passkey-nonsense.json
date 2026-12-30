@@ -1,0 +1,24 @@
+{
+  "case": "signin/passkey-nonsense",
+  "route": "POST /api/auth/passkey/verify",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/passkey/verify",
+    "body": {
+      "id": "x",
+      "response": {
+        "clientDataJSON": "x"
+      }
+    }
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that passkey did not sign in"
+    }
+  }
+}

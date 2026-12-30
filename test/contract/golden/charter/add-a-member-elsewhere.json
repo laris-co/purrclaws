@@ -1,0 +1,28 @@
+{
+  "case": "charter/add-a-member-elsewhere",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "sigma"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "repo": "<home>/Code/github.com/demo-org/demo-charter",
+      "branch": "purrbot/add-sigma-<today>",
+      "commit": "<commit>",
+      "files": [
+        "teams/day.yaml",
+        "oracles/sigma/config.yaml"
+      ],
+      "diff": "oracles/sigma/config.yaml | 2 ++\n teams/day.yaml            | 1 +\n 2 files changed, 3 insertions(+)",
+      "inWorkspace": false
+    }
+  }
+}

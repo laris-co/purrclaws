@@ -1,0 +1,21 @@
+{
+  "case": "teams/icon-no-such-folder",
+  "route": "PUT /api/bots/icon",
+  "request": {
+    "method": "PUT",
+    "path": "/api/bots/icon?key=x&folder={home}/not-there",
+    "headers": {
+      "content-type": "image/png"
+    },
+    "raw": "<70 bytes>"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such folder: <home>/not-there"
+    }
+  }
+}

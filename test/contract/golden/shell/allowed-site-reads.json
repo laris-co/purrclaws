@@ -1,0 +1,21 @@
+{
+  "case": "shell/allowed-site-reads",
+  "route": "GET /api/peer",
+  "as": "the allowed hosted page, on this computer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "access-control-allow-origin": "https://site.example",
+      "vary": "Origin"
+    },
+    "body": {
+      "local": true,
+      "host": "testbox"
+    }
+  }
+}

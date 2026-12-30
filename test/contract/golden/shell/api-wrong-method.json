@@ -1,0 +1,18 @@
+{
+  "case": "shell/api-wrong-method",
+  "route": "* /api/*",
+  "request": {
+    "method": "PUT",
+    "path": "/api/info",
+    "body": {}
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

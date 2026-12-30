@@ -1,0 +1,29 @@
+{
+  "case": "teams/wake-one-elsewhere",
+  "route": "* /api/workspaces/:ws/bots/:bot/:act",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/bots/delta-oracle/wake",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": "delta-oracle",
+      "name": "Delta",
+      "machine": "otherbox",
+      "local": false,
+      "awake": false,
+      "pane": null,
+      "status": null,
+      "session": null,
+      "herdr": null,
+      "liveSession": null,
+      "peer": null,
+      "did": "on otherbox: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent"
+    }
+  }
+}

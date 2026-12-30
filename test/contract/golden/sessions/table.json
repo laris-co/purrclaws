@@ -1,0 +1,129 @@
+{
+  "case": "sessions/table",
+  "note": "whose each session is, and in which project and folder",
+  "route": "GET /api/sessions/table",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/table"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "builtAt": "<now>",
+      "buildMs": "<ms>",
+      "refreshing": false,
+      "rows": [
+        {
+          "sessionId": "b2000000-0000-7000-8000-000000000001",
+          "title": "The button's colour",
+          "who": "owner@example.com",
+          "whoKind": "human",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "engine": "omp",
+          "createdAt": 1796781600000,
+          "lastModified": 1796781621000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000003",
+          "title": "When does the shop open?",
+          "who": "mai",
+          "whoKind": "owner",
+          "via": "web",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": ".purrbot-users/mai",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+          "engine": "thclaws",
+          "createdAt": 1796695200000,
+          "lastModified": 1796695206000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000002",
+          "title": "Go through the shop's pages one by one and say what each of them needs.",
+          "who": "agent · cli",
+          "whoKind": "agent",
+          "via": "cli",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "engine": "thclaws",
+          "createdAt": 1796608800000,
+          "lastModified": 1796608850000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000001",
+          "title": "Make the login page.\nTwo fields and a button, please.",
+          "who": "you",
+          "whoKind": "human",
+          "via": "web",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "engine": "thclaws",
+          "createdAt": 1796522400000,
+          "lastModified": 1796522945000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000004",
+          "title": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ข",
+          "who": "agent",
+          "whoKind": "agent",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "wt/login-fix",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+          "engine": "thclaws",
+          "createdAt": 1796436000000,
+          "lastModified": 1796436030000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000005",
+          "title": "Try the old idea.",
+          "who": "-",
+          "whoKind": "unknown",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "wt/old-idea",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+          "engine": "thclaws",
+          "createdAt": 1796349600000,
+          "lastModified": 1796349609000
+        },
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000006",
+          "title": "thclaws session",
+          "who": "-",
+          "whoKind": "unknown",
+          "project": "<home>/Code/github.com/demo-org/beta-app",
+          "projectName": "beta-app",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "engine": "thclaws",
+          "createdAt": 1796263200000,
+          "lastModified": 1796263201000
+        },
+        {
+          "sessionId": "b2000000-0000-7000-8000-000000000002",
+          "title": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of the",
+          "who": "-",
+          "whoKind": "unknown",
+          "project": "<home>/Code/github.com/demo-org/beta-app",
+          "projectName": "beta-app",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "engine": "omp",
+          "createdAt": 1796176800000,
+          "lastModified": 1796176812000
+        }
+      ]
+    }
+  }
+}

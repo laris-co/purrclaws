@@ -1,0 +1,22 @@
+{
+  "case": "herdr/spaces",
+  "route": "GET /api/spaces",
+  "request": {
+    "method": "GET",
+    "path": "/api/spaces"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "at": "<now>",
+      "spaces": [],
+      "closed": [],
+      "outside": "<whatever runs on this machine: a list>",
+      "top": "<whatever runs on this machine: a list>",
+      "totalMb": "<this machine's memory: a number>"
+    }
+  }
+}

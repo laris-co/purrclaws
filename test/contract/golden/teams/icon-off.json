@@ -1,0 +1,17 @@
+{
+  "case": "teams/icon-off",
+  "route": "DELETE /api/bots/icon",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/bots/icon?key=notes&folder={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "source": "repo"
+    }
+  }
+}

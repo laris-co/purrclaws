@@ -1,0 +1,103 @@
+{
+  "case": "sessions/list",
+  "note": "all folders, newest first; gone = its folder is no longer there",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000001",
+        "summary": "The button's colour",
+        "lastModified": 1796781621000,
+        "customTitle": "The button's colour",
+        "firstPrompt": "Which colour is the button?",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796781600000,
+        "engine": "omp",
+        "origin": "human",
+        "humanAt": 1796781600000
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000003",
+        "summary": "When does the shop open?",
+        "lastModified": 1796695206000,
+        "firstPrompt": "When does the shop open?",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+        "createdAt": 1796695200000,
+        "engine": "thclaws",
+        "origin": "human",
+        "humanAt": 1796695200000,
+        "owner": "mai"
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000002",
+        "summary": "Go through the shop's pages one by one and say what each of them needs.",
+        "lastModified": 1796608850000,
+        "firstPrompt": "Go through the shop's pages one by one and say what each of them needs.",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796608800000,
+        "engine": "thclaws",
+        "origin": "agent"
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000001",
+        "summary": "Make the login page.\nTwo fields and a button, please.",
+        "lastModified": 1796522945000,
+        "firstPrompt": "Make the login page.\nTwo fields and a button, please.",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796522400000,
+        "engine": "thclaws",
+        "origin": "human",
+        "humanAt": 1796522940000
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000004",
+        "summary": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ข",
+        "lastModified": 1796436030000,
+        "firstPrompt": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+        "createdAt": 1796436000000,
+        "engine": "thclaws",
+        "origin": "agent"
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000005",
+        "summary": "Try the old idea.",
+        "lastModified": 1796349609000,
+        "firstPrompt": "Try the old idea.",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+        "createdAt": 1796349600000,
+        "engine": "thclaws",
+        "origin": "unknown",
+        "gone": true
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000006",
+        "summary": "thclaws session",
+        "lastModified": 1796263201000,
+        "firstPrompt": "",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796263200000,
+        "engine": "thclaws",
+        "origin": "unknown"
+      },
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000002",
+        "summary": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of the",
+        "lastModified": 1796176812000,
+        "firstPrompt": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of them. Count every box in the back room, then the front room, then the shelves near ",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796176800000,
+        "engine": "omp",
+        "origin": "unknown"
+      }
+    ]
+  }
+}

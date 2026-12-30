@@ -1,0 +1,26 @@
+{
+  "case": "plugins/maw-run",
+  "route": "POST /api/plugins/:name",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugins/hello-maw",
+    "body": {
+      "args": [
+        "there",
+        2
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": false,
+      "code": 1,
+      "output": "",
+      "error": "error: Module not found \"<app>/plugin-host.ts\"\n"
+    }
+  }
+}

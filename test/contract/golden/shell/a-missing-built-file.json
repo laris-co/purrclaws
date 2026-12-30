@@ -1,0 +1,16 @@
+{
+  "case": "shell/a-missing-built-file",
+  "note": "a 404, never the page: HTML as a script is a confusing error",
+  "route": "* /*",
+  "request": {
+    "method": "GET",
+    "path": "/assets/nothing-00000000.js"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "text": "not found"
+  }
+}

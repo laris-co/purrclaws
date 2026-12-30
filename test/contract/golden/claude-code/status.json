@@ -1,0 +1,23 @@
+{
+  "case": "claude-code/status",
+  "route": "GET /api/sessions/:id/status",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/d4000000-0000-4000-8000-000000000001/status"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "kind": "turn",
+      "engine": null,
+      "dest": null,
+      "model": null,
+      "creds": [],
+      "ctx": null,
+      "at": null
+    }
+  }
+}

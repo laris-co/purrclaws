@@ -1,0 +1,4 @@
+body: "{ghq}/github.com/demo-org/beta-app"
+guild: "0001"
+token_ref: pass discord/beta-token
+state_dir: "{ghq}/state/beta"

@@ -1,0 +1,23 @@
+{
+  "case": "teams/import-wrong-type",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "git",
+      "path": "/x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.type: must be equal to constant",
+      "on": "body",
+      "property": "type"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "case": "herdr/show-bad-names",
+  "route": "POST /api/herdr/show",
+  "request": {
+    "method": "POST",
+    "path": "/api/herdr/show",
+    "body": {
+      "hsession": "a b"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "bad herdr session, workspace or pane"
+    }
+  }
+}

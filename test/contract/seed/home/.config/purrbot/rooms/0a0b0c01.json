@@ -1,0 +1,43 @@
+{
+  "id": "0a0b0c01",
+  "name": "Release room",
+  "workspace": "demo-team",
+  "members": [
+    "alpha-oracle",
+    "beta-app"
+  ],
+  "messages": [
+    {
+      "id": "00000001",
+      "at": 1796266800000,
+      "from": "you",
+      "name": "you",
+      "text": "@Alpha is the login page ready?"
+    },
+    {
+      "id": "00000002",
+      "at": 1796266820000,
+      "from": "alpha-oracle",
+      "name": "Alpha",
+      "text": "Yes. @Beta please count the tests.",
+      "on": "testbox"
+    },
+    {
+      "id": "00000003",
+      "at": 1796266860000,
+      "from": "beta-app",
+      "name": "Beta",
+      "text": "could not answer: the engine was away",
+      "error": true
+    }
+  ],
+  "sessions": {
+    "alpha-oracle": "a1000000-0000-4000-8000-000000000001"
+  },
+  "seen": {
+    "alpha-oracle": 1,
+    "beta-app": 2
+  },
+  "busy": null,
+  "createdAt": 1796266740000
+}

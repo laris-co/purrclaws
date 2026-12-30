@@ -1,0 +1,96 @@
+{
+  "case": "settings/config-save",
+  "note": "keeps what it knows, drops bad values; plugin switches and the sign-in mode are not changed here",
+  "route": "PUT /api/config",
+  "request": {
+    "method": "PUT",
+    "path": "/api/config",
+    "body": {
+      "defaultModel": "  zai/glm-5.4-air ",
+      "defaultArgs": "",
+      "orphanSeconds": 20.4,
+      "engine": "omp",
+      "defaultPermission": "acceptEdits",
+      "userPermission": "acceptEdits",
+      "nonsense": 1,
+      "plugins": {
+        "hello": {
+          "on": true
+        }
+      },
+      "signin": {
+        "mode": "owner"
+      },
+      "providers": [
+        {
+          "id": "second",
+          "name": "Second",
+          "baseUrl": "https://second.example.com/v1",
+          "keyRef": "providers/second",
+          "models": {
+            "default": "s-1",
+            "opus": null,
+            "sonnet": "not a name!",
+            "other": "dropped"
+          }
+        },
+        {
+          "id": "Bad Id",
+          "name": "Bad",
+          "baseUrl": "https://x.example.com",
+          "keyRef": "a"
+        },
+        {
+          "id": "plain",
+          "name": "Not https",
+          "baseUrl": "http://plain.example.com",
+          "keyRef": "a"
+        },
+        {
+          "id": "secret",
+          "name": "A key, not a name",
+          "baseUrl": "https://x.example.com",
+          "keyRef": "not a pass name"
+        }
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "defaultModel": "zai/glm-5.4-air",
+      "orphanSeconds": 20,
+      "defaultPermission": "acceptEdits",
+      "userPermission": "acceptEdits",
+      "engine": "omp",
+      "providers": [
+        {
+          "id": "second",
+          "name": "Second",
+          "baseUrl": "https://second.example.com/v1",
+          "keyRef": "providers/second",
+          "models": {
+            "default": "s-1"
+          }
+        }
+      ],
+      "plugins": {
+        "hello": {
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          }
+        },
+        "went-away": {
+          "on": true,
+          "settings": {
+            "a": "b"
+          }
+        }
+      }
+    }
+  }
+}

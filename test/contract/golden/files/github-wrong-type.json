@@ -1,0 +1,22 @@
+{
+  "case": "files/github-wrong-type",
+  "route": "POST /api/github",
+  "request": {
+    "method": "POST",
+    "path": "/api/github",
+    "body": {
+      "paths": "all"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.paths: must be array",
+      "on": "body",
+      "property": "paths"
+    }
+  }
+}

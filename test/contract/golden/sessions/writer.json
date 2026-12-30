@@ -1,0 +1,23 @@
+{
+  "case": "sessions/writer",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/writer": {
+      "status": 200,
+      "body": {
+        "writer": null
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/writer": {
+      "status": 200,
+      "body": {
+        "writer": null
+      }
+    },
+    "GET /api/sessions/e5000000-0000-4000-8000-00000000dead/writer": {
+      "status": 200,
+      "body": {
+        "writer": null
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "case": "shell/preflight-allowed-site",
+  "route": "* /api/*",
+  "request": {
+    "method": "OPTIONS",
+    "path": "/api/config",
+    "headers": {
+      "origin": "https://site.example",
+      "access-control-request-method": "PUT",
+      "access-control-request-headers": "content-type, x-demo"
+    }
+  },
+  "answer": {
+    "status": 204,
+    "headers": {
+      "access-control-allow-headers": "content-type, x-demo",
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "access-control-allow-origin": "https://site.example",
+      "access-control-allow-private-network": "true",
+      "access-control-max-age": "600",
+      "vary": "Origin"
+    }
+  }
+}

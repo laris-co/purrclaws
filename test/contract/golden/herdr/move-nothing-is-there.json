@@ -1,0 +1,30 @@
+{
+  "case": "herdr/move-nothing-is-there",
+  "route": "POST /api/herdr/move",
+  "request": {
+    "method": "POST",
+    "path": "/api/herdr/move",
+    "body": {
+      "sessionIds": [
+        "a1000000-0000-4000-8000-000000000001",
+        "no-id"
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "moved": [],
+      "skipped": [
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000001",
+          "reason": "not open in herdr"
+        }
+      ],
+      "filed": []
+    }
+  }
+}

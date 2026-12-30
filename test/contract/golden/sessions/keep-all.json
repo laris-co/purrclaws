@@ -1,0 +1,41 @@
+{
+  "case": "sessions/keep-all",
+  "route": "GET /api/keep",
+  "request": {
+    "method": "GET",
+    "path": "/api/keep"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "a1000000-0000-4000-8000-000000000001": {
+        "sleep": "short",
+        "since": "2026-12-06T02:10:00.000Z",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+      },
+      "b2000000-0000-7000-8000-000000000001": {
+        "sleep": "adhoc",
+        "since": "2026-12-09T02:10:00.000Z"
+      },
+      "member:demo-team/beta-app": {
+        "sleep": "longrun",
+        "since": "2026-12-05T00:00:00.000Z",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "hsession": "demo",
+        "quietMin": 240,
+        "state": "stopped",
+        "note": "put to sleep from the team page: Wake or Start team brings it back",
+        "at": "2026-12-05T01:00:00.000Z",
+        "tries": [],
+        "member": {
+          "ws": "demo-team",
+          "bot": "beta-app",
+          "name": "Beta"
+        }
+      }
+    }
+  }
+}

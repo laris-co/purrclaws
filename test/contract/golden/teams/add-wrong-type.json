@@ -1,0 +1,20 @@
+{
+  "case": "teams/add-wrong-type",
+  "route": "POST /api/workspaces/:ws/add",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/second-team/add",
+    "body": {}
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.cwd: required",
+      "on": "body",
+      "property": "cwd"
+    }
+  }
+}

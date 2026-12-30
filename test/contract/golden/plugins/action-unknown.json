@@ -1,0 +1,17 @@
+{
+  "case": "plugins/action-unknown",
+  "route": "POST /api/plugin-library/:id/action/:action",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugin-library/hello/action/dance"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Hello has no action \"dance\""
+    }
+  }
+}

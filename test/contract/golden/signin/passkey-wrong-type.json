@@ -1,0 +1,23 @@
+{
+  "case": "signin/passkey-wrong-type",
+  "route": "POST /api/auth/passkey/verify",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/passkey/verify",
+    "body": {
+      "id": "x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.response: required",
+      "on": "body",
+      "property": "response"
+    }
+  }
+}

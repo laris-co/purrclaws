@@ -1,0 +1,22 @@
+{
+  "case": "shell/preflight-other-site",
+  "route": "* /api/*",
+  "request": {
+    "method": "OPTIONS",
+    "path": "/api/config",
+    "headers": {
+      "origin": "https://evil.example",
+      "access-control-request-method": "PUT",
+      "access-control-request-headers": "content-type, x-demo"
+    }
+  },
+  "answer": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "origin not allowed"
+    }
+  }
+}
