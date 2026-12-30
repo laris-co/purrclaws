@@ -11,8 +11,8 @@ import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-react";
 import { t } from "../lib/i18n";
-import { getWorkspace, getWorkspaces, listSessions, loadSession, runTurn, stopTurn, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
-import { addBlocks, fromHistory, type Item } from "../lib/transcript";
+import { getApprovals, getWorkspace, getWorkspaces, getWriter, listSessions, loadSession, loadSessionIfChanged, runTurn, stopTurn, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
+import { addBlocks, fromHistory, type Item, withCards } from "../lib/transcript";
 import { Transcript } from "../chat/Transcript";
 import { Lightbox } from "../components/Lightbox";
 import { AccountSettings } from "../settings/People";
@@ -52,6 +52,7 @@ function useBots() {
 }
 
 const CHAT_EVENTS: BusEventType[] = ["sessions.changed", "turn.ended"];
+const FOLLOW_EVENTS: BusEventType[] = ["sessions.changed", "turn.started", "turn.ended", "approvals.changed"];
 
 export function UserApp({ me }: { me: Me }) {
   const [where, setWhere] = useState<Where>(readWhere);
@@ -199,9 +200,24 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
   useEffect(() => {
     if (id) loadSession(id).then((m) => setItems(fromHistory(m))).catch((e: Error) => setItems([{ kind: "meta", id: "e", text: e.message, tone: "error" }]));
   }, [id]);
+  // opened again while it answers: a turn goes on without its page. The chat then follows what is written, card included
+  const [away, setAway] = useState(false);
+  const wasAway = useRef(false);
+  const follow = async () => {
+    if (!id) return;
+    const on = (await getWriter(id))?.by === "chat";
+    const ended = wasAway.current && !on;
+    wasAway.current = on;
+    setAway(on);
+    if (!on && !ended) return;
+    const [msgs, waiting] = await Promise.all([loadSessionIfChanged(id), on ? getApprovals(id) : []]);
+    const cards = waiting.map((c) => ({ kind: "approval" as const, id: c.id, tool: c.tool, input: c.input, state: "waiting" as const, forAdmin: true }));
+    setItems((it) => withCards(msgs ? fromHistory(msgs) : it, cards));
+  };
+  useLive(FOLLOW_EVENTS, () => void follow().catch(() => {}), { enabled: Boolean(id) && !busy, key: id, match: (e) => ("ids" in e && e.ids.includes(id!)) || ("id" in e && e.id === id) });
   const send = async () => {
     const prompt = text.trim();
-    if (!prompt || busy) return;
+    if (!prompt || busy || away) return;
     setText("");
     setBusy(true);
     setPhase({ label: t("Starting…"), since: Date.now() });
@@ -242,7 +258,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {bot && <div className="shrink-0 border-b border-line px-5 py-2 text-[13px] text-soft">{t("Talking with @bot", { "@bot": bot.name })}</div>}
-      <Transcript items={items} busy={busy} phase={phase} />
+      <Transcript items={items} busy={busy || away} phase={phase} />
       <form className="flex shrink-0 items-end gap-2 border-t border-line px-3 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)]" onSubmit={(e) => (e.preventDefault(), void send())}>
         <textarea
           aria-label={t("Message")}
@@ -253,7 +269,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
           placeholder={t("Write to @bot", { "@bot": bot?.name ?? t("the bot") })}
           className="min-h-[44px] flex-1 resize-none rounded-xl border border-line bg-bg px-3 py-2.5 text-[14px] leading-5 outline-none focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]"
         />
-        {busy ? (
+        {busy || away ? (
           <button type="button" aria-label={t("Stop")} onClick={() => (stopTurn({ turnId: turnId.current ?? undefined, sessionId: sid.current }).catch(() => {}), stop.current?.abort())} className="grid size-11 place-items-center rounded-xl border border-line hover:bg-raise">
             <Square size={15} />
           </button>

@@ -112,7 +112,7 @@ export const setBrain = (cwd: string, on: boolean) => ok(api.api.brain.put({ cwd
 export const buildBrain = (b: { cwd: string; name?: string; title?: string; model?: string; workspace?: string }) => ok(api.api.brain.build.post(b));
 // Stop a running chat turn (leaving the page does not stop it; this does)
 export const stopTurn = (b: { turnId?: string; sessionId?: string | null }) => ok(api.api.turn.stop.post(b));
-export const answerApproval = (id: string, allow: boolean, always = false) => ok(api.api.approvals({ id }).post({ allow, always }));
+export const answerApproval = (id: string, allow: boolean, always = false, reason?: string) => ok(api.api.approvals({ id }).post({ allow, always, ...(reason ? { reason } : {}) }));
 export const getApprovals = (session: string) => ok(api.api.approvals.get({ query: { session } }));
 export const getAuth = (cwd: string) => ok(api.api.auth.get({ query: { cwd } }));
 

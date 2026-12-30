@@ -8,15 +8,16 @@ import { zoom } from "../components/Lightbox";
 import { apiUrl } from "../lib/host";
 import { PURPLE } from "./look";
 
-// Claude Code asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny.
+// The engine asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny, with a reason.
 export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" }> }) {
   const [state, setState] = useState(item.state);
+  const [why, setWhy] = useState("");
   useEffect(() => {
     setState(item.state);
   }, [item.state]);
   const answer = (allow: boolean, always = false) => {
     setState(allow ? "allowed" : "denied");
-    answerApproval(item.id, allow, always).catch(() => setState("waiting"));
+    answerApproval(item.id, allow, always, allow ? undefined : why.trim() || undefined).catch(() => setState("waiting"));
   };
   const summary = toolSummary(item.tool, item.input);
   return (
@@ -47,6 +48,15 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
             <button type="button" onClick={() => answer(false)} className="rounded-full px-4 py-1.5 text-[13px] text-danger hover:bg-side">
               {t("Deny")}
             </button>
+            {/* the model is told: with a reason it does the right thing next instead of the same thing again */}
+            <input
+              value={why}
+              onChange={(e) => setWhy(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && why.trim() && answer(false)}
+              placeholder={t("Why not? The model is told (optional)")}
+              aria-label={t("Why not? The model is told (optional)")}
+              className="min-w-[180px] flex-1 rounded-full border border-line bg-bg px-3.5 py-1.5 text-[13px] outline-none placeholder:text-faint focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]"
+            />
           </div>
           )}
         </>
