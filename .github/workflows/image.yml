@@ -71,8 +71,13 @@ jobs:
           (umask 077; echo "$KEY" > secrets/glm_key)
           time docker compose up -d --build --wait
           docker compose images
-          box=$(docker compose ps -q); docker compose up -d --build --wait
-          test "$(docker compose ps -q)" = "$box" # a second time changes nothing
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: docker/ci-cache.sh take rust-cache.tar.zst
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: rust-cache.tar.zst
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: The printed link opens it, and nothing else does
         run: |
           link=$(docker compose logs | grep pair= | tail -1 | grep -o 'http://.*')
@@ -100,12 +105,7 @@ jobs:
           docker compose down && docker compose up -d --wait
           docker compose exec -T -u purr purrclaws grep -q yes /home/purr/kept/file
           test "$(curl -s -b jar -o /dev/null -w '%{http_code}' $APP/api/info)" = 200
+          box=$(docker compose ps -q); docker compose up -d --wait
+          test "$(docker compose ps -q)" = "$box" # a second time changes nothing
       - if: failure()
         run: docker compose logs | sed -E 's/(pair=.{4}).*/\1…/'
-      - if: success() && steps.kept.outputs.cache-hit != 'true'
-        run: docker/ci-cache.sh take rust-cache.tar.zst
-      - if: success() && steps.kept.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: rust-cache.tar.zst
-          key: ${{ steps.kept.outputs.cache-primary-key }}
