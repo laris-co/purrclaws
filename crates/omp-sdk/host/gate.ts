@@ -146,8 +146,9 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     const allowed = new Set<string>();
     const key = (id: string, input: unknown) => `${id} ${JSON.stringify(input ?? null)}`;
     // what nobody can allow: a tool this turn does not have, a place outside its fence. No card is shown for it
-    const refused = async (tool: string, input: any): Promise<string | undefined> => {
+    const refused = async (tool: string, input: any, outside?: boolean): Promise<string | undefined> => {
       if (!t.tools.includes(tool)) return `the tool ${tool} is not available in this session`;
+      if (t.fence && outside) return `that is outside your folder (${t.fence.root}): this session works only in there`;
       if (!t.fence && tool === "read") for (const p of written(tool, input)) if (!(await isThere(p, t.cwd))) return `there is no ${p} here: look for it with glob, then read it by its whole path`;
       if (!t.fence || tool === "todo") return undefined;
       const { root, also } = t.fence;
@@ -161,7 +162,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
       };
       void (async () => {
         const c = await classify(e.toolName, e.input, t.cwd, t.also);
-        const no = c.no ?? (await refused(e.toolName, e.input));
+        const no = c.no ?? (await refused(e.toolName, e.input, c.outside));
         if (no) return say({ ok: false, why: no });
         // omp thinks a person is needed: then one is, whatever the name says
         const kind = needsPerson(c.kind) ? c.kind : "other";
@@ -172,7 +173,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     //    asks here; a yes counts only for the very same input
     pi.on("tool_call_final", async (e: any, ctx: any) => {
       const c = await classify(e.toolName, e.input, t.cwd, t.also);
-      const no = c.no ?? (await refused(e.toolName, e.input));
+      const no = c.no ?? (await refused(e.toolName, e.input, c.outside));
       if (no) return { block: true, reason: no };
       if (!needsPerson(c.kind) || allowed.delete(key(e.toolCallId, e.input))) return undefined;
       const a = await t.ask({ tool: e.toolName, name: nameOf(e.toolName, c.kind, c.outside), kind: c.kind, input: e.input, call: e.toolCallId }, ctx?.signal);

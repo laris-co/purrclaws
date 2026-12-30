@@ -141,6 +141,8 @@ describe("what asks a person", () => {
     for (const t of ["bash", "web_search", "task"]) expect(await fence.last(t, {})).toMatchObject({ block: true });
     expect((await fence.approve("write", { path: "../out.txt" }))[1]).toBe("deny");
     expect(await fence.last("read", { path: "up/secret.txt" })).toMatchObject({ block: true, reason: expect.stringContaining("outside your folder") });
+    // a name that only omp takes for one outside: no card for an admin to say yes to
+    for (const p of ["~/.config/x", "~", "/etc/passwd"]) expect(await fence.last("read", { path: p })).toMatchObject({ block: true, reason: expect.stringContaining("outside your folder") });
     expect([plan.asked.length, fence.asked.length]).toEqual([0, 0]);
     expect((await fence.approve("write", { path: "new.txt" }))[1]).toBe("once");
   });

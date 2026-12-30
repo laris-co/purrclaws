@@ -246,9 +246,9 @@ mod tests {
             // as long as before: only its text tells
             write(&dir, "a", "two\n");
         }
-        let s = state(&repo.to_string_lossy()).await.unwrap();
+        let s = state(&repo.to_string_lossy()).await;
         assert!(!mark.exists(), "a look at the folder ran its filter");
-        assert_eq!(s.changed, 3, "the file, the new .gitattributes, the submodule");
+        assert_eq!(s.unwrap().changed, 3, "the file, the new .gitattributes, the submodule");
         // the trap is a good one: git itself steps into it
         std::process::Command::new("git").arg("-C").arg(&repo).args(["status", "--porcelain"]).output().unwrap();
         assert!(mark.exists());
