@@ -86,7 +86,7 @@ A password hash or a key of the test home in any answer is a fault, whatever was
 Routes that differ in one and the same way are told once, with all their names: it is one cause, most of the time.
 
 **Wanted differences** go into [`allowed.json`](../../test/contract/allowed.json) with their reason, best with `instead`: what is
-right there. The bugs found in the old backend are in it already.
+right there. Most bugs found in the old backend are in it already.
 
 ## Changing it
 
