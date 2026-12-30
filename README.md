@@ -25,7 +25,8 @@ Tested on Linux, x86-64 and ARM; not yet on a Mac.
    (umask 077; cat > secrets/glm_key)
    ```
 
-3. Build and start it. The first time it downloads about 700 MB and takes a few minutes.
+3. Build and start it. The first time it downloads about 1 GB and compiles the server and thClaws: 7 to 10 minutes with
+   four processors, and it needs 4 GB of free memory. After that only what changed is compiled again.
 
    ```bash
    docker compose up -d --build --wait
@@ -54,6 +55,7 @@ Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.exam
 | `port is already allocated`, `address already in use` | put `PURRCLAWS_PORT=4750` in `.env`, then step 3 |
 | a chat that answers `401` or `no API key found` | the key is wrong or empty: step 2 again, then `docker compose restart` |
 | "Sign in" in the browser | step 4 prints the link again |
+| the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then step 3 |
 | anything else | `docker compose logs` |
 
 ## From a phone
@@ -86,7 +88,7 @@ services:
       - ~/Code/my-project:/home/purr/my-project
 ```
 
-Update. The image it had before stays on the disk, 1.2 GB, until `docker image prune`:
+Update. The image it had before stays on the disk, 0.9 GB, until `docker image prune`:
 
 ```bash
 git pull && docker compose up -d --build --wait
