@@ -16,12 +16,13 @@ bun scripts/contract check --group rooms,tasks ./target/debug/purrclaws   # only
 bun scripts/contract record                                               # write down what the Bun backend answers now
 ```
 
-All of it takes 2 to 5 seconds, one group about 1. `check` needs bun and git, and neither `bun install` nor a built web page: run
-it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
+On a machine that is not busy all of it takes 2 to 5 seconds, one group about 1. `check` needs bun and git, and neither `bun install`
+nor a built web page: run it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
 
 `check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
-404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. An agent reads `--brief` (only
-what is not the same) or `--json`; `--report out.md` writes it for a pull request. Options may stand before or after the server's
+404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. A server that ends or hangs in the
+middle of a group is not asked the rest of it: the group says how it ended and what its log said last, a panic for instance. An agent
+reads `--brief` (only what is not the same) or `--json`; `--report out.md` writes it for a pull request. Options may stand before or after the server's
 command; after `--` everything belongs to the command.
 
 To look around by hand, or to check the same server many times:
@@ -30,6 +31,8 @@ To look around by hand, or to check the same server many times:
 bun scripts/contract serve ./target/debug/purrclaws    # prints http://127.0.0.1:<port>; "serve bun" is the Bun backend
 bun scripts/contract check http://127.0.0.1:<port>     # it gets a fresh home before every group
 ```
+
+Here the groups are asked one after the other, which takes longer, and by one check at a time: a second one is told to wait.
 
 **The questions write, delete, import and reset.** So `check` asks a running server only when its home was made by this tool. Any
 other one, your own purrbot for instance, is refused: `GET /api/info` is all it is ever asked.
@@ -99,6 +102,8 @@ right there. Most bugs found in the old backend are in it already.
   `golden/`. A case sees what the ones before it in its group wrote.
 - **The home**: files under `test/contract/seed/home` (its marks `@HOME@`, `@DOT@` … are explained in [`seed.ts`](../../scripts/contract/seed.ts));
   pictures, zips, the brain, the long session and the people come from `bun scripts/contract/make-seed.ts`. Everything in it is made up.
+- **The Bun backend** (`server/`, `plugins/`): `record`, and look at what changed in `golden/`. CI asks it on every push whether it
+  still answers as recorded.
 - **The tool**: `bun test test/contract`.
 
 Answers are recorded with bun 1.4.5, on a Mac or on Linux: both give the same files.
