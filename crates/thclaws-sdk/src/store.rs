@@ -2,7 +2,7 @@
 //! <id>` in that folder goes on with the same talk. Our ids are UUIDs; a session a terminal started has another kind of
 //! id (`sess-…`), which the page cannot carry, so those are not listed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,12 +16,16 @@ use thclaws_core::types::{self, ContentBlock, ImageSource, ToolResultBlock, Tool
 use crate::lock;
 
 const DIR: &str = ".thclaws/state/sessions";
+/// Rows remembered at most.
+const ROWS: usize = 20_000;
 
 /// The folders that have sessions, and the files in them.
 #[derive(Clone, Default)]
 pub struct Store {
     file: Option<PathBuf>,
     folders: Arc<Mutex<Option<BTreeSet<PathBuf>>>>,
+    /// what a list said of a file, while its time and size are the same: a server lists thousands of them again and again
+    read: Arc<Mutex<HashMap<PathBuf, (u64, Kept)>>>,
 }
 
 fn failed(e: impl std::fmt::Display) -> EngineError {
@@ -92,7 +96,7 @@ pub struct Open {
 
 impl Store {
     pub fn at(file: PathBuf) -> Self {
-        Self { file: Some(file), folders: Arc::default() }
+        Self { file: Some(file), ..Self::default() }
     }
 
     fn folders(&self) -> Vec<PathBuf> {
@@ -169,7 +173,7 @@ impl Store {
             Some(d) => vec![d.canonicalize().unwrap_or_else(|_| d.into())],
             None => self.folders(),
         };
-        let mut found: Vec<(u64, PathBuf, String, PathBuf)> = Vec::new();
+        let mut found: Vec<(u64, PathBuf, String, PathBuf, u64)> = Vec::new();
         for d in dirs {
             let before = found.len();
             for e in sessions_in(&d).and_then(|s| std::fs::read_dir(s).ok()).into_iter().flatten().flatten() {
@@ -177,7 +181,7 @@ impl Store {
                 let Some(id) = name.strip_suffix(".jsonl").filter(|i| is_session_id(i)) else { continue };
                 let Ok(m) = e.metadata() else { continue };
                 if m.is_file() {
-                    found.push((ms(m.modified()), e.path(), id.to_string(), d.clone()));
+                    found.push((ms(m.modified()), e.path(), id.to_string(), d.clone(), m.len()));
                 }
             }
             // what a list shows can be opened by its id alone, also in a folder no turn of this server ran in
@@ -187,7 +191,20 @@ impl Store {
         }
         found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
         found.truncate(limit);
-        found.into_iter().filter_map(|(at, path, id, cwd)| summary(&path, id, cwd, at)).collect()
+        let known =
+            |path: &Path, at, len| lock(&self.read).get(path).filter(|(l, k)| *l == len && k.modified_at == at).map(|(_, k)| k.clone());
+        let row = |(at, path, id, cwd, len): (u64, PathBuf, String, PathBuf, u64)| {
+            known(&path, at, len).or_else(|| {
+                let kept = summary(&path, id, cwd, at)?;
+                let mut read = lock(&self.read);
+                if read.len() >= ROWS {
+                    read.clear();
+                }
+                read.insert(path, (len, kept.clone()));
+                Some(kept)
+            })
+        };
+        found.into_iter().filter_map(row).collect()
     }
 
     pub fn history(&self, id: &str) -> Option<Vec<Message>> {
@@ -377,6 +394,21 @@ mod tests {
         // thClaws' own store reads it too
         let t = thclaws_core::session::SessionStore::new(a.join(DIR)).load(&one).unwrap();
         assert_eq!((t.id.as_str(), t.messages.len()), (one.as_str(), 2));
+    }
+
+    #[test]
+    fn a_list_is_read_once_and_still_right() {
+        let (_d, cwd) = dir();
+        let s = Store::default();
+        let id = talk(&s, &cwd, "hi");
+        let of = || s.list(None, 10).remove(0);
+        assert_eq!((of().title, lock(&s.read).len()), (None, 1));
+        let file = cwd.join(DIR).join(format!("{id}.jsonl"));
+        let mut f = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+        writeln!(f, r#"{{"type":"rename","title":"The door"}}"#).unwrap();
+        assert_eq!(of().title.as_deref(), Some("The door"));
+        std::fs::remove_file(&file).unwrap();
+        assert!(s.list(None, 10).is_empty());
     }
 
     #[test]
