@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
-// App Store Connect API for purrbot's TestFlight. Key id / issuer id come from `pass apple/asc-api-nsm` at run time and
+// App Store Connect API for the app's TestFlight. Key id / issuer id come from `pass apple/asc-api-nsm` at run time and
 // the key from ~/.appstoreconnect/private_keys/AuthKey_<id>.p8; neither (nor the token) is ever printed.
 //   bun asc.ts check      exit 3 when the app record does not exist yet
 //   bun asc.ts status     app record, last builds with their processing state, TestFlight groups
-//   bun asc.ts internal   internal group "purrbot" that gets every build automatically, with the Account Holder in it
+//   bun asc.ts internal   internal group "purrclaws" that gets every build automatically, with the Account Holder in it
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const BID = "co.laris.purrbot";
-const GROUP = "purrbot";
+const BID = "co.laris.purrclaws";
+const GROUP = "purrclaws";
 
 const entry = execFileSync("pass", ["show", "apple/asc-api-nsm"], { encoding: "utf8" });
 const kid = entry.match(/^key_id:\s*(\S+)/m)?.[1];

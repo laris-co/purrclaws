@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>purrbot</string>
+	<string>purrclaws</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>purrbot</string>
+	<string>purrclaws</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -23,7 +23,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>purrbot</string>
+				<string>purrclaws</string>
 			</array>
 		</dict>
 	</array>
@@ -34,11 +34,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing QR code purrbot shows on your computer.</string>
+	<string>Scan the pairing QR code purrclaws shows on your computer.</string>
+	<key>PurrclawsServer</key>
+	<string>$(PURRCLAWS_SERVER)</string>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string></string>
+		<string>Ink</string>
 	</dict>
 	<key>UIRequiresFullScreen</key>
 	<false/>

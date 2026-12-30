@@ -1,6 +1,6 @@
-# purrbot for iPhone / iPad: a native shell around purrbot's web app, reached over the tailnet (HTTPS via
-# `tailscale serve`) and paired once with the link from `purrbot pair`. Generate with `xcodegen generate`.
-name: Purrbot
+# purrclaws for iPhone / iPad: a native shell around the web app, reached over the tailnet (HTTPS via
+# `tailscale serve`) and paired once with the link under "Pair a phone". Generate with `xcodegen generate`.
+name: Purrclaws
 options:
   bundleIdPrefix: co.laris
   deploymentTarget:
@@ -18,7 +18,7 @@ settings:
     DEVELOPMENT_TEAM: 6K28WEXX78
     CODE_SIGN_STYLE: Automatic
 targets:
-  Purrbot:
+  Purrclaws:
     type: application
     platform: iOS
     sources:
@@ -29,8 +29,8 @@ targets:
         product: GhosttyTerminal
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: co.laris.purrbot
-        PRODUCT_NAME: Purrbot
+        PRODUCT_BUNDLE_IDENTIFIER: co.laris.purrclaws
+        PRODUCT_NAME: Purrclaws
         TARGETED_DEVICE_FAMILY: "1,2,6"
         SUPPORTS_MACCATALYST: YES
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
@@ -39,23 +39,25 @@ targets:
         # testflight.sh passes a fresh build number from the Bangkok clock (YY DOY HHMM): 263410249 = 2026-12-07 02:49.
         CURRENT_PROJECT_VERSION: "263410249"
         GENERATE_INFOPLIST_FILE: NO
+        PURRCLAWS_SERVER: "" # install.sh fills it in: the server that the first start opens
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: purrbot
-        CFBundleName: purrbot
+        CFBundleDisplayName: purrclaws
+        CFBundleName: purrclaws
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PurrclawsServer: $(PURRCLAWS_SERVER)
         LSRequiresIPhoneOS: true
         # HTTPS only, no custom crypto: TestFlight skips the export-compliance question.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
-          UIColorName: ""
+          UIColorName: Ink # the app's own dark, not a white flash at every start
         UIRequiresFullScreen: false
         UIStatusBarStyle: UIStatusBarStyleLightContent
-        NSCameraUsageDescription: Scan the pairing QR code purrbot shows on your computer.
+        NSCameraUsageDescription: Scan the pairing QR code purrclaws shows on your computer.
         CFBundleURLTypes:
-          - CFBundleURLSchemes: [purrbot]
+          - CFBundleURLSchemes: [purrclaws]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
