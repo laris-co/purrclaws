@@ -251,7 +251,7 @@ async fn a_turn_streams_and_is_kept() {
     let id = session(&ev);
     assert_eq!(
         ev[0],
-        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "trace": "oc-1" })
+        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "engine": "fake", "trace": "oc-1" })
     );
     assert_eq!(ev[1], json!({ "type": "phase", "phase": "thinking" }));
     assert_eq!(words(&ev), "You said: think of it");
@@ -912,8 +912,8 @@ async fn only_staged_files_reach_a_turn() {
     assert_eq!((png["name"].as_str(), png["mediaType"].as_str(), png["size"].as_u64()), (Some("my_shot.png"), Some("image/png"), Some(3)));
     let txt: Value = up("?name=../../notes.txt&type=text/plain", b"hello".to_vec()).await.unwrap().json().await.unwrap();
     assert_eq!(Path::new(txt["path"].as_str().unwrap()).parent().unwrap(), r.app().settings.uploads);
-    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (500, "empty upload".into()));
-    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (500, "file over 20 MB".into()));
+    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (400, "empty upload".into()));
+    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (413, "file over 20 MB".into()));
     assert_eq!(up("?name=x", vec![0; 20 * 1024 * 1024]).await.unwrap().status(), 200);
 
     let secret = r.app().settings.home.join("secret");
@@ -1161,4 +1161,33 @@ async fn a_person_cannot_name_another_persons_session() {
     let c = Claim::take(app, &mais).unwrap();
     assert!(!app.chat.stop(Some("u:ben:t"), None));
     drop(c);
+}
+
+#[tokio::test]
+async fn the_list_is_up_to_date_when_a_turns_result_is_told() {
+    let r = Rig::start().await;
+    r.add(Script::says("fake"));
+    let old = session(&r.turn(json!({ "prompt": "first" })).await);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session(&r.turn(json!({ "prompt": "second" })).await);
+    // the list is read now, and kept: nothing watches the files of a test
+    r.json("/api/sessions?all=1").await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    r.turn(json!({ "prompt": "again", "sessionId": old })).await;
+    assert_eq!(r.json("/api/sessions?all=1").await[0]["sessionId"], old.as_str());
+}
+
+#[tokio::test]
+async fn a_members_model_counts_in_its_folder_too() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot {
+        id: "alpha".into(),
+        name: "Alpha".into(),
+        engine: Some("fake".into()),
+        model: Some("zai/glm-4.7".into()),
+        ..Default::default()
+    });
+    r.turn(json!({ "prompt": "hi", "cwd": cwd })).await;
+    assert_eq!(e.last().model.as_deref(), Some("zai/glm-4.7"));
 }

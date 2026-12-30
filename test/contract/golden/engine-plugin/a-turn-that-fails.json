@@ -1,0 +1,34 @@
+{
+  "case": "engine-plugin/a-turn-that-fails",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"cwd\":\"{home}/Code/notes\",\"prompt\":\"fail\",\"engine\":\"cats\"}"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<uuid a-turn-that-fails.1>",
+      "model": "Cats",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "<the engine, in its own words>",
+      "engine": "cats",
+      "trace": "t-<uuid a-turn-that-fails.2>"
+    },
+    {
+      "type": "error",
+      "message": "the cat did not want to"
+    },
+    {
+      "type": "result",
+      "subtype": "error_during_execution",
+      "isError": true,
+      "sessionId": "<uuid a-turn-that-fails.1>",
+      "ms": "<ms>",
+      "turns": 0,
+      "costUsd": 0,
+      "denied": []
+    }
+  ]
+}

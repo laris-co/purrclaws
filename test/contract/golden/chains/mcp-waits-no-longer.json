@@ -1,0 +1,33 @@
+{
+  "case": "chains/mcp-waits-no-longer",
+  "note": "a slow turn goes on; stop_turn ends it",
+  "routes": [
+    "POST /mcp"
+  ],
+  "asked": [
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"SLOW please\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"wait_seconds\":5}}}",
+    "GET /api/working",
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"stop_turn\",\"arguments\":{\"session_id\":\"<mcp-slow>\"}}}",
+    "GET /api/working"
+  ],
+  "answer": {
+    "after 5 s": {
+      "session_id": "<mcp-slow>",
+      "still_running": true,
+      "so_far": "1 2 3 …",
+      "waiting_for_permission": []
+    },
+    "it still works": [
+      "<mcp-slow>"
+    ],
+    "stop": {
+      "status": 200,
+      "body": {
+        "isError": false,
+        "says": [
+          "{\n  \"stopped\": true\n}"
+        ]
+      }
+    }
+  }
+}

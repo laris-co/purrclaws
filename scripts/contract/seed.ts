@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, ftruncateSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
+import { forEnginesInside } from "./engines";
 import { CONTRACT, ROOT, SEED_DIR, WORLDS } from "./paths";
 
 export type World = { dir: string; home: string };
@@ -160,8 +161,8 @@ function template(): Promise<World> {
 }
 
 /** a home of its own for one server: { dir, home } with bin/ (its PATH) and library/ (the plugins that ship with it).
- *  `layer`: a folder of the seed that is laid over it */
-export async function newWorld(name: string, bun: string, layer?: string): Promise<World> {
+ *  `layer`: a folder of the seed that is laid over it; `inside`: for a server that has its engines inside (engines.ts) */
+export async function newWorld(name: string, bun: string, layer?: string, inside = false): Promise<World> {
   const t = await template();
   const w = place(name);
   copyTree(t.home, w.home, [[t.home, w.home], [dashed(t.home), dashed(w.home)], [ompName(t.home), ompName(w.home)]]);
@@ -170,6 +171,7 @@ export async function newWorld(name: string, bun: string, layer?: string): Promi
     copyTree(from, w.home, marksOf(w.home), names);
     times(w.home, walk(from).map((f) => ({ path: names.reduce((p, [a, b]) => p.replaceAll(a, b), f.path) })));
   }
+  if (inside) forEnginesInside(w.home);
   writeFileSync(join(w.dir, MADE), "a copy of test/contract/seed; bun scripts/contract may ask its server anything\n");
   mkdirSync(join(w.dir, "bin"));
   for (const f of ["ghq", "direnv", "pass", "ps"]) symlinkSync(join(CONTRACT, "bin", f), join(w.dir, "bin", f));

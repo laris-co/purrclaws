@@ -1,0 +1,28 @@
+{
+  "case": "chains/a-members-model",
+  "note": "a model belongs to an engine: a turn on another one does not get it",
+  "routes": [
+    "POST /api/turn",
+    "PUT /api/workspaces/:ws/bots/:bot"
+  ],
+  "asked": [
+    "PUT /api/workspaces/night-notes/bots/notes {\"engine\":\"omp\",\"model\":\"zai/glm-4.7\"}",
+    "POST /api/turn {\"prompt\":\"Which one are you?\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"cwd\":\"{home}/Code/notes\"}",
+    "POST /api/turn {\"prompt\":\"Which one are you?\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\"}",
+    "POST /api/turn {\"prompt\":\"Which one are you?\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\",\"model\":\"zai/glm-4.6\"}"
+  ],
+  "answer": {
+    "on its own engine": {
+      "engine": "omp",
+      "model": "omp"
+    },
+    "on another one": {
+      "engine": "thclaws",
+      "model": "zai/glm-5.4"
+    },
+    "and when the turn names one": {
+      "engine": "thclaws",
+      "model": "zai/glm-4.6"
+    }
+  }
+}

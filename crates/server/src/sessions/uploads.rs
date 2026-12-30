@@ -44,10 +44,10 @@ fn clean(name: &str) -> String {
 /// Save one file. Blocking: call it off the async threads.
 pub fn save(app: &App, name: Option<&str>, media_type: Option<&str>, bytes: &[u8]) -> Result<Staged, Fail> {
     if bytes.is_empty() {
-        return Err(Fail::new(500, "empty upload"));
+        return Err(Fail::bad("empty upload"));
     }
     if bytes.len() > MAX {
-        return Err(Fail::new(500, "file over 20 MB"));
+        return Err(Fail::new(413, "file over 20 MB"));
     }
     let name = clean(name.filter(|n| !n.is_empty()).unwrap_or("file"));
     let media_type = media_type.filter(|t| !t.is_empty()).unwrap_or("application/octet-stream").chars().take(100).collect();
@@ -142,8 +142,9 @@ mod tests {
         let s = save(&app, Some("my shot.png"), Some("image/png"), b"123").unwrap();
         assert_eq!((s.name.as_str(), s.size), ("my_shot.png", 3));
         assert_eq!(s.path.parent().unwrap(), app.settings.uploads);
-        assert_eq!(save(&app, None, None, b"").unwrap_err().message, "empty upload");
-        assert_eq!(save(&app, None, None, &vec![0; MAX + 1]).unwrap_err().message, "file over 20 MB");
+        let why = |bytes: &[u8]| save(&app, None, None, bytes).map_err(|f| (f.status.as_u16(), f.message)).unwrap_err();
+        assert_eq!(why(b""), (400, "empty upload".into()));
+        assert_eq!(why(&vec![0; MAX + 1]), (413, "file over 20 MB".into()));
         assert_eq!(save(&app, None, None, b"1").unwrap().media_type, "application/octet-stream");
     }
 
