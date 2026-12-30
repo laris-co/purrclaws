@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlink
 import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { type Answer, classify, gate, inside, nameOf, needsPerson, ownMentions, TOOLS, withoutMentions } from "./gate";
+import { type Answer, classify, gate, inside, isThere, nameOf, needsPerson, ownMentions, TOOLS, withoutMentions } from "./gate";
 import { bash, commandEnv, fenced, running } from "./tools";
 
 let top = "", root = "";
@@ -84,6 +84,14 @@ describe("what asks a person", () => {
     symlinkSync("/dev/null", path.join(root, "e\u2019s"));
     expect((await classify("read", { path: "it's.txt" }, root)).outside).toBe(true);
     expect((await classify("read", { path: "e's" }, root)).no).toContain("not readable");
+  });
+  test("a file is read by its own name, not by the end of another one's", async () => {
+    writeFileSync(path.join(root, "two words.txt"), "x");
+    for (const p of ["a.txt", "a.txt:1-2", "sub", ".", "own-link", "a.txt;sub", "a.txt sub", "two words.txt", "a.txt:x/y", "*.none", "https://x.y", "a.txt;https://x.y", "it's.txt", "../secret.txt", "dangling"]) expect([p, await isThere(p, root)]).toEqual([p, true]);
+    for (const p of ["x.txt", "ub/a.txt", "a.txt;x.txt", "words.txt", "nothing at all"]) expect([p, await isThere(p, root)]).toEqual([p, false]);
+    const g = await play(TOOLS.all, { ok: true, why: "" });
+    expect(await g.last("read", { path: "x.txt" })).toMatchObject({ block: true, reason: expect.stringContaining("there is no x.txt here") });
+    expect(await g.last("write", { path: "x.txt" })).toBeUndefined();
   });
   test("a prompt names files of its own folder only", async () => {
     for (const t of ["look at @a.txt and @sub/x.ts.", "mail ann@example.com", "no names", "@own-link"]) expect(await ownMentions(t, root)).toBe(t);

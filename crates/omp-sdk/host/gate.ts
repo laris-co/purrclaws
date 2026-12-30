@@ -81,6 +81,21 @@ async function leadsOut(p: string, cwd: string, also: string[]): Promise<boolean
   return false;
 }
 
+/** Is there anything by this name? When there is not, omp's `read` opens the one file somewhere below whose path ends like it:
+ *  another file than the card and the rules saw, and it may be a link to any place. */
+export async function isThere(p: string, cwd: string): Promise<boolean> {
+  const one = async (p: string): Promise<boolean> => {
+    if (/^["'`(<]*([a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(p) || /[*?[{]/.test(p)) return true;
+    const home = p === "~" || p.startsWith("~/") ? homedir() + p.slice(1) : p;
+    for (const n of [home, home.replace(/:[^/]*$/, ""), home.replace(/:.*$/, "")].flatMap((n) => [n, ...alike(n)]))
+      if (n && (await lstat(path.resolve(cwd, n)).then(() => true, () => false))) return true;
+    return false;
+  };
+  if (await one(p)) return true;
+  const list = p.split(/[;,\s]+/).filter(Boolean);
+  return list.length > 1 && (await Promise.all(list.map(one))).every(Boolean);
+}
+
 /** What a call does, or why it may not run at all. `also`: files outside the folder that this turn was given. */
 export async function classify(tool: string, input: unknown, cwd: string, also: string[] = []): Promise<{ kind: Kind; no?: string; outside?: boolean }> {
   const kind = KINDS[tool] ?? "other";
@@ -133,6 +148,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     // what nobody can allow: a tool this turn does not have, a place outside its fence. No card is shown for it
     const refused = async (tool: string, input: any): Promise<string | undefined> => {
       if (!t.tools.includes(tool)) return `the tool ${tool} is not available in this session`;
+      if (!t.fence && tool === "read") for (const p of written(tool, input)) if (!(await isThere(p, t.cwd))) return `there is no ${p} here: look for it with glob, then read it by its whole path`;
       if (!t.fence || tool === "todo") return undefined;
       const { root, also } = t.fence;
       return inside(root, t.cwd, input?.path ?? ".", tool === "read" ? also : []).then(() => undefined, (e) => e.message);

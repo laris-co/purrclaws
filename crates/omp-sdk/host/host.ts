@@ -73,7 +73,7 @@ async function closeTheDoor() {
 // ── omp ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 const pkg = process.argv[2]!; // the folder of @oh-my-pi/pi-coding-agent
 const agentDir = process.env.PI_CODING_AGENT_DIR!; // our own; omp's settings, caches and logs stay out of the person's ~/.omp
-let sdk: any, wireUp: any, imports: any, natives: any, auth: any, registry: any, settings: any;
+let sdk: any, wireUp: any, imports: any, prompts: { load: any; ids: string[] }, natives: any, auth: any, registry: any, settings: any;
 let sessionsRoot = ""; // omp's own sessions folder: shared with `omp` in a terminal, on purpose
 let keys: Record<string, string> = {};
 
@@ -97,6 +97,8 @@ async function init(m: Extract<Order, { t: "init" }>) {
   sdk = await import(path.join(pkg, "src/index.ts"));
   wireUp = (await import(path.join(pkg, "src/modes/runtime-init.ts"))).initializeExtensions; // the SDK's index leaves it out
   imports = await import(path.join(pkg, "src/discovery/at-imports.ts"));
+  const of = (f: string) => import(path.join(pkg, "src/capability", f));
+  prompts = { load: (await of("index.ts")).loadCapability, ids: [(await of("system-prompt.ts")).systemPromptCapability.id, (await of("model-instruction.ts")).modelInstructionCapability.id] };
   natives = await import(path.join(pkg, "../pi-natives/native/index.js"));
   for (const k of Object.keys(process.env)) if (!(k in GIVEN)) delete process.env[k];
   Object.assign(process.env, GIVEN);
@@ -196,22 +198,33 @@ async function instructions(m: Run, cwd: string, fence?: string) {
   const skills = [];
   for (const s of ((await sdk.discoverSkills(cwd, agentDir, {})).skills as { filePath: string }[]).filter((s) => near(path.resolve(s.filePath, "../../../../x"))))
     if (await inside(await realpath(path.dirname(s.filePath)), "/", s.filePath).then(() => true, () => false)) skills.push(s);
-  return { ...append, contextFiles: await ownContext(found, cwd), skills };
+  const top = await repoOf(cwd);
+  // a repo may bring a system prompt too (`.omp/SYSTEM.md`). omp reads it by itself and nobody can give it another text, so
+  // one that is a link to somewhere else ends the turn before the model hears of it
+  for (const id of prompts.ids)
+    for (const f of (await prompts.load(id, { cwd, agentDir })).items as { path: string }[])
+      if (below(top, f.path) && (await inside(top, "/", f.path).then(() => false, () => true)))
+        throw new Error(`${path.relative(cwd, f.path)} is a link to a file outside this repository, and its text would go to the model: put the text itself there, or remove the link`);
+  return { ...append, contextFiles: await ownContext(found, top), skills };
+}
+const below = (top: string, p: string) => p === top || p.startsWith(top === "/" ? "/" : top + path.sep);
+
+/** The top folder of the repository this folder is in, or the folder itself. */
+async function repoOf(cwd: string): Promise<string> {
+  for (let d = cwd; ; d = path.dirname(d)) {
+    if (await stat(path.join(d, ".git")).then(() => true, () => false)) return d;
+    if (d === path.dirname(d)) return cwd;
+  }
 }
 
 /** What a repo tells the model comes from the repo. omp follows a link in it anywhere, and puts in every file its text names
  *  with `@`: an AGENTS.md with `@~/.ssh/id_ed25519` in it sent that key to the model with the first word, and nobody was
  *  asked. So those texts are read again here. The files above the repo are the person's own and stay as they are. */
-async function ownContext(files: { path: string; content: string }[], cwd: string) {
-  let top = cwd;
-  for (let d = cwd; ; d = path.dirname(d)) {
-    if (await stat(path.join(d, ".git")).then(() => true, () => false)) top = d;
-    if (top !== cwd || d === path.dirname(d)) break;
-  }
+async function ownContext(files: { path: string; content: string }[], top: string) {
   const own = (p: string) => inside(top, "/", p).then((real) => textOf(real, 1_000_000)).catch(() => null);
   const out = [];
   for (const f of files) {
-    if (f.path !== top && !f.path.startsWith(top === "/" ? "/" : top + path.sep)) {
+    if (!below(top, f.path)) {
       out.push(f);
       continue;
     }
