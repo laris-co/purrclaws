@@ -56,20 +56,23 @@ jobs:
       KEY: made-up-key-for-this-check
     steps:
       - uses: actions/checkout@v5
-      # The Dockerfile keeps what cargo compiled in cache mounts. They come along from the last run with the same Cargo.lock
-      # (docker/ci-cache.sh), so only our own crates are compiled: 2 minutes instead of 15.
-      - uses: actions/cache/restore@v4
+      # The Dockerfile keeps what cargo compiled in cache mounts; docker/ci-cache.sh brings them along from the last run, so
+      # only our own crates are compiled
+      - uses: actions/cache/restore@v5
         id: kept
         with:
           path: rust-cache.tar.zst
-          key: image-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Dockerfile', 'docker/ci-cache.sh') }}
-      - if: steps.kept.outputs.cache-hit
-        run: docker/ci-cache.sh put rust-cache.tar.zst
+          key: image-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: image-${{ runner.arch }}-
+      - if: steps.kept.outputs.cache-matched-key != ''
+        run: docker/ci-cache.sh put rust-cache.tar.zst && rm rust-cache.tar.zst
       - name: Install as the README says
         run: |
           (umask 077; echo "$KEY" > secrets/glm_key)
-          docker compose up -d --build --wait
+          time docker compose up -d --build --wait
           docker compose images
+          box=$(docker compose ps -q); docker compose up -d --build --wait
+          test "$(docker compose ps -q)" = "$box" # a second time changes nothing
       - name: The printed link opens it, and nothing else does
         run: |
           link=$(docker compose logs | grep pair= | tail -1 | grep -o 'http://.*')
@@ -99,10 +102,10 @@ jobs:
           test "$(curl -s -b jar -o /dev/null -w '%{http_code}' $APP/api/info)" = 200
       - if: failure()
         run: docker compose logs | sed -E 's/(pair=.{4}).*/\1…/'
-      - if: success() && !steps.kept.outputs.cache-hit
+      - if: success() && steps.kept.outputs.cache-hit != 'true'
         run: docker/ci-cache.sh take rust-cache.tar.zst
-      - if: success() && !steps.kept.outputs.cache-hit
-        uses: actions/cache/save@v4
+      - if: success() && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
         with:
           path: rust-cache.tar.zst
           key: ${{ steps.kept.outputs.cache-primary-key }}

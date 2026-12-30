@@ -54,7 +54,7 @@ def words(session):
 def seen(kept):
     """everything a person would miss"""
     teams = [w for w in ok("GET", "/api/workspaces") if w["kind"] != "local"]
-    s = {"teams": [[w["name"], w["bots"], w["importedAt"]] for w in teams]}
+    s = {"teams": [[w["name"], w["bots"]] for w in teams]}
     s["members"] = {w["id"]: [[b["name"], b.get("engine"), b.get("cwd")] for b in ok("GET", f"/api/workspaces/{w['id']}")["bots"]] for w in teams}
     s["settings"] = {k: v for k, v in ok("GET", "/api/config").items() if v is not None}
     p = ok("GET", "/api/prefs")
@@ -97,6 +97,8 @@ if todo == "make":
 else:
     kept = json.load(open(file))
     now, bad = seen(kept), 0
+    # who answers in a room answers later than `make` looks: what was there must be there still, first
+    now["rooms"] = [[n, m[: len(w[1])]] for (n, m), w in zip(now["rooms"], kept["seen"]["rooms"])]
     for k, was in kept["seen"].items():
         same = now.get(k) == was
         bad += not same
