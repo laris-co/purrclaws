@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use axum::Router;
+use axum::serve::{ListenerExt, TapIo};
 pub use settings::Settings;
+use tokio::net::{TcpListener, TcpStream};
 
 /// package.json's version: what the page, the CLI and /api/info compare.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -176,6 +178,12 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(http::model::routes(app))
 }
 
+/// A listener whose connections send every piece at once. Without this the second small piece of a stream (a word of the
+/// model, an event for the page) waits until the other side confirmed the first: 40 ms, measured.
+pub fn at_once(l: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    l.tap_io(|c| drop(c.set_nodelay(true)))
+}
+
 /// How long the answers that run may take to end once the server is told to stop.
 const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -184,7 +192,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
     http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
-    let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
+    let listener = TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     app.chat.listens_on(at.port());
@@ -231,7 +239,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     };
     // a client that reads no more must not hold the server up
     tokio::select! {
-        r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
+        r = axum::serve(at_once(listener), service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
     app.chat.ended(std::time::Duration::from_secs(3)).await;
