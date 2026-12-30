@@ -40,7 +40,7 @@ const PICK: FlagSpec = {
 };
 const RUN: FlagSpec = {
   model: f("value", "the model for this turn", "<model>"),
-  engine: f("value", "how the turn runs (ask: cli; talk and chat: pool, warm between turns). With --direct or purrbot-lite: claude (default), codex or thclaws, each its own CLI in the folder", "<cli|pool|oneshot|omp|codex|thclaws>"),
+  engine: f("value", "how the turn runs; none: the session's own engine, the folder's, then the one in Settings. With --direct or purrbot-lite: claude (default), codex or thclaws, each its own CLI in the folder", "<thclaws|omp|codex|cli|pool|oneshot>"),
   auth: f("value", "which credentials", "<server|folder|token:<n>|provider:<id>>"),
   zai: f("bool", "the Z.ai GLM provider (= --auth provider:zai)"),
   edits: f("bool", "permission: Accept edits"),

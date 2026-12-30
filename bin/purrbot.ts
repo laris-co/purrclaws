@@ -955,10 +955,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     sessionId: pick.sessionId,
     model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai ? undefined : bot?.model)),
     auth,
-    // engine: claude -p unless asked (cli | pool | oneshot | omp, or an engine plugin: thclaws ...)
-    // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
+    // engine: the one asked for (--engine thclaws | omp ...). With none the server picks: the session's own, the folder's,
+    // then Settings'. (It named Claude Code's here, and purrclaws has no Claude Code: every ask failed.)
     // direct (no server) and purrbot-lite: the direct engine (--engine codex | thclaws, else Claude's claude -p --resume)
-    engine: local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
+    engine: local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : undefined,
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -982,11 +982,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const r: TurnResult = {
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
-    how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
+    how: pick.how, session: pick.sessionId ?? "", engine: body.engine ?? "the server's choice", model: body.model ?? null, auth: auth ?? null,
     on: local === "direct" ? "this machine (direct, no server)" : base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
   if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else ${local === "direct" ? "this shell's" : "purrbot-lite's"} env, signs it in\n`);
-  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
+  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine ?? "the server's choice"} · model ${body.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
   if (flags.dry) {
     note("· dry run: nothing sent\n");
     return { ...r, ok: true };
@@ -1595,7 +1595,7 @@ if (cmd === "doctor") {
   let pick = await pickSession(t);
   const dim = P.dim;
   const bold = P.bold;
-  const engine = typeof flags.engine === "string" ? flags.engine : "pool";
+  const engine = typeof flags.engine === "string" ? flags.engine : "the server's choice";
   console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
   const { createInterface } = await import("node:readline");
