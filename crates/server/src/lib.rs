@@ -40,12 +40,15 @@ pub struct App {
     port: AtomicU16,
     pub bus: core::bus::Bus,
     pub log: core::debug::Log,
+    pub env: core::env::Env,
     pub stats: http::shell::Stats,
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub repos: workspaces::repos::Repos,
+    pub peers: http::peers::Peers,
 }
 
 impl App {
@@ -56,12 +59,15 @@ impl App {
             port,
             bus: Default::default(),
             log: Default::default(),
+            env: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
             chat: Default::default(),
             origins: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            repos: Default::default(),
+            peers: Default::default(),
         });
         engines::install(&app);
         app
@@ -132,6 +138,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     println!("purrclaws {VERSION} on http://{at}");
+    workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
     for e in app.engines.list() {

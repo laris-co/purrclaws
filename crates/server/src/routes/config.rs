@@ -1,24 +1,33 @@
-//! Settings and what a turn can run with. Ported: config, prefs, engines. The rest is issue #6.
+//! Settings, and what a turn can run with: the engines, their models, the keys a folder can use. Also: starting over.
 
 use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use axum::routing::get;
-use serde_json::Value;
+use axum::routing::{get, post};
+use purr_engine::Model;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 use super::Routes;
+use crate::core::env::{self, Auth, AuthOptions};
 use crate::engines::{self, EngineView};
-use crate::http::{B, Fail};
+use crate::http::{B, Fail, P, Q};
 use crate::workspaces::config::{self, Config};
 use crate::workspaces::prefs::{self, Prefs};
+use crate::workspaces::reset::{self, Moved, What};
 use crate::{App, chat};
 
 pub fn routes() -> Routes {
     Routes::new()
         .route("/api/config", get(read_config).put(write_config))
         .route("/api/prefs", get(read_prefs).put(write_prefs))
+        .route("/api/reset", post(start_over))
+        .route("/api/auth", get(credentials))
         .route("/api/engines", get(list_engines))
+        .route("/api/engines/{id}/models", get(engine_models))
+        .route("/api/models", get(default_models))
+        .route("/api/omp/models", get(omp_models))
 }
 
 async fn read_config(State(app): State<Arc<App>>) -> Json<Config> {
@@ -26,6 +35,7 @@ async fn read_config(State(app): State<Arc<App>>) -> Json<Config> {
 }
 async fn write_config(State(app): State<Arc<App>>, B(body): B<Value>) -> Result<Json<Config>, Fail> {
     let c = config::write(&app, &body)?;
+    app.log.add("app.config", None, json!(c));
     chat::approvals::settle_skipped(&app);
     Ok(Json(c))
 }
@@ -37,6 +47,46 @@ async fn write_prefs(State(app): State<Arc<App>>, B(body): B<Value>) -> Result<J
     chat::approvals::settle_skipped(&app);
     Ok(Json(p))
 }
+
+async fn start_over(State(app): State<Arc<App>>, B(what): B<What>) -> Result<Json<Moved>, Fail> {
+    // uploads on another disk are copied: not on an async thread
+    let a = app.clone();
+    let r = tokio::task::spawn_blocking(move || reset::reset(&a, what)).await.map_err(|e| Fail::new(500, e.to_string()))??;
+    app.log.add("app.reset", None, json!(r));
+    Ok(Json(r))
+}
+
+#[derive(Deserialize)]
+struct Folder {
+    cwd: Option<String>,
+    auth: Option<String>,
+}
+async fn credentials(State(app): State<Arc<App>>, Q(q): Q<Folder>) -> Json<AuthOptions> {
+    let cwd = q.cwd.filter(|c| !c.is_empty()).map(|c| app.settings.expand(&c));
+    Json(env::options(&app, cwd).await)
+}
+
 async fn list_engines(State(app): State<Arc<App>>) -> Json<Vec<EngineView>> {
     Json(engines::views(&app).await)
+}
+#[derive(Deserialize)]
+struct Named {
+    id: String,
+}
+async fn engine_models(State(app): State<Arc<App>>, P(p): P<Named>) -> Result<Json<Vec<Model>>, Fail> {
+    engines::models(&app, &p.id).await.map(Json)
+}
+async fn default_models(State(app): State<Arc<App>>, Q(q): Q<Folder>) -> Result<Json<Vec<Model>>, Fail> {
+    if let Auth::Provider(id) = Auth::parse(q.auth.as_deref())
+        && config::provider(&app, &id).is_none()
+    {
+        return Err(Fail::new(502, format!("no provider \"{id}\" in Settings → Providers")));
+    }
+    engines::models(&app, &engines::default_id(&app)).await.map(Json)
+}
+async fn omp_models(State(app): State<Arc<App>>) -> Result<Json<Vec<Model>>, Fail> {
+    match app.engines.get("omp") {
+        Some(_) => engines::models(&app, "omp").await.map(Json),
+        None => Ok(Json(Vec::new())),
+    }
 }
