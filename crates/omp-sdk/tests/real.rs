@@ -221,10 +221,13 @@ async fn many_at_once_a_stop_and_a_dead_host() {
         let (o, d, id) = (o.clone(), dir.clone(), id.clone());
         async move { run(&o, Turn { resume: Some(id), ..turn(&d, "Run with bash: sleep 100") }).await }
     });
+    let me = std::process::id().to_string();
     let host = loop {
-        let ps = String::from_utf8(std::process::Command::new("ps").args(["-eo", "pid,args"]).output().unwrap().stdout).unwrap();
+        let ps = String::from_utf8(std::process::Command::new("ps").args(["-eo", "ppid,pid,args"]).output().unwrap().stdout).unwrap();
         if ps.contains("sleep 100") {
-            break ps.lines().find(|l| l.contains("host.ts")).and_then(|l| l.split_whitespace().next()).unwrap().to_string();
+            // ours: a server beside this test has a host of its own
+            let mut ours = ps.lines().filter(|l| l.contains("host.ts")).map(|l| l.split_whitespace().collect::<Vec<_>>());
+            break ours.find(|w| w[0] == me).expect("our host")[1].to_string();
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
@@ -235,6 +238,47 @@ async fn many_at_once_a_stop_and_a_dead_host() {
     assert!(!ps.contains("sleep 100"), "its command does not run on");
     let r = run(&o, Turn { resume: Some(id), ..turn(dir, "Say only the first command I asked for in this talk.") }).await;
     assert!(r.end.stop == Stop::End && r.text.contains("sleep 200"), "a new host, the same session: {}", r.text);
+    o.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs omp and a key"]
+async fn stopped_in_the_first_second_and_two_on_one_session() {
+    let (o, dir) = (omp(), folder("early"));
+    // while the host starts; and when it is up, in the moments around omp's file being made
+    let mut last = String::new();
+    for ms in [100, 1, 5, 15, 40, 200] {
+        let stop = CancellationToken::new();
+        let first = run_with(&o, turn(&dir, "The word is papaya. Say only: ok"), Arc::new(AllowAll), stop.clone());
+        let (r, ()) = tokio::join!(first, async {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            stop.cancel();
+        });
+        assert_eq!(r.end.stop, Stop::Cancelled);
+        let again = run(&o, Turn { resume: Some(r.id.clone()), ..turn(&dir, "Say only: here") }).await;
+        assert_eq!((again.end.stop, &again.id), (Stop::End, &r.id), "{ms} ms: {:?}", again.end.error);
+        last = r.id;
+    }
+    // two at once on one session: one runs, the other is told so
+    let t = || Turn { resume: Some(last.clone()), ..turn(&dir, "Say only: ok") };
+    let (a, b) = tokio::join!(run(&o, t()), run(&o, t()));
+    let mut ends = [a.end, b.end];
+    ends.sort_by_key(|e| e.stop == Stop::Failed);
+    assert_eq!((ends[0].stop, ends[1].stop), (Stop::End, Stop::Failed));
+    assert!(ends[1].error.as_ref().unwrap().contains("still busy"));
+    // a folder that is not there, a model that is not there, a session that is not there: words, and no crash
+    for (t, says) in [
+        (Turn { cwd: "/not/here".into(), ..turn(&dir, "x") }, "there is no folder /not/here"),
+        (Turn { model: Some("zai/none".into()), ..turn(&dir, "x") }, "omp has no model"),
+        (Turn { resume: Some(new_session_id()), ..turn(&dir, "x") }, "omp has no session"),
+        (
+            Turn { attachments: vec![Attachment { path: "/not/here.png".into(), media_type: "image/png".into() }], ..turn(&dir, "x") },
+            "ENOENT",
+        ),
+    ] {
+        let e = run(&o, t).await.end;
+        assert!(e.stop == Stop::Failed && e.error.as_ref().is_some_and(|e| e.contains(says)), "{e:?}");
+    }
     o.close().await;
 }
 
