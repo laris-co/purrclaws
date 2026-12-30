@@ -119,13 +119,23 @@ pub fn spins(line: &str) -> bool {
 }
 
 /// Where thClaws' last question begins, when nobody has answered it: only its own lines, its prompt and turning dots
-/// follow it. The answer is written under the dots.
+/// follow it. The answer is written under the dots, or behind them ([`answered_behind`]).
 pub(super) fn thclaws_asks(lines: &[&str]) -> Option<(usize, usize)> {
     let at = lines.iter().rposition(|l| ASKS.iter().any(|a| l.starts_with(a)))?;
     let rest = &lines[at + 1..];
     let end = rest.iter().position(|l| spins(l) || is_prompt(l)).unwrap_or(rest.len());
     let over = |l: &&str| l.starts_with(['✓', '✗', '❯']) || l.trim_start().starts_with(['✓', '✗']);
-    (!rest[..end].iter().any(over) && rest[end..].iter().all(|l| spins(l) || is_prompt(l))).then_some((at, at + 1 + end))
+    let free = lines[at].starts_with("[agent asks]: ");
+    let waits = |l: &&str| (spins(l) && !answered_behind(l, free)) || is_prompt(l);
+    (!rest[..end].iter().any(over) && rest[end..].iter().all(waits)).then_some((at, at + 1 + end))
+}
+/// The cursor waits at the end of the dots' line, behind the time, so the echo of what is typed there stands on that line
+/// (however it wraps on the screen). Without this an approved command says "needs you" as long as it runs, and every
+/// further yes is typed into it. `free`: any words are an answer.
+fn answered_behind(line: &str, free: bool) -> bool {
+    static TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}(?:\d+h ?)?(?:\d+m ?)?\d+s\s*(\S.*)$").expect("a pattern"));
+    let Some(typed) = TIME.captures(line).and_then(|c| c.get(1)) else { return false };
+    free || ["y", "yes", "n", "no", "yolo"].iter().any(|w| typed.as_str().trim().eq_ignore_ascii_case(w))
 }
 fn is_prompt(l: &str) -> bool {
     l.trim_end().ends_with('▸') || l.trim() == ">"
@@ -678,6 +688,20 @@ pub(super) mod tests {
             None
         );
         assert_eq!(ask_at("thclaws", "idle", &screen("thclaws-approval")), None);
+    }
+
+    /// As thClaws 0.162.0 leaves a pane of herdr after a yes: the `y` stands behind the dots, not under them.
+    #[test]
+    fn an_answer_behind_the_dots_answers() {
+        let ask = "[approval] Bash input={\"command\":\"sleep 150\"}\n";
+        let dots = |behind: &str| format!("{ask}  ⠹ Bash (sleep 150)          0s{behind}\n  ⠦ Bash (sleep 150)          1m 3s{behind}\n");
+        assert!(ask_at("thclaws", "blocked", &dots("")).is_some());
+        for yes in ["y", "n", "yolo", " y"] {
+            assert_eq!(ask_at("thclaws", "blocked", &dots(yes)), None, "{yes}");
+        }
+        // words that are no answer to a yes or no leave it open; to its own question they are one
+        assert!(ask_at("thclaws", "blocked", &dots("diff to see.")).is_some());
+        assert_eq!(ask_at("thclaws", "blocked", "[agent asks]: Which?\n  ⠹ Ask          3smango\n"), None);
     }
 
     #[test]
