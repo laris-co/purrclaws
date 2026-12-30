@@ -1,0 +1,40 @@
+ ⏱ 9.2s · 508 tok · $0.01 this turn
+
+
+ Use your ask tool to ask me ONE question where several answers can be chosen (checkboxes): which colours do I like:
+ Red, Green, Blue.
+
+
+ Same request as before. The user asks again — ask again via ask tool. Same form.
+
+╭─── ? Ask ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Which colours do you like?                                                                                         │
+│  ✓ Red — warm, bold, energetic.                                                                                     │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ You like Red (only that one selected).
+ ⏱ 14.6s · 488 tok · $0.01 this turn
+
+
+ Use your ask tool to ask me TWO questions in one form: which fruit (one answer: Apple, Mango) and which colours
+ (several answers: Red, Green).
+
+
+ Two questions in one form. Each question one name. Fruit: radio name="fruit". Colours: checkbox name="colours". Two
+ fieldsets.
+
+╭─ Ask · 0 of 2 answered ─────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which fruit do you like?                                                                                            │
+│ ❯ ○ Apple — crisp, sweet-tart, everyday fruit.                                                                      │
+│   ○ Mango — juicy, tropical, honey-sweet when ripe.                                                                 │
+│   ○ Other: type your own                                                                                            │
+│                                                                                                                     │
+│ ○ Which colours do you like?                                                                                        │
+│    Red — warm, bold, e…   Green — natural, ca…                                                                      │
+│                                                                                                                     │
+│   Submit                                                                                                            │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Asking fruit and colours                                                    📄 ONE: Run shell command touch one.txt
+ ❓ 19s > ◉ GLM-5.4 > 📁 ~/demo/web > $0.09 ▶─1%────────────────────────────────────────────╎─┃─────────────────────1M─
+╰─

@@ -89,7 +89,8 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
       chevron={false}
       options={[
         { group: t("Wakes for each message"), value: "adhoc", label: NAME.adhoc, note: t("Asleep again once it answers. Nothing runs between messages") },
-        { group: t("Wakes for each message"), value: "short", label: NAME.short, note: t("Stays warm 5 min after each answer: follow-ups start in about 2 s") },
+        // no engine keeps a process warm between messages any more; an old choice is still shown
+        ...(k.sleep === "short" ? [{ group: t("Wakes for each message"), value: "short", label: NAME.short, note: t("Stays warm 5 min after each answer: follow-ups start in about 2 s") }] : []),
         { group: t("Stays awake in herdr"), value: "longrun", label: NAME.longrun, note: t("Until you put it to sleep. Woken again after a restart") },
         { group: t("Stays awake in herdr"), value: "longrun:60", label: t("Long run · 1 h"), note: t("Falls asleep after 1 quiet hour") },
         { group: t("Stays awake in herdr"), value: "longrun:240", label: t("Long run · 4 h"), note: t("Falls asleep after 4 quiet hours") },

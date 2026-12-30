@@ -83,6 +83,8 @@ export function AppRoutes(p: Props) {
   const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, queue, setQueue, permission, setPermission, engineNow, engineChoice, engineOwner, setEngine, turn, abort } = p;
   const siteLook = NEW_FRAME;
   const engines = useEngines();
+  // thClaws and omp have a terminal of their own, so their sessions can be opened in herdr and copied
+  const opens = !current?.engine || ["thclaws", "omp"].includes(current.engine);
   const footBtn =
     LOOK === "purple"
       ? "flex shrink-0 items-center gap-1 text-[11px] leading-[14px] text-soft hover:text-ink"
@@ -267,7 +269,7 @@ export function AppRoutes(p: Props) {
             footer={
               sessionId ? (
                 <>
-                {!locked && !current?.engine && (
+                {!locked && opens && (
                 <ConfirmButton
                   onConfirm={() => forkHere(sessionId)}
                   confirm={t("Fork → new session? click again")}
@@ -280,9 +282,9 @@ export function AppRoutes(p: Props) {
                 )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
                     now kept awake across restarts) */}
-                {/* a session that names its engine (current.engine) continues in chat only: no sleep, no herdr, no fork */}
-                {!current?.engine && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
-                {!current?.engine && !(locked && liveWriter?.by === "herdr") && (
+                {/* a session of an engine plugin continues in chat only: no sleep, no herdr, no fork */}
+                {opens && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
+                {opens && !(locked && liveWriter?.by === "herdr") && (
                 <button
                   type="button"
                   onClick={() =>
