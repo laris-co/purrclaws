@@ -74,6 +74,8 @@ fn new_folder(backups: &Path) -> std::io::Result<PathBuf> {
 fn shift(from: &Path, to: &Path) -> std::io::Result<()> {
     match std::fs::rename(from, to) {
         Err(e) if matches!(e.kind(), ErrorKind::CrossesDevices | ErrorKind::ResourceBusy) => {}
+        // docker made the folder under its volume, and root owns that one: what is in the volume is still ours
+        Err(e) if e.kind() == ErrorKind::PermissionDenied && from.is_dir() => {}
         done => return done,
     }
     let kind = from.symlink_metadata()?;
