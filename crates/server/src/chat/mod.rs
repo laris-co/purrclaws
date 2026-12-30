@@ -31,7 +31,7 @@ pub struct Chat {
     busy: Mutex<HashSet<String>>,
     /// people with a fenced turn that runs
     slots: Mutex<HashSet<String>>,
-    /// a turn's session, by turn id, for a while after it ended too: a reply finds its way back
+    /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
     sessions: Mutex<IndexMap<String, String>>,
     /// one file per session that is written now, `<pid> <port>`, shared by the servers of this machine
     locks: Option<PathBuf>,
@@ -150,14 +150,14 @@ impl Chat {
         lock(&self.running).get(turn)?.approver.clone()
     }
 
-    fn note_session(&self, turn: &str, session: &str) {
+    /// This turn runs in this session: said as soon as the session's id is known. The last 500 are kept.
+    pub fn turn_is_in(&self, turn: &str, session: &str) {
         let mut s = lock(&self.sessions);
         s.insert(turn.into(), session.into());
         if s.len() > 500 {
             s.shift_remove_index(0);
         }
     }
-    /// The session a turn ran in, by turn id (`PURRBOT_TURN` of a program the turn started).
     pub fn session_of_turn(&self, turn: &str) -> Option<String> {
         lock(&self.sessions).get(turn).cloned()
     }

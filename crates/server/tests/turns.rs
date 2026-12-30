@@ -245,10 +245,10 @@ async fn a_turn_streams_and_is_kept() {
     );
     assert_eq!(ev[1], json!({ "type": "phase", "phase": "thinking" }));
     assert_eq!(words(&ev), "You said: think of it");
-    let blocks: Vec<&Value> = of(&ev, "assistant").iter().map(|e| &e["blocks"][0]).collect();
+    let blocks = &of(&ev, "assistant")[0]["blocks"];
     assert_eq!(
         blocks,
-        [&json!({ "type": "thinking", "text": "Let me think. Done." }), &json!({ "type": "text", "text": "You said: think of it" })]
+        &json!([{ "type": "thinking", "text": "Let me think. Done." }, { "type": "text", "text": "You said: think of it" }])
     );
     let result = ev.last().unwrap();
     assert_eq!(
@@ -268,7 +268,7 @@ async fn a_turn_streams_and_is_kept() {
     );
     assert_eq!(l[1]["message"], json!({ "role": "user", "content": [{ "type": "text", "text": "think of it" }] }));
     assert_eq!(l[2]["message"]["content"][0]["thinking"], "Let me think. Done.");
-    assert_eq!((l[3]["message"]["model"].as_str(), l.len()), (Some("fake/echo"), 4));
+    assert_eq!((l[2]["message"]["model"].as_str(), l.len()), (Some("fake/echo"), 3));
 
     // the proof log and the timings
     let p = r.json("/api/proof?limit=5").await;
@@ -287,7 +287,7 @@ async fn a_turn_streams_and_is_kept() {
     // the next message goes on in the same file
     let ev = r.turn(json!({ "prompt": "again", "sessionId": id })).await;
     assert_eq!(session(&ev), id);
-    assert_eq!(r.lines(&id).len(), 6);
+    assert_eq!(r.lines(&id).len(), 5);
     let index = transcripts::find(r.app(), &id).unwrap().file.with_file_name("index.jsonl");
     assert_eq!(std::fs::read_to_string(index).unwrap().lines().count(), 2);
 }
@@ -613,7 +613,7 @@ async fn stop_while_a_card_waits_is_a_no() {
         let which = if by_session { json!({ "sessionId": card["session"] }) } else { json!({ "turnId": "t1" }) };
         assert_eq!(r.post("/api/turn/stop", which).await.json::<Value>().await.unwrap(), json!({ "stopped": true }));
         let ev = read(resp).await;
-        assert_eq!(of(&ev, "error")[0]["message"], "The turn was stopped.");
+        assert!(of(&ev, "error").is_empty(), "who pressed Stop knows");
         assert_eq!(of(&ev, "approval_done")[0], &json!({ "type": "approval_done", "id": card["id"], "allow": false }));
         assert_eq!(ev.last().unwrap()["isError"], true);
         assert!(!r.dir.join("a.txt").exists());

@@ -110,53 +110,6 @@ pub fn find(app: &App, id: &str) -> Option<Entry> {
     Some(e)
 }
 
-/// Every transcript there is, in no order. A walk over the disk: call it off the async threads.
-pub fn all(app: &App) -> Vec<Entry> {
-    project_dirs(app)
-        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "jsonl") && p.file_name().is_some_and(|n| n != "index.jsonl"))
-        .filter_map(|p| entry_at(&p))
-        .collect()
-}
-
-/// One line of a transcript, read with an open mind: a line of a newer version is kept as it is.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Line {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub uuid: Option<String>,
-    pub at: Option<u64>,
-    pub message: Option<Body>,
-    pub title: Option<String>,
-    pub tag: Option<String>,
-}
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct Body {
-    pub content: Value,
-    pub model: Option<String>,
-}
-
-/// The lines of a transcript in order. What is not a line of JSON (the half line of a crash) is left out.
-pub fn lines(file: &Path) -> impl Iterator<Item = Line> {
-    let mut r = File::open(file).ok().map(BufReader::new);
-    let mut buf = Vec::new();
-    std::iter::from_fn(move || {
-        let r = r.as_mut()?;
-        loop {
-            buf.clear();
-            if r.read_until(b'\n', &mut buf).ok()? == 0 {
-                return None;
-            }
-            if let Ok(l) = serde_json::from_slice(&buf) {
-                return Some(l);
-            }
-        }
-    })
-}
-
 /// The last `max` lines of a file, oldest first, without reading what comes before them.
 pub fn last_lines(file: &Path, max: usize) -> Vec<Vec<u8>> {
     let Ok(mut f) = File::open(file) else { return vec![] };
@@ -182,8 +135,8 @@ pub fn last_lines(file: &Path, max: usize) -> Vec<Vec<u8>> {
 
 /// The model of the session's last answer, read from the end of its file.
 pub fn last_model(file: &Path) -> Option<String> {
-    let last = last_lines(file, 60).into_iter().rev().filter_map(|l| serde_json::from_slice::<Line>(&l).ok());
-    last.filter(|l| l.kind == "assistant").find_map(|l| l.message?.model).filter(|m| m.contains('/'))
+    let mut last = last_lines(file, 60).into_iter().rev().filter_map(|l| serde_json::from_slice::<Value>(&l).ok());
+    last.find_map(|l| l["message"]["model"].as_str().filter(|m| m.contains('/')).map(String::from))
 }
 
 /// Writes one session's transcript. Every call adds one line; the file is readable by its owner only.
@@ -246,12 +199,12 @@ impl Writer {
         b.push(b'\n');
         self.out.write_all(&b)
     }
-    pub fn user(&mut self, content: Vec<Value>, at: u64) -> std::io::Result<()> {
+    pub fn user(&mut self, content: Value, at: u64) -> std::io::Result<()> {
         self.line(
             &json!({ "type": "user", "uuid": purr_engine::new_session_id(), "at": at, "message": { "role": "user", "content": content } }),
         )
     }
-    pub fn assistant(&mut self, content: Vec<Value>, model: Option<&str>, at: u64) -> std::io::Result<()> {
+    pub fn assistant(&mut self, content: Value, model: Option<&str>, at: u64) -> std::io::Result<()> {
         let mut message = json!({ "role": "assistant", "content": content });
         if let Some(m) = model {
             message["model"] = json!(m);
@@ -263,26 +216,9 @@ impl Writer {
         let message = json!({ "role": "assistant", "content": [{ "type": "text", "text": why }] });
         self.line(&json!({ "type": "assistant", "uuid": purr_engine::new_session_id(), "at": now_ms(), "isApiErrorMessage": true, "message": message }))
     }
-    pub fn title(&mut self, title: &str) -> std::io::Result<()> {
-        self.line(&json!({ "type": "title", "title": title, "at": now_ms() }))
-    }
     pub fn tag(&mut self, tag: &str) -> std::io::Result<()> {
         self.line(&json!({ "type": "tag", "tag": tag, "at": now_ms() }))
     }
-}
-
-/// Name a session. False: it has no transcript here.
-pub fn set_title(app: &App, id: &str, title: &str) -> std::io::Result<bool> {
-    let Some(e) = find(app, id) else { return Ok(false) };
-    Writer::open(app, &e.engine, &e.cwd, id)?.0.title(title)?;
-    Ok(true)
-}
-
-/// Give a session to a team bot (`store::session_tag`). False: it has no transcript here.
-pub fn set_tag(app: &App, id: &str, tag: &str) -> std::io::Result<bool> {
-    let Some(e) = find(app, id) else { return Ok(false) };
-    Writer::open(app, &e.engine, &e.cwd, id)?.0.tag(tag)?;
-    Ok(true)
 }
 
 /// One line per turn of every engine in the folder's `index.jsonl`, as the Bun server kept it.
@@ -302,8 +238,11 @@ mod tests {
     use super::*;
     const A: &str = "11111111-2222-3333-4444-555555555555";
 
-    fn text(l: &Line) -> String {
-        l.message.as_ref().and_then(|m| m.content[0]["text"].as_str()).unwrap_or_default().into()
+    /// the words of every line that can be read
+    fn texts(file: &Path) -> Vec<String> {
+        let text = std::fs::read_to_string(file).unwrap();
+        let lines = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
+        lines.filter_map(|l| l["message"]["content"][0]["text"].as_str().map(String::from)).collect()
     }
 
     #[test]
@@ -312,17 +251,14 @@ mod tests {
         assert!(find(&app, A).is_none() && find(&app, "../../etc/passwd").is_none());
         let (mut w, new) = Writer::open(&app, "fake", d.path(), A).unwrap();
         assert!(new);
-        w.user(vec![json!({ "type": "text", "text": "hello" })], 5).unwrap();
-        w.assistant(vec![json!({ "type": "text", "text": "hi" })], Some("zai/glm-5.4"), 6).unwrap();
+        w.user(json!([{ "type": "text", "text": "hello" }]), 5).unwrap();
+        w.assistant(json!([{ "type": "text", "text": "hi" }]), Some("zai/glm-5.4"), 6).unwrap();
         let (_, new) = Writer::open(&app, "omp", d.path(), A).unwrap();
         assert!(!new, "one file per session, on the engine it began with");
         app.transcripts.known().clear();
         let e = find(&app, A).unwrap();
         assert_eq!((e.engine.as_str(), e.cwd.as_path()), ("fake", d.path()));
-        assert_eq!(all(&app), std::slice::from_ref(&e));
         assert_eq!(last_model(&e.file).as_deref(), Some("zai/glm-5.4"));
-        assert!(set_title(&app, A, "Greeting").unwrap() && !set_title(&app, "99999999-0", "x").unwrap());
-        assert_eq!(lines(&e.file).filter_map(|l| l.title).last().as_deref(), Some("Greeting"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -334,15 +270,15 @@ mod tests {
     fn half_a_line_costs_only_itself() {
         let (app, d) = App::for_test();
         let (mut w, _) = Writer::open(&app, "fake", d.path(), A).unwrap();
-        w.user(vec![json!({ "type": "text", "text": "one" })], 1).unwrap();
+        w.user(json!([{ "type": "text", "text": "one" }]), 1).unwrap();
         w.out.write_all(br#"{"type":"assistant","mess"#).unwrap();
         let file = w.entry.file.clone();
         drop(w);
-        assert_eq!(lines(&file).count(), 2);
+        assert_eq!(texts(&file), ["one"]);
         let (mut w, new) = Writer::open(&app, "fake", d.path(), A).unwrap();
         assert!(!new);
-        w.user(vec![json!({ "type": "text", "text": "two" })], 2).unwrap();
-        assert_eq!(lines(&file).filter(|l| l.kind == "user").map(|l| text(&l)).collect::<Vec<_>>(), ["one", "two"]);
+        w.user(json!([{ "type": "text", "text": "two" }]), 2).unwrap();
+        assert_eq!(texts(&file), ["one", "two"]);
     }
 
     #[cfg(unix)]
@@ -355,7 +291,7 @@ mod tests {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&own, &at).unwrap();
         assert!(find(&app, A).is_none());
-        Writer::open(&app, "omp", d.path(), A).unwrap().0.title("x").unwrap();
+        Writer::open(&app, "omp", d.path(), A).unwrap().0.tag("x").unwrap();
         assert_eq!(std::fs::read_to_string(&own).unwrap(), "{\"type\":\"session\"}\n");
         assert_eq!(find(&app, A).unwrap().file, at);
     }

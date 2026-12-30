@@ -622,11 +622,11 @@ struct Open {
     _stops: super::Registered,
 }
 
-/// What of the answer is on its way: the block that is streamed now.
+/// What of the answer is on its way: the message that is streamed now, its thinking and then its words.
 #[derive(Default)]
 struct Written {
     open: Option<Open>,
-    thinking: bool,
+    thinking: String,
     text: String,
     /// messages of the model so far
     messages: u32,
@@ -695,13 +695,13 @@ impl Ready {
                     w.answer.clear();
                     self.out.log("engine.tool", json!({ "id": id, "tool": name }));
                     self.out.send(TurnEvent::Phase { phase: "tool", tool: Some(name.clone()) }).await;
-                    self.message(&mut w, true, blocks::tool_use(&id, &name, &input)).await;
+                    self.message(&mut w, true, vec![blocks::tool_use(&id, &name, &input)]).await;
                     self.asker.show(&id);
                 }
                 Event::ToolEnd { id, ok, output, images } => {
                     self.flush(&mut w).await;
                     self.out.log("engine.tool.done", json!({ "id": id, "ok": ok, "bytes": output.len(), "images": images.len() }));
-                    self.message(&mut w, false, blocks::tool_result(&id, ok, &output, &images)).await;
+                    self.message(&mut w, false, vec![blocks::tool_result(&id, ok, &output, &images)]).await;
                 }
                 Event::Note(n) => self.out.log("engine.note", json!(n.chars().take(2000).collect::<String>())),
                 Event::Done(o) => break o,
@@ -727,7 +727,7 @@ impl Ready {
         *lock(&self.out.session) = Some(id.clone());
         *lock(&self.asker.session) = Some(id.clone());
         let stops = self.app.chat.run(&self.app, &id, &self.stop, None);
-        self.app.chat.note_session(&self.turn_id, &id);
+        self.app.chat.turn_is_in(&self.turn_id, &id);
         let model = model.or_else(|| self.turn.model.clone()).unwrap_or_else(|| self.engine.label().to_string());
         let cwd = self.turn.cwd.to_string_lossy().into_owned();
 
@@ -779,7 +779,7 @@ impl Ready {
                         w.tag(&store::session_tag(&ws, &bot))?;
                     }
                 }
-                w.user(said, at)?;
+                w.user(said.into(), at)?;
                 Ok(w)
             });
             written.map_err(|e| app.log.add("turn.transcript.error", Some(&sid), json!({ "message": e.to_string() }))).ok()
@@ -796,37 +796,49 @@ impl Ready {
         if t.is_empty() {
             return;
         }
-        if w.text.is_empty() || w.thinking != thinking {
+        // thinking after words is the next message
+        if thinking && !w.text.is_empty() {
             self.flush(w).await;
-            w.thinking = thinking;
+        }
+        let begins = if thinking { w.thinking.is_empty() } else { w.text.is_empty() };
+        if begins {
             self.out.send(TurnEvent::Phase { phase: if thinking { "thinking" } else { "writing" }, tool: None }).await;
         }
-        w.text.push_str(&t);
-        if !thinking && w.answer.len() < 4000 {
-            w.answer.push_str(&t);
+        if thinking {
+            w.thinking.push_str(&t);
+        } else {
+            w.text.push_str(&t);
+            if w.answer.len() < 4000 {
+                w.answer.push_str(&t);
+            }
         }
         self.out.send(if thinking { TurnEvent::ThinkingDelta { text: t } } else { TurnEvent::Delta { text: t } }).await;
-        if w.text.len() > PIECE {
+        if w.text.len() + w.thinking.len() > PIECE {
             self.flush(w).await;
         }
     }
 
-    /// The block that was streamed is whole: the page gets it in one piece, the transcript its line.
+    /// The message that was streamed is whole: the page gets it in one piece, the transcript its line.
     async fn flush(&self, w: &mut Written) {
-        if w.text.is_empty() {
-            return;
+        let mut content = Vec::new();
+        if !w.thinking.is_empty() {
+            content.push(json!({ "type": "thinking", "thinking": std::mem::take(&mut w.thinking) }));
         }
-        let t = std::mem::take(&mut w.text);
-        w.messages += u32::from(!w.thinking);
-        let content = if w.thinking { json!({ "type": "thinking", "thinking": t }) } else { json!({ "type": "text", "text": t }) };
-        self.message(w, true, content).await;
+        if !w.text.is_empty() {
+            content.push(json!({ "type": "text", "text": std::mem::take(&mut w.text) }));
+        }
+        if !content.is_empty() {
+            w.messages += 1;
+            self.message(w, true, content).await;
+        }
     }
 
-    async fn message(&self, w: &mut Written, assistant: bool, content: Value) {
-        let blocks = blocks::blocks(&Value::Array(vec![content.clone()]));
+    async fn message(&self, w: &mut Written, assistant: bool, content: Vec<Value>) {
+        let content = Value::Array(content);
+        let blocks = blocks::blocks(&content);
         if let Some(Open { transcript: Some(t), model, .. }) = &mut w.open {
             // one line at the end of an open file: not worth another thread
-            let done = if assistant { t.assistant(vec![content], Some(model), now_ms()) } else { t.user(vec![content], now_ms()) };
+            let done = if assistant { t.assistant(content, Some(model), now_ms()) } else { t.user(content, now_ms()) };
             if let Err(e) = done {
                 self.out.log("turn.transcript.error", json!({ "message": e.to_string() }));
             }
@@ -844,7 +856,7 @@ impl Ready {
                 let min = self.limit.map_or(0.0, |l| l.as_secs_f64() / 60.0).ceil();
                 Some(format!("This turn reached its limit of {min} min and was stopped."))
             }
-            _ if stopped => Some("The turn was stopped.".into()),
+            _ if stopped => Some("The turn was stopped.".to_string()),
             Stop::Limit => Some(said.unwrap_or_else(|| "The turn reached the limit of its steps.".into())),
             Stop::Failed => Some(said.unwrap_or_else(|| "The turn failed.".into())),
             _ => None,
@@ -868,7 +880,8 @@ impl Ready {
             bot_memory::remember(&self.app, ws, &b.id, &self.speaker, &open.session, &w.answer);
         }
         let ok = why.is_none();
-        if let Some(message) = why {
+        // who pressed Stop knows why it ended
+        if let Some(message) = why.filter(|_| failed || over_time) {
             self.out.send(TurnEvent::Error { message }).await;
         }
         let denied = lock(&self.asker.denied).clone();
