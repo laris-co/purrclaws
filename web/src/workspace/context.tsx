@@ -14,7 +14,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [list, setList] = useState<WorkspaceItem[]>([]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    getWorkspaces().then(setList).catch(() => {});
+    getWorkspaces()
+      .then((all) => {
+        setList(all);
+        // nobody chose a workspace in this browser yet: the team that came with the app (a charter) is the first page,
+        // not an empty "This computer". Choosing one, This computer too, is kept from then on.
+        const team = localStorage.getItem(KEY) ? undefined : all.find((w) => w.source?.type === "charter");
+        if (!team) return;
+        localStorage.setItem(KEY, team.id);
+        setId(team.id);
+      })
+      .catch(() => {});
   }, [tick]);
   useEffect(() => {
     if (id === "local") return setWs(null);

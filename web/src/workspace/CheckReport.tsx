@@ -9,7 +9,7 @@ export function CheckReport({ check }: { check: TeamCheck | null }) {
   if (!check) return null;
   const errors = check.lines.filter((l) => l.level === "error").length;
   const warnings = check.lines.length - errors;
-  const kind = check.type === "openbot" ? t("OpenBot import") : check.type === "fleet" ? t("team file") : t("not a team");
+  const kind = check.type === "openbot" ? t("OpenBot import") : check.type === "fleet" ? t("team file") : check.type === "charter" ? t("team charter") : t("not a team");
   return (
     <div data-team-check={check.ok ? "ok" : "failed"} className="rounded-xl border border-line bg-side px-3.5 py-3 text-[13px] leading-[18px]">
       <p className="flex items-center gap-2 font-semibold">
