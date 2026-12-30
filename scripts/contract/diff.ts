@@ -26,11 +26,37 @@ export function compare(was: unknown, now: unknown, at = ""): Difference[] {
   return [{ at, was, now }];
 }
 
+type Pair = [was: number | null, now: number | null];
+const typeOf = (v: unknown) => (isObject(v) && typeof v.type === "string" ? v.type : null);
+/** which row of a list without ids belongs to which, so that one row more does not move all the others: rows that are the
+ *  same, then events of one type; what is left between two of those in the order it stands */
+function beside(was: unknown[], now: unknown[]): Pair[] {
+  const [n, m] = [was.length, now.length], out: Pair[] = [];
+  const left = (i0: number, i1: number, j0: number, j1: number) => {
+    // events of different types are no pair: one is gone, the other is new
+    const pair = (i: number, j: number) => i < i1 && j < j1 && !(typeOf(was[i]) && typeOf(now[j]));
+    let [i, j] = [i0, j0];
+    while (i < i1 || j < j1) out.push(pair(i, j) ? [i++, j++] : i < i1 ? [i++, null] : [null, j++]);
+  };
+  if (n * m > 250_000) return left(0, n, 0, m), out;
+  const worth = was.map((a) => now.map((b) => (!compare(a, b).length ? 3 : typeOf(a) !== null && typeOf(a) === typeOf(b) ? 1 : 0)));
+  // the best that rows from i and j on can do
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], worth[i][j] ? best[i + 1][j + 1] + worth[i][j] : 0);
+  let [i, j, i0, j0] = [0, 0, 0, 0];
+  while (i < n && j < m)
+    if (worth[i][j] && best[i][j] === best[i + 1][j + 1] + worth[i][j]) left(i0, i, j0, j), out.push([i++, j++]), ([i0, j0] = [i, j]);
+    else if (best[i][j] === best[i + 1][j]) i++;
+    else j++;
+  left(i0, n, j0, m);
+  return out;
+}
 function compareLists(was: unknown[], now: unknown[], at: string): Difference[] {
   const key = rowKey(was, now);
   if (!key) {
-    const out: Difference[] = was.length === now.length ? [] : [{ at, say: `${was.length} in the list, ${now.length} came` }];
-    for (let i = 0; i < Math.max(was.length, now.length); i++) out.push(...(i < was.length ? (i < now.length ? compare(was[i], now[i], `${at}[${i}]`) : [{ at: `${at}[${i}]`, was: was[i] }]) : [{ at: `${at}[${i}]`, now: now[i] }]));
+    // a few rows more or less are told one by one, below; of many it is good to know how many
+    const out: Difference[] = Math.abs(was.length - now.length) > 3 ? [{ at, say: `${was.length} in the list, ${now.length} came` }] : [];
+    for (const [i, j] of beside(was, now)) out.push(...(j === null ? [{ at: `${at}[${i}]`, was: was[i!] }] : i === null ? [{ at: `${at}[${j}]`, now: now[j] }] : compare(was[i], now[j], `${at}[${i}]`)));
     return out;
   }
   const id = (r: unknown) => (r as Record<string, string>)[key];

@@ -84,6 +84,24 @@ describe("differences", () => {
     expect(compare([row("a"), row("b"), row("c")], [row("b"), row("c", 1)])).toEqual([{ at: "[id=a]", was: row("a") }, { at: "[id=c].n", was: 0, now: 1 }]);
     expect(compare([row("a"), row("b")], [row("b"), row("a")])[0].say).toBe("another order: b, a");
   });
+  test("a row more or less in a list without ids does not move the others", () => {
+    const e = (type: string, n = 0) => ({ type, n }), was = [e("init"), e("delta"), e("delta", 1), e("result")];
+    expect(compare(was, [e("recall"), ...was], "events")).toEqual([{ at: "events[0]", now: e("recall") }]);
+    expect(compare(was, [was[0], was[2], was[3]], "events")).toEqual([{ at: "events[1]", was: e("delta") }]);
+    expect(compare(was, was.slice(0, 2))).toEqual([{ at: "[2]", was: was[2] }, { at: "[3]", was: was[3] }]);
+    expect(compare(was, [was[0], e("delta", 7), was[2], was[3]])).toEqual([{ at: "[1].n", was: 0, now: 7 }]);
+    expect(compare([1, 1], [1])).toEqual([{ at: "[1]", was: 1 }]);
+    // another event at the start, one that became an error, and the same end: three lines
+    expect(compare([...was.slice(0, 2), was[3]], [e("recall"), e("init", 5), e("error"), was[3]]).map((d) => [d.at, "was" in d, "now" in d])).toEqual([["[0]", false, true], ["[0].n", true, true], ["[1]", true, false], ["[2]", false, true]]);
+    expect(compare(["a", "b", "c", "d"], ["a", "x", "c", "d"])).toEqual([{ at: "[1]", was: "b", now: "x" }]);
+    expect(compare([], [1, 2, 3, 4], "x").map((d) => d.say ?? d.at)).toEqual(["0 in the list, 4 came", "x[0]", "x[1]", "x[2]", "x[3]"]);
+    // however two lists differ, it is said
+    for (let i = 0; i < 2000; i++) {
+      const some = (k: number) => Math.floor(Math.random() * k), typed = i % 2, list = () => Array.from({ length: some(5) }, () => (typed ? e("ab"[some(2)], some(2)) : some(3)));
+      const [a, b] = [list(), list()];
+      expect([a, b, compare(a, b).length > 0]).toEqual([a, b, JSON.stringify(a) !== JSON.stringify(b)]);
+    }
+  });
   test("a long text is shown where it parts", () => {
     const long = "x".repeat(300);
     expect(lines({ at: "body.text", was: `${long}yes`, now: `${long}no` }, plain)).toEqual(["body.text", `- "…${"x".repeat(20)}yes"`, `+ "…${"x".repeat(20)}no"`]);
