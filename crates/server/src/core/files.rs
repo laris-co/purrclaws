@@ -1,7 +1,7 @@
 //! Reading and writing purrclaws' own JSON files: a reader never sees half a file, and a broken one is the empty value,
 //! not a crash (a person may have edited it).
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 
 use serde::Serialize;
@@ -10,6 +10,21 @@ use serde::de::DeserializeOwned;
 /// The file's value, or the default when it is missing or broken.
 pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// A file that somebody else wrote (a team file, a bot's own bot.json), whole. Only a real file of at most `max` bytes: a
+/// pipe would hold its reader for ever, and `/dev/zero` has no end.
+pub fn read_small(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    let m = std::fs::metadata(path)?;
+    if !m.is_file() {
+        return Err(std::io::Error::other(format!("{} is not a file", path.display())));
+    }
+    let mut out = Vec::new();
+    std::fs::File::open(path)?.take(max + 1).read_to_end(&mut out)?;
+    if out.len() as u64 > max {
+        return Err(std::io::Error::other(format!("{} is larger than {} MB", path.display(), max >> 20)));
+    }
+    Ok(out)
 }
 
 /// Write the whole file or nothing: a temporary one beside it takes its place. Two spaces, like the Bun server wrote.
@@ -80,6 +95,17 @@ mod tests {
         std::fs::write(&f, "{ not json").unwrap();
         assert!(read_json::<BTreeMap<String, u32>>(&f).is_empty());
         assert_eq!(std::fs::read_dir(f.parent().unwrap()).unwrap().count(), 1, "no temporary file stays");
+    }
+
+    #[test]
+    fn a_small_file_and_what_is_none() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("f");
+        std::fs::write(&f, "12345").unwrap();
+        assert_eq!(read_small(&f, 5).unwrap(), b"12345");
+        assert!(read_small(&f, 4).unwrap_err().to_string().contains("is larger than"));
+        assert!(read_small(d.path(), 4).unwrap_err().to_string().ends_with("is not a file"));
+        assert_eq!(read_small(&d.path().join("none"), 4).unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]
