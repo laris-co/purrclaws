@@ -141,14 +141,17 @@ async fn events_reach_many_and_a_slow_one_holds_nobody_up() {
         tokio::task::yield_now().await;
     }
     s.app.bus.emit(BusEvent::Tasks);
-    for b in &mut many {
+    // all of them at once, as twenty pages do: read one after the other, the last one waits so long with a full socket
+    // that the connection is given up (seen beside busy loops: "Connection timed out")
+    futures::future::join_all(many.iter_mut().map(|b| async move {
         let mut text = Vec::new();
         while !String::from_utf8_lossy(&text).contains("tasks.changed") {
             // the end of the piece before: the word may lie across two
             text.drain(..text.len().saturating_sub(20));
             text.extend(ends("the wait for an event", b.next()).await.unwrap().unwrap());
         }
-    }
+    }))
+    .await;
     // when the server stops, the streams end (all but those nobody reads: their connection is cut later)
     s.app.closing.cancel();
     for mut b in many {
