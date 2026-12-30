@@ -18,6 +18,7 @@ use crate::core::env;
 use crate::core::git::{self, Where};
 use crate::http::{B, Q, audit, openapi, peers, roles, schema};
 use crate::workspaces::repos::{self, List};
+use crate::workspaces::teams;
 use crate::{App, VERSION, engines};
 
 pub fn routes() -> Routes {
@@ -46,11 +47,10 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
         None => Value::Null,
     };
     // is there a model key, and which file it is read from (Settings > Engines shows it): never the key
-    let key = tokio::fs::read_to_string(&s.glm_key_file).await.is_ok_and(|k| k.lines().next().is_some_and(|l| !l.trim().is_empty()));
-    let glm = json!({ "from": key.then_some("file"), "file": s.glm_key_file });
+    let glm = json!({ "from": app.glm_key().map(|_| "file"), "file": s.glm_key_file });
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
-        "configFile": s.data("config.json"), "charter": app.env.var("PURRBOT_CHARTER"), "uploads": app.env.var("PURRBOT_UPLOADS"),
+        "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
         "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(),
     }))
 }

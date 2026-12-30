@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::rooms::{self, Room, RoomMsg, is_id};
-use super::store::{self, Workspace};
+use super::store;
 use super::tasks::{self, Status, Task};
 use crate::App;
 use crate::http::Fail;
@@ -89,12 +89,13 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
     // first, because it is the one that may refuse: a broken task file stops the import before anything is written
     let mut all_tasks = tasks::read_all(app)?;
 
+    let teams = app.teams.one_writer();
     for raw in list(d, "workspaces") {
         if !raw["bots"].is_array() {
             skip("workspace", raw, "no bots");
             continue;
         }
-        let w = match serde_json::from_value::<Workspace>(raw.clone()) {
+        let w = match store::from_json(raw.clone()) {
             Ok(w) => w,
             Err(e) => {
                 skip("workspace", raw, &e.to_string());
@@ -114,6 +115,7 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
         }
     }
 
+    drop(teams);
     for r in list(d, "rooms") {
         let (Some(id), Some(messages)) = (r["id"].as_str(), r["messages"].as_array()) else {
             skip("room", r, "no id or no messages");
