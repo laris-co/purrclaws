@@ -140,6 +140,39 @@ and moves up when it is whole, so a server stopped half way finishes on its next
 file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
 holds `Teams::one_writer`.
 
+## Linux and macOS
+
+Everything is meant to run on both; `cfg!(target_os = "macos")` is for the few places where the system differs:
+
+| | Linux | macOS |
+|---|---|---|
+| thClaws' shell | Landlock, through `__confine` | Seatbelt, `/usr/bin/sandbox-exec`; `thclaws-sdk/src/shell.rs` adds that a closed file cannot be moved |
+| what other programs were started with | `/proc` is closed to commands | open: Seatbelt has no rule for it. The key is never in our environment |
+| `ps` in a command | starts, but has no `/proc` to read | is setuid, does not start |
+| tailscaled's local API | its socket | the socket, or the app from tailscale.com on its port (`http/tailnet.rs`). The App Store's app keeps its password to itself: set `PURRBOT_TAILNET_USERS` and `PURRBOT_PAIR_BASE` |
+| transcripts | inotify | FSEvents |
+| open files | 1024 at the start, or more | 256; `files::enough_open_files` asks for 10240 on both |
+| file names | as written | `AGENTS.md` = `agents.md` = `agentſ.md`: compare names as `chat/fence.rs` does |
+| a socket's path | 107 bytes | 103, and `$TMPDIR` alone takes about 57: tests use `tempdir::Dir`, which goes to `/tmp` then |
+
+CI runs the tests on Linux only. So after a change to one of these, or now and then, run them on a Mac, with Rust, bun and
+the command line tools of Xcode:
+
+```bash
+cargo test --workspace
+cargo test -p purrclaws --test sandbox        # what a command of the model can reach, asked through the server
+```
+
+What only fails to compile on a Mac is found on Linux, in CI's job `macos-compiles` and by hand:
+
+```bash
+rustup target add aarch64-apple-darwin
+export CC_aarch64_apple_darwin=true CXX_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true
+cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings
+```
+
+Checking makes no program, so the C in some crates (`ring`) needs no compiler for a Mac: `true` stands in for it.
+
 ## Working on it
 
 ```bash
@@ -147,3 +180,5 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747, a scripted engine
 ```
+
+The page comes from `dist/` (`bun install && bun --bun vite build`); the README's "Without a container" has the rest.
