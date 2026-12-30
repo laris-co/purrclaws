@@ -113,6 +113,18 @@ def play(o):
     elif word == "told":  # what reached it besides this turn
         ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:], "own": o.get("key"), **({"zai_is": state["keys"].get("zai"), "door": state["door"]} if state["door"] else {})}))
         done(t)
+    elif word == "spin":  # a command of the agent, and a host that stands still: neither sees that the server is gone
+        # before that one: a command that ended and left a program in the background (`server > log 2>&1 &`)
+        ended = subprocess.Popen(["sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $! > omp-left.pid"], start_new_session=True, cwd=o["cwd"])
+        say({"t": "cmd", "turn": t, "pid": ended.pid, "on": True})
+        ended.wait()
+        say({"t": "cmd", "turn": t, "pid": ended.pid, "on": False})
+        c = subprocess.Popen(["sleep", "300"], start_new_session=True, cwd=o["cwd"])
+        say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})
+        for name, pid in (("omp-command", c.pid), ("omp-host", os.getpid())):
+            with open(os.path.join(o["cwd"], name + ".pid"), "w") as f:
+                f.write(str(pid))
+        os.kill(os.getpid(), signal.SIGSTOP)
     elif word == "command":  # a command of the agent, in its own process group
         c = subprocess.Popen(["sleep", "300"], start_new_session=True)
         say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})

@@ -133,6 +133,10 @@ COPY plugins plugins
 RUN purrclaws --version && bun bin/purrbot --version
 # what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER=purrclaws
+# glibc gives every thread that meets another one an arena of its own, up to 8 for each core, and keeps what was freed in
+# it: after a burst of requests the server held 290 MB, with 8 arenas 120 MB, as fast (docs/bench.md). An agent's commands
+# inherit it
+ENV MALLOC_ARENA_MAX=8
 
 # ── the old server, on Bun ──────────────────────────────────────────────────────────────────────────────────────────
 # The Rust one was written after it. To compare the two: docker compose build --build-arg SERVER=bun

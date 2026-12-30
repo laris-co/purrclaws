@@ -6,6 +6,7 @@
 //! | `write <name.ext>` | asks to write a file, writes it when allowed, says what happened |
 //! | `think` | thinks before it answers |
 //! | `fail` | ends with an error |
+//! | `flood <MB>` | says that many megabytes as fast as they are taken |
 //! | `slow` | says a word every 50 ms for a long time (to be stopped) |
 //! | anything else | answers `You said: <prompt>` |
 
@@ -71,6 +72,17 @@ impl Engine for FakeEngine {
             }
             if turn.prompt.contains("fail") {
                 outcome = Outcome::failed("the fake engine was told to fail");
+            } else if let Some(mb) = turn.prompt.split("flood ").nth(1).and_then(|r| r.split_whitespace().next()?.parse::<usize>().ok()) {
+                let line = format!("{}\n", "x".repeat(1023));
+                for _ in 0..mb.min(1024) * 1024 {
+                    if cancel.is_cancelled() {
+                        outcome = Outcome::cancelled();
+                        break;
+                    }
+                    yield word(&line);
+                }
+                // it does not remember that: a real engine keeps its sessions in files
+                said = format!("{mb} MB");
             } else if turn.prompt.contains("slow") {
                 for n in 0..2000 {
                     if cancel.is_cancelled() {

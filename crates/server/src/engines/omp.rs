@@ -5,8 +5,9 @@
 //! ticket that ends with it, and a turn on another key brings a ticket of its own.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use omp_sdk::{Door, Omp, Pass};
+use omp_sdk::{Door, Omp, Pass, Patience};
 
 use crate::App;
 use crate::core::den;
@@ -28,6 +29,10 @@ pub fn install(app: &Arc<App>) {
         .started_by(|c| den::private(|| c.spawn()));
     if den::is_on() {
         omp = omp.source_in(HOST_SOURCE);
+    }
+    // how long an idle host stays: the variable the engine plugins' agents know too
+    if let Some(ms) = std::env::var("PURRBOT_WARM_MS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0) {
+        omp = omp.patience(Patience { idle: Duration::from_millis(ms), ..Default::default() });
     }
     // the same variable as the Bun server's
     if let Some(m) = std::env::var("PURRCLAWS_GLM_MODEL").ok().filter(|m| m.contains('/')) {

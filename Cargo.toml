@@ -14,6 +14,7 @@ repository = "https://github.com/laris-co/purrclaws"
 [workspace.dependencies]
 # our own
 purr-engine = { path = "crates/engine" }
+purr-guard = { path = "crates/guard" }
 thclaws-sdk = { path = "crates/thclaws-sdk" }
 omp-sdk = { path = "crates/omp-sdk" }
 herdr-sdk = { path = "crates/herdr-sdk" }

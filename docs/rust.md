@@ -123,6 +123,21 @@ its id. An engine plugin may not be named like an engine that is built in, so `p
 needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
 needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
 
+## Nothing outlives the server
+
+A server that is told to stop ends its programs itself. One that is killed (`kill -9`, out of memory) cannot, so it starts a
+second, very small process of its own program, the guard (`crates/guard`), and tells it which process groups it started.
+When the pipe to the guard closes, whatever the reason, the guard ends what is left: first it waits a second, then asks, then
+kills. On Linux that is the group, its session and everything they started; on macOS the group. Not found: a program that
+put itself in a session of its own and whose parent had already ended (a real daemon). Let alone on purpose: herdr's
+server with its panes, also when the `herdr` that started it in a terminal here is still running.
+`crates/server/tests/leftovers.rs` kills a server while a turn, a shell command, a terminal, a plugin that floods its output,
+an ACP agent that spins and omp's host with a command run, and looks in `/proc` for what is left.
+
+Three more limits of the same kind: an ACP agent that talks faster than its turn is read waits (8 MB at most are held);
+a plugin's secret printed in two pieces of a streamed answer is cut out too; omp's host goes after 5 minutes without work
+(`PURRBOT_WARM_MS`), and a turn that does not end after Stop no longer keeps its session busy.
+
 ## herdr
 
 herdr (the terminal manager) is optional. Where it is missing, every route about it answers with empty lists and a `note` that

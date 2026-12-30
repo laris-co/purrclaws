@@ -457,12 +457,30 @@ async fn a_turn_that_never_ends_does_not_keep_the_host_for_ever() {
     while !matches!(deaf.next().await, Some(Event::Text(_))) {}
     drop(deaf);
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(b.told().await["pid"], first, "not while another turn runs in there");
-    assert_eq!(b.omp.warm().await[0].sessions.len(), 1);
+    until_told(&b, "a new host for new turns", |v| v["pid"] != first).await;
+    let second = b.told().await["pid"].clone();
+    assert!(!beside.is_finished() && running(first.as_i64().unwrap()), "the other turn goes on in the old one");
+    let warm = b.omp.warm().await;
+    assert_eq!(warm.iter().map(|w| w.sessions.len()).collect::<Vec<_>>(), [0, 1]);
     beside.abort();
     let _ = beside.await;
-    // alone with it: a new host, and its session is free again
-    until_told(&b, "a new host", |v| v["pid"] != first).await;
+    until("the end of the old host", || !running(first.as_i64().unwrap())).await;
+    assert_eq!(b.told().await["pid"], second);
+}
+
+#[tokio::test]
+async fn a_host_without_work_goes_and_comes_back() {
+    let pid = |v: serde_json::Value| v["pid"].as_i64().unwrap();
+    let b = bed_with("", Patience { idle: Duration::from_millis(400), ..Default::default() });
+    let mut long = b.start("hang");
+    while !matches!(long.next().await, Some(Event::ToolStart { .. })) {}
+    let first = pid(b.told().await);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(running(first), "a turn runs in it");
+    drop(long);
+    until("the end of an idle host", || !running(first)).await;
+    assert!(b.omp.warm().await.is_empty());
+    assert_ne!(pid(b.told().await), first);
 }
 
 #[tokio::test]

@@ -212,12 +212,31 @@ pub fn at_once(l: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
 /// How long the answers that run may take to end once the server is told to stop.
 const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Connections that wait until they are taken. `TcpListener::bind` lets 128 wait: after a restart every open page comes back
+/// in the same moment, and whoever finds the queue full tries again a second later.
+const QUEUE: u32 = 1024;
+
+async fn listen(address: &str) -> std::io::Result<tokio::net::TcpListener> {
+    let mut why = std::io::Error::other("no such address");
+    for a in tokio::net::lookup_host(address).await? {
+        let s = if a.is_ipv4() { tokio::net::TcpSocket::new_v4()? } else { tokio::net::TcpSocket::new_v6()? };
+        // as `bind` does it: a port whose last server has just ended is free
+        #[cfg(unix)]
+        s.set_reuseaddr(true)?;
+        match s.bind(a).and_then(|()| s.listen(QUEUE)) {
+            Ok(l) => return Ok(l),
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
+}
+
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
     http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
-    let listener = TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
+    let listener = listen(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     app.chat.listens_on(at.port());

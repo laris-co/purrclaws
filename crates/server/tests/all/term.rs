@@ -45,6 +45,16 @@ async fn a_program_with_input_size_and_an_end() {
     assert_eq!(w.told[0]["fresh"], true);
 }
 
+// closing our writing end of a terminal types a new line and an end of input into it: not while somebody still reads it
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_added_after_the_program_ended() {
+    // what it leaves behind holds the terminal open for a moment
+    let s = server("printf done; trap '' HUP; sleep 2 & exit 0").await;
+    let mut w = Ws::open(&s, &format!("session={S1}"), &[]).await.unwrap();
+    assert_eq!(w.ended().await, 0);
+    assert_eq!(w.text(), "done");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn coming_back_taking_over_and_nobody() {
     let s = server("echo hello-from-before; cat").await;

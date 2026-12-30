@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { type Answer, classify, gate, inside, isThere, nameOf, needsPerson, ownMentions, TOOLS, withoutMentions } from "./gate";
-import { bash, commandEnv, fenced, refusal, running } from "./tools";
+import { bash, commandEnv, endsInTime, fenced, refusal, running } from "./tools";
 
 let top = "", root = "";
 beforeAll(() => {
@@ -269,6 +269,19 @@ describe("a command", () => {
     expect(text).toMatch(/^started \d+$/);
     process.kill(Number(text.split(" ")[1]));
   });
+});
+
+test("a stopped turn that hangs is left behind, others end by themselves", async () => {
+  const never = new Promise(() => {});
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 20);
+  const t = performance.now();
+  expect(await endsInTime(never, stop.signal, 50)).toBe(false);
+  expect(performance.now() - t).toBeGreaterThan(60);
+  expect(await endsInTime(never, stop.signal, 10)).toBe(false); // stopped before it began
+  expect(await endsInTime(Bun.sleep(30), stop.signal, 5000)).toBe(true);
+  expect(await endsInTime(Bun.sleep(30), new AbortController().signal, 1)).toBe(true); // nobody stopped it
+  expect(endsInTime(Promise.reject(new Error("x")), stop.signal, 50)).rejects.toThrow("x");
 });
 
 test("a refusal is cut to its status and words, without the rest of the JSON and without omp's file of the request", () => {

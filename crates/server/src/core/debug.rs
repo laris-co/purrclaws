@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, RwLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
@@ -298,6 +298,15 @@ static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// All shapes in one look: is one of them in here at all? Every request writes a few lines, and nearly none holds a secret.
+static ANY_SHAPE: LazyLock<RegexSet> =
+    LazyLock::new(|| RegexSet::new(SHAPES.iter().map(|(r, _)| r.as_str())).expect("the patterns of this file"));
+
+/// A short word of letters only holds none of the shapes: each needs one of these signs, or 20 letters.
+fn may_hold_one(text: &str) -> bool {
+    text.len() >= 20 || text.len() >= 6 && text.bytes().any(|b| matches!(b, b'_' | b'=' | b':' | b'.' | b'-' | b' ' | b'#' | b'&'))
+}
+
 /// The text without secrets, and not too long.
 fn clean<'a>(text: &'a str, hidden: &HashSet<String>) -> Cow<'a, str> {
     let long = text.len() > LONG;
@@ -309,9 +318,11 @@ fn clean<'a>(text: &'a str, hidden: &HashSet<String>) -> Cow<'a, str> {
             out = Cow::Owned(out.replace(h.as_str(), "***"));
         }
     }
-    for (r, to) in SHAPES.iter() {
-        if let Cow::Owned(s) = r.replace_all(&out, *to) {
-            out = Cow::Owned(s);
+    if may_hold_one(&out) && ANY_SHAPE.is_match(&out) {
+        for (r, to) in SHAPES.iter() {
+            if let Cow::Owned(s) = r.replace_all(&out, *to) {
+                out = Cow::Owned(s);
+            }
         }
     }
     if long {

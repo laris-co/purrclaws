@@ -33,6 +33,22 @@ class Tail {
 
 /** Every command that runs now, by its process group: stopped when the host goes down. */
 export const running = new Set<number>();
+
+/** Waits for the work; when it is stopped, for so many ms longer. False: it did not end. */
+export async function endsInTime(work: Promise<unknown>, stop: AbortSignal, ms: number): Promise<boolean> {
+  const late = Promise.withResolvers<false>();
+  let timer: Timer | undefined;
+  const onStop = () => (timer = setTimeout(() => late.resolve(false), ms));
+  if (stop.aborted) onStop();
+  else stop.addEventListener("abort", onStop, { once: true });
+  try {
+    return await Promise.race([work.then(() => true as const), late.promise]);
+  } finally {
+    stop.removeEventListener("abort", onStop);
+    clearTimeout(timer);
+  }
+}
+
 export function killGroup(pid: number, how: NodeJS.Signals = "SIGKILL") {
   try {
     process.kill(-pid, how);

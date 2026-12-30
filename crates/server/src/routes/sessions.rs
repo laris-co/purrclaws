@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use indexmap::IndexMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Routes;
@@ -57,12 +57,22 @@ struct TableQuery {
     refresh: Option<String>,
 }
 
+// written as it is: a `json!` of 1,000 rows makes a tree of 10,000 texts first, which took most of the time
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Table {
+    built_at: u64,
+    build_ms: u64,
+    refreshing: bool,
+    rows: Vec<table::TableRow>,
+}
+
 async fn whole_table(State(app): State<Arc<App>>, Q(q): Q<TableQuery>) -> Result<Response, Fail> {
     let l = index::list(&app, q.refresh.is_some()).await;
     let limit = q.limit.unwrap_or(1000.0).max(1.0) as usize;
     off(move || {
         let rows = table::rows(&app, l.rows.iter().take(limit));
-        Json(json!({ "builtAt": l.built_at, "buildMs": l.build_ms, "refreshing": l.refreshing, "rows": rows })).into_response()
+        Json(Table { built_at: l.built_at, build_ms: l.build_ms, refreshing: l.refreshing, rows }).into_response()
     })
     .await
 }

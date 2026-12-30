@@ -194,6 +194,7 @@ async fn run(argv: &[&str], cwd: Option<&Path>, env: &Vars, wait: Duration) -> R
         Err(e) => return Ran::Failed(e),
     };
     let mut group = Group(child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)));
+    let _watched = purr_guard::watch(child.id());
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let done = async {

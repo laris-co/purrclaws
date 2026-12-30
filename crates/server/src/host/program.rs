@@ -2,7 +2,7 @@
 //! stdout and stderr come back line by line, and it is asked to go before it is made to go.
 //!
 //! Its stdin closes when this server ends, however it ends (also `kill -9`): a program that watches its stdin never
-//! outlives the server.
+//! outlives the server. One that does not is ended by the guard (`purr_guard`).
 
 use std::process::{ExitStatus, Stdio};
 use std::sync::Mutex;
@@ -50,14 +50,50 @@ impl Program {
     }
     fn start_with(
         patience: Patience,
-        mut command: Command,
-        out: impl FnMut(String) + Send + 'static,
-        err: impl FnMut(String) + Send + 'static,
+        command: Command,
+        mut out: impl FnMut(String) + Send + 'static,
+        mut err: impl FnMut(String) + Send + 'static,
     ) -> std::io::Result<Self> {
+        let out = move |l| {
+            out(l);
+            std::future::ready(())
+        };
+        let err = move |l| {
+            err(l);
+            std::future::ready(())
+        };
+        Self::start_inner(patience, command, out, err)
+    }
+
+    /// The same for a listener that may need a moment. Until it is ready for the next line nothing more is read, so a
+    /// program that talks faster has to wait: its words do not heap up here.
+    pub fn start_patient<A, B>(
+        command: Command,
+        out: impl FnMut(String) -> A + Send + 'static,
+        err: impl FnMut(String) -> B + Send + 'static,
+    ) -> std::io::Result<Self>
+    where
+        A: Future<Output = ()> + Send + 'static,
+        B: Future<Output = ()> + Send + 'static,
+    {
+        Self::start_inner(PATIENCE, command, out, err)
+    }
+
+    fn start_inner<A, B>(
+        patience: Patience,
+        mut command: Command,
+        out: impl FnMut(String) -> A + Send + 'static,
+        err: impl FnMut(String) -> B + Send + 'static,
+    ) -> std::io::Result<Self>
+    where
+        A: Future<Output = ()> + Send + 'static,
+        B: Future<Output = ()> + Send + 'static,
+    {
         // a group of its own: when it has to be made to go, what it started goes with it
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let watched = purr_guard::watch(child.id());
         let (tx, mut rx) = mpsc::channel::<String>(WAITING);
         if let Some(mut stdin) = child.stdin.take() {
             tokio::spawn(async move {
@@ -97,6 +133,7 @@ impl Program {
                     }
                 },
             };
+            drop(watched);
             let (stop_out, stop_err) = (out.abort_handle(), err.abort_handle());
             let _ = tokio::time::timeout(patience.last_words, async { tokio::join!(out, err) }).await;
             stop_out.abort();
@@ -144,7 +181,7 @@ pub fn code_of(s: ExitStatus) -> i32 {
     s.code().unwrap_or(-1)
 }
 
-async fn read(from: Option<impl AsyncRead + Unpin>, mut each: impl FnMut(String)) {
+async fn read<F: Future<Output = ()>>(from: Option<impl AsyncRead + Unpin>, mut each: impl FnMut(String) -> F) {
     let Some(from) = from else { return };
     let mut from = BufReader::new(from);
     let mut line = Vec::new();
@@ -163,7 +200,7 @@ async fn read(from: Option<impl AsyncRead + Unpin>, mut each: impl FnMut(String)
         from.consume(end.map_or(n, |n| n + 1));
         if end.is_some() || (last && !line.is_empty()) {
             if !std::mem::take(&mut too_long) {
-                each(String::from_utf8_lossy(&line).trim_end_matches('\r').to_string());
+                each(String::from_utf8_lossy(&line).trim_end_matches('\r').to_string()).await;
             }
             // a long one does not stay in memory for the short ones after it
             line = Vec::new();

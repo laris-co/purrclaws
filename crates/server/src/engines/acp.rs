@@ -20,12 +20,12 @@ use base64::Engine as _;
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use purr_engine::{
-    Answer, Approver, Ask, CancellationToken, Engine, Event, Events, Image, Mode, Model, Outcome, Result, Status, Stop, ToolKind, Turn,
-    Usage, Warm, is_session_id, new_session_id, without_secrets,
+    Answer, Approver, Ask, CancellationToken, Cutter, Engine, Event, Events, Image, Mode, Model, Outcome, Result, Status, Stop, ToolKind,
+    Turn, Usage, Warm, is_session_id, new_session_id, without_secrets,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::core::env::Vars;
 use crate::core::{den, files};
@@ -84,7 +84,7 @@ struct Agent {
     /// requests that wait for their answer; `None` once the agent is gone
     pending: Mutex<Option<HashMap<u64, oneshot::Sender<Value>>>>,
     /// the running turn takes what the agent says by itself
-    turn: Mutex<Option<mpsc::UnboundedSender<Heard>>>,
+    turn: Mutex<Option<Ear>>,
     sessions: Mutex<HashMap<String, Session>>,
     /// what `initialize` answered
     can: Mutex<Value>,
@@ -104,8 +104,7 @@ struct Session {
     told: Option<String>,
 }
 
-/// The plugin's secrets, cut out of all the agent says: it may print its own environment. One that comes in two pieces of
-/// an answer is not seen.
+/// The plugin's secrets, cut out of all the agent says: it may print its own environment.
 #[derive(Clone)]
 struct Hide(Arc<[String]>);
 impl Hide {
@@ -125,8 +124,6 @@ impl Hide {
     }
     fn event(&self, e: Event) -> Event {
         match e {
-            Event::Text(t) => Event::Text(self.text(&t)),
-            Event::Thinking(t) => Event::Thinking(self.text(&t)),
             Event::Note(t) => Event::Note(self.text(&t)),
             Event::ToolStart { id, name, input } => Event::ToolStart { id, name: self.text(&name), input: self.json(input) },
             Event::ToolEnd { id, ok, output, images } => Event::ToolEnd { id, ok, output: self.text(&output), images },
@@ -135,11 +132,74 @@ impl Hide {
     }
 }
 
+/// The answer and the thinking come in pieces, and a secret may be cut in two between them.
+struct Words {
+    text: Cutter,
+    thinking: Cutter,
+}
+impl Words {
+    fn new(h: &Hide) -> Self {
+        let c = || Cutter::new(h.0.iter().cloned());
+        Self { text: c(), thinking: c() }
+    }
+    /// What may be told now: what an earlier piece held back comes before anything of another kind.
+    fn clean(&mut self, h: &Hide, e: Event) -> Vec<Event> {
+        let mut out = Vec::new();
+        match e {
+            Event::Text(t) => {
+                out.push(Event::Thinking(self.thinking.rest()));
+                out.push(Event::Text(self.text.next(&t)));
+            }
+            Event::Thinking(t) => {
+                out.push(Event::Text(self.text.rest()));
+                out.push(Event::Thinking(self.thinking.next(&t)));
+            }
+            e => {
+                out = self.rest();
+                out.push(h.event(e));
+            }
+        }
+        out.retain(|e| !matches!(e, Event::Text(t) | Event::Thinking(t) if t.is_empty()));
+        out
+    }
+    fn rest(&mut self) -> Vec<Event> {
+        let mut out = vec![Event::Thinking(self.thinking.rest()), Event::Text(self.text.rest())];
+        out.retain(|e| !matches!(e, Event::Text(t) | Event::Thinking(t) if t.is_empty()));
+        out
+    }
+}
+
 enum Heard {
     /// `session/update` or a request of the agent
     Message(Value),
     /// a line on its stderr
     Line(String),
+}
+
+/// How much an agent may have said that its turn has not taken yet; then it waits.
+const AHEAD: usize = 8 * 1024 * 1024;
+
+/// The way from the agent to its turn. What waits there holds room for its size until it is taken.
+#[derive(Clone)]
+struct Ear {
+    tx: mpsc::UnboundedSender<(Heard, OwnedSemaphorePermit)>,
+    room: Arc<Semaphore>,
+}
+impl Ear {
+    fn new() -> (Self, mpsc::UnboundedReceiver<(Heard, OwnedSemaphorePermit)>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Self { tx, room: Arc::new(Semaphore::new(AHEAD)) }, rx)
+    }
+    /// False: the turn is over.
+    async fn tell(&self, h: Heard, size: usize) -> bool {
+        // a small message costs more than its letters
+        let size = (size + 512).min(AHEAD) as u32;
+        let room = tokio::select! {
+            () = self.tx.closed() => return false,
+            r = self.room.clone().acquire_many_owned(size) => r,
+        };
+        room.is_ok_and(|r| self.tx.send((h, r)).is_ok())
+    }
 }
 
 impl Agent {
@@ -158,19 +218,25 @@ impl Agent {
         c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(&env);
         let me: Arc<std::sync::OnceLock<Weak<Agent>>> = Arc::default();
         let (out, err) = (me.clone(), me.clone());
-        let hear = |m: &std::sync::OnceLock<Weak<Agent>>| m.get().and_then(Weak::upgrade);
+        let of = |m: &std::sync::OnceLock<Weak<Agent>>| m.get().and_then(Weak::upgrade);
         // nothing is asked before `me` is set, so the agent has nothing to say before it either, but on stderr
         let program = den::private(|| {
-            Program::start(
+            Program::start_patient(
                 c,
                 move |l| {
-                    if let Some(a) = hear(&out) {
-                        a.hear(&l);
+                    let a = of(&out);
+                    async move {
+                        if let Some(a) = a {
+                            a.hear(&l).await;
+                        }
                     }
                 },
                 move |l| {
-                    if let Some(a) = hear(&err) {
-                        a.complain(&l);
+                    let a = of(&err);
+                    async move {
+                        if let Some(a) = a {
+                            a.complain(&l).await;
+                        }
                     }
                 },
             )
@@ -200,7 +266,11 @@ impl Agent {
         Ok(a)
     }
 
-    fn hear(&self, line: &str) {
+    fn ear(&self) -> Option<Ear> {
+        lock(&self.turn).clone()
+    }
+
+    async fn hear(&self, line: &str) {
         let Ok(m) = serde_json::from_str::<Value>(line) else { return };
         if m.get("method").is_none() {
             let waiting = m["id"].as_u64().and_then(|id| lock(&self.pending).as_mut()?.remove(&id));
@@ -209,21 +279,26 @@ impl Agent {
             }
             return;
         }
-        let taken = lock(&self.turn).as_ref().is_some_and(|t| t.send(Heard::Message(m.clone())).is_ok());
-        if !taken {
-            self.refuse(&m);
+        let asks = m.get("id").is_some().then(|| json!({ "id": m["id"], "method": m["method"] }));
+        let taken = match self.ear() {
+            Some(e) => e.tell(Heard::Message(m), line.len()).await,
+            None => false,
+        };
+        if let Some(asks) = asks.filter(|_| !taken) {
+            self.refuse(&asks);
         }
     }
 
-    fn complain(&self, line: &str) {
+    async fn complain(&self, line: &str) {
         let line = self.hide.text(line);
         let line = cut(line.trim(), LINE).to_string();
         if line.is_empty() {
             return;
         }
         *lock(&self.last_error) = line.clone();
-        if let Some(t) = lock(&self.turn).as_ref() {
-            let _ = t.send(Heard::Line(line));
+        if let Some(e) = self.ear() {
+            let size = line.len();
+            e.tell(Heard::Line(line), size).await;
         }
     }
 
@@ -696,8 +771,8 @@ impl Engine for AcpEngine {
                 }
             };
             behind.log(&format!("{}.acp.turn", spec.id), turn.resume.as_deref(), json!({ "reused": warm, "resume": turn.resume }));
-            let (tx, mut heard) = mpsc::unbounded_channel();
-            *lock(&agent.turn) = Some(tx);
+            let (ear, mut heard) = Ear::new();
+            *lock(&agent.turn) = Some(ear);
             let mut hold = Hold { pool: pool.clone(), agent: agent.clone(), key: key.clone(), session: String::new(), done: false };
 
             // what comes while the session opens: a replay of the history (dropped), a question (answered at once, or the
@@ -710,7 +785,7 @@ impl Engine for AcpEngine {
                     tokio::select! {
                         biased;
                         _ = cancel.cancelled() => break None,
-                        Some(h) = heard.recv() => match h {
+                        Some((h, _room)) = heard.recv() => match h {
                             Heard::Line(l) if early.len() < 100 => early.push(l),
                             Heard::Line(_) => {}
                             Heard::Message(m) => agent.refuse(&m),
@@ -734,7 +809,7 @@ impl Engine for AcpEngine {
             hold.session = s.theirs.clone();
             yield Event::Session { id: s.id.clone(), model: s.model.clone(), version: format!("{} acp", spec.label) };
             // and what came together with the answer that opened it
-            while let Ok(h) = heard.try_recv() {
+            while let Ok((h, _room)) = heard.try_recv() {
                 match h {
                     Heard::Line(l) => early.push(l),
                     Heard::Message(m) => agent.refuse(&m),
@@ -748,6 +823,7 @@ impl Engine for AcpEngine {
             let answer = agent.ask("session/prompt", json!({ "sessionId": s.theirs, "prompt": prompt }));
             tokio::pin!(answer);
             let mut reader = Reader::default();
+            let mut words = Words::new(&hide);
             let mut cards = FuturesUnordered::new();
             let mut stopping = false;
             let deadline = tokio::time::sleep(Duration::from_secs(30 * 24 * 3600));
@@ -763,15 +839,21 @@ impl Engine for AcpEngine {
                         deadline.as_mut().reset(tokio::time::Instant::now() + spec.stopping);
                     }
                     () = &mut deadline, if stopping => break None,
-                    Some(h) = heard.recv() => match h {
+                    Some((h, _room)) = heard.recv() => match h {
                         Heard::Line(l) => yield Event::Note(l),
                         Heard::Message(m) if m["params"]["sessionId"].as_str().is_some_and(|x| x != s.theirs) => agent.refuse(&m),
                         Heard::Message(m) if m["method"] == "session/update" => {
                             for e in reader.update(&m["params"]["update"]) {
-                                yield hide.event(e);
+                                for e in words.clean(&hide, e) {
+                                    yield e;
+                                }
                             }
                         }
                         Heard::Message(m) if m["method"] == "session/request_permission" && m.get("id").is_some() && !stopping => {
+                            // a person reads the answer so far while they decide
+                            for e in words.rest() {
+                                yield e;
+                            }
                             let call = m["params"]["toolCall"].clone();
                             let kind = call["kind"].as_str().unwrap_or_default();
                             let id = call["toolCallId"].as_str().map(String::from);
@@ -821,13 +903,15 @@ impl Engine for AcpEngine {
                 _ => Stop::End,
             };
             let why = if stop == Stop::Cancelled { "The turn was stopped." } else { "The turn failed." };
-            for e in reader.close(matches!(stop, Stop::End | Stop::Limit), why) {
+            for e in words.rest().into_iter().chain(reader.close(matches!(stop, Stop::End | Stop::Limit), why)) {
                 yield e;
             }
             // an agent that did not say it stopped may still work: only one that answered waits for the next turn
             hold.done = !r.is_null() || (error.is_some() && agent.program.is_running());
             if hold.done {
                 *lock(&agent.turn) = None;
+                // its last words are nobody's: an agent that waits to be heard goes on
+                drop(heard);
                 pool.rest(&key, &agent, spec.warm);
             }
             drop(hold);
@@ -905,4 +989,29 @@ pub fn script(bun: &Path, file: &Path) -> Vec<String> {
     all.extend(["--no-env-file", "--config=/dev/null", "--no-install"].map(String::from));
     all.push(file.display().to_string());
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn an_agent_that_is_not_heard_waits() {
+        let (ear, mut heard) = Ear::new();
+        let said = Arc::new(AtomicU64::new(0));
+        let count = said.clone();
+        let talks = tokio::spawn(async move {
+            while ear.tell(Heard::Line(String::new()), 1024 * 1024 - 512).await {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 8, "8 MB wait, the rest is not taken from the agent");
+        drop(heard.recv().await);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(said.load(Ordering::SeqCst), 9);
+        // the turn is over: it does not wait for ever
+        drop(heard);
+        tokio::time::timeout(Duration::from_secs(5), talks).await.unwrap().unwrap();
+    }
 }

@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in for thclaws, as cheap as a program can be. The Bun server starts one per turn; both start one per terminal.
+#   --version    says one
+#   -p           a turn: the prompt comes on stdin. "flood <MB>" says that much, anything else is said back
+#   else         a terminal: says back what is typed
+case " $* " in
+  *" --version "*) echo "thclaws 0.0.0-bench"; exit 0 ;;
+  *" -p "*) ;;
+  *) echo ready; exec cat ;;
+esac
+IFS= read -r prompt || :
+echo "[run] model=zai/glm-5.4 · permissions=auto · 1 tools: Read" >&2
+case "$prompt" in
+  *"flood "*) mb=${prompt##*flood }; head -c "$((${mb%% *} * 1048576))" /dev/zero | tr '\0' x | fold -w 1023 ;;
+  *) echo "You said: $prompt" ;;
+esac
+echo "[tokens: 12in/5out · 0.1s]" >&2
+echo "[session] saved sess-bench-$$" >&2

@@ -265,6 +265,8 @@ struct Group {
     number: Option<i32>,
     #[cfg(unix)]
     leader: Option<rustix::process::Pid>,
+    /// when the server is killed, nobody is left to drop this
+    watched: Option<purr_guard::Watched>,
 }
 
 impl Group {
@@ -276,12 +278,16 @@ impl Group {
             number,
             #[cfg(unix)]
             leader: number.and_then(rustix::process::Pid::from_raw),
+            watched: Some(purr_guard::watch(child.id())),
         }
     }
     fn leave(&mut self) {
         #[cfg(unix)]
         {
             self.leader = None;
+            if let Some(w) = self.watched.take() {
+                w.leave();
+            }
         }
     }
 }

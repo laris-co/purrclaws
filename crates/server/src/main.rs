@@ -8,6 +8,8 @@ use purrclaws::core::{den, moving};
 
 fn main() -> std::process::ExitCode {
     thclaws_sdk::maybe_handle_confine_subcommand();
+    // or the guard, which ends what a killed server left running
+    purr_guard::run_if_asked();
     // the model key will be in this program's memory: before that, shut it to other programs of the same user. The commands
     // an agent runs are such programs
     #[cfg(target_os = "linux")]
@@ -62,9 +64,11 @@ fn main() -> std::process::ExitCode {
         Ok(r) => r,
         Err(e) => return fail(&format!("could not start: {e}")),
     };
+    purr_guard::start();
     let served = runtime.block_on(purrclaws::serve(settings));
     // a walk over a slow disk must not hold the end of the program
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    purr_guard::bye();
     match served {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => fail(&format!("{e:#}")),

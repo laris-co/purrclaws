@@ -12,7 +12,7 @@ import { mkdirSync } from "node:fs";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, ownMentions, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, refusal, running, textOf } from "./tools";
+import { bash, endsInTime, fenced, killGroup, refusal, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -285,6 +285,9 @@ const ui = new Proxy({ approve: waitForGate, select: NOTHING, confirm: async () 
 });
 
 type End = { stop: "end" | "cancelled" | "limit" | "failed"; error?: string };
+/** How long a stopped turn may take to end. One that hangs is left behind, and its session is free again. Less than the
+ *  server's own patience (8 s), so the host is not replaced for it. */
+const PATIENCE = 6000;
 async function run(m: Run, live: Live): Promise<void> {
   const say = (e: object) => send({ t: "ev", turn: m.turn, ...e });
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -292,6 +295,7 @@ async function run(m: Run, live: Live): Promise<void> {
   const { promise: closed, resolve: close } = Promise.withResolvers<void>();
   const mine = { answered: false, closed };
   const end = (e: End) => {
+    if (mine.answered) return;
     mine.answered = true;
     send({ t: "done", turn: m.turn, stop: e.stop, error: e.error, usage, steps, cost, apiMs: Math.round(apiMs) });
   };
@@ -301,7 +305,10 @@ async function run(m: Run, live: Live): Promise<void> {
   }
   open.set(m.session, mine);
   let session: any, store: any, opened: Awaited<ReturnType<typeof storeOf>> | undefined;
-  try {
+  // it goes on alone after it was left behind, and must not begin anything any more
+  let left = false;
+  const work = async () => {
+   try {
     const { auth, registry } = (opened = await storeOf(m));
     const { model, level } = modelOf(m.model, registry);
     if (!(await registry.getApiKey(model))) return end({ stop: "failed", error: `there is no key for ${model.provider}` });
@@ -374,6 +381,7 @@ async function run(m: Run, live: Live): Promise<void> {
       interactivePrompts: false,
       cacheWarming: "off",
     });
+    if (left) return void (await made.session.dispose());
     session = made.session;
     live.session = session;
     // the gate is what makes a tool ask: without it nothing runs
@@ -434,10 +442,17 @@ async function run(m: Run, live: Live): Promise<void> {
     } else if (last?.stopReason === "length") end({ stop: "limit" });
     else if (!last) end({ stop: "failed", error: "the model gave no answer" });
     else end({ stop: "end" });
-  } catch (e) {
+   } catch (e) {
     end(live.stop.signal.aborted ? { stop: "cancelled" } : { stop: "failed", error: words(e) });
+   }
+  };
+  try {
+    left = !(await endsInTime(work(), live.stop.signal, PATIENCE));
+    if (left) aside("a stopped turn did not end and was left behind"), end({ stop: "cancelled" });
   } finally {
-    await (session ? session.dispose() : store?.close())?.catch?.(aside); // a session closes its file itself
+    // a session closes its file itself
+    const closing = Promise.resolve(session ? session.dispose() : store?.close()).catch(aside);
+    await (left ? Promise.race([closing, Bun.sleep(1000)]) : closing);
     opened?.close();
     open.delete(m.session);
     close();
