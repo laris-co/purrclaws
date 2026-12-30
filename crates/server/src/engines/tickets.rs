@@ -201,10 +201,10 @@ impl Tickets {
     }
     /// Look for the program in its pane, and end the ticket when it is gone; and does the file have to be written again?
     async fn look(&self, app: &App, id: &Id, e: &Entry) -> (Option<bool>, bool) {
-        let pid = || lock(&e.pane).as_ref().map(|p| p.pid);
-        let before = pid();
+        let place = || lock(&e.pane).as_ref().map(|p| (p.pane.clone(), p.pid));
+        let before = place();
         let there = e.sits_there(app).await;
-        (there, if there == Some(false) { self.end(id) } else { pid() != before })
+        (there, if there == Some(false) { self.end(id) } else { place() != before })
     }
 
     /// The panes' tickets, for the next server.
@@ -228,6 +228,20 @@ impl Tickets {
         }
         if let Err(e) = files::write_private_json(&file, &rows) {
             app.log.add("model.tickets.error", None, json!({ "message": e.to_string() }));
+        }
+    }
+
+    /// This pane was closed: what ran in it has no use for its ticket.
+    pub fn pane_closed(&self, app: &App, hsession: &str, pane: &str) {
+        // the unnamed session has two names
+        let name = |s: &str| if s.is_empty() { herdr_sdk::DEFAULT.to_string() } else { s.to_string() };
+        let its = |e: &Entry| lock(&e.pane).as_ref().is_some_and(|p| p.pane == pane && name(&p.hsession) == name(hsession));
+        let gone: Vec<Id> = lock(&self.all).iter().filter(|(_, e)| its(e)).map(|(id, _)| *id).collect();
+        if !gone.is_empty() {
+            for id in &gone {
+                self.end(id);
+            }
+            self.write(app);
         }
     }
 
@@ -289,10 +303,16 @@ impl Entry {
         if p.seen.is_some_and(|t| t.elapsed() < SEEN) {
             return Some(true);
         }
-        let there = panes::client(app, &p.hsession).ok()?.running(&p.pane).await;
-        let running = match there {
+        let herdr = panes::client(app, &p.hsession).ok()?;
+        let running = match herdr.running(&p.pane).await {
             Ok(r) => r,
-            Err(herdr_sdk::Error::NotFound { .. }) => return Some(false),
+            // closed; or moved to another space, and then it has another number
+            Err(herdr_sdk::Error::NotFound { .. }) => {
+                return Some(match p.pid {
+                    Some(pid) => self.moved(&herdr, pid).await,
+                    None => false,
+                });
+            }
             // herdr holds the terminals of its panes: without it there is none. But it may be about to come back
             Err(_) => return None,
         };
@@ -313,6 +333,34 @@ impl Entry {
         }
         Some(true)
     }
+    /// The program sits in another pane now: that one is its pane from here on.
+    async fn moved(&self, herdr: &herdr_sdk::Herdr, pid: u32) -> bool {
+        for p in herdr.panes(None).await.unwrap_or_default() {
+            if herdr.running(&p.pane_id).await.is_ok_and(|r| r.programs.iter().any(|x| x.pid == pid)) {
+                if let Some(now) = lock(&self.pane).as_mut() {
+                    (now.pane, now.seen) = (p.pane_id, Some(Instant::now()));
+                }
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The two engines whose own programs ask the model on our key. A plugin's program never gets a way to it.
+fn is_ours(engine: &str) -> bool {
+    ["thclaws", "omp"].contains(&engine)
+}
+/// A ticket for an engine's own screen in a terminal, to be held for as long as that runs. `key`: the folder's or the
+/// provider's, else the server's. `None`: a plugin's program, or there is no key at all. The program is told where to ask by
+/// its engine ([`purr_engine::Engine::terminal`]).
+pub fn for_terminal(app: &App, engine: &str, key: Option<&Key>) -> Option<Ticket> {
+    (is_ours(engine) && (key.is_some() || app.glm_key().is_some())).then(|| app.tickets.give("terminal", key))
+}
+/// The same for one in a herdr pane, in this folder with the credentials that are chosen for it.
+pub fn for_pane(app: &App, engine: &str, key: Option<&Key>, cwd: &str) -> Option<Ticket> {
+    let chosen = || env::chosen(app, cwd).unwrap_or_default();
+    (is_ours(engine) && (key.is_some() || app.glm_key().is_some())).then(|| app.tickets.for_pane(key, cwd.into(), chosen()))
 }
 
 fn hex(id: &Id) -> String {

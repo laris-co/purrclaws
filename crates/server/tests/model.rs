@@ -393,7 +393,7 @@ fn herdr(r: &Rig, programs: Arc<Mutex<Vec<u32>>>) -> FakeHerdr {
 async fn a_panes_ticket_is_good_after_a_restart_and_only_while_its_program_runs() {
     let r = Rig::start().await;
     let running = Arc::new(Mutex::new(vec![10, 4_000_001]));
-    let _h = herdr(&r, running.clone());
+    let h = herdr(&r, running.clone());
     let app = &r.s.app;
     let t = app.tickets.for_pane(None, "/x".into(), "server".into());
     let token = t.token().to_string();
@@ -411,7 +411,26 @@ async fn a_panes_ticket_is_good_after_a_restart_and_only_while_its_program_runs(
     next.tickets.read(&next);
     assert!(next.tickets.find(&next, &token).await.is_ok());
 
+    // herdr gives a pane that moves to another space another number: the program is found again there
+    h.on("pane.process_info", |p| match p["pane_id"].as_str() {
+        Some("w7:p7") => {
+            let all = [10, 4_000_001].map(|p| json!({ "pid": p, "name": "omp" }));
+            result(json!({ "process_info": { "pane_id": "w7:p7", "shell_pid": 10, "foreground_processes": all } }))
+        }
+        _ => herdr_sdk::fake::error("pane_not_found", "no such pane"),
+    });
+    h.on("pane.list", |_| result(json!({ "panes": [{ "pane_id": "w7:p7", "workspace_id": "w7", "tab_id": "w7:t1" }] })));
+    let next = purrclaws::App::for_test_with(app.settings.clone());
+    next.tickets.read(&next);
+    assert!(next.tickets.find(&next, &token).await.is_ok());
+    assert!(std::fs::read_to_string(&file).unwrap().contains("w7:p7"));
+
     // the program ended and another one runs in that pane: over, and forgotten
+    let programs = running.clone();
+    h.on("pane.process_info", move |_| {
+        let all: Vec<_> = programs.lock().unwrap().iter().map(|p| json!({ "pid": p, "name": "omp" })).collect();
+        result(json!({ "process_info": { "pane_id": "w7:p7", "shell_pid": 10, "foreground_processes": all } }))
+    });
     *running.lock().unwrap() = vec![10, 4_000_002];
     let later = purrclaws::App::for_test_with(app.settings.clone());
     later.tickets.read(&later);

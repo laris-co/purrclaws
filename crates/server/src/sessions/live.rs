@@ -23,7 +23,10 @@ use crate::chat::{Claim, fence};
 use crate::core::bus::BusEvent;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::handover;
-use crate::engines;
+use crate::engines::{
+    self,
+    tickets::{self, Ticket},
+};
 use crate::herdr::ask_menu::{self, AskMenu};
 use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::{screen, wezterm};
@@ -197,7 +200,7 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     }
     let row = index::get(app, id).await.filter(|r| !r.cwd.is_empty()).ok_or_else(|| Fail::not_found("no such session"))?;
     let hold = Claim::quiet(app, id).ok_or_else(|| Fail::conflict("a chat turn is running: wake it when it ends"))?;
-    let line = command(app, &row.engine, &row.cwd, id).await?;
+    let Opens { line, ticket } = command(app, &row.engine, &row.cwd, id).await?;
     let hs = place(app, &row.cwd, how.hsession.as_deref()).await?;
     // what the engine keeps warm for this session would go on from an old copy
     for e in app.engines.list() {
@@ -210,6 +213,9 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
             panes::run_in_herdr(app, &hs, &row.cwd, &label, &line).await?
         }
     };
+    if let Some(t) = ticket {
+        t.stays(app, &ran.hsession, &ran.pane);
+    }
     lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
     drop(hold);
     app.log.add(
@@ -224,9 +230,17 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     Ok(Awake { summoned: "new", hsession: ran.hsession, pane: ran.pane, workspace: Some(ran.workspace) })
 }
 
+/// What opens a session in a pane: the line to type, and the ticket its program asks the model with. The ticket is over when
+/// it is dropped: who types the line says in which pane ([`Ticket::stays`]).
+#[derive(Debug)]
+pub struct Opens {
+    pub line: String,
+    pub ticket: Option<Ticket>,
+}
+
 /// The line that opens a session of this engine in this folder: its own model, the folder's permission, its variables and
-/// its key. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
-pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<String, Fail> {
+/// its way to the model. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
+pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Opens, Fail> {
     let dir = Path::new(cwd);
     if let Some(no) = fence::scratch_refusal(dir) {
         return Err(Fail::new(403, no));
@@ -244,15 +258,11 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Str
     if e.history(id).await.is_none_or(|h| h.is_empty()) {
         return Err(Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label())));
     }
-    // a plugin's program never gets the key of our two engines
-    let key = if ["thclaws", "omp"].contains(&e.id()) {
-        env.key.as_ref().map(|k| k.expose().to_string()).or_else(|| app.glm_key().map(|k| k.expose().to_string()))
-    } else {
-        None
-    };
+    let ticket = tickets::for_pane(app, e.id(), env.key.as_ref(), cwd);
     let mode = Mode::of(&prefs::permission_of(app, cwd));
     let argv = [run.argv, permission(e.id(), mode).iter().map(|a| a.to_string()).collect()].concat();
-    Ok(handover::line(app, &argv, &env, &run.env, key.as_deref().map(|k| (GLM_KEY, k)))?)
+    let line = handover::line(app, &argv, &env, &run.env, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+    Ok(Opens { line, ticket })
 }
 
 /// The folder's permission as the program's own flag. Said each time: without it thClaws and omp run every command without a
