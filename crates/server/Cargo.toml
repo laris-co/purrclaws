@@ -44,6 +44,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rustix = { version = "1", features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
@@ -61,6 +62,7 @@ walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+tokio-tungstenite = "0.29"
 tempfile.workspace = true
 
 [lints]

@@ -133,7 +133,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.port.store(at.port(), Ordering::Relaxed);
     println!("purrclaws {VERSION} on http://{at}");
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    let told = app.clone();
+    let stop = async move {
+        stopped().await;
+        told.terminals.stop_all();
+    };
+    axum::serve(listener, service).with_graceful_shutdown(stop).await?;
+    app.terminals.stopped().await;
     for e in app.engines.list() {
         e.close().await;
     }
