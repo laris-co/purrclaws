@@ -47,7 +47,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
-# stops a program together with everything it started (direnv, pass); safe Rust, already in the tree
+# stops a program together with everything it started (direnv, pass, a plugin); safe Rust, already in the tree
 rustix = { version = "1", features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true

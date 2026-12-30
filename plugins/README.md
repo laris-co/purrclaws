@@ -11,7 +11,7 @@ report.
 | [`cloudflare-tunnel`](cloudflare-tunnel/README.md) | a public https address for this purrbot through cloudflared, quick or your own tunnel |
 | [`signin-google`](signin-google/README.md) | a Sign in with Google button: Google proves who someone is, purrbot decides their role |
 | [`signin-tailnet`](signin-tailnet/README.md) | tailnet logins as a way in (on until turned off): tailscale serve names who is asking, purrbot decides their role |
-| [`thclaws`](thclaws/README.md) | an engine: turns run on thClaws (the `thclaws` CLI) instead of Claude Code, picked per folder or in Settings |
+| [`thclaws`](thclaws/README.md) | an engine: turns run on thClaws (the `thclaws` CLI) instead of Claude Code, picked per folder or in Settings. For the Bun server only: the Rust one has thClaws built in |
 
 ## Turn one on or off
 
