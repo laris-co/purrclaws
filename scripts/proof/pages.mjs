@@ -16,7 +16,7 @@ const only = process.env.ONLY?.split(",");
 const PAGES = [
   ["home", "/"], ["new chat", "/new"], ["new with nobody", "/new?bot="], ["chats", "/chats"], ["sessions", "/sessions"], ["bots", "/bots"], ["workspaces", "/workspaces"],
   ["team", "/team"], ["live", "/herdr"], ["office", "/office"], ["office full", "/office?demo=12"], ["rooms", "/rooms"], ["tasks", "/tasks"], ["data", "/data"],
-  ["plugins", "/plugins"], ["proof", "/proof"], ["pair", "/pair"], ["new bot", "/newbot"],
+  ["plugins", "/plugins"], ["proof", "/proof"], ["pair", "/pair"], ["new bot", "/newbot"], ["awakening", "/awaken?name=Mali"],
   ...["engines", "people", "account", "import", "browser", "kept", "hidden"].map((s) => [`settings ${s}`, `/settings?s=${s}`]),
 ];
 const BAD = [/\bundefined\b/, /\[object Object\]/, /\bNaN\b/, /not ported/i, /Could not \w+/i, /Unexpected token/i, /\bHTTP [45]\d\d\b/, /Invalid Date/, /(^|\s)@[a-z]+ (session|bot|repo)/m];
@@ -138,8 +138,12 @@ export default async ({ page, context, open, api, outDir, base }) => {
     if (room) list.push(["a room", `/rooms/${room.id}`]);
   }
   const ss = await api("/api/sessions?limit=200");
+  const awake = new Set([].concat(await api("/api/session-states")).map((s) => s.session));
   if (Array.isArray(ss) && ss[0]) {
     list.push(["a session", `/s/${ss[0].sessionId}`]);
+    // one that nobody writes: opening its terminal starts its engine there
+    const free = ss.find((s) => s.engine === "thclaws" && s.tag && !awake.has(s.sessionId));
+    if (free) list.push(["its terminal", `/s/${free.sessionId}?view=terminal`]);
     const other = ss.find((s) => s.engine !== ss[0].engine);
     if (other) list.push([`a session of ${other.engine}`, `/s/${other.sessionId}`]);
     const loose = ss.find((s) => !s.tag && s.cwd);

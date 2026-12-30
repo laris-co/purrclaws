@@ -46,10 +46,11 @@ await api(`/api/workspaces/${ws}/bots/${konja.id}`, { engine: "omp" }, "PUT");
 await Bun.write(join(supha.cwd, "prices.txt"), "tea 40\ncoffee 55\ncake 90\n");
 
 const chat = (b: { id: string; cwd: string }, prompt: string) => turn(prompt, { cwd: b.cwd, workspace: ws, bot: b.id });
-await chat(siam, "We open a small flower shop on Monday. Three steps, one short line each. Use no tools.");
+const plan = await chat(siam, "We open a small flower shop on Monday. Three steps, one short line each. Use no tools.");
+await api(`/api/sessions/${plan}/rename`, { title: "What the shop needs on Monday" });
 await chat(supha, "Read prices.txt here. What does one of each cost together? One line.");
 await chat(manee, "เขียนป้ายต้อนรับลูกค้าหน้าร้านดอกไม้ให้หน่อย สองบรรทัด ไม่ต้องใช้เครื่องมือ");
-await chat(konja, "In one sentence: what do you look at first when a disk is nearly full? Use no tools.");
+const disk = await chat(konja, "In one sentence: what do you look at first when a disk is nearly full? Use no tools.");
 await turn("One sentence: why do cats purr? Use no tools.", { cwd: home });
 
 await $`bash ${join(here, "brain-notes.sh")} ${manee.cwd}`.quiet();
@@ -73,6 +74,16 @@ await task(konja.id, "ลองกู้ข้อมูลสำรองขอ�
 for (const [login, name, role] of [["ada", "Ada", "admin"], ["mai", "Mai", "user"]]) await api("/api/users/invite", { login, name, role });
 await fetch(`${base}/api/me`, { headers: { "x-forwarded-for": "198.51.100.7", "tailscale-user-login": "noi@example.com", host: "box.example.ts.net" } });
 
+// awake in herdr, where the machine has it: one that waits for the next message, one that waits for a yes
+if (Bun.which("herdr") && !engine) {
+  const state = async (id: string) => (await api(`/api/sessions/${id}/status`)).status as string | undefined;
+  for (const id of [plan, disk]) {
+    await api(`/api/sessions/${id}/keep`, { sleep: "longrun" });
+    await until(`${id} in herdr`, async () => (await state(id)) === "idle", 90);
+  }
+  await api(`/api/sessions/${disk}/send`, { text: "Run the shell command: df -h . > disk.txt. Then answer with one word.", origin: "human", via: "web" });
+  await until("its question", async () => (await state(disk)) === "blocked", 90);
+}
+
 const sessions = await api<{ sessionId: string; engine?: string }[]>("/api/sessions?limit=200");
-await api(`/api/sessions/${sessions[0]!.sessionId}/rename`, { title: "What the shop needs on Monday" });
 say(`${sessions.length} sessions, ${bots.length} members, 2 rooms, 3 tasks, 3 people`);

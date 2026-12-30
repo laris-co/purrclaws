@@ -92,7 +92,8 @@ function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; 
         title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrclaws ran it. Click for the whole line.")}
         className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 text-[12px] leading-4 whitespace-nowrap text-soft hover:bg-side"
       >
-        {worst && (
+        {/* a pane that asks says "needs you" itself, below */}
+        {worst && worst.key !== "menu" && (
           <>
             <span className={`flex shrink-0 items-center gap-1.5 font-semibold ${worst.level === "bad" ? "text-danger" : TONE.need}`}>
               <TriangleAlert size={13} aria-hidden />
