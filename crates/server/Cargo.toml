@@ -35,6 +35,9 @@ gethostname = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# Thai, Lao, Khmer and Chinese have no spaces between words: its dictionaries cut them (thClaws brings the same version)
+icu_segmenter = "1.5"
+ignore = "0.4"
 indexmap.workspace = true
 mime_guess = "2"
 notify = { version = "8", default-features = false }
@@ -44,6 +47,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+# stops a program together with everything it started (direnv, pass); safe Rust, already in the tree
+rustix = { version = "1", features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
