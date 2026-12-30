@@ -7,6 +7,7 @@ pub mod ask_menu;
 pub mod machines;
 pub mod map;
 pub mod panes;
+pub mod screen;
 pub mod spaces;
 pub mod team_control;
 pub mod terminal_order;
