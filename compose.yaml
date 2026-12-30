@@ -13,6 +13,9 @@ services:
       - "127.0.0.1:${PURRCLAWS_PORT:-4747}:4747"
     environment:
       PURRCLAWS_PORT: ${PURRCLAWS_PORT:-4747} # for the link the start prints
+      # where the key file is out there, for what the start says when it holds none. compose alone does not see that a secret
+      # comes from another file now: with its path here, `docker compose up -d` does
+      PURRCLAWS_GLM_KEY_ON_HOST: ${PURRCLAWS_GLM_KEY_FILE:-secrets/glm_key}
       PURRCLAWS_GLM_MODEL: ${PURRCLAWS_GLM_MODEL:-}
       PURRBOT_TAILNET_USERS: ${PURRBOT_TAILNET_USERS:-}
       PURRBOT_PAIR_BASE: ${PURRBOT_PAIR_BASE:-}

@@ -13,11 +13,14 @@ say() { echo "purrclaws: $*" >&2; }
 
 if [ "$(id -u)" = 0 ]; then
   mkdir -p /run/purrclaws
-  if (umask 077 && cat "$secret" > "$key") 2>/dev/null && grep -q '[^[:space:]]' "$key"; then
+  # The key is the first line that has something in it, without what a paste brings along (spaces, a Windows line end):
+  # chats and terminals read this copy, each in its own way, so it holds the key and nothing else.
+  why=$( (umask 077 && awk '{ gsub(/^[ \t\r]+|[ \t\r]+$/, "") } $0 != "" { print; exit }' "$secret" > "$key") 2>&1) || true
+  if [ -s "$key" ]; then
     chmod 400 "$key" && chown purr:purr "$key" # in this order: once it is purr's, root may not change its mode
   else
-    say "no model key: chats cannot answer yet. On the host, in purrclaws' folder:"
-    say "  (umask 077; cat > secrets/glm_key)    # paste the key, press Enter, then Ctrl-D"
+    say "no model key${why:+ ($why)}: chats cannot answer yet. On the host, in purrclaws' folder:"
+    say "  (umask 077; cat > ${PURRCLAWS_GLM_KEY_ON_HOST:-secrets/glm_key})    # paste the key, press Enter, then Ctrl-D"
     say "  docker compose restart"
   fi
   # a folder of the host in place of the volume may belong to root
