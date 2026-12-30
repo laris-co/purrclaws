@@ -1,11 +1,14 @@
 //! Sessions: which there are, what was said in them, who started them, who writes them now, how they live between messages.
 pub mod bot_memory;
+pub mod catch_up;
 pub mod fork;
 pub mod health;
 pub mod history;
 pub mod home;
 pub mod index;
 pub mod keep;
+pub mod keeper;
+pub mod live;
 pub mod names;
 pub mod origin;
 pub mod proof;

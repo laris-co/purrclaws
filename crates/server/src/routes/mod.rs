@@ -13,6 +13,7 @@ pub mod config;
 pub mod debug;
 pub mod events;
 pub mod herdr;
+pub mod live;
 pub mod mcp;
 pub mod orchestra;
 pub mod plugins;
@@ -30,6 +31,7 @@ pub type Routes = Router<Arc<App>>;
 pub fn all() -> Routes {
     [
         sessions::routes(),
+        live::routes(),
         herdr::routes(),
         system::routes(),
         events::routes(),

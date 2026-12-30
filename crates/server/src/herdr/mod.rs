@@ -10,3 +10,4 @@ pub mod screen;
 pub mod spaces;
 pub mod team_control;
 pub mod terminals;
+pub mod wezterm;

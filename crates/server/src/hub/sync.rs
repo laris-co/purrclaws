@@ -16,6 +16,7 @@ use tokio::time::Instant;
 use super::send::{Done, Line};
 use super::{Hub, cut, lock, on_one_line, plural, short};
 use crate::core::debug::now_ms;
+use crate::sessions::live;
 use crate::workspaces::store::{Workspace, WsBot};
 
 const DEFAULT_ASK: &str = "Report in 3 short lines: what you are doing, what is done, what is stuck or needs Nat.";
@@ -281,6 +282,10 @@ impl Hub {
                 Some(w) => {
                     return match self.hands.type_into(&main, &text).await {
                         Ok(()) => done(Delivered::To { to: format!("main (live, {})", w.pane.as_deref().unwrap_or(w.by)), at: now_ms() }),
+                        Err(why) if why == live::WORKS => {
+                            tokio::time::sleep(LOOK).await;
+                            continue;
+                        }
                         Err(why) => done(Delivered::Error { error: format!("could not type into main's pane: {why}") }),
                     };
                 }
