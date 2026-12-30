@@ -53,10 +53,13 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
   return out;
 }
 
-/** the model when the turn names none: the plugin's setting, else zai/<model> for a Z.ai provider, else thclaws's own */
+/** the model when the turn names none: the plugin's setting, else a Z.ai provider's own, else (there is a Z.ai key)
+ *  PURRCLAWS_GLM_MODEL, the one omp and the terminals start on (server/core/glm.ts), else thclaws's own */
 export function defaultModel(env: Record<string, string | undefined>, setting?: string): string | undefined {
   if (setting?.trim()) return setting.trim();
-  if (zaiHost(env.ANTHROPIC_BASE_URL) || env.ZAI_API_KEY) return `zai/${env.ANTHROPIC_MODEL || "glm-5.4"}`;
+  const zai = zaiHost(env.ANTHROPIC_BASE_URL);
+  if (zai && env.ANTHROPIC_MODEL) return `zai/${env.ANTHROPIC_MODEL}`;
+  if (zai || env.ZAI_API_KEY) return env.PURRCLAWS_GLM_MODEL || "zai/glm-5.4";
   return undefined;
 }
 

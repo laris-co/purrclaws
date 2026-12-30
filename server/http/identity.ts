@@ -157,6 +157,12 @@ async function post(p,b){const r=await fetch(p,{method:'POST',headers:{'content-
 async function passkey(){const o=await post('/api/auth/passkey/options',{});const c=await navigator.credentials.get({publicKey:{...o,challenge:u2b(o.challenge),allowCredentials:(o.allowCredentials||[]).map(x=>({...x,id:u2b(x.id)}))}});
 const r=c.response;await post('/api/auth/passkey/verify',{id:c.id,rawId:b2u(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment,response:{clientDataJSON:b2u(r.clientDataJSON),authenticatorData:b2u(r.authenticatorData),signature:b2u(r.signature),userHandle:r.userHandle?b2u(r.userHandle):undefined}})}
 const err=e=>document.getElementById('e').textContent=e.message||String(e);`;
+// Where the owner finds the way in. In a container (docker/entrypoint.sh sets PURRBOT_HOST) no browser is ever "the
+// computer itself": the start prints the pairing link instead.
+const ownersWay = () =>
+  process.env.PURRBOT_HOST === "0.0.0.0"
+    ? `The owner of this computer: <code>docker compose logs | grep pair=</code>, in the purrclaws folder, prints the link that opens it.`
+    : `The computer's owner: open purrbot there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.`;
 // the sign-in page shows only the ways the sign-in mode leaves open; in "owner only" none: pair, or open it there
 function signInPage() {
   const mode = signinMode();
@@ -168,7 +174,7 @@ function signInPage() {
   const ways = plugins.map((p) => `<a class=b href="/api/auth/signin/${esc(p.id)}">${esc(p.label)}</a>`).join("");
   const passkey = pk ? `<button class=alt id=pk type=button>Sign in with a passkey</button>` : "";
   const owner = mode === "owner" ? `<p>This purrbot is for its owner only (sign-in: ${esc(MODE_WORDS[mode])}).</p>` : "";
-  return `${owner}${form}${ways}${passkey}<hr><small>The computer's owner: open purrbot there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.</small>
+  return `${owner}${form}${ways}${passkey}<hr><small>${ownersWay()}</small>
 <script>${WEBAUTHN_JS}
 const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{ev.preventDefault();const d=new FormData(ev.target);try{await post('/api/auth/login',{login:d.get('login'),password:d.get('password')});location.reload()}catch(e){err(e)}};
 const pk=document.getElementById('pk');if(pk){if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{try{await passkey();location.reload()}catch(e){err(e)}}};</script>`;

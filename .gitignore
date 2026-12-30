@@ -15,6 +15,11 @@ site-dist/
 # scratch files of whoever works in a checkout: scripts, logs, pictures. They name machines, and this repo is public
 .tmp/
 
+# docker compose: what belongs to this machine. The model key has its own rule in secrets/.gitignore
+.env
+compose.override.yaml
+purrclaws-home*.tgz
+
 # Rust
 target/
 # worktrees of parallel work

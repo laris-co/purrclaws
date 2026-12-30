@@ -17,8 +17,7 @@ use crate::App;
 use crate::host::manager::{self, Said, View};
 use crate::host::manifest::SigninKind;
 use crate::host::maw;
-use crate::http::who::How;
-use crate::http::{B, Fail, P, Who};
+use crate::http::{B, Fail, P, Who, signin_proxy};
 
 pub fn routes() -> Routes {
     Routes::new()
@@ -54,21 +53,13 @@ async fn switch(State(app): State<Arc<App>>, who: Who, P(p): P<Name>, B(body): B
     manager::set(&app, id, &body).await.map(Json)
 }
 
-/// Switching a proxy sign-in off closes its way for everybody who came in by it, the caller too: refused to them. The
-/// owner's doors (this computer, a paired device, the tailnet owner) stay open either way, so they may.
+/// Nobody switches off the way they came in by (`signin_proxy::off_refusal`).
 async fn still_a_way_in(app: &Arc<App>, id: &str, who: &Who) -> Result<(), Fail> {
-    if who.how != How::Tailnet || who.user.is_none() {
-        return Ok(());
-    }
-    let proxy = manager::plugin(app, id)
-        .await
-        .filter(|f| f.manifest.signin.as_ref().is_some_and(|s| s.kind == SigninKind::Proxy && s.provider == "tailnet"));
-    match proxy {
+    let Some(p) = manager::plugin(app, id).await else { return Ok(()) };
+    let proxy = p.manifest.signin.as_ref().filter(|s| s.kind == SigninKind::Proxy);
+    match proxy.and_then(|s| signin_proxy::off_refusal(&s.provider, &p.manifest.name, who)) {
+        Some(why) => Err(Fail::conflict(why)),
         None => Ok(()),
-        Some(f) => Err(Fail::conflict(format!(
-            "turning off {} closes tailnet logins, the way you came in: you would be locked out. Turn it off from this computer (purrbot plugins off), a paired device or the tailnet owner's login.",
-            f.manifest.name
-        ))),
     }
 }
 

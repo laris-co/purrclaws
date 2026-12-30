@@ -37,6 +37,10 @@ export function herdrEnv(): Record<string, string> {
   return env;
 }
 
+/** is there a herdr on this machine? On the PATH as it is now, where a call with herdrEnv() looks too (Bun.which alone keeps
+ *  the PATH this process started with) */
+export const hasHerdr = () => Boolean(Bun.which("herdr", { PATH: process.env.PATH ?? "" }));
+
 // read at each call: a test (or a box) that sets PASSWORD_STORE_DIR later still gets its own store
 const store = () => process.env.PASSWORD_STORE_DIR || join(homedir(), ".password-store");
 const NAME = /^[\w.-]{1,64}$/;

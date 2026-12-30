@@ -143,6 +143,11 @@ describe("thclaws.ts", () => {
     expect(defaultModel({ ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_MODEL: "glm-5.3" }, "")).toBe("zai/glm-5.3");
     expect(defaultModel({ ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic" }, "deepseek/deepseek-v4")).toBe("deepseek/deepseek-v4");
     expect(defaultModel({ CLAUDE_CODE_OAUTH_TOKEN: "x" })).toBeUndefined();
+    // on purrclaws' own key: the model of its .env, unless a Z.ai provider or the plugin names one
+    expect(defaultModel({ ZAI_API_KEY: "k" })).toBe("zai/glm-5.4");
+    expect(defaultModel({ ZAI_API_KEY: "k", PURRCLAWS_GLM_MODEL: "zai/glm-5.3" })).toBe("zai/glm-5.3");
+    expect(defaultModel({ ZAI_API_KEY: "k", PURRCLAWS_GLM_MODEL: "" })).toBe("zai/glm-5.4");
+    expect(defaultModel({ ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_MODEL: "glm-5.2", PURRCLAWS_GLM_MODEL: "zai/glm-5.3" })).toBe("zai/glm-5.2");
     // only a Z.ai address hands its key over; another gateway's token stays where it is
     expect(childEnv({ ANTHROPIC_BASE_URL: "https://gateway.example/anthropic", ANTHROPIC_AUTH_TOKEN: "k" }).ZAI_API_KEY).toBeUndefined();
     expect(childEnv({ ANTHROPIC_BASE_URL: "https://evil-z.ai.example/x", ANTHROPIC_AUTH_TOKEN: "k" }).ZAI_API_KEY).toBeUndefined();
