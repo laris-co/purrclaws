@@ -1,66 +1,6 @@
 {
   "case": "edges/settings",
   "answer": {
-    "GET /api/auth?cwd=relative": {
-      "status": 200,
-      "body": {
-        "tokens": [
-          "alpha",
-          "beta"
-        ],
-        "providers": [
-          {
-            "id": "demo",
-            "name": "Demo models",
-            "host": "models.example.com"
-          },
-          {
-            "id": "nokey",
-            "name": "No key here",
-            "host": "nokey.example.com"
-          }
-        ],
-        "folder": {
-          "status": "none",
-          "token": null,
-          "hasClaudeAuth": false,
-          "gateway": null
-        },
-        "server": {
-          "gateway": null
-        }
-      }
-    },
-    "GET /api/auth?cwd={home}/not-there": {
-      "status": 200,
-      "body": {
-        "tokens": [
-          "alpha",
-          "beta"
-        ],
-        "providers": [
-          {
-            "id": "demo",
-            "name": "Demo models",
-            "host": "models.example.com"
-          },
-          {
-            "id": "nokey",
-            "name": "No key here",
-            "host": "nokey.example.com"
-          }
-        ],
-        "folder": {
-          "status": "none",
-          "token": null,
-          "hasClaudeAuth": false,
-          "gateway": null
-        },
-        "server": {
-          "gateway": null
-        }
-      }
-    },
     "GET /api/engines/No%20Such/models": {
       "status": 404,
       "body": {

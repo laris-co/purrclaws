@@ -1076,6 +1076,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     assert_eq!((e.last().fence.unwrap().root, e.last().cwd), (own.clone(), own.clone()));
 
     // over the limit of their folder, and of their time
+    std::fs::write(own.join("notes.txt"), "a line of notes\n".repeat(200)).unwrap();
     app.chat.limits.write().unwrap().disk_mb = 0.001;
     let f = as_person(app, &mai, hi.clone()).await.unwrap_err();
     assert!(f.status == 429 && f.message.contains("over the 0.001 MB limit: ask an admin to clear it"), "{f}");

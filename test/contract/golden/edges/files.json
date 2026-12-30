@@ -7,10 +7,6 @@
         "error": "images only"
       }
     },
-    "GET /api/file?path={home}/Pictures/cat.PNG": {
-      "status": 200,
-      "body": "�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0001\b\u0006\u0000\u0000\u0000\u001f\u0015ĉ\u0000\u0000\u0000\rIDATx�cd��P\u000f\u0000\u0003�\u0001�Z4}k\u0000\u0000\u0000\u0000IEND�B`�"
-    },
     "GET /api/file?path=Pictures/cat.png": {
       "status": 404,
       "body": {

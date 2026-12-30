@@ -7,6 +7,12 @@
         "error": "empty title"
       }
     },
+    "[mai] POST /api/sessions/a1000000-0000-4000-8000-000000000003/rename": {
+      "status": 500,
+      "body": {
+        "error": "Session a1000000-0000-4000-8000-000000000003 not found (no projects directory)"
+      }
+    },
     "POST /api/sessions/a1000000-0000-4000-8000-000000000004/fork": {
       "status": 409,
       "body": [

@@ -10,7 +10,7 @@ make it your own team.
 
 You need Docker 28 or newer with `docker compose` (before 28, other computers on your network
 [can reach](https://docs.docker.com/engine/network/port-publishing/) a port meant for this one only), and a Z.ai API key.
-Tested on Linux, x86-64 and ARM; not yet on a Mac.
+Tested on Linux, x86-64 and ARM; not yet on a Mac, where it runs [without a container](#without-a-container).
 
 1. Get it:
 
@@ -55,6 +55,32 @@ Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.exam
 | a chat that answers `401` or `no API key found` | the key is wrong or empty: step 2 again, then `docker compose restart` |
 | "Sign in" in the browser | step 4 prints the link again |
 | anything else | `docker compose logs` |
+
+## Without a container
+
+The Rust server also runs as a plain program, on Linux and on a Mac. It then lives in your own home folder, and what
+the agents run, runs as you: the container's walls are gone (see [What the agents can reach](#what-the-agents-can-reach)).
+
+You need git, a C compiler (`sudo apt install build-essential`; on a Mac `xcode-select --install`), [Rust](https://rustup.rs)
+1.88 or newer, [bun](https://bun.sh) 1.4.5 or newer (it builds the page and runs omp and the plugins), and a Z.ai API key.
+
+```bash
+git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
+(umask 077; cat > secrets/glm_key)                          # paste the key, press Enter, then Ctrl-D
+bun install --frozen-lockfile && bun --bun vite build       # the page, into dist/
+bun add -g @oh-my-pi/pi-coding-agent@19.9.0                 # only for omp; thClaws is in the server
+PURRBOT_CHARTER=$PWD/charter cargo run --release -p purrclaws
+```
+
+Then open <http://127.0.0.1:4747> on this computer: it knows you are its owner, there is no link to sign in with. Start it
+in this folder, where the page, the plugins and `secrets/glm_key` are, or name the folder in `PURRCLAWS_ROOT` and the
+key's file in `PURRCLAWS_GLM_KEY_FILE`. The first build compiles thClaws too and takes some minutes. Leave
+`PURRBOT_CHARTER` out to begin without the five cats; with it their files go to `~/charter` and `~/team`.
+`PURRBOT_PORT=4750` moves it to another port. Ctrl-C stops it.
+
+It keeps its things in `~/.config/purrbot`, `~/.purrbot` and `~/.cache/purrbot`, the same folders purrbot uses. To try
+it apart from everything else, give it a home of its own: `HOME=/tmp/purr-home` before the last command, with the
+built program (`target/release/purrclaws`) in place of `cargo run`, which needs your real home.
 
 ## From a phone
 
@@ -119,6 +145,11 @@ docker compose down --volumes --rmi local
 - thClaws' shell can write only in its chat's folder, in `/tmp` and in the package caches (Landlock, a Linux kernel
   feature; the log says so when the kernel has none). A chat for which you pick no folder runs in the home folder, and may
   write in all of it: give each project a folder of its own.
+- Without a container thClaws' shell has the same fence, on a Mac through the system's own (`sandbox-exec`). On Linux a
+  chat whose folder holds the key's file can read it there (this repository, or your home folder when you pick none):
+  Landlock cannot close one file in an open folder. On a Mac that file stays closed, and `open` starts nothing; but
+  there every program can read what your other programs were started with, so never put a key in a variable such as
+  `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
   `/home/purr`.
 - The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,

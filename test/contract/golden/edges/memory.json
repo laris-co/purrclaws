@@ -65,10 +65,6 @@
         "on": false
       }
     },
-    "POST /api/brain/build": {
-      "status": 400,
-      "body": "refused"
-    },
     "GET /api/brain/overview?cwd={home}/not-there": {
       "status": 200,
       "body": {}

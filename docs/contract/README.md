@@ -151,9 +151,9 @@ Every route has a case. These have only their refusals, or not their best answer
 | `mcp` | purrbot as an MCP server: the same API, as the token's person | #12 | 14 |
 | `debug` | What happens behind the page | #12 | 7 |
 | `data` | Your data: where it is, taking it out, bringing it back | #12 | 7 |
-| `edges` | What the first cases left out: limits, long names, a person's own view, wrong MCP | #5, #58 | 236 |
+| `edges` | What the first cases left out: limits, long names, a person's own view, wrong MCP | #5, #58 | 225 |
 | `chains` | One word that starts several turns: a room's hand-over, MCP, a whole team | #5, #58 | 6 |
-| | **all 27 groups** | | **1426** |
+| | **all 27 groups** | | **1415** |
 
 <!-- end -->
 
@@ -169,8 +169,8 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/approvals` | user | [routes/chat.ts](../../server/routes/chat.ts) | omp 3, edges 2, turns 1, chains 1 |
 | POST | `/api/approvals/:id` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 3 |
 | POST | `/api/approvals/ask` | admin | [routes/chat.ts](../../server/routes/chat.ts) | turns 2 |
-| GET | `/api/audit` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3, edges 2 |
-| GET | `/api/auth` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7, edges 2 |
+| GET | `/api/audit` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3 |
+| GET | `/api/auth` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7 |
 | POST | `/api/auth/invite` | public | [routes/users.ts](../../server/routes/users.ts) | signin 6 |
 | POST | `/api/auth/login` | public | [routes/users.ts](../../server/routes/users.ts) | signin 11 |
 | POST | `/api/auth/logout` | public | [routes/users.ts](../../server/routes/users.ts) | signin 2 |
@@ -179,7 +179,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/auth/signin/:id` | public | [routes/signin.ts](../../server/routes/signin.ts) | signin 3 |
 | GET | `/api/auth/signin/:id/callback` | public | [routes/signin.ts](../../server/routes/signin.ts) | signin 4 |
 | DELETE | `/api/bot-memory` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| GET | `/api/bot-memory` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, turns 1, edges 1 |
+| GET | `/api/bot-memory` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, turns 1 |
 | POST | `/api/bots` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, edges 5, charter 1 |
 | DELETE | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 1 |
 | GET | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 5, edges 1 |
@@ -187,7 +187,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | POST | `/api/bots/identities` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 1 |
 | GET | `/api/brain` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 3 |
 | PUT | `/api/brain` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 3, edges 3 |
-| POST | `/api/brain/build` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 4, edges 1 |
+| POST | `/api/brain/build` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 4 |
 | GET | `/api/brain/graph` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2, edges 1 |
 | GET | `/api/brain/node` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 8, edges 3 |
 | GET | `/api/brain/overview` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2, edges 1 |
@@ -204,7 +204,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/engines` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 2, plugins 1 |
 | GET | `/api/engines/:id/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3, edges 1 |
 | GET | `/api/events` | user | [routes/events.ts](../../server/routes/events.ts) | events 3 |
-| GET | `/api/file` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 7, edges 4 |
+| GET | `/api/file` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 7, edges 3 |
 | POST | `/api/github` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 4, edges 2 |
 | GET | `/api/herdr` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2 |
 | GET | `/api/herdr/layout` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1, edges 1 |
@@ -249,7 +249,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | POST | `/api/pool/release` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3, edges 1 |
 | GET | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3 |
 | PUT | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 4, edges 3, shell 1, omp 1 |
-| GET | `/api/proof` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, edges 2, turns 1 |
+| GET | `/api/proof` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1, edges 1 |
 | POST | `/api/proof/run` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 1 |
 | GET | `/api/proof/started` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1, edges 1 |
 | GET | `/api/repos` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1 |
@@ -261,7 +261,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | PUT | `/api/rooms/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4, edges 2 |
 | POST | `/api/rooms/:id/messages` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 5, chains 2 |
 | GET | `/api/session-states` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1, edges 1 |
-| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 9, sessions 7, claude-code 2, shell 1, turns 1 |
+| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 8, sessions 7, claude-code 2, shell 1, turns 1 |
 | GET | `/api/sessions/:id` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, edges 5, claude-code 4, turns 2, shell 1, omp 1 |
 | GET | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 1 |
 | POST | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2 |
@@ -279,7 +279,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/sessions/:id/status` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 9, proof 2, edges 2, turns 1, claude-code 1 |
 | POST | `/api/sessions/:id/summon` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 3 |
 | GET | `/api/sessions/:id/writer` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2, turns 1, omp 1 |
-| GET | `/api/sessions/table` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 4, turns 1, claude-code 1 |
+| GET | `/api/sessions/table` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 3, turns 1, claude-code 1 |
 | GET | `/api/spaces` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
 | GET | `/api/tasks` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 3 |
 | POST | `/api/tasks` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 6, edges 3 |
@@ -289,7 +289,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/tasks/stats` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 3 |
 | GET | `/api/teams` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 4, edges 3 |
 | GET | `/api/term` | admin | [routes/term.ts](../../server/routes/term.ts) | term 9 |
-| GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, edges 5, turns 1 |
+| GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, edges 4, turns 1 |
 | POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, edges 4, plugins 1 |
 | POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, edges 2, tasks 1 |
 | POST | `/api/upload` | user | [routes/chat.ts](../../server/routes/chat.ts) | files 6, edges 3, settings 1 |

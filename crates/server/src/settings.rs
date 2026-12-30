@@ -39,7 +39,7 @@ pub struct Settings {
     pub proxies: Vec<String>,
     /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
     pub peers: Vec<String>,
-    /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
+    /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret, else `secrets/glm_key` in the root: the file with the model key
     pub glm_key_file: PathBuf,
     /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
     /// https, or this computer: the key goes there with every call
@@ -87,6 +87,13 @@ fn model_address(text: &str) -> Option<String> {
     (clean && (url.scheme() == "https" || (url.scheme() == "http" && here))).then(|| text.trim_end_matches('/').to_string())
 }
 
+/// The key's file when nobody named one: where docker compose mounts it, else `secrets/glm_key` in the root, where the
+/// README has a person put it. `/run` is not there at all on a Mac.
+fn key_file(mounted: &Path, root: &Path) -> PathBuf {
+    let own = root.join("secrets/glm_key");
+    if !mounted.exists() && own.parent().is_some_and(Path::is_dir) { own } else { mounted.into() }
+}
+
 impl Settings {
     pub fn from_env() -> Self {
         let home = PathBuf::from(var("HOME").unwrap_or_else(|| "/".into()));
@@ -116,7 +123,9 @@ impl Settings {
                 Some(_) => list("PURRCLAWS_PROXIES"),
                 None => container_gateway().into_iter().collect(),
             },
-            glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
+            glm_key_file: var("PURRCLAWS_GLM_KEY_FILE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
             zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
                 let taken = model_address(&u);
                 if taken.is_none() {
@@ -198,6 +207,18 @@ mod tests {
         for bad in ["http://api.z.ai/v4", "http://127.0.0.1.example.com", "https://me:pw@api.z.ai", "ftp://127.0.0.1", "api.z.ai", ""] {
             assert_eq!(model_address(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_key_without_a_container_is_where_the_readme_puts_it() {
+        let d = crate::tempdir::Dir::new();
+        let (mounted, root) = (d.path().join("run/glm_key"), d.path().join("purrclaws"));
+        assert_eq!(key_file(&mounted, &root), mounted, "not a copy of our repository");
+        std::fs::create_dir_all(root.join("secrets")).unwrap();
+        assert_eq!(key_file(&mounted, &root), root.join("secrets/glm_key"), "also before it is there: the page says its name");
+        std::fs::create_dir_all(d.path().join("run")).unwrap();
+        std::fs::write(&mounted, "made up").unwrap();
+        assert_eq!(key_file(&mounted, &root), mounted);
     }
 
     #[test]
