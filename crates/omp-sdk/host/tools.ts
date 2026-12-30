@@ -4,7 +4,7 @@
 import { constants } from "node:fs";
 import { mkdir, open, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { inside } from "./gate.ts";
+import { inside } from "./gate";
 
 const MAX = 50_000; // characters of a result the model gets
 const text = (s: string, isError = false) => ({ content: [{ type: "text", text: s }], details: {}, ...(isError ? { isError } : {}) });

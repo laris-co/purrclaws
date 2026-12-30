@@ -10,8 +10,8 @@
 import { mkdirSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate.ts";
-import { bash, fenced, killGroup, running } from "./tools.ts";
+import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
+import { bash, fenced, killGroup, running } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -111,6 +111,9 @@ async function init(m: Extract<Order, { t: "init" }>) {
     "edit.mode": "replace", // path, old_string, new_string: a card a person can read
     "retry.modelFallback": false, // the model that was chosen, or an error; never quietly another one
     "providers.cacheWarming": "off", // no model calls between turns
+    "compaction.idleEnabled": false,
+    "todo.reminders": false, // an answer that ended is not continued because of an open item on a list
+    "dev.autoqa": false,
     "power.sleepPrevention": "off",
     "launch.enabled": false,
   });
@@ -140,7 +143,8 @@ const folderFor = (cwd: string) => sdk.SessionManager.getDefaultSessionDirAsync(
 // ── a turn ────────────────────────────────────────────────────────────────────────────────────────────────────────
 type Live = { stop: AbortController; session?: any; started: Set<string> };
 const turns = new Map<number, Live>();
-const open = new Set<string>(); // sessions a turn writes now
+// sessions a turn writes now. After its answer a session is closed: the next turn waits for that, it is not "busy"
+const open = new Map<string, { answered: boolean; closed: Promise<void> }>();
 const asks = new Map<number, (a: Answer) => void>();
 let asked = 0;
 
@@ -198,9 +202,17 @@ async function run(m: Run, live: Live): Promise<void> {
   const say = (e: object) => send({ t: "ev", turn: m.turn, ...e });
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let steps = 0, cost = 0, apiMs = 0;
-  const end = (e: End) => send({ t: "done", turn: m.turn, stop: e.stop, error: e.error, usage, steps, cost, apiMs: Math.round(apiMs) });
-  if (open.has(m.session)) return end({ stop: "failed", error: "omp is still busy with this session: wait for its answer, or stop it" });
-  open.add(m.session);
+  const { promise: closed, resolve: close } = Promise.withResolvers<void>();
+  const mine = { answered: false, closed };
+  const end = (e: End) => {
+    mine.answered = true;
+    send({ t: "done", turn: m.turn, stop: e.stop, error: e.error, usage, steps, cost, apiMs: Math.round(apiMs) });
+  };
+  for (let other = open.get(m.session); other; other = open.get(m.session)) {
+    if (!other.answered) return end({ stop: "failed", error: "omp is still busy with this session: wait for its answer, or stop it" });
+    await other.closed;
+  }
+  open.set(m.session, mine);
   let session: any;
   try {
     const { model, level } = modelOf(m.model);
@@ -232,7 +244,7 @@ async function run(m: Run, live: Live): Promise<void> {
     }
 
     const tools = fence ? (m.plan ? TOOLS.fencePlan : TOOLS.fence) : m.plan ? TOOLS.plan : TOOLS.all;
-    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean });
+    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean, fence: fence ? { root: fence, also } : undefined });
     const own = (pi: any) => {
       guard(pi);
       if (fence) fenced(pi, { root: fence, cwd, also, plan: m.plan, natives });
@@ -327,6 +339,7 @@ async function run(m: Run, live: Live): Promise<void> {
   } finally {
     await session?.dispose?.().catch?.(aside);
     open.delete(m.session);
+    close();
     send({ t: "closed", turn: m.turn });
   }
 }

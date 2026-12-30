@@ -80,11 +80,17 @@ export async function inside(root: string, cwd: string, p: unknown, also: string
 }
 
 /** The gate as an omp extension: omp's own permission prompt (mode always-ask) and its last check before a tool runs. */
-export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: string) => string }) {
+export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: string) => string; fence?: { root: string; also: string[] } }) {
   return (pi: any) => {
     const allowed = new Set<string>();
     const key = (id: string, input: unknown) => `${id} ${JSON.stringify(input ?? null)}`;
-    const check = async (tool: string) => (t.tools.includes(tool) ? null : `the tool ${tool} is not available in this session`);
+    // what nobody can allow: a tool this turn does not have, a place outside its fence. No card is shown for it
+    const refused = async (tool: string, input: any): Promise<string | undefined> => {
+      if (!t.tools.includes(tool)) return `the tool ${tool} is not available in this session`;
+      if (!t.fence || tool === "todo") return undefined;
+      const { root, also } = t.fence;
+      return inside(root, t.cwd, input?.path ?? ".", tool === "read" ? also : []).then(() => undefined, (e) => e.message);
+    };
     // 1. omp asks before every tool it calls "write" or "exec"
     pi.on("tool_approval_requested", (e: any, ctx: any) => {
       const say = (a: Answer) => {
@@ -93,7 +99,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
       };
       void (async () => {
         const c = await classify(e.toolName, e.input, t.cwd);
-        const no = c.no ?? (await check(e.toolName));
+        const no = c.no ?? (await refused(e.toolName, e.input));
         if (no) return say({ ok: false, why: no });
         // omp thinks a person is needed: then one is, whatever the name says
         say(await t.ask({ tool: e.toolName, kind: needsPerson(c.kind) ? c.kind : "other", input: e.input, call: e.toolCallId }, e.signal));
@@ -103,7 +109,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     //    asks here; a yes counts only for the very same input
     pi.on("tool_call_final", async (e: any, ctx: any) => {
       const c = await classify(e.toolName, e.input, t.cwd);
-      const no = c.no ?? (await check(e.toolName));
+      const no = c.no ?? (await refused(e.toolName, e.input));
       if (no) return { block: true, reason: no };
       if (!needsPerson(c.kind) || allowed.delete(key(e.toolCallId, e.input))) return undefined;
       const a = await t.ask({ tool: e.toolName, kind: c.kind, input: e.input, call: e.toolCallId }, ctx?.signal);
