@@ -38,6 +38,8 @@ const COMES_UP: Duration = Duration::from_secs(8);
 /// A member on another machine: starting a herdr session there takes its time.
 const PEER_WAKES: Duration = Duration::from_secs(100);
 const PEER_SAYS: Duration = Duration::from_secs(8);
+/// The look at the processes for another server's question: well inside its [`PEER_SAYS`].
+const LOOK_FOR: Duration = Duration::from_secs(4);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -778,7 +780,11 @@ pub async fn status_here(app: &App, members: Vec<Named>) -> Vec<Here> {
         return out;
     }
     let folders: Vec<String> = members.into_iter().map(|m| m.cwd).collect();
-    let found = tokio::task::spawn_blocking(move || procs::engines_in(&folders)).await.unwrap_or_default();
+    // a machine with very many processes takes longer than the asker waits: then what herdr knows goes out alone, or it would
+    // see nobody awake here
+    let n = folders.len();
+    let look = tokio::task::spawn_blocking(move || procs::engines_in(&folders));
+    let found = tokio::time::timeout(LOOK_FOR, look).await.ok().and_then(Result::ok).unwrap_or_else(|| vec![vec![]; n]);
     for (h, pids) in out.iter_mut().zip(found).filter(|(h, _)| !h.awake) {
         h.awake = !pids.is_empty();
         h.status = h.awake.then(|| outside(&pids));

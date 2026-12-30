@@ -445,7 +445,7 @@ async fn asked_by_another_machine() {
     // on its own engine, not on that server's default one
     assert_eq!(
         r[1]["did"],
-        format!("127 (its purrbot): {}", "no engine \"omp\" here (there is: fake): pick another one in Settings → Engine")
+        format!("127 (its purrbot): {}", "no engine \"omp\" here (there is: fake): pick another one in Settings → Engines")
     );
     assert_eq!(r[2]["did"], "on nobody: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent");
     // the folder has another path over there: Close finds the one that is shown as awake
