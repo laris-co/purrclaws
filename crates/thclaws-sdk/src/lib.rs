@@ -238,3 +238,8 @@ impl Engine for ThClaws {
         let _ = tokio::time::timeout(Duration::from_secs(5), self.inner.turns.wait()).await;
     }
 }
+
+/// The example in the README is compiled with the tests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct Readme;

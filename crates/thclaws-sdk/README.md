@@ -4,7 +4,7 @@
 uses this crate: no `thclaws` process per turn, so there is nothing to start, and the program itself answers "may it run
 this?".
 
-```rust
+```rust,no_run
 use std::sync::Arc;
 use futures::StreamExt;
 use purr_engine::{Answer, Approver, Ask, CancellationToken, Engine, Event, Turn};
