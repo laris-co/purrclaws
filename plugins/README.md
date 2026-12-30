@@ -11,7 +11,7 @@ report.
 | [`cloudflare-tunnel`](cloudflare-tunnel/README.md) | a public https address for this purrbot through cloudflared, quick or your own tunnel |
 | [`signin-google`](signin-google/README.md) | a Sign in with Google button: Google proves who someone is, purrbot decides their role |
 | [`signin-tailnet`](signin-tailnet/README.md) | tailnet logins as a way in (on until turned off): tailscale serve names who is asking, purrbot decides their role |
-| [`thclaws`](thclaws/README.md) | an engine: turns run on thClaws (the `thclaws` CLI) instead of Claude Code, picked per folder or in Settings. For the Bun server only: the Rust one has thClaws built in |
+| [`thclaws`](thclaws/README.md) | the example of an engine plugin. Only the old Bun server uses it: the Rust one has thClaws built in and does not list it |
 
 ## Turn one on or off
 
@@ -114,7 +114,7 @@ roles decide that. It is one of two kinds, `"signin": {"kind": ...}`:
   the provider and comes back with a code, and purrbot calls the plugin's two methods, below.
 - `proxy` ([`signin-tailnet`](signin-tailnet/README.md)): a front proxy names the person on every request. No button
   and no calls: purrbot reads the request itself with its own code per provider
-  ([`server/http/signin-proxy.ts`](../server/http/signin-proxy.ts)), since which header to trust is purrbot's decision.
+  ([`signin_proxy.rs`](../crates/server/src/http/signin_proxy.rs)), since which header to trust is purrbot's decision.
   `"provider"` must be one purrbot knows (`tailnet`); the plugin switches that way on and off and reports its state.
 
 A redirect plugin adds `calls`, the methods purrbot calls:
@@ -133,9 +133,9 @@ A call carries the person it is made for (`who`: their id, login, name, role and
 anyone is signed in. A thrown error is its answer's failure.
 
 An **engine plugin** (`"provides": ["engine"]`) brings an agent that speaks [ACP](https://agentclientprotocol.com)
-(JSON-RPC lines on stdin and stdout, the protocol omp speaks). purrbot runs a turn on it the way it runs omp
-([`server/engines/acp.ts`](../server/engines/acp.ts)): one agent process per folder and credentials, kept warm 5
-minutes, `session/new` or `session/resume`, `session/set_mode` with the turn's permission mode when the agent offers
+(JSON-RPC lines on stdin and stdout). purrbot runs a turn on it with
+[`acp.rs`](../crates/server/src/engines/acp.rs): one agent process per folder and credentials, kept warm 5
+minutes, `session/new`, `session/resume` or `session/load`, `session/set_mode` with the turn's permission mode when the agent offers
 it, `session/set_config_option` for a model named `provider/id`, then `session/prompt`; the answer streams back from
 `session/update`. [`thclaws`](thclaws/README.md) is the example.
 
@@ -148,14 +148,15 @@ it, `session/set_config_option` for a model named `provider/id`, then `session/p
   (`["my-agent", "--acp"]`). The agent gets the turn's environment (the folder's credentials, a provider's key) plus
   the plugin's `PURRBOT_PLUGIN_ID`, `PURRBOT_PLUGIN_DATA`, `PURRBOT_PLUGIN_SETTINGS` and `PURRBOT_SECRET_*`.
 - `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
-  (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from Claude's.
+  (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from the other engines'.
 - The plugin's own process only reports (`status`: `on` when the agent can run) and answers `engine/models`.
 - The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engines, the composer's
   engine picker, `purrbot engines`. An engine plugin that is off or not ready refuses a turn (409); it never falls
-  back to Claude quietly. A built-in's name (`cli`, `pool`, `oneshot`, `omp`) cannot be taken.
+  back to another engine quietly. A built-in's name (`thclaws`, `omp`, and the old `cli`, `pool`, `oneshot`) cannot be
+  taken.
 - purrbot keeps the transcript (`~/.purrbot/projects/<folder>/<session>.jsonl`), so its sessions are in the list and
   their history opens. They continue on their engine only: no fork, no herdr pane, no terminal.
-- Admins only: a person with role user always runs on `claude -p`, in its sandbox.
+- Admins only: a person with role user runs on thClaws or omp, the two that keep them inside a folder of their own.
 
 A `start` that throws shows its message as the plugin's error. A plugin that runs a minute or more and then crashes is
 started again (at most three times an hour); one that fails as it starts stays off with its error.
@@ -186,4 +187,4 @@ Any other line on stdout or stderr goes to the log. On `stop` (or when stdin clo
 before SIGTERM, and 6 before SIGKILL. `sdk.ts` does all of this; a plugin in another language only has to speak these
 lines.
 
-The HTTP side is in [`docs/api.md`](../docs/api.md#plugins-plugin-managerts).
+The HTTP side is in [`docs/api.md`](../docs/api.md#settings-engines-and-plugins).

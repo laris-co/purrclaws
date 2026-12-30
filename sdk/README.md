@@ -17,7 +17,7 @@ const purr = new Purr(); // $PURRBOT_URL, else http://127.0.0.1:4747
 const info = await purr.info();
 console.log(info.machine, info.version);
 
-// the Claude Code agents open in herdr panes
+// the agents open in herdr panes
 for (const a of await purr.herdr.agents()) console.log(a.pane, a.status, a.cwd);
 
 // every agent on this machine, whatever holds it (herdr panes of any kind, background sessions, headless turns), flagged
@@ -67,7 +67,7 @@ try {
 | option | default | |
 |---|---|---|
 | `url` | `$PURRBOT_URL`, else `http://127.0.0.1:4747` | the server; a trailing slash is dropped |
-| `token` | none | sent as `Authorization: Bearer <token>` (server/http/pair.ts) |
+| `token` | none | sent as `Authorization: Bearer <token>` (an API token of a person, or the pairing token) |
 | `headers` | none | extra headers on every call |
 | `timeout` | none | milliseconds before a call gives up; a call's own `timeout` wins |
 | `onError` | none | `(e: PurrError) => unknown`, called before the throw |

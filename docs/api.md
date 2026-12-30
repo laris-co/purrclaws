@@ -1,258 +1,311 @@
-# purrbot API and CLI
+# The HTTP API
 
-The server listens on `http://127.0.0.1:4747` (loopback only). The `purrbot` command (`bin/purrbot.ts`,
-linked as `~/.local/bin/purrbot`) wraps the same API; `PURRBOT_URL` points it elsewhere. `maw purr` is the same CLI as a
-maw plugin (`maw/README.md`).
+Everything the page does goes over this API, and so do the command line, the SDK and the iPhone app. Requests and answers are
+JSON, unless a row below says otherwise. The server's own page at `/openapi` shows every field of every route and lets you try
+them; `/openapi/json` is the same as an OpenAPI document. Both are for admins.
 
-## SDK (sdk/)
+```bash
+curl http://127.0.0.1:4747/api/engines -H "Authorization: Bearer $PURRBOT_TOKEN"
+```
 
-Programs call this API through the purr SDK, and the CLI and `maw purr` call it through nothing else:
+## Who may ask
+
+| you come with | you are |
+|---|---|
+| `Authorization: Bearer pbt_…`, an API token (Settings → Account → API tokens) | the person it belongs to |
+| the cookie of a sign-in | that person |
+| the pairing token, as a cookie or as `Authorization: Bearer …` | an admin |
+| a tailnet login that `tailscale serve` names | its owner is an admin, anybody else waits for approval |
+| nothing, from the same computer | an admin, when the server runs [without a container](../README.md#without-a-container) |
+
+The tables say who may call a route: **public** before signing in, **user** anybody who is signed in, **admin** admins only. A
+person with role user sees their own chats only, also where a list would hold more. [How it is decided](rust.md#who-gets-in).
+
+## Errors
+
+An error is `{"error": "…"}` with its status, in words that can be shown to a person.
+
+| status | means |
+|---|---|
+| 400 | the request makes no sense: no prompt, an engine that does not exist |
+| 401, 403 | nobody is signed in; you may not |
+| 404 | there is no such thing, or no such route |
+| 409 | not now: somebody else writes this session (`writer` says who), or its engine is not ready |
+| 422 | a field is wrong; `on` and `property` name it |
+| 429 | too much at once |
+
+## A turn
+
+`POST /api/turn` runs one message and answers with NDJSON: one JSON object per line, while it happens.
+
+```bash
+curl -N http://127.0.0.1:4747/api/turn -H "Authorization: Bearer $PURRBOT_TOKEN" -H 'content-type: application/json' \
+  -d '{"prompt": "What is in this folder?", "cwd": "/home/purr/garden"}'
+```
+
+| `type` | carries |
+|---|---|
+| `init` | `sessionId`, `model`, `cwd`, and in `claudeCode` the engine and its version (an old name) |
+| `recall` | the notes that were found for this message, when the folder has a brain |
+| `phase` | `thinking`, `writing` or `tool` |
+| `thinking_delta`, `delta` | the next piece of `text` |
+| `assistant`, `user` | a finished message in `blocks`: text, tool calls, tool results |
+| `approval` | a tool call that waits: `id`, `tool`, `input`. Answer it with `POST /api/approvals/<id>` |
+| `approval_done` | it was answered: `allow` |
+| `result` | the end: `subtype` (`success` or why not), `isError`, `ms`, `turns`, `denied`, `tokens` |
+| `error` | the end, with a `message` |
+
+- With `sessionId` the chat goes on, on the engine it began with; asking for another one is a 409.
+- A new chat runs on the first engine somebody names: the turn, the team member (`workspace` and `bot`), the folder's choice,
+  Settings, and else thClaws.
+- `permissionMode`: `default` asks before a tool that changes something, `acceptEdits` lets it change files in the folder, `plan`
+  only plans, `bypassPermissions` asks nothing.
+- Whoever stops reading only stops reading. The turn runs to its end; `POST /api/turn/stop` ends it.
+
+## What changes, as it changes
+
+`GET /api/events` is a stream of Server-Sent Events, one JSON object per `data:` line. They name what changed, they do not carry
+it: read it again then. The first one is `{"type":"hello"}`; a second one means that some were lost, so read everything again.
+
+`sessions.changed` · `turn.started` · `turn.ended` · `working.changed` · `approvals.changed` · `agents.changed` ·
+`rooms.changed` · `tasks.changed` · `plugins.changed` · `proof.changed` · `audit.changed`
+
+## MCP
+
+`/mcp` gives other agents these tools over streamable HTTP, as the person whose API token they bring:
+
+`whoami` · `list_bots` · `list_chats` · `read_chat` · `send_message` · `list_permission_asks` · `answer_permission` · `stop_turn`,
+and for admins `api_get` and `api_call`, which reach every route below.
+
+## The routes
+
+`:id` stands for a part you fill in; `*` in front for every method. A field with `?` can be left out.
+
+### Chat
+
+| route | who | takes | does |
+|---|---|---|---|
+| `POST /api/turn` | user | `{prompt, cwd?, sessionId?, workspace?, bot?, engine?, model?, auth?, args?, permissionMode?, attachments?, turnId?}` | runs one turn and streams it ([below](#a-turn)) |
+| `POST /api/turn/stop` | user | `{turnId?, sessionId?}` | stops that turn; `{stopped}` |
+| `GET /api/approvals` | user | `?session=` | the tool calls that wait for Allow or Deny |
+| `POST /api/approvals/:id` | user | `{allow, always?, reason?}` | answers one; the turn goes on |
+| `POST /api/approvals/ask` | admin |  | the question of the Bun server's `claude -p` engine; no engine here asks this way |
+| `POST /api/upload` | user | the file as the body, `?name=&type=` | keeps a file (20 MB at most) for a turn: put its `{path, mediaType}` in `attachments` |
+| `GET /api/file` | admin | `?path=` | an image on the server's disk that an answer names |
+| `GET /api/proof` | admin | `?limit=` | which engine, model and key each turn really ran on, newest first |
+| `GET /api/proof/started` | admin | `?dir=` | the sessions whose first turn was asked for this folder |
+| `POST /api/proof/run` | admin |  | one tiny turn on every engine that is ready |
+| `GET /api/timings` | user | `?since=&oracle=&limit=` | when each turn was asked, started, first answered and ended |
+| `POST /api/github` | admin | `{paths}` | the GitHub address of each path |
+
+### Sessions
+
+A session is one chat, whatever its engine. Its id never changes, also when it goes on in a terminal or in herdr.
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/sessions` | user | `?limit=&dir=` | the sessions, newest first; with `dir` those of one folder |
+| `GET /api/sessions/table` | user | `?limit=&refresh=` | the same with who, project and folder |
+| `GET /api/sessions/:id` | user |  | its messages |
+| `GET /api/sessions/:id/meta` | user |  | its folder and title |
+| `POST /api/sessions/:id/rename` | user | `{title}` | a new title |
+| `POST /api/sessions/:id/fork` | admin | `{title?}` | a copy that goes on by itself |
+| `POST /api/sessions/:id/file` | admin | `{workspace?}` | puts it under the team member who lives in its folder |
+| `GET /api/sessions/:id/writer` | user |  | who writes it now: a turn, a terminal, a herdr pane, or `null` |
+| `GET /api/sessions/:id/status` | user |  | what runs it now, else what its last turn ran on |
+| `GET /api/sessions/:id/health` | user | `?lines=` | why it may not answer: each check with `ok`, `warn` or `bad`, and what to do |
+| `POST /api/sessions/:id/send` | admin | `{text}` | types into the terminal or pane that has it open |
+| `GET /api/sessions/:id/ask` | admin |  | the question its herdr pane waits at, or `ask: null` |
+| `POST /api/sessions/:id/ask` | admin | `{choose, text?}`, `{several, text?}` or `{cancel}` | answers it |
+| `GET /api/sessions/:id/keep` | admin | `?cwd=` | how it lives between messages |
+| `POST /api/sessions/:id/keep` | admin | `{sleep, quietMin?, cwd?, hsession?}` | `adhoc` (sleeps), `longrun` (stays awake in herdr), or `null` for the folder's choice |
+| `POST /api/sessions/:id/summon` | admin | `{hsession?, show?, quietMin?}` | opens it in a herdr pane and keeps it awake |
+| `POST /api/sessions/:id/fork-herdr` | admin | `{hsession?, target?, show?}` | a copy of it in a new herdr workspace |
+| `POST /api/sessions/:id/release` | admin |  | closes its pane; not while it works |
+| `POST /api/sessions/:id/open-herdr` | admin |  | brings its pane to the front |
+| `GET /api/keep` | admin |  | every saved choice, and how each long run is doing |
+| `GET /api/working` | user |  | the ids of the sessions a turn writes now |
+| `GET /api/session-states` | user |  | every live session: `need` (waits for you), `work` or `idle` |
+
+### Teams
+
+A workspace is a team and its members (bots). The one with the id `local` is this computer.
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/workspaces` | user |  | the workspaces |
+| `GET /api/workspaces/:ws` | user |  | one, with its members |
+| `DELETE /api/workspaces/:ws` | admin |  | forgets it; folders and chats stay |
+| `POST /api/workspaces/new` | admin | `{name}` | an empty one |
+| `POST /api/workspaces/import` | admin | `{type, path, name?, team?, workspace?, save?}` | a charter, a team file or an OpenBot export. The same source again brings its changes in and says them in `changes` ([charter/README.md](../charter/README.md)) |
+| `POST /api/workspaces/check` | admin | `{path}` | what is wrong with such a file, line by line; changes nothing |
+| `POST /api/workspaces/:ws/add` | admin | `{cwd, name?, title?, soul?, engine?, model?}` | a folder that is there already becomes a member |
+| `PUT /api/workspaces/:ws/bots/:bot` | admin | `{name?, title?, soul?, engine?, model?, cwd?, aliases?, mainSession?}` | changes a member |
+| `POST /api/workspaces/:ws/bots/:bot/trust` | admin |  | says yes to "trust this folder?" in a member's pane; neither thClaws nor omp asks it |
+| `* /api/workspaces/:ws/:what` | admin |  | GET `live`: who is awake. POST `wake-all`, `sleep-all`, `start`, `room-in`, `room-out` |
+| `* /api/workspaces/:ws/bots/:bot/:act` | admin |  | POST `wake` or `sleep`: one member |
+| `GET /api/workspaces/:ws/charter` | admin |  | the charter's files, its last commit and what the checker says |
+| `GET /api/workspaces/:ws/charter/file` | admin |  | the team file, as a download |
+| `POST /api/workspaces/:ws/charter/members` | admin | `{name, role?, engine?, model?, soul?, body?}` | a new member: a commit on a branch of the charter, and in the team at once |
+| `POST /api/bots` | admin | `{name, title?, soul?, engine?, model?, cwd?, workspace?}` | a new member with a folder of its own |
+| `POST /api/bots/identities` | admin | a list | names, icons and colours of these members |
+| `GET /api/bots/icon` | admin | `?key=&folder=` | a member's picture |
+| `PUT /api/bots/icon` | admin | the image as the body, `?key=&folder=&scope=` | sets it |
+| `DELETE /api/bots/icon` | admin | `?key=&folder=&scope=` | takes it away |
+| `GET /api/teams` | admin | `?path=&live=` | the teams in a charter |
+| `GET /api/bot-memory` | admin | `?ws=&bot=&limit=` | one line for each talk people had with this member |
+| `DELETE /api/bot-memory` | admin | `?ws=&bot=` | makes the member forget them; the chats stay |
+| `POST /api/local/status` | admin | `{members}` | asked by another computer's team page: which of these members run here |
+| `POST /api/local/:act` | admin | `{name?, cwd?, session?}` | asked by another computer: wakes one member here, or puts it to sleep |
+
+### Rooms and tasks
+
+Answers come later: ask again, or listen to `rooms.changed` and `tasks.changed` in [`/api/events`](#what-changes-as-it-changes).
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/rooms` | admin | `?workspace=` | the rooms, with their last message |
+| `POST /api/rooms` | admin | `{workspace, members, name?}` | one member is a direct chat, more are a group |
+| `GET /api/rooms/:id` | admin |  | one, with every message |
+| `PUT /api/rooms/:id` | admin | `{name?, members?}` | changes it |
+| `POST /api/rooms/:id/messages` | admin | `{text, from?}` | says something. Who is @mentioned answers, else every member in turn; a member's own @mention hands the word on, six times at most |
+| `GET /api/tasks` | admin | `?workspace=` | the tasks |
+| `GET /api/tasks/stats` | admin | `?workspace=` | how many are to do, doing, done, failed |
+| `POST /api/tasks` | admin | `{workspace, bot, title, detail?, by?, run?}` | a job for one member; `run: true` starts it now |
+| `GET /api/tasks/:id` | admin |  | one, with its `result` |
+| `PUT /api/tasks/:id` | admin | `{title?, detail?, bot?, status?}` | changes one that is not running |
+| `POST /api/tasks/:id/run` | admin |  | starts it, or starts it again: one turn in a session of its own |
+
+### The hub
+
+A member with worktrees is a tree: its main checkout and the others. These talk to all of it.
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/orchestra/tree` | admin | `?ws=&bot=` | every checkout with its branch, git state, session and who writes it |
+| `POST /api/orchestra/send` | admin | `{ws, bot, to?, text, replyTo?, from?}` | a line to `main`, to `all` or to one session: typed into its pane when it is open, else a turn |
+| `POST /api/orchestra/reply` | admin | `{session, text}` | an answer into a session, after the turn that runs there (15 minutes at most) |
+| `POST /api/orchestra/sync` | admin | `{ws, bot, ask?, minutes?}` | asks every worktree for a report and gives them to `main` |
+| `GET /api/orchestra/sync/:id` | admin |  | the reports so far |
+| `POST /api/orchestra/sync/:id/report` | admin | `{session, text}` | a report from a session in a pane |
+
+### The brain
+
+The notes in a member's folder (`ψ/`), searched inside the server.
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/brain` | admin | `?cwd=` | is it built, is recall on, how many notes are new |
+| `PUT /api/brain` | admin | `{cwd, on}` | recall on or off |
+| `POST /api/brain/build` | admin | `{cwd, name?, title?}` | builds it; with `?stream=1` its log line by line, as NDJSON |
+| `POST /api/brain/build/stop` | admin | `{cwd}` | stops a build; the brain from before stays |
+| `POST /api/brain/search` | admin | `{cwd, q, k?}` | `{hits, ms}` |
+| `GET /api/brain/overview` | admin | `?cwd=` | counts, days and topics |
+| `GET /api/brain/graph` | admin | `?cwd=` | points and links for the picture |
+| `GET /api/brain/node` | admin | `?cwd=&i=` | one note of it |
+
+### herdr and other machines
+
+[herdr](https://herdr.dev) keeps terminals open. Without it these answer with empty lists.
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/herdr` | admin | `?fresh=` | the sessions that are open in panes |
+| `GET /api/herdr/layout` | admin | `?session=&cwd=&fresh=` | this computer's herdr: workspaces and agents |
+| `GET /api/herdr/map` | admin | `?fresh=` | the same with other machines |
+| `GET /api/herdr/targets` | admin | `?session=&fresh=` | where a session could be opened, best first |
+| `POST /api/herdr/show` | admin | `{hsession?, workspace?, pane?}` | brings a pane to the front |
+| `POST /api/herdr/move` | admin | `{sessionIds, workspace?}` | closes their panes, so they go on in the chat; none that works |
+| `GET /api/spaces` | admin |  | every herdr space: checkout, branch, panes, memory |
+| `GET /api/agents` | admin | `?minutes=&stalledMin=&staleHours=&sdk=` | every agent on this computer, with a flag when it is stuck |
+| `GET /api/machines` | admin |  | this computer and the others, with their agents |
+| `GET /api/machines/:machine/pane/:pane` | admin | `?lines=` | the last lines of a pane |
+| `GET /api/peer` | admin | `?machine=` | the address of the server that runs that machine |
+| `GET /api/peers` | admin |  | the servers found on your tailnet |
+| `GET /api/term` | admin | `?session=&cwd=&model=&args=&auth=&pane=` | a WebSocket with a terminal: the session in its engine's own program, or a herdr pane |
+
+### Settings, engines and plugins
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/info` | user |  | machine, version, default engine, folders |
+| `GET /api/config` | admin |  | the settings |
+| `PUT /api/config` | admin | the whole object | saves them; fields it does not know, or with a bad value, are left out |
+| `GET /api/prefs` | admin |  | pins, hidden sessions, and each folder's engine, model and permission |
+| `PUT /api/prefs` | admin | the fields that change | saves them |
+| `GET /api/engines` | admin |  | the engines, the default one first, and whether each is `ready` |
+| `GET /api/engines/:id/models` | admin |  | the models of one, as `provider/id` |
+| `GET /api/models` | user | `?cwd=&auth=` | the default engine's models |
+| `GET /api/omp/models` | admin |  | omp's models |
+| `GET /api/auth` | admin | `?cwd=` | which keys a turn in this folder could run on: names, never a value |
+| `GET /api/pool` | admin |  | the engine of a turn that names none |
+| `GET /api/pool/omp` | admin |  | omp's host: busy or not, and its sessions |
+| `POST /api/pool/release` | admin | `{sessions}` | lets the engines go of these sessions |
+| `GET /api/plugin-library` | admin |  | the plugins: switch, settings, state, log |
+| `PUT /api/plugin-library/:id` | admin | `{on?, settings?}` | switches one, changes its settings |
+| `POST /api/plugin-library/:id/action/:action` | admin |  | presses one of its buttons |
+| `GET /api/plugins` | admin |  | the maw plugins this server may run (`PURRBOT_PLUGINS`) |
+| `POST /api/plugins/:name` | admin | `{args}` | runs one |
+| `GET /api/repos` | admin |  | the repositories under ghq's folder |
+| `GET /api/where` | admin | `?cwd=` | branch and worktree of a folder; `cwd` may stand there several times |
+
+### People and signing in
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/me` | user |  | who am I, and my role |
+| `POST /api/me/password` | user | `{current?, password, revokeTokens?}` | a new password; my other browsers are signed out |
+| `GET /api/me/tokens` | user |  | my API tokens: names and dates |
+| `POST /api/me/tokens` | user | `{name}` | a new one; it is shown this once |
+| `DELETE /api/me/tokens/:id` | user |  | ends one |
+| `GET /api/me/passkeys` | user |  | my passkeys |
+| `POST /api/me/passkeys/options` | user |  | begins adding one |
+| `POST /api/me/passkeys/verify` | user | `{name?, credential}` | adds it |
+| `DELETE /api/me/passkeys/:id` | user |  | takes one away |
+| `POST /api/auth/login` | public | `{login, password}` | signs in with a cookie |
+| `POST /api/auth/invite` | public | `{token, password}` | sets the first password, from an invite link |
+| `POST /api/auth/logout` | public |  | signs this browser out |
+| `POST /api/auth/passkey/options` | public |  | begins a sign-in with a passkey |
+| `POST /api/auth/passkey/verify` | public | `{id, response}` | signs in with it |
+| `GET /api/auth/signin/:id` | public |  | to a sign-in plugin's provider (Google) |
+| `GET /api/auth/signin/:id/callback` | public | `?code=&state=&error=` | and back |
+| `GET /api/users` | admin |  | everybody, who waits for approval first |
+| `POST /api/users/invite` | admin | `{login, name?, role?}` | a link, good once and for seven days; for somebody who is there it resets the password |
+| `PUT /api/users/:id` | admin | `{role?, status?, name?}` | approves, blocks, changes the role |
+| `DELETE /api/users/:id` | admin |  | removes a person; their chats stay, for admins |
+| `GET /api/users/settings` | admin |  | the permission mode of people with role user |
+| `PUT /api/users/settings` | admin | `{userPermission}` | `default` (ask) or `acceptEdits` |
+| `GET /api/users/signin` | admin |  | the sign-in mode, and who a sign-in plugin makes admin |
+| `PUT /api/users/signin` | admin | `{mode?, admins?}` | changes them; refused (409) when it would lock you out |
+| `GET /api/roles` | admin |  | every route and who may call it |
+| `GET /api/pair` | admin |  | the link and QR code for a phone |
+| `POST /api/pair` | admin | `{renew?}` | the pairing token; `renew` makes a new one, and every paired device has to pair again |
+| `GET /api/audit` | admin | `?limit=` | who did what, newest first |
+
+### Data, the debug log, MCP
+
+| route | who | takes | does |
+|---|---|---|---|
+| `GET /api/events` | user |  | what changes, as it changes ([below](#what-changes-as-it-changes)) |
+| `GET /api/data` | admin |  | what the server keeps, where, and how big it is |
+| `GET /api/data/export` | admin |  | workspaces, members, rooms and tasks in one JSON file; chats are not in it |
+| `POST /api/data/import` | admin | the file | adds what is missing here; changes nothing that is there |
+| `POST /api/reset` | admin | `{workspaces?, prefs?, uploads?}` | moves these to a dated backup folder; chats stay |
+| `GET /api/debug` | admin | `?session=` | the debug log, as Server-Sent Events |
+| `POST /api/debug/client` | admin | `{kind, session?, data?}` | a line from the page |
+| `GET /api/debug/routes` | admin |  | how long each route took, slowest first |
+| `GET /api/debug/handlers` | admin |  | the same without the checks in front |
+| `POST /otel/v1/*signal` | admin |  | OpenTelemetry (JSON) into the debug log |
+| `* /mcp` | user |  | the MCP server ([below](#mcp)) |
+| `GET /openapi` | admin |  | this list with every field, as a page to try it on |
+| `GET /openapi/json` | admin |  | the same as an OpenAPI 3.1 document |
+
+## From a program
+
+[`sdk/`](../sdk/README.md) is a typed client in TypeScript, with every request and answer; the command line is made with it.
 
 ```ts
-import { Purr } from "./sdk"; // "purrbot/sdk" from a package that depends on this repo
-const purr = new Purr(); // PURRBOT_URL, else http://127.0.0.1:4747
-for await (const e of purr.turn({ prompt: "hi", cwd: "/path/to/repo" })) if (e.type === "delta") process.stdout.write(e.text);
+import { Purr } from "./sdk";
+const purr = new Purr(); // PURRBOT_URL and PURRBOT_TOKEN, else http://127.0.0.1:4747
+for await (const e of purr.turn({ prompt: "hi", cwd: "/home/purr/garden" })) if (e.type === "delta") process.stdout.write(e.text);
 ```
-
-A typed method for every route in the HTTP table below, turns and brain builds as NDJSON async iterators, the debug log
-as Server-Sent Events, and one error type, `PurrError` (`http` with the server's own words, `unreachable`, `timeout`,
-`aborted`). `sdk/README.md` lists the calls; `sdk/types.ts` has every request and answer.
-
-## CLI
-
-`purrbot help` prints every command, grouped, one line each, with examples; `purrbot help <command>` (or
-`purrbot <command> --help`, `-h`) prints its usage, notes, flags and examples; `purrbot help --json` prints all of it
-for scripts and agents. The list lives in `bin/cli/commands.ts`, and the argument parser reads the same list.
-
-Outside commands work the way git's do (`bin/cli/outside.ts`): an executable named `purrbot-<name>` on PATH runs as
-`purrbot <name> ...`, with every word after the name passed as typed and its exit code returned; `purrbot help <name>`
-runs it with `--help`, and `purrbot help` lists them under "From PATH". purrbot's own commands always win. Oracle
-Chat's CLI is one: `ln -s <oracle-chat>/bin/oc.ts ~/.local/bin/purrbot-oc`, then `purrbot oc ls`.
-
-```
-Chat & sessions   ask · talk · chat · sessions · peek · active · stop · open
-Bots & teams      ws · bots · add · send · hey · reply · tree · sync · report · move · file · brain · recall
-Rooms & tasks     rooms · room · tasks · task
-Wake & sleep      wake · sleep · keep · summon · release
-Machines & peers  herdr · discord · channel · pair
-Data              data
-Server            plugins · status (serve) · doctor · help · version
-```
-
-- `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`; `PURRBOT_CLI_CONFIG` moves that
-  file), else `local`. `ws use` refuses a workspace the server does not have.
-- `--json` prints raw JSON, for scripts and other agents: the list commands, `status`, `doctor`, `help`, `version`,
-  `open`, and the one object of `ask` / `talk` described below.
-- Flags are checked against the command: an unknown flag, a missing value or a number that is not one is a usage
-  error (`purrbot: unknown flag --dyr for ask (did you mean --dry?)`), never ignored. A yes/no flag never takes the next
-  word (`ask neo --json "hi"` keeps its message); `--` ends the flags.
-- Exit codes: `0` ok, `1` runtime error (no server, refused, not found), `2` usage error. Errors go to stderr, with
-  the next step on the line below; an empty list says so on stderr, so stdout stays clean.
-- `ask` exits `3` when the turn gave up on an API error: Claude Code used up its retries on a 429 (or met a limit),
-  wrote its own error line as the reply, and still ended with `result` subtype `success`. The CLI reads it from the
-  turn's transcript (`isApiErrorMessage` on its last assistant message) and reports `ok: false`, subtype `error_api`.
-- Colour and symbols only on a terminal: `NO_COLOR=1` or `--no-color` turns them off, `FORCE_COLOR=1` on for a pipe.
-  Tables are aligned by display width (Thai and wide characters included) and cut to the terminal's width.
-- `sessions` prints local time (it printed UTC).
-
-`doctor` checks, and only reads: the server answers (and how fast), its version against the CLI's (`/api/info`
-`version`), the routes this CLI calls (an older server has no `keep`: restart it), the data folder, the CLI's config,
-the workspace, Claude Code (the server's and the one on PATH), herdr, maw, the tailnet serve entry for phone pairing,
-and the purrbots on the tailnet (`/api/peers`). It exits 1 when a check fails; warnings do not.
-
-`discord --dry` prints the access rules and where the bot key would come from (whether that `pass` entry exists),
-then stops: it never decrypts the key and never connects.
-
-`active` lists every transcript written in the last N minutes (default 15), newest first: when, who writes it (a
-herdr pane and its state, a running purrbot turn, or no pane) and its newest line. It reads only the last 64 KB of each
-file. `--watch` redraws every 5 s: run it in a herdr pane as a live board. Empty transcripts are hidden (`--all`). `--cols 3` draws block cards in 3 columns with shared borders (session,
-folder, writer, then the newest events one per line: `->` tool, `<-` result, `SY` said, `U` prompt); a card whose transcript
-moved since the last redraw is marked `*` in amber. The grid is fluid: it fills the pane's width and height, re-measured on
-every redraw, so fewer sessions give taller cards with more events (no TTY: `LINES` / `COLUMNS`).
-`--tab` draws nothing itself: it opens a new herdr tab "active" in the current workspace, splits it into a grid
-(`--cols`, default 3; at most `--max` panes, default 6) and runs `purrbot peek <session> --follow` in each pane, named
-after the session's folder. Close the tab to stop them all.
-
-`peek` reads a session's transcript (read only) and prints it as a timeline in local time: USER prompts (who wrote
-them: `cli` = a pane, `sdk-cli` = a headless purrbot turn), `->` tool calls, `<-` results, SAY text. The header gives
-now, the timezone and how long ago the file was last written, so a stuck or finished session is plain. A bot or folder
-peeks the session its live herdr pane holds, else its newest. `--follow` keeps printing new lines.
-
-`ask` and `talk` have three output modes:
-
-| mode | stdout | stderr |
-|---|---|---|
-| normal | the reply, streamed | plan, session, timing, file |
-| `--json` | one object when the turn ends | nothing (`--verbose` keeps it) |
-| `--ndjson` | every server event as it streams (the old `ask --json`) | plan lines |
-
-The `--json` object of an ad-hoc turn:
-
-```json
-{
-  "ok": true, "mode": "adhoc",
-  "target": { "ref": "neo", "kind": "oracle", "name": "neo", "cwd": "/opt/Code/github.com/laris-co/neo-oracle", "machine": "m5" },
-  "how": "continue talk session", "session": "5159fa75-...", "engine": "pool", "model": null, "auth": null, "on": "this machine",
-  "reply": "...", "subtype": "success", "turns": 1, "ms": 2745, "denied": [],
-  "ran": { "engine": "pool", "dest": "api.anthropic.com (Claude, default)", "model": "claude-opus-5-5", "creds": ["CLAUDE_CODE_OAUTH_TOKEN"] },
-  "file": "~/.claude/projects/.../5159fa75-....jsonl",
-  "where": { "checked": { "machine": "m5", "folder": "...", "worktree": "main checkout", "branch": "main" }, "reported": { "machine": "m5", "session": "..." } },
-  "dry": false
-}
-```
-
-`where` is `null` unless the WHERE line was asked for (`--where`, or any oracle found through maw). `checked` is
-measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk` that went into an open herdr pane
-prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
-Any failure prints `{ "ok": false, "error": "..." }` and exits 1; a usage error adds `"usage": true` and exits 2.
-A turn that gave up on an API error prints the turn's object with `"ok": false, "subtype": "error_api", "error": "..."`
-and exits 3. `retries` and `lastError` (`"429 1302"`: HTTP status and the provider's code) are on every turn whose
-transcript is on this machine, so a slow turn that did answer (exit `0`, `"retries": 10`) can be told from one that
-gave up. They come from the transcript, read once when the turn ends: a turn on a peer has none here.
-
-`steps` lists what happened under the hood, in order: `thinking` (its text, when the model shows it), `recall`, and
-each `tool` with `name`, `input`, `ok`, `result` (first 2000 characters) and `ms`. `costUsd` is the turn's cost.
-
-To watch it live instead: `--trace` prints, as they happen and timed from the send, `init` (session, model, Claude Code
-version), `thinking`, `-> Tool <input>`, `<- Tool <time, first lines of the result>`, `writing` and `result` (turns,
-ms, cost). In `ask` they go to stderr, so stdout stays the reply. `--debug` adds the server's own log of the turn:
-SessionStart hooks, tools and MCP servers at init (a failed MCP server shows here), the exact `claude` command,
-rate-limit status, and tokens in / cache read / cache write / out. `--debug raw` prints every server line whole.
-
-`chat` is a terminal chat on the same session `talk` continues, on the engine the server picks for it. Commands: `/trace`, `/debug` (toggle the views above), `/new`, `/where`,
-`/hey <text>` (types into the agent open in herdr), `/session`, `/json` (the last turn), `/quit`. Ctrl-C stops a
-running reply, clears a half-typed line, or leaves on an empty one. Piped input works: every line gets its answer.
-
-## HTTP
-
-| Method | Path | Body / query | Returns |
-|---|---|---|---|
-| GET | /api/info | | machine, version (package.json), sites (PURRBOT_SITES), claude and its version, config file, gateway, running terminals |
-| GET | /api/peers | | `tailnet`: machines online, and the purrbots this server found on them over https, each `ok`, `pair` or `site` for the asking page (null without tailscale) |
-| GET | /api/sessions | `limit`, `dir` | sessions (id, title, cwd, tag, times) |
-| GET | /api/sessions/:id | | messages |
-| POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |
-| POST | /api/sessions/:id/fork | `{title?}` | copies the session to a new id (same tag); works while the original is locked |
-| GET | /api/sessions/:id/ask | | the menu its herdr pane waits at, or `ask: null`: `{pane, hsession, ask: {question, options: [{n, label, sub?, text?, on?}], cursor, sends?, left?}}`. `on` on every option: a question with several answers, and whether the box is ticked. `left`: seconds until Claude Code says no by itself (admins) |
-| POST | /api/sessions/:id/ask | `{choose, text?}`, `{several, text?}` or `{cancel}` | presses the answer into the pane. `several`: the numbers of all boxes that shall be ticked when it is sent. 400: it does not fit the menu; 409: the pane asks something else, or another answer is on its way. Nothing is sent then (admins) |
-| GET | /api/orchestra/tree?ws=&bot= | | main + worktree sessions: branch, git, writer, last words; `report` text |
-| POST | /api/orchestra/send | `{ws, bot, to: main\|all\|<session>, text}` | ⌘J: idle sessions get a one-shot turn, live ones are typed into |
-| POST | /api/orchestra/sync | `{ws, bot, ask?, minutes?}` | ask every worktree, collect, hand to main; poll /api/orchestra/sync/:id |
-| POST | /api/orchestra/sync/:id/report | `{session, text}` | a live worktree answers a sync |
-| POST | /api/turn | `{prompt, cwd?, sessionId?, engine?, model?, auth?, args?, workspace?, bot?, permissionMode?, turnId?}` | NDJSON: init (with the `engine` that runs it), recall, phase, thinking_delta, delta, assistant, user, result, error. The engine is the first one named by: the turn, its session, the team member, the folder's choice, Settings. No `cwd`: the named bot's folder, else home |
-| POST | /api/turn/stop | `{turnId?, sessionId?}` | `{stopped}`; leaving a stream only detaches |
-| GET | /api/workspaces | | workspaces |
-| GET | /api/workspaces/:id | | one workspace with bots |
-| POST | /api/workspaces/new | `{name}` | new empty workspace |
-| POST | /api/workspaces/:id/add | `{cwd, name?, title?, soul?, engine?, model?, token?}` | adds an existing folder as a bot |
-| POST | /api/workspaces/import | `{type: fleet\|charter\|openbot, path, name?, team?, workspace?, save}` | imported workspace. The same source again: its changes come in, what somebody changed in the app stays, and `changes` says both (charter/README.md). `workspace`: read it again into that one, whatever its team is called there now |
-| POST | /api/workspaces/check | `{path}` | a team file, an OpenBot import or a charter folder, checked like a compiler: `{type, ok, bots, teams, lines: [{level, where, text}]}`; an unknown engine is an error with the list of known ones |
-| GET | /api/workspaces/:id/charter | | the charter's files as they are, its HEAD commit, and what the checker says about them (`check`) |
-| POST | /api/workspaces/:id/charter/members | `{name, role?, engine?, model?, soul?, body?, machine?, token?}` | the member as a commit on a branch of the charter, and in the team at once: `{branch, commit, files, inWorkspace}` |
-| PUT | /api/workspaces/:id/bots/:bot | bot fields, `engine` and `model` too (400 for an engine this server does not have) | updated bot |
-| POST | /api/bots | `{name, id?, title?, soul?, engine?, model?, token?, cwd?, workspace?}` | new bot (folder made, soul as its AGENTS.md) |
-| GET | /api/herdr | | live Claude Code panes in every running herdr session |
-| POST | /api/herdr/move | `{sessionIds, workspace?}` | `{moved, skipped, filed}` (working panes never closed) |
-| GET | /api/brain | `cwd` | brain status |
-| PUT | /api/brain | `{cwd, on}` | recall on/off |
-| POST | /api/brain/build?stream=1 | `{cwd, name, title?, model?, workspace?}` | NDJSON: log lines, done / error |
-| POST | /api/brain/build/stop | `{cwd}` | `{stopped}`: ends a running build; the brain built before stays |
-| POST | /api/brain/search | `{cwd, q, k?}` | `{hits, ms}` |
-| GET | /api/brain/graph | `cwd` | real layout (points, links) |
-| GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |
-| GET | /api/engines | | the engines a turn can run on, the default first: thClaws, `omp`, other engine plugins (on or off), and Claude Code's `cli`, `pool`, `oneshot` where there is one, with `ready`, `ownModel`, `status` (admins) |
-| GET | /api/engines/:id/models | | an engine plugin's own models (`provider/id`), from its `engine/models` call; 409 when it is off (admins) |
-| GET/PUT | /api/config, /api/prefs | | settings |
-| GET | /api/plugin-library | | `{plugins, dirs, machine}`: every plugin found, its switch, settings, status and log |
-| PUT | /api/plugin-library/:id | `{on?, settings?}` | turns it on or off and/or saves its settings (checked against its plugin.json), at once; 409 when it is the sign-in you came in by (tailnet sign-in, for a tailnet login) |
-| POST | /api/plugin-library/:id/action/:action | | `{ok, message}`: one of its buttons, answered by the running plugin (409 when off) |
-| GET | /api/auth/signin/:id | | public: a sign-in plugin's way out (302 to its provider, with a one-time state in a cookie) |
-| GET | /api/auth/signin/:id/callback | `code`, `state` | public: the way back; signs the person in (302 to /), or a page: waiting for approval, blocked, expired |
-| GET | /api/users/signin | | admins: `{mode, from, admins, ways, plugins}`: the sign-in mode, the e-mails a sign-in plugin makes admin, each sign-in plugin (`kind` redirect: Google, with its redirect URIs; `kind` proxy: tailnet logins) |
-| PUT | /api/users/signin | `{mode?, admins?}` | admins: 409 when PURRBOT_SIGNIN fixes the mode or the new mode would close the way the caller came in |
-| GET | /api/session-states | | every live session: `{session, state: need\|work\|idle, title, bot, cwd, pane, hsession}` |
-| WS | /api/term | `session`, `cwd`, `model`, `args`, `auth`, `pane` | the Terminal view (PTY) |
-
-## Plugins (server/host/plugin-manager.ts)
-
-The plugin library: folders with a `plugin.json` in purrbot's `plugins/` and in `~/.config/purrbot/plugins`
-(`PURRBOT_PLUGIN_DIRS` replaces both). Each plugin that is on runs as its own process and speaks JSON lines with
-purrbot; MQTT and the Cloudflare tunnel ship with purrbot this way. Switches and settings live in config.json under
-`"plugins"`, written only through `PUT /api/plugin-library/:id` (Settings' own Save leaves them alone). A `pass` field
-holds the name of a pass entry; purrbot reads it at start and hands the value to the plugin in its environment.
-How to write one: [`plugins/README.md`](../plugins/README.md).
-
-An engine plugin (`"provides": ["engine"]`) adds an engine under its id: `POST /api/turn` with `engine: "<id>"` (or a
-folder, a session or Settings set to it) runs the turn on its ACP agent, and answers 409 when the plugin is off or not
-ready. purrbot keeps those sessions' transcripts, so `GET /api/sessions` lists them (`engine: "<id>"`) and
-`GET /api/sessions/:id` opens them; fork, summon and the terminal answer 409 for them.
-
-Not the same as `GET /api/plugins` / `POST /api/plugins/:name`: those call maw plugins (CLI handlers) on demand,
-allowed by `PURRBOT_PLUGINS`.
-
-## Rooms and tasks (server/workspaces/rooms.ts)
-
-Plain JSON under `~/.config/purrbot`: `rooms/<id>.json`, `tasks.json`.
-
-| method | path | body / query | does |
-|---|---|---|---|
-| GET | `/api/rooms` | `?workspace=` | rooms with count and last message |
-| POST | `/api/rooms` | `{workspace, members: [botId], name?}` | one member = direct chat, more = group |
-| GET / PUT | `/api/rooms/:id` | `{name?, members?}` | the room with every message |
-| POST | `/api/rooms/:id/messages` | `{text, from?}` | you (or a bot, `from: <bot id>`) say something; @mentioned bots answer, else every member in turn; a bot's @mention hands the word on (max 6 hand-offs) |
-| GET | `/api/tasks` | `?workspace=` | the task board |
-| POST | `/api/tasks` | `{workspace, bot, title, detail?, by?, run?}` | a job for one bot; `run: true` starts it now |
-| POST | `/api/tasks/:id/run` | | (re)run: one turn in a fresh session, report in `result` |
-| GET / PUT | `/api/tasks/:id` | `{title?, detail?, bot?, status?}` | |
-| GET | `/api/data` | | what purrbot keeps, where, how big |
-| GET | `/api/data/export` | | workspaces, bots, rooms, tasks as one JSON download |
-
-A bot on another machine (`machine:` in its workspace entry) answers through that machine's purrbot (`PURRBOT_PEERS`).
-
-## Discord
-
-`purrbot discord <oracle|folder>` runs an oracle's Discord bot on the purrbot engine instead of a
-`claude --channels` session. The gateway connection lives in this process (discord.js). Each allowed message becomes
-one turn in the oracle's folder on the pool engine, and each chat (thread, channel or DM) keeps one continuing
-session (`~/.config/purrbot/discord/<repo>.json`).
-
-- Proxy, like `purrbot talk` (maw hey): when the oracle is open and idle in herdr in its folder, the message is
-  typed into that pane, and its answer, read from that session's transcript (matched by the Discord message id),
-  goes back to Discord. Nothing open, or busy: a one-time wake, an ad-hoc turn on the pool engine. `--adhoc` always
-  wakes. `--stateless` is the test path with no open Claude Code: it never types into a pane and never resumes, so
-  every message is a fresh one-time turn (no session kept per chat). The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
-  answer tags the person who wrote.
-- Like the sbs channel fork (Soul-Brews-Studio/claude-discord-channel): a room with `threadOnMention: true` opens a
-  thread on a tagged message and answers there; follow-ups in that thread need no tag and the thread is its own chat
-  (its own session; joined threads are kept in `~/.config/purrbot/discord/<repo>.joined.json`). `@bot !here`,
-  `!here 30m`, `!here 2h` unlocks a room: untagged messages are answered inline until the room is idle for the set
-  time (default 10 min, `here.idleMinutes`); `!lock` locks it now (🔓 / 🔒; in memory, a restart locks every room).
-  `access.local.json` beside `access.json` holds this machine's own overrides, merged room by room, key by key;
-  `deny: true` silences a room here. `--dry` prints every room's merged policy.
-- Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
-  DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
-  (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.
-- `--allow-all` (same as `--skip`): a one-time wake runs with Skip all (bypassPermissions), but only for a trusted
-  human (top-level `allowFrom` of `access.json`). Anyone else a room lets in keeps the folder's own mode (ask = denied),
-  so an open room never hands out a shell. A live herdr pane keeps its own mode.
-- Claude channel first: a Claude Code session in the oracle's folder started with purrbot's channel
-  (`purrbot channel <oracle>` prints the command: `claude --mcp-config ~/.config/purrbot/channel.mcp.json
-  --dangerously-load-development-channels server:purrbot`) marks `<cwd>/.discord-relay/alive` every 15 s. While it
-  is fresh, the bridge writes each message into `<cwd>/.discord-relay/in/` (the laris plugin's relay format), the
-  session gets it as a real `<channel source="purrbot">` event and answers with its own `reply` / `react` tools
-  (Discord REST as the bot, key from `pass discord/<bot>-token`, the writer tagged). The answer is noted in
-  `out/<message_id>.json` for the bridge's status line. Order: channel, else live pane, else one-time wake.
-  `--no-channel` skips it; `PURRBOT_CHANNEL_DRY=1` on the session writes replies to `out/` only.
-- Stay / sleep (low resource by default): a chat runs as one-time wakes, so no Claude Code process stays open between
-  messages. `!stay` from a trusted human (top-level `allowFrom`) moves the chat's own session into a persistent herdr
-  pane (`POST /api/sessions/<id>/summon`: the same session, `claude --resume`), and later messages are typed into it
-  (live route). `!sleep` closes that pane (`/release`, refused while it works) and the chat wakes per message again, on
-  the same session, so nothing it learned in the pane is lost. Anyone else gets 🚫. The CLI does the same with
-  `purrbot summon <session>` / `purrbot release <session>`. The folder needs its own credentials (`.envrc`), or the
-  pane opens logged out.
-- Bot key: `DISCORD_BOT_TOKEN`, else `pass show discord/<repo>-token` (`--token-pass <path>`). Never printed.
-- In Discord: the ack reaction from `access.json`, typing while it works, one status line edited as tools run
-  (`-# Bash · Read`), the answer in 2000-character chunks, the first replying to the message. `!new` starts a fresh
-  session for that chat; `!where` asks where it runs.
-- Only one body per bot: stop the oracle's `claude --channels` session (or its relay route) before running this,
-  or both answer.
