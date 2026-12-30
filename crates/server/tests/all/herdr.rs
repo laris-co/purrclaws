@@ -1,15 +1,13 @@
 //! The pages about herdr over HTTP: with no herdr at all, with one of its own (a recording behind a real socket), and with
 //! other machines behind a stand-in for its program.
 
-mod common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::common::{Server, error};
 use async_trait::async_trait;
-use common::{Server, error};
 use herdr_sdk::fake::{self, FakeHerdr, result};
 use purr_engine::{Approver, CancellationToken, Engine, Events, Kept, Message, Model, Part, Role, Status, TerminalCommand, Turn};
 use purrclaws::herdr::map::NOT_INSTALLED;
@@ -340,15 +338,14 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
 async fn two_who_open_a_member_at_once_get_one() {
     let b = Box_::new().await;
     // herdr is down: its program starts it, and this session is a fresh one then
-    b.program("sleep 20");
+    // it stays as long as the test's folder is there, and no longer
+    b.program("while [ -e \"${0%/.local/bin/herdr}/asked\" ]; do sleep 1; done");
     let (mali, kru) = (b.folder("mali"), b.folder("kru"));
     b.0.app.engines.add(Arc::new(Omp(vec![])));
     std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
     b.team(vec![b.bot("mali", &mali), b.bot("kru", &kru)]);
     let starts = async {
-        while !b.asked().contains("--session demo server") {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        purrclaws::testing::until_so("herdr is started", || b.asked().contains("--session demo server")).await;
         let herdr = b.herdr("demo");
         // it brings back a pane of kru's, started without the key; mali's comes when somebody opens it
         let panes = Arc::new(std::sync::Mutex::new(vec![("w1:p1".to_string(), kru.clone())]));
@@ -462,6 +459,8 @@ async fn what_a_team_file_may_not_type() {
     let b = Box_::new().await;
     b.program("exit 1");
     let herdr = b.herdr("demo");
+    // what is typed shows itself at once: this is not about how long one waits for it
+    herdr.on("pane.process_info", |_| fake::recorded()["pane.process_info omp"].clone());
     b.0.app.engines.add(Arc::new(Omp(vec![])));
     // a Ctrl-C would end the line in front of it, quotes or not
     let bad = WsBot { model: Some("zai/x\u{3}touch /tmp/not-typed\r".into()), ..b.bot("bad", &b.folder("bad")) };

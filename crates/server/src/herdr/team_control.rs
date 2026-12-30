@@ -799,7 +799,7 @@ pub async fn status_here(app: &App, members: Vec<Named>) -> Vec<Here> {
     // see nobody awake here
     let n = folders.len();
     let look = tokio::task::spawn_blocking(move || procs::engines_in(&folders));
-    let found = tokio::time::timeout(LOOK_FOR, look).await.ok().and_then(Result::ok).unwrap_or_else(|| vec![vec![]; n]);
+    let found = tokio::time::timeout(app.settings.limit(LOOK_FOR), look).await.ok().and_then(Result::ok).unwrap_or_else(|| vec![vec![]; n]);
     for (h, pids) in out.iter_mut().zip(found).filter(|(h, _)| !h.awake) {
         h.awake = !pids.is_empty();
         h.status = h.awake.then(|| outside(&pids));

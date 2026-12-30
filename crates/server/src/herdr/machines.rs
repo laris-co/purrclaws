@@ -33,10 +33,9 @@ pub struct Kept {
     peers: Look<Vec<Machine>>,
 }
 
-async fn kept<T: Clone>(at: &Look<T>, read: impl Future<Output = T>) -> T {
+async fn kept<T: Clone>(app: &App, at: &Look<T>, read: impl Future<Output = T>) -> T {
     let mut k = at.lock().await;
-    if let Some((when, v)) = k.as_ref().filter(|(when, _)| when.elapsed() < GOOD_FOR) {
-        let _ = when;
+    if let Some((_, v)) = k.as_ref().filter(|(when, _)| when.elapsed() < app.settings.limit(GOOD_FOR)) {
         return v.clone();
     }
     let v = read.await;
@@ -56,7 +55,7 @@ async fn ask(app: &App, args: &[&str], at_most: Duration) -> Option<Vec<u8>> {
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .output();
-    let out = tokio::time::timeout(at_most, run).await.ok()?.ok()?;
+    let out = tokio::time::timeout(app.settings.limit(at_most), run).await.ok()?.ok()?;
     out.status.success().then_some(out.stdout)
 }
 
@@ -98,7 +97,7 @@ impl Saved {
 
 /// The saved machines that are switched on, each once.
 pub async fn saved(app: &App) -> Vec<Saved> {
-    kept(&app.herdr.machines.saved, async {
+    kept(app, &app.herdr.machines.saved, async {
         let out = ask(app, &["machine", "list", "--json"], Duration::from_secs(5)).await.unwrap_or_default();
         let all: Vec<Saved> = serde_json::from_slice(&out).map(|v: Value| parse(herdr_sdk::without_nulls(v))).unwrap_or_default();
         switched_on(all)
@@ -176,7 +175,7 @@ impl From<Agent> for At {
 
 /// This machine (`local`) and the ones saved in herdr, with their agents. All are asked at once.
 pub async fn machines(app: &App) -> Vec<Machine> {
-    kept(&app.herdr.machines.machines, async {
+    kept(app, &app.herdr.machines.machines, async {
         let others = saved(app).await;
         let other = |m: Saved| async move {
             let agents = m.agents(app, OTHER).await;
@@ -240,7 +239,7 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
 /// A request to another server: it lets us in by our tailnet login, or by `PURRBOT_PEER_TOKEN`.
 pub fn to_peer(app: &App, method: reqwest::Method, url: String, at_most: Duration) -> reqwest::RequestBuilder {
-    let r = HTTP.request(method, url).timeout(at_most);
+    let r = HTTP.request(method, url).timeout(app.settings.limit(at_most));
     match app.env.var("PURRBOT_PEER_TOKEN") {
         Some(t) => r.bearer_auth(t),
         None => r,
@@ -263,7 +262,7 @@ pub fn why(e: reqwest::Error) -> String {
 /// What the servers of other machines see, each machine as `<server>__<label>`: so a box that cannot reach a machine over
 /// ssh still sees it through one that can.
 pub async fn of_peers(app: &App) -> Vec<Machine> {
-    kept(&app.herdr.machines.peers, async {
+    kept(app, &app.herdr.machines.peers, async {
         let one = |url: String| async move {
             let name = peers::first_label(&url);
             let gone = |why: String| vec![Machine::none(format!("{name}__unreachable"), format!("{url} ({why})"), &url)];

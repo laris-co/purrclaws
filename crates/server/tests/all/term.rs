@@ -36,7 +36,8 @@ async fn a_program_with_input_size_and_an_end() {
     w.shows("40 120").await;
     assert_eq!(w.ended().await, 7);
     assert_eq!(info(&s).await[0]["exitCode"], 7);
-    assert!(!s.app.terminals.is_running(S1));
+    // it counts as running until what was said there is written down
+    until_so("free again", || !s.app.terminals.is_running(S1)).await;
     // opening it again starts it anew
     let mut w = Ws::open(&s, &format!("session={S1}"), &[]).await.unwrap();
     w.shows("30 100").await;

@@ -13,6 +13,7 @@ mod brain;
 mod charter;
 mod debug;
 mod engine_plugin;
+mod herdr;
 mod live;
 mod mcp;
 mod orchestra;
