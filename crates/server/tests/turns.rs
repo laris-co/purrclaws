@@ -219,10 +219,16 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        key: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
 fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrclaws::http::Fail> {
+    // a turn ends with its person's rights, so they have to be here
+    purrclaws::http::users::update(app, |all| {
+        all.extend(who.user.clone().filter(|u| all.iter().all(|x| x.id != u.id)));
+        Ok(())
+    })?;
     let mut input = purrclaws::http::input::Input { body, ..Default::default() };
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())
@@ -914,7 +920,8 @@ async fn an_error_never_shows_the_key() {
         futures::stream::iter([begin(&t), Event::Done(Outcome::failed("401: made-up-server-key is not valid"))]).boxed()
     }));
     let ev = r.turn(json!({ "prompt": "x" })).await;
-    assert_eq!(of(&ev, "error")[0]["message"], "401: <key> is not valid");
+    let why = of(&ev, "error")[0]["message"].as_str().unwrap().to_string();
+    assert!(why.starts_with("401: <key> is not valid\n\nTo mend it, "), "{why}");
     let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
     assert!(!all.contains("made-up"));
 }

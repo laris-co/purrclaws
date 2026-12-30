@@ -25,7 +25,8 @@ Tested on Linux, x86-64 and ARM; not yet on a Mac, where it runs [without a cont
    (umask 077; cat > secrets/glm_key)
    ```
 
-3. Build and start it. The first time it downloads about 700 MB and takes a few minutes.
+3. Build and start it. The first time it downloads about 1 GB and compiles the server and thClaws: 7 to 10 minutes with
+   four processors, and it needs 4 GB of free memory. After that only what changed is compiled again.
 
    ```bash
    docker compose up -d --build --wait
@@ -38,11 +39,11 @@ Tested on Linux, x86-64 and ARM; not yet on a Mac, where it runs [without a cont
    ```
 
 The link signs that browser in for a year; from then on <http://127.0.0.1:4747> is enough. Treat the link like a
-password: whoever opens it is the admin. This makes a new one (step 4 prints it) and signs out every browser that used
-the old one:
+password: whoever opens it is the admin. This makes a new one, prints it, and signs out every browser that used the old
+one (so does **New code** on the page **Pair a phone**, and that keeps the browser you press it in signed in):
 
 ```bash
-docker compose exec -u purr purrclaws purrbot pair --new > /dev/null; docker compose up -d --wait --force-recreate
+docker compose exec -u purr purrclaws purrbot pair --new
 ```
 
 For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
@@ -54,6 +55,7 @@ Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.exam
 | `port is already allocated`, `address already in use` | put `PURRCLAWS_PORT=4750` in `.env`, then step 3 |
 | a chat that answers `401` or `no API key found` | the key is wrong or empty: step 2 again, then `docker compose restart` |
 | "Sign in" in the browser | step 4 prints the link again |
+| the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then step 3 |
 | anything else | `docker compose logs` |
 
 ## Without a container
@@ -85,20 +87,18 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
 ## From a phone
 
 purrclaws listens on this computer only (127.0.0.1). Other devices come through
-[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking:
+[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking. **Settings → Pair a
+phone** shows the way: one command to run on this computer, a field for the address it prints, then a QR code for the phone.
 
-```bash
-tailscale serve --bg 4747
-```
-
-Then tell purrclaws who you are, in `.env`, and run `docker compose up -d`:
+Without a code for each device: tell purrclaws who you are, in `.env`, and run `docker compose up -d`. Then open the address
+on the phone.
 
 ```bash
 PURRBOT_TAILNET_USERS=you@example.com                     # your tailscale login: gets in directly, as admin
-PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed
+PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed, instead of the field
 ```
 
-Open that address on the phone. Another login on your tailnet sees a waiting page until you approve it in Settings →
+Another login on your tailnet sees a waiting page until you approve it in Settings →
 People. Approve it as admin: a person with the role user cannot chat in purrclaws yet.
 
 ## Files, updates, backup
@@ -114,7 +114,7 @@ services:
       - ~/Code/my-project:/home/purr/my-project
 ```
 
-Update. The image it had before stays on the disk, 1.2 GB, until `docker image prune`:
+Update. The image it had before stays on the disk, 0.9 GB, until `docker image prune`:
 
 ```bash
 git pull && docker compose up -d --build --wait

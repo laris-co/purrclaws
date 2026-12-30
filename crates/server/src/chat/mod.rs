@@ -16,6 +16,7 @@ use purr_engine::CancellationToken;
 
 use crate::App;
 use crate::core::bus::BusEvent;
+use crate::sessions::home;
 
 /// What the running turns share.
 #[derive(Default)]
@@ -29,6 +30,8 @@ pub struct Chat {
     serial: AtomicU64,
     /// sessions a chat turn of this server writes
     busy: Mutex<HashSet<String>>,
+    /// the folders turns run in now, one entry per turn
+    answering: Mutex<Vec<PathBuf>>,
     /// people with a fenced turn that runs
     slots: Mutex<HashSet<String>>,
     /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
@@ -182,6 +185,17 @@ impl Chat {
     pub fn stop_all(&self) {
         lock(&self.running).values().for_each(|t| t.stop.cancel());
     }
+    /// A turn runs in this folder until the guard is dropped.
+    fn answers_in(&self, app: &Arc<App>, cwd: &Path) -> Answering {
+        let cwd = home::real(cwd);
+        lock(&self.answering).push(cwd.clone());
+        Answering { app: app.clone(), cwd }
+    }
+    /// Does a turn of this server run in this folder now?
+    pub fn is_answering_in(&self, cwd: &Path) -> bool {
+        let running = lock(&self.answering).clone();
+        !running.is_empty() && running.contains(&home::real(cwd))
+    }
     /// Wait until no turn runs any more, for so long at most: also those nobody reads have a last line to write.
     pub async fn ended(&self, at_most: Duration) {
         let none = async {
@@ -283,6 +297,19 @@ impl Drop for Registered {
     }
 }
 
+struct Answering {
+    app: Arc<App>,
+    cwd: PathBuf,
+}
+impl Drop for Answering {
+    fn drop(&mut self) {
+        let mut a = lock(&self.app.chat.answering);
+        if let Some(at) = a.iter().position(|c| *c == self.cwd) {
+            a.swap_remove(at);
+        }
+    }
+}
+
 struct Slot {
     app: Arc<App>,
     who: String,
@@ -340,6 +367,16 @@ mod tests {
         std::fs::write(locks.join("cccccccc-2222-3333-4444-555555555555"), "999999999 4999").unwrap();
         std::fs::write(locks.join(format!(".done-{A}")), "1 1").unwrap();
         assert_eq!((app.chat.working(), app.chat.busy()), (vec![A.to_string(), B.to_string()], vec![B.to_string()]));
+    }
+
+    #[test]
+    fn a_folder_with_turns_in_it() {
+        let (app, d) = App::for_test();
+        let (one, two) = (app.chat.answers_in(&app, d.path()), app.chat.answers_in(&app, d.path()));
+        drop(one);
+        assert!(app.chat.is_answering_in(d.path()) && !app.chat.is_answering_in(Path::new("/x")));
+        drop(two);
+        assert!(!app.chat.is_answering_in(d.path()));
     }
 
     #[test]

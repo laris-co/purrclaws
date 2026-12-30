@@ -12,12 +12,11 @@ use crate::App;
 use crate::http::model;
 
 pub fn install(app: &Arc<App>) {
-    let hint = super::key_hint(app);
     let at: Weak<App> = Arc::downgrade(app);
     let key = at.clone();
     let mut omp = Omp::new(app.settings.data("omp"), move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
         .sessions_in(app.settings.home.join(".omp/agent/sessions"))
-        .key_hint(hint)
+        .key_hint(super::key_hint(&app.settings))
         .through(door(at));
     // the same variable as the Bun server's
     if let Some(m) = std::env::var("PURRCLAWS_GLM_MODEL").ok().filter(|m| m.contains('/')) {

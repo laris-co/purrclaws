@@ -48,6 +48,14 @@ pub struct Settings {
     pub glm_key: Option<Secret>,
     /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
     pub model_host: String,
+    /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
+    pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
+    /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
+    /// others reach the port, any of them can send `Host: 127.0.0.1`.
+    pub container: bool,
+    /// `PURRCLAWS_PORT`: the port on the computer itself, when a container's is published under another one
+    pub published_port: Option<u16>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -124,6 +132,9 @@ impl Settings {
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
             glm_key: None,
             model_host: crate::http::model::ZAI.into(),
+            glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
+            published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -155,6 +166,9 @@ impl Settings {
             glm_key_file: dir.join("glm_key"),
             glm_key: None,
             model_host: "http://127.0.0.1:9".into(), // nobody is there
+            glm_key_on_host: None,
+            container: false,
+            published_port: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
