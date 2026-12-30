@@ -13,6 +13,7 @@ use qrcode::{Color, EcLevel, QrCode};
 use rand::RngCore;
 use subtle::ConstantTimeEq;
 
+use super::Fail;
 use crate::App;
 use crate::core::files;
 
@@ -52,6 +53,28 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
     app.people.say_changed();
     Ok(t)
+}
+
+/// The address other devices use, as somebody gave it on the page: `pair-base` of the data folder. For a server that cannot
+/// see the `tailscale` of its computer.
+pub fn saved_base(app: &App) -> Option<String> {
+    std::fs::read_to_string(app.settings.data("pair-base")).ok().map(|b| b.trim().to_string()).filter(|b| !b.is_empty())
+}
+pub fn save_base(app: &App, base: &str) -> Result<(), Fail> {
+    if app.settings.pair_base.is_some() {
+        return Err(Fail::conflict("PURRBOT_PAIR_BASE says the address already: change it in .env, then docker compose up -d"));
+    }
+    let base = as_base(base).ok_or_else(|| Fail::bad("that is no address: it looks like https://<machine>.<tailnet>.ts.net"))?;
+    Ok(files::write(&app.settings.data("pair-base"), format!("{base}\n").as_bytes(), true)?)
+}
+/// An https address as people copy it, without its path. A phone needs https: without it the cookie is not kept.
+fn as_base(typed: &str) -> Option<String> {
+    let t = typed.trim();
+    let u = url::Url::parse(&if t.contains("://") { t.to_string() } else { format!("https://{t}") }).ok()?;
+    let plain = u.scheme() == "https" && u.username().is_empty() && u.password().is_none();
+    // no longer than DNS allows: a longer one fits in no QR code, and the page would have nothing to show
+    let named = u.host_str().is_some_and(|h| h.len() <= 253 && (h.contains('.') || h.contains(':')));
+    (plain && named).then(|| u.origin().ascii_serialization())
 }
 
 /// The link a phone opens to pair; `None`: this server has no address for other devices yet.
@@ -117,6 +140,12 @@ pub fn way_here(h: &HeaderMap) -> HeaderMap {
 /// Did this request come from anywhere but this computer itself?
 pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
     proxied(h) || !is_loopback(ip)
+}
+
+/// May this admin's request do what only the computer itself may (a new pairing token, the address for phones)? In a
+/// container that is the browser at the published port, which is on 127.0.0.1 of the computer.
+pub fn is_at_the_computer(app: &App, h: &HeaderMap, ip: &str) -> bool {
+    is_own_name(h) && !is_remote(h, ip) || app.settings.container && plain_loopback(h)
 }
 
 /// A browser that opened http://127.0.0.1:<port> itself: this computer, although through a container's published port its
