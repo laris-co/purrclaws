@@ -136,6 +136,15 @@ pub fn clean(app: &App) -> Vars {
     v
 }
 
+/// Where a program is, by its name on the PATH of these variables; `None`: it is not installed.
+pub fn which(name: &str, vars: &Vars) -> Option<PathBuf> {
+    std::env::split_paths(vars.get("PATH")?).map(|d| d.join(name)).find(|p| is_program(p))
+}
+fn is_program(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 /// What is kept of a program's output; the rest is read and thrown away.
 const KEEP_OUT: usize = 4 * 1024 * 1024;
 /// How long to read on after the program ended: one it left running may hold the pipe open.
@@ -566,6 +575,15 @@ mod tests {
         for k in ["DEMO_FLAVOUR", "STRIPE_API_KEY", "ANTHROPIC_BASE_URL", "PATH", "GITHUB_TOKEN"] {
             assert!(!is_model_key(k), "{k}");
         }
+    }
+
+    #[test]
+    fn programs_are_found_on_the_given_path() {
+        let vars = |p: &str| Vars::from([("PATH".into(), p.into())]);
+        assert_eq!(which("sh", &vars("/nowhere:/bin")), Some("/bin/sh".into()));
+        assert_eq!(which("no-such-program", &vars("/bin")), None);
+        assert_eq!(which("etc", &vars("/")), None, "a folder is no program");
+        assert_eq!(which("sh", &Vars::new()), None);
     }
 
     #[tokio::test]
