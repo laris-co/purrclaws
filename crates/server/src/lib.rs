@@ -44,14 +44,17 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub hub: hub::State,
+    pub rooms: workspaces::rooms::Rooms,
 }
 
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
         let port = AtomicU16::new(settings.port);
+        let panes = herdr::panes::Panes::new(&settings);
         let app = Arc::new(Self {
             settings,
             port,
@@ -61,9 +64,11 @@ impl App {
             engines: Default::default(),
             chat: Default::default(),
             origins: Default::default(),
+            panes,
             terminals: Default::default(),
             plugins: Default::default(),
             hub: Default::default(),
+            rooms: Default::default(),
         });
         engines::install(&app);
         app
@@ -133,6 +138,9 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
+    // only now that the port is ours: a second server that could not start must not end the first one's tasks
+    workspaces::rooms::settle(&app);
+    workspaces::tasks::settle(&app);
     println!("purrclaws {VERSION} on http://{at}");
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
