@@ -176,11 +176,17 @@ Tried from a Bash call on Skip all, once on thClaws and once on omp, in the cont
 | `GET /api/config`, start a chat that may do everything | 200, as "This computer", admin | 401 |
 | say yes to a card that waits for you | 200 | 401 |
 | `POST /api/pair`: the link that opens everything | 200 | 401 |
+| `/api/term`: a terminal | opens (101) | 401 |
 | the same with a made-up `Host` and `Tailscale-User-Login` | 200, when `PURRBOT_TAILNET_USERS` is set | 401 |
 | the same through the container's own address | 401 | 401 |
 | look into a plugin, or into omp's host | gets the plugin's secrets (omp) | `Permission denied` |
 | `purrbot send`, `tree`, `sync` in its own team | as you | as itself |
 | all of that after its chat is over | as you | 401 |
+| type into a herdr pane, and read the people from there | gets it | `Permission denied` |
+
+![The same lines before and with the fence, on each engine](proof/44-fence/before-after.png)
+
+![An agent follows a file that tells it to take the keys, and is refused](proof/44-fence/agent-refused.png)
 
 ### How
 
@@ -188,7 +194,9 @@ Tried from a Bash call on Skip all, once on thClaws and once on omp, in the cont
 the group `den`, and nobody else may enter it. The entrypoint starts the server as root; its first line becomes `purr` for
 good and keeps `den` as its *saved* group only. The kernel does not hand a saved group on: whatever the server starts, by
 whatever library, has lost it. The server takes the group for the one thread and the one moment it opens a file of its own.
-thClaws' own file tools run in that very process, on other threads, and are refused like a command.
+thClaws' own file tools run in that very process, on threads that do not have the group. From a chat thClaws refuses these
+folders by its own rules before it opens anything (its chat's folder, and no folder it cannot look into), so what was seen of
+the kernel here is the groups of the threads: `den` is the saved group of each, and the file-system group of none at rest.
 ([`crates/server/src/core/den.rs`](../crates/server/src/core/den.rs))
 
 **The right to open these files is a type.** Only a path that the server's settings made is opened that way. A path that comes
@@ -232,13 +240,17 @@ makes a new link and signs out every browser that used the old one.
 ### What a command can still do
 
 - **Its own folder, and more.** Write what `purr` may write: on omp anywhere in the home, so also into the folders and talks
-  of other agents, their `AGENTS.md`, the charter. On thClaws only in its chat's folder, `/tmp` and the package caches.
+  of other agents, their `AGENTS.md`, the charter. On thClaws the shell itself only writes in its chat's folder, `/tmp` and
+  the package caches; but see herdr below, which leads out of that.
 - **Speak to its team.** `purrbot send` makes a teammate work, with the permission that teammate's folder has. A folder on
   Skip all is as strong as whoever may write to it: any chat of the team.
 - **Use another command's pass.** On omp a command can read the environment of other commands, and of a pane's program. What
-  it finds there opens the hub of that member's team, until that chat ends.
-- **Type into a herdr pane.** herdr is a program of the same user and asks nobody. It gains the pane's own rights: that
-  program's pass, and a yes to the questions of the engine that runs in it. It does not gain the server.
+  it finds there opens the hub of that member's team, until that chat or pane ends (tried: the pass of a member woken into a
+  pane answers `orchestra/tree` as that member, and 403 to `config` and `turn`). thClaws' shell cannot look into `/proc`.
+- **Type into a herdr pane, or open one.** herdr is a program of the same user and asks nobody. A command gets the rights of
+  the pane: everything `purr` may do, **also on thClaws, whose folder limit does not hold in a pane** (tried: it wrote a
+  file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
+  questions. It does not get the group `den`, so none of the server's files or its API.
 - **Stop things.** It is the same user, so it can end the server, omp's host or another agent's command. The container starts
   again.
 - **Use the network**, and what else it is given: the model key is
