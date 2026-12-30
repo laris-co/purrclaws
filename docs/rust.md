@@ -176,7 +176,7 @@ ours only.
 - Whoever is blocked, or is no admin any more, is put out of an open terminal within a second (close 4003).
 - A session its engine does not have is refused (404): both programs would start another, empty one.
 - One writer: a chat turn refuses a session with a terminal and the other way round. When a terminal ends, what was said in
-  it is written into our transcript (`herdr/terminal_said.rs`), and until then the session still counts as written.
+  it is written into our transcript (`sessions/catch_up.rs`, as for a pane), and until then the session still counts as written.
 - The program asks before it runs something, as the folder's permission says (`--permission-mode`, `--approval-mode`).
 - It needs the GLM key itself and gets it in its own environment. Why, and what that means, is at the top of
   `terminal_order.rs`.

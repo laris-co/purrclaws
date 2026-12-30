@@ -17,9 +17,7 @@ export default async ({ page, open, shot, say, idle, api }) => {
     console.log(engine, JSON.stringify(t));
     // back in the chat: what was said in the terminal is there
     await page.getByText("Chat", { exact: true }).first().click();
-    await page.waitForTimeout(4000);
-    await page.reload(); // an open page asks GET /api/sessions/:id/writer for this; a server without that route needs a reload
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(6000);
     await shot(`chat-again-${engine}`);
   }
 };

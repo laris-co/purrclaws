@@ -59,7 +59,7 @@ impl Engine for Shell {
         if s == UNKNOWN {
             return None;
         }
-        let text = std::fs::read_to_string(&self.1).unwrap_or_default();
+        let text = std::fs::read_to_string(&self.1).unwrap_or_else(|_| "said before\n".into());
         let one = |(n, l): (usize, &str)| Msg {
             id: n.to_string(),
             role: if n % 2 == 0 { Role::User } else { Role::Assistant },
@@ -237,8 +237,9 @@ async fn one_writer_both_ways() {
     // a message from the chat page is typed there; one with several lines as one piece
     assert!(s.app.terminals.type_line(S1, "one line"));
     w.shows("one line\r\none line").await;
-    assert!(s.app.terminals.type_line(S1, "a\nb"));
-    w.shows("^[[200~a").await;
+    // and nothing in it is a key: ctrl+c, the end of the paste
+    assert!(s.app.terminals.type_line(S1, "\x03\x1b[201~a\nb"));
+    w.shows("^[[200~[201~a").await;
     assert!(!s.app.terminals.type_line(UNKNOWN, "x"));
 }
 

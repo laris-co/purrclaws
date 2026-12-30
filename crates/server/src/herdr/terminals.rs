@@ -38,17 +38,16 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
-use purr_engine::Engine;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
-use super::terminal_said::Said;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::http::{Who, users};
+use crate::sessions::{catch_up, index, live};
 use crate::workspaces::config;
 
 /// The last output that is kept, for whoever comes back.
@@ -90,8 +89,6 @@ pub struct Order {
     pub rows: u16,
     /// it draws a whole screen and draws it again after a resize (herdr): old output for another width is no use then
     pub full_screen: bool,
-    /// the engine that keeps the session: what was said here goes into our transcript at the end ([`super::terminal_said`])
-    pub engine: Option<Arc<dyn Engine>>,
 }
 
 /// A size a terminal can have, whatever was asked for.
@@ -195,13 +192,21 @@ impl Terminals {
 
     /// When this terminal has ended, what was said in it goes into our transcript. The session counts as running until
     /// then: a chat turn must not write between, and the page loads the history once more when its writer is gone.
-    fn writes_down(&self, app: &Arc<App>, t: &Arc<Term>, said: Said) {
+    fn writes_down(&self, app: &Arc<App>, t: &Arc<Term>) {
         let (app, t) = (app.clone(), t.clone());
         // before the task runs: a program that ends at once leaves no gap
         let held = Held::hold(&app, t.session.as_deref());
         self.writing.spawn(async move {
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
-            said.write_down(&app).await;
+            if let Some(s) = &t.session {
+                let said = tokio::time::timeout(HISTORY, catch_up::session(&app, s)).await;
+                t.log(
+                    &app,
+                    "term.said",
+                    json!({ "messages": said.as_ref().ok(), "error": said.is_err().then_some("no answer from its engine") }),
+                );
+                index::touch(&app, vec![s.clone()]).await;
+            }
             drop(held);
             t.tell(&app);
         });
@@ -210,10 +215,14 @@ impl Terminals {
     /// Type a line into the terminal that runs this session. False: there is none.
     pub fn type_line(&self, session: &str, text: &str) -> bool {
         let Some(t) = self.find(session) else { return false };
-        let text = text.replace("\r\n", "\n");
+        // a bot's words come here too: nothing in them may be a key
+        let text = live::typeable(text).replace('\t', " ");
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
         // Enter inside a message would send it in pieces: a program that knows pasted text gets it as one
-        let typed =
-            if text.contains('\n') && lock(&t.state).pastes { format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")) } else { text };
+        let typed = if text.contains('\n') && lock(&t.state).pastes { format!("\x1b[200~{text}\x1b[201~") } else { text.into() };
         t.type_in(Typed::Bytes(typed.into_bytes())) && t.type_in(Typed::Enter)
     }
 
@@ -562,15 +571,16 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
             anyhow::ensure!(!o.session.as_deref().is_some_and(|s| app.chat.is_busy(s)), super::terminal_order::CHAT_RUNS);
             // what an engine keeps warm for this session lets go of it; only now no chat turn can warm it again
             if let Some(s) = &o.session {
+                // or a pane it was woken into while this order was made
+                if let Some((_, pane)) = live::waking_in(app, s).await {
+                    anyhow::bail!(super::terminal_order::in_a_pane(&pane));
+                }
                 let all = app.engines.list();
                 let _ = tokio::time::timeout(HISTORY, futures::future::join_all(all.iter().map(|e| e.release(s)))).await;
             }
-            let said = Said::before(app, &o).await;
             let (a, rt) = (app.clone(), tokio::runtime::Handle::current());
             let t = tokio::task::spawn_blocking(move || Term::start(&a, o, rt)).await??;
-            if let Some(said) = said {
-                all.writes_down(app, &t, said);
-            }
+            all.writes_down(app, &t);
             let mut m = lock(&all.all);
             // ended ones are told by GET /api/info for a while, then forgotten
             m.retain(|_, t| t.runs() || lock(&t.state).owner.is_some() || now_ms().saturating_sub(t.started_at) < 600_000);

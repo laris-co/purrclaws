@@ -11,7 +11,7 @@
 //! daemon), which has the same environment and stays until no omp needs it. The key is in no answer, no log and no audit
 //! line, and herdr never gets it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use purr_engine::Mode;
@@ -20,13 +20,18 @@ use serde_json::json;
 use super::terminals::{HISTORY, Order, size};
 use super::{args, panes};
 use crate::App;
+use crate::chat::fence;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines;
 use crate::http::Fail;
-use crate::sessions::{home, index, writer};
+use crate::sessions::{index, live, writer};
 use crate::workspaces::{prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
+
+pub fn in_a_pane(pane: &str) -> String {
+    format!("this session is live in herdr pane {pane}: open that pane, or put it to sleep first")
+}
 
 /// The query of GET /api/term. The first of a repeated name counts, and an empty one is none.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -53,7 +58,7 @@ pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
     if !cwd.is_dir() {
         return Err(Fail::bad(format!("no such folder: {}", cwd.display())));
     }
-    if let Some(no) = scratch_refusal(&cwd) {
+    if let Some(no) = fence::scratch_refusal(&cwd) {
         return Err(Fail::new(403, no));
     }
     if session.is_some_and(|s| app.chat.is_busy(s)) {
@@ -104,7 +109,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
-    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true, engine: None })
+    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true })
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
@@ -113,8 +118,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
         && w.by == "herdr"
     {
         let at = w.pane.clone().unwrap_or_default();
-        return Err(Fail::conflict(format!("this session is live in herdr pane {at}: open that pane, or put it to sleep first"))
-            .with("writer", json!(w)));
+        return Err(Fail::conflict(in_a_pane(&at)).with("writer", json!(w)));
     }
     let given = args::parse(q.get("args").unwrap_or_default()).map_err(Fail::bad)?;
     let bot = q.get("workspace").zip(q.get("bot")).and_then(|(w, b)| store::bot(app, w, b));
@@ -123,9 +127,10 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
         None => None,
     };
     let cwd = was.as_ref().map(|k| PathBuf::from(&k.cwd)).filter(|d| d.is_dir()).unwrap_or(cwd);
-    if let Some(no) = scratch_refusal(&cwd) {
+    if let Some(no) = fence::scratch_refusal(&cwd) {
         return Err(Fail::new(403, no));
     }
+    let known = was.is_some();
     // the engine: the session's own, the page's choice, the bot's, the folder's, Settings'
     let name = was
         .map(|k| k.engine.clone())
@@ -137,9 +142,13 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let e = engines::pick(app, &name).await?;
     // both programs would start another, empty talk without a word, under the name of this one
     if let Some(s) = session
-        && tokio::time::timeout(HISTORY, e.history(s)).await.ok().flatten().is_none()
+        && tokio::time::timeout(HISTORY, e.history(s)).await.ok().flatten().is_none_or(|h| h.is_empty())
     {
-        return Err(Fail::not_found(format!("no such session: {s} ({} does not have it)", e.label())));
+        return Err(if known {
+            Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label()))
+        } else {
+            Fail::not_found(format!("no such session: {s} ({} does not have it)", e.label()))
+        });
     }
     // Claude's model names (opus) mean nothing to these engines: theirs are provider/id
     let model = q.get("model").or(bot.as_ref().and_then(|b| b.model.as_deref())).filter(|m| m.contains('/'));
@@ -168,7 +177,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
     let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
-    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false, engine: Some(e) })
+    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false })
 }
 
 /// The two engines that call Z.ai with our key. A plugin's program never gets it.
@@ -176,19 +185,11 @@ fn is_ours(engine: &str) -> bool {
     ["thclaws", "omp"].contains(&engine)
 }
 
-/// The folder's permission as the program's own flag. Said each time: without it thClaws (and omp) run every command
-/// without a question, where the page says "Ask me". A flag the person typed counts more.
+/// The folder's permission as the program's own flag; one the person typed counts more.
 fn ask_args(engine: &str, mode: Mode, given: &[String]) -> Vec<String> {
-    let (flag, value) = match (engine, mode) {
-        ("thclaws", Mode::SkipAll) => ("--permission-mode", "auto"),
-        ("thclaws", _) => ("--permission-mode", "ask"),
-        ("omp", Mode::SkipAll) => ("--approval-mode", "yolo"),
-        ("omp", Mode::AcceptEdits) => ("--approval-mode", "write"),
-        ("omp", _) => ("--approval-mode", "always-ask"),
-        _ => return vec![],
-    };
     const ALL: [&str; 3] = ["--accept-all", "--dangerously-skip-permissions", "--auto-approve"];
-    if given.iter().any(|g| g == flag || ALL.contains(&g.as_str())) { vec![] } else { vec![flag.into(), value.into()] }
+    let said = live::says_permission(given) || given.iter().any(|g| ALL.contains(&g.as_str()));
+    if said { vec![] } else { live::permission(engine, mode).iter().map(|a| a.to_string()).collect() }
 }
 
 /// Who a team's bot is, for a new session: behind the program's own instructions, not in their place.
@@ -201,16 +202,6 @@ fn soul_args(engine: &str, soul: &str) -> Vec<String> {
     }
 }
 
-/// A person's own chat folder is theirs to write: whatever lies there would steer a program that runs unfenced in it.
-fn scratch_refusal(dir: &Path) -> Option<String> {
-    [dir.to_path_buf(), home::real(dir)].iter().find_map(|d| {
-        let mut parts = d.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).skip_while(|c| c != ".purrbot-users");
-        parts.next()?;
-        let who = parts.next().unwrap_or_else(|| "a person".into());
-        Some(format!("this is {who}'s chat folder: it runs only fenced, as their chat does. Continue it in the chat (fenced like theirs), not in herdr or a terminal."))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,13 +211,6 @@ mod tests {
         let q = Asked::read("cwd=%2Fhome%2Fa+b&cols=abc&rows=40&session=&pane=w1%3Ap2&pane=w9%3Ap9");
         assert_eq!((q.get("cwd"), q.get("session"), q.get("pane")), (Some("/home/a b"), None, Some("w1:p2")));
         assert_eq!(size(q.number("cols"), q.number("rows")), (100, 40));
-    }
-
-    #[test]
-    fn a_persons_chat_folder_opens_no_terminal() {
-        assert!(scratch_refusal(Path::new("/srv/mali/.purrbot-users/ann-1f/x")).unwrap().starts_with("this is ann-1f's chat folder"));
-        assert!(scratch_refusal(Path::new("/srv/mali/.purrbot-users")).unwrap().starts_with("this is a person's"));
-        assert!(scratch_refusal(Path::new("/srv/mali")).is_none());
     }
 
     #[test]
