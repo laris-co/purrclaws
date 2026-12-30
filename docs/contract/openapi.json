@@ -7890,7 +7890,7 @@
      "Chat"
     ],
     "summary": "Run the engine proof",
-    "description": "Runs scripts/prove-engine.ts against this server (two engines, server env and one token) and answers its output. Called by the Proof page.",
+    "description": "Runs scripts/prove-engine.ts against this server (one tiny turn on each engine that is ready) and answers its output. Called by the Proof page.",
     "requestBody": {
      "content": {},
      "required": true
@@ -13203,6 +13203,35 @@
       "type": [
        "string",
        "null"
+      ]
+     },
+     "glm": {
+      "description": "Is there a GLM key for thClaws and omp, and where it comes from. Never the key.",
+      "type": "object",
+      "properties": {
+       "from": {
+        "nullable": true,
+        "~elyTyp": 7,
+        "description": "file | env; null = there is no key",
+        "examples": [
+         "file"
+        ],
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "file": {
+        "description": "the file the key is read from",
+        "examples": [
+         "/run/secrets/glm_key"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "from",
+       "file"
       ]
      },
      "terminals": {

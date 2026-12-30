@@ -1,0 +1,20 @@
+{
+  "case": "teams/local-sleep-no-folder",
+  "route": "POST /api/local/:act",
+  "request": {
+    "method": "POST",
+    "path": "/api/local/sleep",
+    "body": {
+      "name": "Alpha"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "name and cwd"
+    }
+  }
+}

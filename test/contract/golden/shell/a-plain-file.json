@@ -1,0 +1,16 @@
+{
+  "case": "shell/a-plain-file",
+  "route": "* /*",
+  "request": {
+    "method": "GET",
+    "path": "/favicon.svg"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/svg+xml",
+      "cache-control": "no-cache"
+    },
+    "body": "the picture"
+  }
+}

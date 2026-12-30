@@ -1,0 +1,17 @@
+{
+  "case": "herdr/map",
+  "route": "GET /api/herdr/map",
+  "request": {
+    "method": "GET",
+    "path": "/api/herdr/map"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Executable not found in $PATH: \"herdr\""
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "case": "people/token-long-name",
+  "route": "POST /api/me/tokens",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/tokens",
+    "body": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.name: must not have more than 60 characters",
+      "on": "body",
+      "property": "name"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "case": "signin/invite-accept",
+  "route": "POST /api/auth/invite",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/invite",
+    "body": {
+      "token": "pbi_contract-fay-invite-made-up",
+      "password": "fay-made-up-password"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "set-cookie": [
+        "purrbot_user=<purrbot_user>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Lax; Secure"
+      ]
+    },
+    "body": {
+      "id": "u_fay000000005",
+      "login": "fay",
+      "name": "Fay",
+      "role": "user",
+      "how": "session",
+      "status": "approved",
+      "person": true,
+      "hasPassword": true,
+      "tokens": [],
+      "passkeys": []
+    }
+  }
+}

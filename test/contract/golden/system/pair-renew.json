@@ -1,0 +1,22 @@
+{
+  "case": "system/pair-renew",
+  "note": "unpairs every device",
+  "route": "POST /api/pair",
+  "request": {
+    "method": "POST",
+    "path": "/api/pair",
+    "body": {
+      "renew": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "token": "<a new token>",
+      "port": "<port>"
+    }
+  }
+}

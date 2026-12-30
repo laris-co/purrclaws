@@ -1,0 +1,17 @@
+{
+  "case": "tasks/bad-id",
+  "route": "GET /api/tasks/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks/a.b"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

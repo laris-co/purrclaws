@@ -1,0 +1,40 @@
+{
+  "case": "teams/one-made-by-hand",
+  "note": "its bots wake in a herdr session of the workspace's name",
+  "route": "GET /api/workspaces/:ws",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/night-notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "night-notes",
+      "name": "Night notes",
+      "kind": "team",
+      "source": {
+        "type": "manual",
+        "path": ""
+      },
+      "importedAt": "2026-12-02T14:30:00.000Z",
+      "teams": [
+        {
+          "name": "Night notes"
+        }
+      ],
+      "bots": [
+        {
+          "id": "notes",
+          "name": "Notes",
+          "title": "Writes things down",
+          "team": "Night notes",
+          "cwd": "<home>/Code/notes",
+          "session": "night-notes"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "case": "debug/routes",
+  "note": "time per route since the start; ids are written :id",
+  "route": "GET /api/debug/routes",
+  "request": {
+    "method": "GET",
+    "path": "/api/debug/routes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "routes": [
+        "GET /api/info",
+        "GET /api/sessions/:id/meta"
+      ],
+      "each has": [
+        "count",
+        "max",
+        "p50",
+        "p95",
+        "route",
+        "totalMs"
+      ]
+    }
+  }
+}

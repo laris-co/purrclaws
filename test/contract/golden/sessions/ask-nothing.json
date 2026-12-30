@@ -1,0 +1,17 @@
+{
+  "case": "sessions/ask-nothing",
+  "route": "GET /api/sessions/:id/ask",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/ask"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ask": null
+    }
+  }
+}

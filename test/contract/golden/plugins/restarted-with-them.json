@@ -1,0 +1,70 @@
+{
+  "case": "plugins/restarted-with-them",
+  "routes": [
+    "GET /api/plugin-library"
+  ],
+  "asked": [
+    "GET /api/plugin-library"
+  ],
+  "answer": {
+    "id": "hello",
+    "name": "Hello",
+    "version": "0.1.0",
+    "description": "Says hello. A plugin of the test home: it speaks the plugin protocol by hand.",
+    "fields": [
+      {
+        "key": "greeting",
+        "label": "Greeting",
+        "type": "text",
+        "placeholder": "Hello"
+      },
+      {
+        "key": "secret",
+        "label": "Secret",
+        "type": "pass",
+        "note": "the NAME of a pass entry"
+      }
+    ],
+    "actions": [
+      {
+        "id": "greet",
+        "label": "Say it",
+        "note": "Answers with the greeting."
+      },
+      {
+        "id": "break",
+        "label": "Fail"
+      }
+    ],
+    "provides": [
+      "service"
+    ],
+    "roles": [
+      "admin"
+    ],
+    "from": "home",
+    "dir": "<home>/.config/purrbot/plugins/hello",
+    "on": true,
+    "settings": {
+      "greeting": "Hi"
+    },
+    "status": {
+      "state": "on",
+      "summary": "ready to say Hi",
+      "facts": [
+        {
+          "label": "Secret",
+          "value": "none"
+        }
+      ],
+      "actions": [
+        "greet",
+        "break"
+      ]
+    },
+    "log": [
+      "started"
+    ],
+    "since": "<now>"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "case": "tasks/run-where-the-folder-is-gone",
+  "routes": [
+    "POST /api/tasks/:id/run",
+    "GET /api/tasks/:id"
+  ],
+  "asked": [
+    "POST /api/tasks {\"workspace\":\"demo-team\",\"bot\":\"gamma-oracle\",\"title\":\"Nowhere to work\"}",
+    "POST /api/tasks/{nowhere}/run",
+    "GET /api/tasks/{nowhere}"
+  ],
+  "answer": {
+    "id": "<nowhere>",
+    "title": "Nowhere to work",
+    "detail": "",
+    "workspace": "demo-team",
+    "bot": "gamma-oracle",
+    "by": "you",
+    "status": "failed",
+    "createdAt": "<now>",
+    "startedAt": "<now>",
+    "finishedAt": "<now>",
+    "result": "turn failed: HTTP 400 {\"error\":\"no such folder: <home>/.purrbot-bots/gamma-oracle\"}"
+  }
+}

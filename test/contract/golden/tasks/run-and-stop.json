@@ -1,0 +1,58 @@
+{
+  "case": "tasks/run-and-stop",
+  "routes": [
+    "POST /api/tasks/:id/run",
+    "PUT /api/tasks/:id",
+    "POST /api/turn/stop"
+  ],
+  "asked": [
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"SLOW work\"}",
+    "POST /api/tasks/{slow}/run",
+    "PUT /api/tasks/{slow} {\"title\":\"x\"}",
+    "GET /api/tasks/stats?workspace=night-notes",
+    "GET /api/working",
+    "POST /api/turn/stop {\"sessionId\":\"<uuid run-and-stop.1>\"}",
+    "GET /api/tasks/{slow}"
+  ],
+  "answer": {
+    "while it runs": {
+      "run it once more": {
+        "status": 400,
+        "body": {
+          "error": "already running"
+        }
+      },
+      "change it": {
+        "status": 400,
+        "body": {
+          "error": "the task is running"
+        }
+      },
+      "stats": {
+        "todo": 1,
+        "doing": 1,
+        "done": 1,
+        "failed": 0
+      }
+    },
+    "stop": {
+      "status": 200,
+      "body": {
+        "stopped": true
+      }
+    },
+    "stopped, it has failed": {
+      "id": "<slow>",
+      "title": "SLOW work",
+      "detail": "",
+      "workspace": "night-notes",
+      "bot": "notes",
+      "by": "you",
+      "status": "failed",
+      "createdAt": "<now>",
+      "startedAt": "<now>",
+      "finishedAt": "<now>",
+      "result": "<what it had said by then, or: the turn failed>"
+    }
+  }
+}

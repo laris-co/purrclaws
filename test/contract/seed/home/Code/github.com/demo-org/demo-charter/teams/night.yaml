@@ -1,0 +1,6 @@
+name: night
+purpose: Watches the shop at night
+bodies: repo
+members:
+  - name: notes
+    role: Writes things down

@@ -1,0 +1,23 @@
+{
+  "case": "teams/bot-new-wrong-type",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Theta",
+      "chief": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.chief: must be boolean",
+      "on": "body",
+      "property": "chief"
+    }
+  }
+}

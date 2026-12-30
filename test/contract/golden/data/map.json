@@ -1,0 +1,46 @@
+{
+  "case": "data/map",
+  "route": "GET /api/data",
+  "request": {
+    "method": "GET",
+    "path": "/api/data"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "what": "Workspaces and bots",
+        "path": "<home>/.config/purrbot/workspaces",
+        "files": 2,
+        "bytes": "<bytes: a number>"
+      },
+      {
+        "what": "Rooms (group and one-to-one chats)",
+        "path": "<home>/.config/purrbot/rooms",
+        "files": 3,
+        "bytes": "<bytes: a number>"
+      },
+      {
+        "what": "Tasks",
+        "path": "<home>/.config/purrbot/tasks.json",
+        "files": 1,
+        "bytes": "<bytes: a number>"
+      },
+      {
+        "what": "Settings (providers, defaults; keys stay in pass)",
+        "path": "<home>/.config/purrbot/config.json",
+        "files": 1,
+        "bytes": "<bytes: a number>"
+      },
+      {
+        "what": "Every conversation (thClaws and omp transcripts, JSONL)",
+        "path": "<home>/.purrbot/projects",
+        "files": 7,
+        "bytes": "<bytes: a number>"
+      }
+    ]
+  }
+}

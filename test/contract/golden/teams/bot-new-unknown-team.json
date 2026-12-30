@@ -1,0 +1,21 @@
+{
+  "case": "teams/bot-new-unknown-team",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Theta",
+      "workspace": "nobody"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

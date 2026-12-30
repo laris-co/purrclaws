@@ -1,0 +1,18 @@
+{
+  "case": "system/open-with-a-wrong-link",
+  "route": "GET /api/info",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/api/info?pair=wrong"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not paired: run `purrbot pair` on the computer, or sign in"
+    }
+  }
+}

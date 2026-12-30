@@ -1,0 +1,22 @@
+{
+  "case": "people/users-settings-never-bypass",
+  "route": "PUT /api/users/settings",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/settings",
+    "body": {
+      "userPermission": "bypassPermissions"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.userPermission: must be equal to constant",
+      "on": "body",
+      "property": "userPermission"
+    }
+  }
+}

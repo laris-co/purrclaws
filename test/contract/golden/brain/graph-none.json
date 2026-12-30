@@ -1,0 +1,17 @@
+{
+  "case": "brain/graph-none",
+  "route": "GET /api/brain/graph",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/graph?cwd={home}/Code/notes"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<no such file>"
+    }
+  }
+}

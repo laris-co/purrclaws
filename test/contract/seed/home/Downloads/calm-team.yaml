@@ -1,0 +1,12 @@
+defaults:
+  sleep: ad hoc
+teams:
+  - name: Calm
+bots:
+  - name: Wakes for each message
+    soul: You sleep a lot.
+    cwd: ~/bots/calm-one
+  - name: Stays warm a while
+    soul: You sleep less.
+    cwd: ~/bots/calm-two
+    sleep: short

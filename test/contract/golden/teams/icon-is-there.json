@@ -1,0 +1,19 @@
+{
+  "case": "teams/icon-is-there",
+  "route": "GET /api/bots/icon",
+  "request": {
+    "method": "GET",
+    "path": "/api/bots/icon?key=notes&folder={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/webp",
+      "cache-control": "max-age=31536000"
+    },
+    "file": {
+      "bytes": 70,
+      "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0"
+    }
+  }
+}

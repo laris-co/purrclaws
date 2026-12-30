@@ -1,0 +1,18 @@
+{
+  "case": "system/pool-release-empty",
+  "route": "POST /api/pool/release",
+  "request": {
+    "method": "POST",
+    "path": "/api/pool/release",
+    "raw": ""
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "released": []
+    }
+  }
+}

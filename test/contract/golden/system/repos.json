@@ -1,0 +1,22 @@
+{
+  "case": "system/repos",
+  "route": "GET /api/repos",
+  "request": {
+    "method": "GET",
+    "path": "/api/repos"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "root": "<home>/Code",
+      "repos": [
+        "<home>/Code/github.com/demo-org/alpha-oracle",
+        "<home>/Code/github.com/demo-org/beta-app",
+        "<home>/Code/github.com/demo-org/demo-charter"
+      ]
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "case": "tasks/list-after",
+  "route": "GET /api/tasks",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks?workspace=night-notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "<task>",
+        "title": "Shorter",
+        "detail": "",
+        "workspace": "night-notes",
+        "bot": "notes",
+        "by": "beta",
+        "status": "failed",
+        "createdAt": "<now>"
+      },
+      {
+        "id": "0d0e0f05",
+        "title": "Tidy the notes",
+        "detail": "",
+        "workspace": "night-notes",
+        "bot": "notes",
+        "by": "you",
+        "status": "todo",
+        "createdAt": 1796223600000
+      }
+    ]
+  }
+}

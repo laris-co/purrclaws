@@ -1,0 +1,21 @@
+{
+  "case": "teams/bot-new-twice",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Eta",
+      "workspace": "demo-team"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this workspace already has a bot with id eta"
+    }
+  }
+}

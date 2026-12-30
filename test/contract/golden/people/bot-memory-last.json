@@ -1,0 +1,24 @@
+{
+  "case": "people/bot-memory-last",
+  "route": "GET /api/bot-memory",
+  "request": {
+    "method": "GET",
+    "path": "/api/bot-memory?ws=demo-team&bot=alpha-oracle&limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "at": 1796695206000,
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "session": "a1000000-0000-4000-8000-000000000003",
+        "gist": "The shop opens at nine."
+      }
+    ]
+  }
+}

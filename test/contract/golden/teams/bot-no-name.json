@@ -1,0 +1,20 @@
+{
+  "case": "teams/bot-no-name",
+  "route": "PUT /api/workspaces/:ws/bots/:bot",
+  "request": {
+    "method": "PUT",
+    "path": "/api/workspaces/demo-team/bots/alpha-oracle",
+    "body": {
+      "name": ""
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "a bot needs a name"
+    }
+  }
+}

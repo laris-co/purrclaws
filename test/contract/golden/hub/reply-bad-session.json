@@ -1,0 +1,21 @@
+{
+  "case": "hub/reply-bad-session",
+  "route": "POST /api/orchestra/reply",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/reply",
+    "body": {
+      "session": "nope",
+      "text": "x"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "reply needs {session, text}"
+    }
+  }
+}

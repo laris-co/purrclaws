@@ -1,0 +1,15 @@
+{
+  "case": "sessions/messages-of-nobody",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/e5000000-0000-4000-8000-00000000dead"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

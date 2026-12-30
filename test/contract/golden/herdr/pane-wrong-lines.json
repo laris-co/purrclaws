@@ -1,0 +1,19 @@
+{
+  "case": "herdr/pane-wrong-lines",
+  "route": "GET /api/machines/:machine/pane/:pane",
+  "request": {
+    "method": "GET",
+    "path": "/api/machines/local/pane/w1:p1?lines=all"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.lines: must be number",
+      "on": "query",
+      "property": "lines"
+    }
+  }
+}

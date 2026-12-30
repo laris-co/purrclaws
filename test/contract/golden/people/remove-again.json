@@ -1,0 +1,17 @@
+{
+  "case": "people/remove-again",
+  "route": "DELETE /api/users/:id",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/users/{new-person}"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such person"
+    }
+  }
+}

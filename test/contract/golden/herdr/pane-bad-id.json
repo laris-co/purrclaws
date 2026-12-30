@@ -1,0 +1,17 @@
+{
+  "case": "herdr/pane-bad-id",
+  "route": "GET /api/machines/:machine/pane/:pane",
+  "request": {
+    "method": "GET",
+    "path": "/api/machines/local/pane/nope"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

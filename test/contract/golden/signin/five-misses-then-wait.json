@@ -1,0 +1,77 @@
+{
+  "case": "signin/five-misses-then-wait",
+  "note": "5 misses of one name from one address, then 15 minutes",
+  "routes": [
+    "POST /api/auth/login"
+  ],
+  "asked": [
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 0\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 1\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 2\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 3\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 4\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 5\"}",
+    "POST /api/auth/login {\"login\":\"ada\",\"password\":\"ada-made-up-password\"}"
+  ],
+  "answer": {
+    "tries": [
+      {
+        "status": 401,
+        "body": {
+          "error": "wrong name or password"
+        }
+      },
+      {
+        "status": 401,
+        "body": {
+          "error": "wrong name or password"
+        }
+      },
+      {
+        "status": 401,
+        "body": {
+          "error": "wrong name or password"
+        }
+      },
+      {
+        "status": 401,
+        "body": {
+          "error": "wrong name or password"
+        }
+      },
+      {
+        "status": 401,
+        "body": {
+          "error": "wrong name or password"
+        }
+      },
+      {
+        "status": 429,
+        "body": {
+          "error": "too many tries: wait 15 minutes"
+        }
+      }
+    ],
+    "another name still may": {
+      "status": 200,
+      "body": {
+        "id": "u_ada000000001",
+        "login": "ada",
+        "name": "Ada",
+        "role": "admin",
+        "how": "session",
+        "status": "approved",
+        "person": true,
+        "hasPassword": true,
+        "tokens": [
+          {
+            "id": "t_ada00001",
+            "name": "laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": []
+      }
+    }
+  }
+}

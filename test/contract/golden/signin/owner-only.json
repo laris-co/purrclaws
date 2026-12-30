@@ -1,0 +1,81 @@
+{
+  "case": "signin/owner-only",
+  "as": "somebody on another computer, not signed in",
+  "answer": {
+    "POST /api/auth/login": {
+      "status": 403,
+      "body": {
+        "error": "name and password: off on this purrbot (sign-in: owner only)"
+      }
+    },
+    "POST /api/auth/passkey/options": {
+      "status": 403,
+      "body": {
+        "error": "passkeys: off on this purrbot (sign-in: owner only)"
+      }
+    },
+    "[mai] GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "API tokens: off on this purrbot (sign-in: owner only): pair this device instead (purrbot pair)"
+      }
+    },
+    "[noi] GET /api/me": {
+      "status": 403,
+      "body": {
+        "error": "tailnet logins: off on this purrbot (sign-in: owner only): only its owner gets in"
+      }
+    },
+    "[owner] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "owner@example.com",
+        "login": "owner@example.com",
+        "name": "owner@example.com",
+        "role": "admin",
+        "how": "tailnet",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "[paired] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "pair",
+        "login": "pair",
+        "name": "Paired device",
+        "role": "admin",
+        "how": "pair",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "[local] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "local",
+        "login": "local",
+        "name": "This computer",
+        "role": "admin",
+        "how": "local",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    }
+  }
+}

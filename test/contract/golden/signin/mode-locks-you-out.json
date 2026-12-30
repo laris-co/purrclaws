@@ -1,0 +1,22 @@
+{
+  "case": "signin/mode-locks-you-out",
+  "note": "she came by API token, which 'owner only' closes",
+  "route": "PUT /api/users/signin",
+  "as": "Ada, an admin, by API token",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/signin",
+    "body": {
+      "mode": "owner"
+    }
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "owner only closes API tokens, the way you came in: you would be locked out. Switch it from this computer (purrbot signin mode owner), a paired device or the tailnet owner's login."
+    }
+  }
+}

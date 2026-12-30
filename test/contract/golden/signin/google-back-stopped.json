@@ -1,0 +1,23 @@
+{
+  "case": "signin/google-back-stopped",
+  "route": "GET /api/auth/signin/:id/callback",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth/signin/signin-google/callback?error=access_denied"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "set-cookie": [
+        "purrbot_signin=; HttpOnly; Max-Age=0; Path=/api/auth/signin; SameSite=Lax; Secure"
+      ]
+    },
+    "body": {
+      "page": "Sign-in stopped",
+      "says": "You stopped the sign-in. Back to sign-in"
+    }
+  }
+}

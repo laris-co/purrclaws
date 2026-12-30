@@ -1,0 +1,18 @@
+{
+  "case": "sessions/summon-omp",
+  "route": "POST /api/sessions/:id/summon",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/b2000000-0000-7000-8000-000000000001/summon",
+    "body": {}
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "an omp session: only Claude Code sessions run in herdr"
+    }
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "case": "turns/a-provider-of-the-settings",
+  "note": "the proof names the provider and its pass entry, never the key",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"Hello\",\"cwd\":\"{home}/Code/notes\",\"auth\":\"provider:demo\"}",
+    "GET /api/proof?limit=1"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<uuid a-provider-of-the-settings.1>",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
+        "trace": "t-<uuid a-provider-of-the-settings.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "Ls"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/notes"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "text": "",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "สวัสดี first: Hello\n"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี first: Hello\n"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid a-provider-of-the-settings.1>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "proof": {
+      "status": 200,
+      "body": [
+        {
+          "at": "<now>",
+          "engine": "thclaws",
+          "engineName": "<the engine, in its own words>",
+          "process": null,
+          "viaP": false,
+          "sdkStdio": null,
+          "dest": "api.z.ai (Z.ai)",
+          "creds": [
+            "ZAI_API_KEY"
+          ],
+          "model": "zai/glm-5.4",
+          "claudeCode": "<the engine, in its own words>",
+          "provider": "demo",
+          "keyRef": "providers/demo",
+          "session": "<uuid a-provider-of-the-settings.1>",
+          "cwd": "<home>/Code/notes",
+          "trace": "t-<uuid a-provider-of-the-settings.2>",
+          "queuedAt": null,
+          "startedAt": "<now>",
+          "firstTokenAt": "<now>",
+          "endedAt": "<now>",
+          "durationMs": "<ms>",
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": {
+            "in": 1200,
+            "out": 40,
+            "cacheRead": 1000,
+            "cacheWrite": 0
+          },
+          "numTurns": 1,
+          "ok": true,
+          "error": null,
+          "origin": "agent",
+          "via": null,
+          "from": null,
+          "login": "local"
+        }
+      ]
+    }
+  }
+}

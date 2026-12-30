@@ -1,0 +1,17 @@
+{
+  "case": "people/remove",
+  "route": "DELETE /api/users/:id",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/users/{new-person}"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

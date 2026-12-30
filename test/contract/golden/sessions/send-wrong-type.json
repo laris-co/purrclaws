@@ -1,0 +1,22 @@
+{
+  "case": "sessions/send-wrong-type",
+  "route": "POST /api/sessions/:id/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/send",
+    "body": {
+      "text": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.text: must be string",
+      "on": "body",
+      "property": "text"
+    }
+  }
+}

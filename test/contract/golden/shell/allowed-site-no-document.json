@@ -1,0 +1,20 @@
+{
+  "case": "shell/allowed-site-no-document",
+  "route": "GET /openapi/json",
+  "as": "the allowed hosted page, on this computer",
+  "request": {
+    "method": "GET",
+    "path": "/openapi/json"
+  },
+  "answer": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "access-control-allow-origin": "https://site.example",
+      "vary": "Origin"
+    },
+    "body": {
+      "error": "origin not allowed"
+    }
+  }
+}

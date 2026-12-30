@@ -1,0 +1,39 @@
+{
+  "case": "hub/reply",
+  "routes": [
+    "POST /api/orchestra/reply"
+  ],
+  "asked": [
+    "POST /api/orchestra/reply {\"session\":\"b2000000-0000-7000-8000-000000000001\",\"text\":\"[reply from beta] It is done.\"}",
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001"
+  ],
+  "answer": {
+    "queued": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "queued": true
+      }
+    },
+    "the session's last words": [
+      {
+        "role": "user",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "[reply from beta] It is done."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "You said: [reply from beta] It is done."
+          }
+        ]
+      }
+    ]
+  }
+}

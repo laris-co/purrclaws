@@ -1,0 +1,23 @@
+{
+  "case": "rooms/new-wrong-type",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "body": {
+      "workspace": "demo-team",
+      "members": "alpha-oracle"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.members: must be array",
+      "on": "body",
+      "property": "members"
+    }
+  }
+}

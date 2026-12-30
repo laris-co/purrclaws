@@ -1,0 +1,23 @@
+{
+  "case": "events/hello",
+  "routes": [
+    "GET /api/events"
+  ],
+  "asked": [
+    "GET /api/events"
+  ],
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no"
+    },
+    "the first event": {
+      "retry": "2000",
+      "data": {
+        "type": "hello"
+      }
+    }
+  }
+}
