@@ -6,15 +6,18 @@ machine can check: every route was asked, good and bad, by an admin, by a user a
 route, what is the same, what differs and what is not there yet.
 
 [`openapi.json`](openapi.json) is the document the Bun server gives at `/openapi/json`: every route with its parameters,
-bodies and descriptions.
+bodies and descriptions. [`schemas.json`](schemas.json) is what each route accepts, for the Rust server to check against.
 
 ## Three commands
 
 ```bash
-bun scripts/contract check ./target/debug/purrclaws                 # start this server, ask everything, compare (4 s)
-bun scripts/contract check --group rooms,tasks ./target/debug/...   # only your part (1 s); --only rooms/new for one case
-bun scripts/contract record                                         # write down what the Bun backend answers now
+bun scripts/contract check ./target/debug/purrclaws                       # start this server, ask everything, compare
+bun scripts/contract check --group rooms,tasks ./target/debug/purrclaws   # only your part; --only rooms/new for one case
+bun scripts/contract record                                               # write down what the Bun backend answers now
 ```
+
+All of it takes 2 to 5 seconds, one group about 1. `check` needs bun and git, and neither `bun install` nor a built web page: run
+it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
 
 `check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
 404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. An agent reads `--brief` (only
@@ -44,7 +47,9 @@ The server is started with these variables and **no others** (`environment()` in
 | `PURRBOT_KEEPER` | `0`: nothing wakes long runs behind the test's back |
 | `PURRBOT_SITES`, `PURRBOT_PAIR_BASE`, `PURRBOT_TAILNET_USERS` | `https://site.example`, `https://testbox.example`, `owner@example.com` |
 | `PURRBOT_PLUGIN_DIRS`, `PURRBOT_PLUGINS`, `PURRBOT_CHARTER`, `GHQ_ROOT`, `PASSWORD_STORE_DIR` | folders in the home; `hello-maw,ghost` |
+| `PURRCLAWS_ROOT`, `PURRCLAWS_DIST` | this repo, and a stand-in for the built web page |
 | `PURRCLAWS_GLM_KEY_FILE`, `THCLAWS_BIN` | a made-up key, the thClaws stand-in |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | an address where nobody listens, so an HTTP client that honours them reaches nothing outside this computer |
 
 More of them for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
 stopped before anything else is asked.
@@ -53,8 +58,10 @@ stopped before anything else is asked.
 needs one that says the same words:
 
 - thClaws ([`fake-thclaws.ts`](../../test/fixtures/fake-thclaws.ts)): one tool call `Ls {"path": <the folder>}` with an empty
-  result, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again (<its session>): <prompt>` in a continued one; 1200 tokens in
-  (1000 cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped.
+  result, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again: <prompt>` in a continued one; 1200 tokens in (1000
+  cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped. There is nothing in it that a model could not
+  say, so a server with thClaws inside can answer the same with a scripted model API behind it (thClaws reads its address from
+  `ZAI_BASE_URL`; give it with `--env`).
 - omp ([`omp.ts`](../../test/contract/bin/omp.ts), ACP on stdio, sessions in omp's own files): `You said: <prompt>`; `write <name>` and
   `run <word>` ask first, `think` thinks, `fail` fails, `slow` counts until it is stopped.
 
@@ -69,11 +76,14 @@ changes from run to run is written as a mark:
 | `<home>`, `<home->`, `<home%>` | the home's path, as folder names write it, as an address writes it |
 | `<now>`, `<now, ISO>`, `<now + 7 days>`, `<today>` | a time of this run. Times of the seed are compared as they are |
 | `<ms>` | how long something of this run took |
+| `<version>` | the release a server is from |
 | `<uuid new-chat.1>`, `<id …>`, `<etag …>` | an id: the first unknown one in the answer of case `new-chat`. It keeps its mark for the rest of the group |
 | `<room>`, `<chat>` | an id a case gave a name, to use it later: `{room}` in a request |
 | `<what the JSON parser says>`, `<no such file>` | words that are a runtime's, not ours |
 
 A password hash or a key of the test home in any answer is a fault, whatever was recorded.
+
+Routes that differ in one and the same way are told once, with all their names: it is one cause, most of the time.
 
 **Wanted differences** go into [`allowed.json`](../../test/contract/allowed.json) with their reason, best with `instead`: what is
 right there. The bugs found in the old backend are in it already.

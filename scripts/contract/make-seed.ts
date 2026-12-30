@@ -19,14 +19,13 @@ const out = (path: string, data: string | Uint8Array) => {
 };
 const at = (iso: string) => Date.parse(iso);
 
-// ── pictures: one dot each ──
-const dot = (b64: string) => Buffer.from(b64, "base64");
-const ORANGE = dot("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
-const GREY = dot("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+// ── pictures: one dot each, in base64: a copy of this repo that leaves pictures out still has a whole home ──
+const ORANGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\n";
+const GREY = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=\n";
 const REPO = "Code/github.com/demo-org/alpha-oracle";
-out("Pictures/cat.png", ORANGE);
-out(`${REPO}/.purrbot/icon.png`, ORANGE);
-out(".config/purrbot/icons/beta.png", GREY);
+out("Pictures/cat.png.b64", ORANGE);
+out(`${REPO}/.purrbot/icon.png.b64`, ORANGE);
+out(".config/purrbot/icons/beta.png.b64", GREY);
 
 // ── zips: stored, not packed, with one fixed date ──
 function zip(files: Record<string, string>): Uint8Array {

@@ -4,6 +4,7 @@
 //   @HOME@      the home's path                      @HOME-@     the same, as ~/.purrbot/projects names folders (- for / and .)
 //   @OMPHOME@   the same, as omp named folders once  @DOT@       a dot (git would obey or skip .gitignore and .envrc here)
 //   @PSI@       ψ (this repo's .gitignore skips it)  @CLAUDE@    CLAUDE.md (an agent working here would read it as its own)
+//   x.png.b64   the picture x.png, in base64
 // What a tree of files cannot hold is made here: git repositories (fixed names and dates, so the same commit ids
 // everywhere), file times, one huge empty picture. That is done once per version of the seed (a template); every server
 // then gets a copy of the template with its own path written in, which takes a few milliseconds.
@@ -51,11 +52,12 @@ function copyTree(from: string, to: string, swaps: [string, string][], names = s
   const swap = (s: string, by: [string, string][]) => by.reduce((t, [a, b]) => t.replaceAll(a, b), s);
   const made = new Set<string>();
   for (const f of walk(from)) {
-    const src = join(from, f.path), dst = join(to, swap(f.path, names));
+    const src = join(from, f.path), text = f.path.endsWith(".b64"), dst = join(to, swap(text ? f.path.slice(0, -4) : f.path, names));
     if (!made.has(dirname(dst))) mkdirSync(dirname(dst), { recursive: true }), made.add(dirname(dst));
     const st = lstatSync(src);
     const bytes = st.size < 4_000_000 ? readFileSync(src) : null;
-    if (bytes && !bytes.includes(0) && swaps.some(([a]) => bytes.includes(a))) writeFileSync(dst, swap(bytes.toString("utf8"), swaps));
+    if (text) writeFileSync(dst, Buffer.from(String(bytes), "base64"));
+    else if (bytes && !bytes.includes(0) && swaps.some(([a]) => bytes.includes(a))) writeFileSync(dst, swap(bytes.toString("utf8"), swaps));
     else copyFileSync(src, dst, constants.COPYFILE_FICLONE);
     chmodSync(dst, st.mode & 0o777);
     utimesSync(dst, st.atime, st.mtime);
@@ -170,6 +172,7 @@ export async function newWorld(name: string, bun: string, layer?: string): Promi
     if (real) symlinkSync(real, join(w.dir, "bin", tool));
   }
   symlinkSync(join(ROOT, "plugins"), join(w.dir, "library"));
+  symlinkSync(join(SEED_DIR, "page"), join(w.dir, "page"));
   return w;
 }
 const tools = new Map<string, string | null>();

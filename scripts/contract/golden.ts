@@ -61,7 +61,9 @@ const isMissing = (was: any, now: any): boolean => {
 
 /** where the status is another one, the rest of that answer is too: the status and what came with it say enough */
 function shorter(ds: Difference[], now: unknown): Difference[] {
-  const other = ds.filter((d) => /(^|\.)status$/.test(d.at) && typeof d.was === "number" && typeof d.now === "number").map((d) => d.at.replace(/\.?status$/, ""));
+  // (a status inside a body, a row of the audit log say, is a value like any other)
+  const isAnswers = (at: string) => { const steps = stepsOf(at); return steps.at(-1) === "status" && !steps.includes("body") && !steps.includes("events"); };
+  const other = ds.filter((d) => isAnswers(d.at) && typeof d.was === "number" && typeof d.now === "number").map((d) => d.at.replace(/\.?status$/, ""));
   const inside = (at: string, whole: string) => at !== (whole ? `${whole}.status` : "status") && (!whole || at.startsWith(`${whole}.`));
   return ds.filter((d) => !other.some((o) => inside(d.at, o))).map((d) => {
     const whole = other.find((o) => d.at === (o ? `${o}.status` : "status"));
@@ -82,9 +84,12 @@ function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "
   if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(wanted.map((a) => a.why))].join("; ") };
   return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left, now) };
 }
+/** an address no route has: its answer is the 404 itself, so a 404 there is never a route that is still to come */
+const nowhere = (r: Result): Result => (r.state === "missing" && r.route === "* /api/*" && !r.differences.some((d) => / 501( |$)/.test(d.say ?? "")) ? { ...r, state: "differs" } : r);
 
 /** what a case that just ran is, against its recorded answer: one result, or one for each row of a table */
-export function results(r: Ran): Result[] {
+export const results = (r: Ran): Result[] => each(r).map(nowhere);
+function each(r: Ran): Result[] {
   const golden = recordedCase(r.recorded.case);
   const base = { leaks: r.leaks, ms: r.ms };
   const [first = "?", ...also] = r.route;

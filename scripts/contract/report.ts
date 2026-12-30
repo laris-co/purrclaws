@@ -1,6 +1,7 @@
 // A check's result for a person (text), a program (--json) and a pull request (--report file.md).
 import { lines } from "./diff";
 import type { Result, State } from "./golden";
+import { routeOf } from "./routes";
 
 export type GroupResult = { name: string; title: string; ms: number; results: Result[]; failed?: string };
 export type Print = { brief?: boolean; full?: boolean; all?: boolean };
@@ -35,14 +36,44 @@ const wrap = (items: string[], indent: number, width = 118) => {
   return rows.map((r) => r.trimEnd()).join(`\n${" ".repeat(indent)}`);
 };
 
-function details(r: Result, o: Print, indent = "             "): string[] {
-  const out = [`${indent}${paint.bold(r.id)}${r.why ? paint.dim(`  ${r.why}`) : ""}`];
+function details(r: Result, o: Print, name = r.id, indent = "             "): string[] {
+  const out = [`${indent}${paint.bold(name)}${r.why ? paint.dim(`  ${r.why}`) : ""}`];
   for (const l of r.leaks) out.push(`${indent}  ${paint.red(`a secret in an answer: ${l}`)}`);
   const show = o.full ? r.differences : r.differences.slice(0, 6);
   for (const d of show) out.push(...lines(d, { was: paint.red, now: paint.green, at: paint.cyan }, o.full ? 2000 : 150).map((l, i) => `${indent}  ${i ? "  " : ""}${l}`));
   if (r.differences.length > show.length) out.push(`${indent}  ${paint.dim(`and ${r.differences.length - show.length} more (--full)`)}`);
   return out;
 }
+
+/** what a route that is not there said: `501 {"error":...}`; the whole sentence when it was another route that stopped a case */
+function came(r: Result): string {
+  const say = r.differences.map((d) => d.say ?? "").find(Boolean) ?? "404 or 501";
+  const [, method, path, stopped] = /^not to its end: (\S+) (\S+) answered (\d{3} .*)$/s.exec(say) ?? [];
+  if (stopped) return routeOf(method, path) === r.route ? stopped : say;
+  const [, status, rest] = /recorded, (\d{3}) came(?: with)?(.*)$/s.exec(say) ?? [];
+  return status ? `${status}${rest}` : say;
+}
+const row = (id: string) => id.split("#")[0];
+/** the routes of a group that are not simply ok. Routes that are so in one and the same way are told once: it is one cause,
+ *  most of the time. `gone`: the whole route is not there, and this is what it said */
+type Told = { state: State; routes: string[]; of: number; those: Result[]; gone: string[] };
+function telling(rs: Result[], o: Print): Told[] {
+  const out = new Map<string, Told>();
+  for (const [route, all] of byRoute(rs)) {
+    const state = all.some((r) => r.leaks.length) ? "differs" : worst(all);
+    if (state === "ok" || (o.brief && state === "allowed")) continue;
+    const those = all.filter((r) => r.state !== "ok" || r.leaks.length);
+    const said = those.length === all.length && those.every((r) => r.state === "missing" && !r.leaks.length) ? [...new Set(those.map(came))] : [];
+    // what came of it (a case that needed the one before) is not worth a line
+    const gone = said.some((x) => /^\d/.test(x)) ? said.filter((x) => /^\d/.test(x)) : said;
+    const key = o.full ? route : JSON.stringify([state, gone.length ? gone : those.map((r) => [row(r.id), r.state, r.differences, r.why, r.leaks])]);
+    const had = out.get(key);
+    if (had) had.routes.push(route);
+    else out.set(key, { state, routes: [route], of: all.length, those, gone });
+  }
+  return [...out.values()];
+}
+const few = (routes: string[], o: Print) => (o.all || routes.length <= 12 ? routes : [...routes.slice(0, 8), `and ${routes.length - 8} more (--all)`]);
 
 export function groupText(g: GroupResult, o: Print): string {
   const routes = byRoute(g.results);
@@ -52,17 +83,19 @@ export function groupText(g: GroupResult, o: Print): string {
   if (g.failed) out.push(`  ${paint.red(g.failed)}`);
   const good = [...routes].filter(([, rs]) => !rs.some((r) => r.state !== "ok" || r.leaks.length)).map(([r]) => r);
   if (good.length && !o.brief) out.push(`  ${paint.green("ok")}       ${good.length > 40 && !o.all ? `${good.length} routes` : wrap(good, 11)}`);
-  for (const [route, rs] of routes) {
-    const w = rs.some((r) => r.leaks.length) ? "differs" : worst(rs);
-    if (w === "ok" || (o.brief && w === "allowed")) continue;
-    const those = rs.filter((r) => r.state !== "ok" || r.leaks.length), gone = those.filter((r) => r.state === "missing" && !r.leaks.length);
-    out.push(`  ${PAINT[w](w.padEnd(7))}  ${paint.bold(route)}  ${paint.dim(rs.length === 1 ? "" : `${those.length} of ${rs.length} cases`)}`.trimEnd());
-    // a route that is not there needs one line, not one for every question
-    if (gone.length && !o.full) out.push(`             ${paint.dim(gone.length === those.length ? "" : `missing in ${wrap(gone.map((r) => r.id), 24)}: `)}${gone[0].differences.map((d) => d.say ?? "").filter(Boolean)[0] ?? "404 or 501"}`);
-    for (const r of o.full ? those : those.filter((r) => !gone.includes(r))) {
-      if (r.state === "allowed" && !r.leaks.length) out.push(`             ${r.id}  ${paint.dim(r.why ?? "")}`);
-      else if (r.state === "new") out.push(`             ${r.id}  ${paint.dim("nothing recorded yet: bun scripts/contract record")}`);
-      else out.push(...details(r, o));
+  for (const t of telling(g.results, o)) {
+    const one = t.routes.length === 1, name = (r: Result) => (one ? r.id : row(r.id));
+    out.push(`  ${PAINT[t.state](t.state.padEnd(7))}  ${paint.bold(wrap(few(t.routes, o), 11))}  ${paint.dim(one ? (t.of === 1 ? "" : `${t.those.length} of ${t.of} cases`) : n(t.routes.length, "route"))}`.trimEnd());
+    if (t.gone.length && !o.full) {
+      out.push(...t.gone.map((x) => `             ${x}`));
+      continue;
+    }
+    const gone = o.full ? [] : t.those.filter((r) => r.state === "missing" && !r.leaks.length);
+    if (gone.length) out.push(`             ${paint.dim(`missing in ${wrap(gone.map(name), 24)}: `)}${came(gone[0])}`);
+    for (const r of t.those.filter((r) => !gone.includes(r))) {
+      if (r.state === "allowed" && !r.leaks.length) out.push(`             ${name(r)}  ${paint.dim(r.why ?? "")}`);
+      else if (r.state === "new") out.push(`             ${name(r)}  ${paint.dim("nothing recorded yet: bun scripts/contract record")}`);
+      else out.push(...details(r, o, name(r)));
     }
   }
   return out.join("\n") + "\n";
@@ -111,16 +144,21 @@ export function markdown(groups: GroupResult[], target: string): string {
   const cell = (rs: Result[]) => { const t = totals(rs); return `${byRoute(rs).size} | ${t.cases} | ${t.ok} | ${t.allowed} | ${t.differs} | ${t.missing}`; };
   const all = groups.flatMap((g) => g.results);
   const out = ["# Contract check", "", `\`${target}\` against the recorded answers of the Bun backend: **${same(groups) ? "the same" : "not the same"}**.`, "", "| group | routes | cases | ok | differ as wanted | differ | missing |", "|---|--:|--:|--:|--:|--:|--:|", ...groups.map((g) => `| ${g.name}${g.failed ? " (**did not run**)" : ""} | ${cell(g.results)} |`), `| **total** | ${cell(all)} |`, ""];
-  const broken = groups.filter((g) => g.failed), leaks = all.filter((r) => r.leaks.length);
-  if (broken.length) out.push("## Did not run", "", ...broken.flatMap((g) => [`**${g.name}**`, "", "```", g.failed!, "```", ""]));
-  if (leaks.length) out.push("## A secret in an answer", "", ...leaks.map((r) => `- \`${r.route}\` ${r.id}: ${r.leaks.join(", ")}`), "");
-  for (const [what, state] of [["Differs", "differs"], ["Missing", "missing"], ["Nothing recorded yet", "new"], ["Differs as wanted", "allowed"]] as const) {
-    const rs = all.filter((r) => r.state === state);
-    if (!rs.length) continue;
-    out.push(`## ${what}`, "");
-    for (const r of rs) {
-      out.push(`**\`${r.route}\`** ${r.id}${r.why ? `: ${r.why}` : ""}`);
-      if (state === "differs") out.push("", "```diff", ...r.differences.slice(0, 12).flatMap((d) => lines(d, { was: (s) => s, now: (s) => s, at: (s) => `@ ${s}` }).map(strip)), ...(r.differences.length > 12 ? [`@ and ${r.differences.length - 12} more`] : []), "```");
+  const code = (routes: string[]) => few(routes, {}).map((r) => (r.startsWith("and ") ? r.replace(" (--all)", "") : `\`${r}\``)).join(", ");
+  for (const g of groups) {
+    const told = telling(g.results, {});
+    if (!told.length && !g.failed) continue;
+    out.push(`## ${g.name}`, "");
+    if (g.failed) out.push("Did not run:", "", "```", g.failed, "```", "");
+    for (const t of told) {
+      out.push(`**${t.state === "allowed" ? "differs as wanted" : t.state === "new" ? "nothing recorded yet" : t.state}** ${code(t.routes)}${t.gone.length ? `: \`${t.gone.join("`, `")}\`` : ""}`);
+      if (!t.gone.length)
+        for (const r of t.those.slice(0, 8)) {
+          out.push("", `${t.routes.length > 1 ? row(r.id) : r.id}${r.why ? `: ${r.why}` : ""}`);
+          for (const l of r.leaks) out.push("", `**a secret in an answer: ${l}**`);
+          if (r.state === "differs" || r.state === "missing") out.push("", "```diff", ...r.differences.slice(0, 12).flatMap((d) => lines(d, { was: (s) => s, now: (s) => s, at: (s) => `@ ${s}` }).map(strip)), ...(r.differences.length > 12 ? [`@ and ${r.differences.length - 12} more`] : []), "```");
+        }
+      if (!t.gone.length && t.those.length > 8) out.push("", `and ${n(t.those.length - 8, "case")} more`);
       out.push("");
     }
   }

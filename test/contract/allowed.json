@@ -37,6 +37,8 @@
     {"case": "plugins/maw-run-fails", "at": "body", "instead": {"ok": false, "code": 3, "output": "hello fail\n", "error": ""}, "why": "the old server looks for plugin-host.ts in the wrong folder, so no maw plugin ran"},
     {"case": "plugins/maw-bad-name", "instead": {"status": 404, "headers": {"content-type": "application/json"}, "body": {"error": "not found"}}, "why": "a name that is none is a 404, as on every other route; the old answer did not fit its own schema and became a 500"},
     {"case": "data/a-team-file-that-is-broken", "at": "the export", "instead": 200, "why": "one broken file must not take the whole export with it"},
+    {"case": "system/info", "at": "body.claude", "instead": "thclaws", "why": "there is no Claude Code here: `claude` is the page's old name for what runs a turn, the default engine"},
+    {"case": "system/info", "at": "body.claudeVersion", "why": "there is no Claude Code here: `claudeVersion` is the page's old name for the default engine's own version"},
     {"case": "claude-code/*", "why": "purrclaws keeps no Claude Code transcripts. These answers are here to show what a rename, a fork, a file and a 304 look like where the old backend could do them"}
   ]
 }

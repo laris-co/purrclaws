@@ -29,6 +29,8 @@ await Bun.sleep(PAUSE);
 process.stdout.write("สวัสดี ");
 await Bun.sleep(PAUSE);
 const resume = args.indexOf("--resume");
-process.stdout.write(resume >= 0 ? `again (${args[resume + 1]}): ${prompt.trim()}\n` : `first: ${prompt.trim()}\n`);
+// FAKE_THCLAWS_PLAIN=1: only what a model could say too, so without the session's id (scripts/contract)
+const whose = process.env.FAKE_THCLAWS_PLAIN === "1" ? "" : ` (${args[resume + 1]})`;
+process.stdout.write(resume >= 0 ? `again${whose}: ${prompt.trim()}\n` : `first: ${prompt.trim()}\n`);
 process.stderr.write("[tokens: 1200in (1000 cached)/40out (10 thinking) · 0.1s]\n");
 process.stderr.write(`[session] saved ${resume >= 0 ? args[resume + 1] : "sess-fake0001"}\n`);

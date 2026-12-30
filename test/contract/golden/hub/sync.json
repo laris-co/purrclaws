@@ -80,7 +80,7 @@
             "machine": "testbox"
           },
           "via": "turn",
-          "text": "สวัสดี again (sess-demo0004): [purrbot sync <sync> · from Alpha main on testbox → all Alpha worktrees] What is left?\n(Your answer is collected by purrbot and handed to Alpha's main session with the others; main sums up for Nat and sends next steps.)\nAnswer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main.",
+          "text": "สวัสดี again: [purrbot sync <sync> · from Alpha main on testbox → all Alpha worktrees] What is left?\n(Your answer is collected by purrbot and handed to Alpha's main session with the others; main sums up for Nat and sends next steps.)\nAnswer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main.",
           "at": "<now>"
         },
         {

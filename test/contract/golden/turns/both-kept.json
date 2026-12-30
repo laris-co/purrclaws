@@ -103,7 +103,7 @@
         "blocks": [
           {
             "type": "text",
-            "text": "สวัสดี again (sess-fake0001): And again\n"
+            "text": "สวัสดี again: And again\n"
           }
         ]
       },
@@ -151,7 +151,7 @@
         "blocks": [
           {
             "type": "text",
-            "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+            "text": "สวัสดี again: Which one are you?\n"
           }
         ]
       }

@@ -20,6 +20,7 @@ export function bunBinary(): string {
 }
 export const BUN_SERVER = "bun";
 
+const NOWHERE = "http://127.0.0.1:9"; // the discard port: nobody listens
 /** what every server gets, and nothing else: no HOME, PATH or key of whoever runs this */
 export function environment(w: World, port: number, more: Record<string, string> = {}): Record<string, string> {
   const at = (...p: string[]) => join(w.home, ...p);
@@ -38,10 +39,15 @@ export function environment(w: World, port: number, more: Record<string, string>
     PURRBOT_CHARTER: at("Code/github.com/demo-org/demo-charter"),
     PASSWORD_STORE_DIR: at(".password-store"),
     GHQ_ROOT: at("Code"),
+    PURRCLAWS_ROOT: ROOT,
+    PURRCLAWS_DIST: join(w.dir, "page"), // a stand-in for the built page: what is in it is not the server's business
+    // nothing outside answers, whatever a server tries: a model's API, Google, another machine
+    HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, ALL_PROXY: NOWHERE, NO_PROXY: "127.0.0.1,localhost,::1",
     PURRCLAWS_GLM_KEY_FILE: at(".config/purrclaws/glm.key"),
     THCLAWS_BIN: join(w.dir, "bin/thclaws"),
     FAKE_THCLAWS_LOG: join(w.dir, "thclaws.log"),
     FAKE_THCLAWS_PAUSE: "60",
+    FAKE_THCLAWS_PLAIN: "1",
     ...more,
   };
 }

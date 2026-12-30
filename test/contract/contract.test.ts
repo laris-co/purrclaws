@@ -93,11 +93,25 @@ describe("a result", () => {
     for (const a of [{ status: 501 }, { status: 404, body: { error: "not found" } }]) expect(state("rooms/one", a)).toBe("missing");
     expect(state("rooms/one", { status: 404, body: { error: "no such room" } })).toBe("differs");
   });
+  test("nothing is at an unknown address: a 404 there is an answer, only a 501 is a route to come", () => {
+    const id = "roles/a-cookie-that-is-over", key = "GET /api/nothing-here";
+    const row = (answer: unknown) => {
+      const now = { ...was(id), [key]: answer }, route = Object.keys(now).map((k) => routeOf(...(k.split(" ") as [string, string])));
+      return results({ ...ran(id, now), case: { kind: "table", name: "x", rows: [], o: {} }, route }).find((r) => r.id === `${id}#${key}`)!;
+    };
+    expect([was(id)[key].status, row(was(id)[key]).state]).toEqual([401, "ok"]);
+    expect([row({ status: 404, body: { error: "not found" } }).state, row({ status: 501 }).state]).toEqual(["differs", "missing"]);
+  });
   test("another status says it in one line, wherever it stands", () => {
     const now = was("data/import");
     now["the new room"] = { status: 500, body: { error: "no" } };
     const [r] = results(ran("data/import", now));
     expect([r.state, r.differences]).toEqual(["differs", [{ at: '["the new room"]', say: 'status 200 was recorded, 500 came with {"error":"no"}' }]]);
+  });
+  test("a status inside a body is a word of that body", () => {
+    const now = was("system/audit");
+    now.body[0].status = 501;
+    expect(results(ran("system/audit", now))[0].differences).toEqual([{ at: "body[0].status", was: 200, now: 501 }]);
   });
   test("a wanted difference is allowed, and only that one", () => {
     const right = { ...was("shell/origin-null"), status: 403, body: { error: "origin not allowed" } };

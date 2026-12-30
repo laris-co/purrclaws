@@ -14,7 +14,7 @@
       "host": "127.0.0.1",
       "port": "<port>",
       "machine": "testbox",
-      "version": "26.12.23",
+      "version": "<version>",
       "sites": [
         "https://site.example"
       ],

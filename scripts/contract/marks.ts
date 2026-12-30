@@ -82,6 +82,8 @@ export class Marks {
   }
 
   json(v: unknown, key = ""): unknown {
+    // the release a server is from
+    if (key === "version" && typeof v === "string" && /^\d\d\.\d{1,2}\.\d{1,2}(-[\w.]+)?$/.test(v)) return "<version>";
     if (typeof v === "string") return /^(id|uuid|room)$/.test(key) && /^[0-9a-f]{8}$/.test(v) ? this.id("id", v) : this.text(v);
     if (typeof v === "number") {
       if (/port$/i.test(key) && v === this.at.port) return "<port>";
@@ -105,7 +107,7 @@ export class Marks {
     const out: Record<string, string | string[]> = {};
     const type = h.get("content-type");
     if (type) out["content-type"] = contentType(type);
-    for (const k of ["cache-control", "location", "content-disposition", "allow", "retry-after"]) if (h.has(k)) out[k] = this.text(h.get(k)!);
+    for (const k of ["cache-control", "location", "content-disposition", "retry-after"]) if (h.has(k)) out[k] = this.text(h.get(k)!);
     if (h.has("etag")) out.etag = this.id("etag", h.get("etag")!);
     for (const [k, v] of h) if (k.startsWith("access-control-")) out[k] = v;
     if (h.has("access-control-allow-origin") && h.has("vary")) out.vary = h.get("vary")!;

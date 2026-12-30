@@ -51,14 +51,14 @@
     },
     {
       "type": "delta",
-      "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+      "text": "สวัสดี again: Which one are you?\n"
     },
     {
       "type": "assistant",
       "blocks": [
         {
           "type": "text",
-          "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+          "text": "สวัสดี again: Which one are you?\n"
         }
       ]
     },

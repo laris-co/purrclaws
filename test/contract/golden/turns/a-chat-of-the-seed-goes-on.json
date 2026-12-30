@@ -51,14 +51,14 @@
     },
     {
       "type": "delta",
-      "text": "สวัสดี again (sess-demo0001): One more thing\n"
+      "text": "สวัสดี again: One more thing\n"
     },
     {
       "type": "assistant",
       "blocks": [
         {
           "type": "text",
-          "text": "สวัสดี again (sess-demo0001): One more thing\n"
+          "text": "สวัสดี again: One more thing\n"
         }
       ]
     },
