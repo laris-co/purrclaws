@@ -16,8 +16,9 @@ bun scripts/contract check --group rooms,tasks ./target/debug/...   # only your 
 bun scripts/contract record                                         # write down what the Bun backend answers now
 ```
 
-`check` ends with 0 when all is the same, 1 when something differs or is missing, 2 when it could not start. An agent reads
-`--brief` (only what is not the same) or `--json`; `--report out.md` writes it for a pull request.
+`check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
+404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. An agent reads `--brief` (only
+what is not the same) or `--json`; `--report out.md` writes it for a pull request.
 
 To look around by hand, or to check the same server many times:
 
@@ -25,6 +26,9 @@ To look around by hand, or to check the same server many times:
 bun scripts/contract serve ./target/debug/purrclaws    # prints http://127.0.0.1:<port>; "serve bun" is the Bun backend
 bun scripts/contract check http://127.0.0.1:<port>     # it gets a fresh home before every group
 ```
+
+**The questions write, delete, import and reset.** So `check` asks a running server only when its home was made by this tool. Any
+other one, your own purrbot for instance, is refused: `GET /api/info` is all it is ever asked.
 
 ## What the server under test gets
 
@@ -42,8 +46,8 @@ The server is started with these variables and **no others** (`environment()` in
 | `PURRBOT_PLUGIN_DIRS`, `PURRBOT_PLUGINS`, `PURRBOT_CHARTER`, `GHQ_ROOT`, `PASSWORD_STORE_DIR` | folders in the home; `hello-maw,ghost` |
 | `PURRCLAWS_GLM_KEY_FILE`, `THCLAWS_BIN` | a made-up key, the thClaws stand-in |
 
-More of them for your server: `--env NAME=value`. A server that does not live in the home it was given is stopped before it is
-asked anything.
+More of them for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
+stopped before anything else is asked.
 
 **The engines are stand-ins**, so no model is asked and every answer is the same each time. A server with an engine built in
 needs one that says the same words:

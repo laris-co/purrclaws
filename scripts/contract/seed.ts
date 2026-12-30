@@ -159,6 +159,7 @@ export async function newWorld(name: string, bun: string, layer?: string): Promi
     copyTree(from, w.home, marksOf(w.home), names);
     times(w.home, walk(from).map((f) => ({ path: names.reduce((p, [a, b]) => p.replaceAll(a, b), f.path) })));
   }
+  writeFileSync(join(w.dir, MADE), "a copy of test/contract/seed; bun scripts/contract may ask its server anything\n");
   mkdirSync(join(w.dir, "bin"));
   for (const f of ["ghq", "direnv", "pass", "ps"]) symlinkSync(join(CONTRACT, "bin", f), join(w.dir, "bin", f));
   symlinkSync(join(CONTRACT, "bin", "omp.ts"), join(w.dir, "bin", "omp"));
@@ -181,6 +182,10 @@ function realTool(name: string): string | null {
   }
   return tools.get(name)!;
 }
+
+/** beside every home this tool made. `check <address>` asks a server on such a home, and no other */
+const MADE = "made-by-scripts-contract";
+export const isMade = (home: string) => existsSync(join(dirname(home), MADE));
 
 /** take a home away; it is only ever one of ours */
 export function removeWorld(w: World) {

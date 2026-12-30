@@ -20,7 +20,10 @@ export function byRoute(rs: Result[]): Map<string, Result[]> {
   for (const r of rs) out.set(r.route, [...(out.get(r.route) ?? []), r]);
   return out;
 }
-export const bad = (r: Result) => r.state === "differs" || r.state === "missing" || r.leaks.length > 0;
+/** a case nobody recorded was compared with nothing: that is not "the same" either */
+export const bad = (r: Result) => r.state === "differs" || r.state === "missing" || r.state === "new" || r.leaks.length > 0;
+/** the whole check: something was asked, every group ran, and nothing is bad */
+export const same = (groups: GroupResult[]) => groups.some((g) => g.results.length) && !groups.some((g) => g.failed || g.results.some(bad));
 
 const wrap = (items: string[], indent: number, width = 118) => {
   const rows = [""];
@@ -87,16 +90,15 @@ export function summary(groups: GroupResult[], target: string, ms: number): stri
   };
   const out = [paint.dim(`  ${"group".padEnd(wide)}${cols.map(([h]) => h.padStart(8)).join("")}`), ...groups.map((g) => row(g.name, g.results) + (g.failed ? `  ${paint.red("did not run")}` : "")), row("total", all, true), ""];
   const t = totals(all), broken = groups.filter((g) => g.failed).length;
-  const said = [routesBy(all, "ok") && `${n(routesBy(all, "ok"), "route")} ok`, routesBy(all, "allowed") && `${routesBy(all, "allowed")} differ as wanted`, routesBy(all, "differs") && `${routesBy(all, "differs")} differ`, routesBy(all, "missing") && `${routesBy(all, "missing")} missing`, t.leaks && `${n(t.leaks, "secret")} in answers`, broken && `${n(broken, "group")} did not run`].filter(Boolean).join(", ");
-  const good = !all.some(bad) && !broken;
-  out.push(`${good ? paint.green("the same") : paint.red("not the same")}: ${said || "nothing was asked"} ${paint.dim(`· ${n(t.cases, "case")} in ${secs(ms)} · ${target}`)}`);
+  const said = [routesBy(all, "ok") && `${n(routesBy(all, "ok"), "route")} ok`, routesBy(all, "allowed") && `${routesBy(all, "allowed")} differ as wanted`, routesBy(all, "differs") && `${routesBy(all, "differs")} differ`, routesBy(all, "missing") && `${routesBy(all, "missing")} missing`, t.new && `${n(t.new, "case")} with nothing recorded`, t.leaks && `${n(t.leaks, "secret")} in answers`, broken && `${n(broken, "group")} did not run`].filter(Boolean).join(", ");
+  out.push(`${same(groups) ? paint.green("the same") : paint.red("not the same")}: ${said || "nothing was asked"} ${paint.dim(`· ${n(t.cases, "case")} in ${secs(ms)} · ${target}`)}`);
   return out.join("\n");
 }
 
 export function json(groups: GroupResult[], target: string) {
   const all = groups.flatMap((g) => g.results);
   return {
-    target, same: !all.some(bad) && !groups.some((g) => g.failed), total: totals(all),
+    target, same: same(groups), total: totals(all),
     groups: groups.map((g) => ({
       name: g.name, ...(g.failed ? { failed: g.failed } : {}), total: totals(g.results),
       routes: [...byRoute(g.results)].map(([route, rs]) => ({ route, state: worst(rs), cases: rs.map((r) => ({ case: r.id, state: r.state, ...(r.state === "ok" ? {} : { why: r.why, differences: r.differences }), ...(r.leaks.length ? { leaks: r.leaks } : {}) })) })),
@@ -108,8 +110,11 @@ export function markdown(groups: GroupResult[], target: string): string {
   const strip = (s: string) => s.replace(/\x1b\[\d+m/g, "");
   const cell = (rs: Result[]) => { const t = totals(rs); return `${byRoute(rs).size} | ${t.cases} | ${t.ok} | ${t.allowed} | ${t.differs} | ${t.missing}`; };
   const all = groups.flatMap((g) => g.results);
-  const out = ["# Contract check", "", `\`${target}\` against the recorded answers of the Bun backend.`, "", "| group | routes | cases | ok | differ as wanted | differ | missing |", "|---|--:|--:|--:|--:|--:|--:|", ...groups.map((g) => `| ${g.name} | ${cell(g.results)} |`), `| **total** | ${cell(all)} |`, ""];
-  for (const [what, state] of [["Differs", "differs"], ["Missing", "missing"], ["Differs as wanted", "allowed"]] as const) {
+  const out = ["# Contract check", "", `\`${target}\` against the recorded answers of the Bun backend: **${same(groups) ? "the same" : "not the same"}**.`, "", "| group | routes | cases | ok | differ as wanted | differ | missing |", "|---|--:|--:|--:|--:|--:|--:|", ...groups.map((g) => `| ${g.name}${g.failed ? " (**did not run**)" : ""} | ${cell(g.results)} |`), `| **total** | ${cell(all)} |`, ""];
+  const broken = groups.filter((g) => g.failed), leaks = all.filter((r) => r.leaks.length);
+  if (broken.length) out.push("## Did not run", "", ...broken.flatMap((g) => [`**${g.name}**`, "", "```", g.failed!, "```", ""]));
+  if (leaks.length) out.push("## A secret in an answer", "", ...leaks.map((r) => `- \`${r.route}\` ${r.id}: ${r.leaks.join(", ")}`), "");
+  for (const [what, state] of [["Differs", "differs"], ["Missing", "missing"], ["Nothing recorded yet", "new"], ["Differs as wanted", "allowed"]] as const) {
     const rs = all.filter((r) => r.state === state);
     if (!rs.length) continue;
     out.push(`## ${what}`, "");

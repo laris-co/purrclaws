@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 // The contract: what the Bun backend answers, written down, and a check of another server against it.
 // docs/contract/README.md says how to use it; `bun scripts/contract` alone prints the commands.
-import { availableParallelism } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { groups as all } from "./cases/index";
 import { writeTables } from "./docs";
 import { dropOthers, results, writeCase, type Result } from "./golden";
 import { ROOT, ROUTES } from "./paths";
-import { bad, groupText, json, markdown, paint, summary, type GroupResult } from "./report";
+import { groupText, json, markdown, paint, same, summary, type GroupResult } from "./report";
 import { fromServer, routeOf, routes } from "./routes";
 import { runGroup, type Group, type Ran } from "./runner";
 import { sweep } from "./seed";
@@ -18,12 +18,13 @@ import { BUN, BUN_SERVER, bunBinary, start, stopOnSignals } from "./server";
 const HELP = `The contract: what the Bun backend answers, and a check of another server against it.
 
   bun scripts/contract check <command that starts a server>   ask it every recorded question, compare
-  bun scripts/contract check http://127.0.0.1:4790            the same for one that runs (best one started by serve)
   bun scripts/contract serve <command | bun>                  a server on a fresh copy of the test home; prints its address
+  bun scripts/contract check <that address>                   the same check for a server that runs already
   bun scripts/contract record                                 write down what the Bun backend answers now
   bun scripts/contract list                                   the groups and their cases
 
 The server gets the test home in HOME, PURRBOT_DATA_DIR ..., and its port in PURRBOT_PORT (scripts/contract/server.ts).
+The questions write, delete and reset: a server on any other home is refused, and asked nothing.
 
   --group rooms,tasks   only these groups          --only rooms/new   only the cases with this in their name
   --brief               only what is not the same  --full             every difference in full
@@ -61,10 +62,16 @@ function fail(why: string): never {
 function pick(a: Args): Group[] {
   const inGroup = a.only?.includes("/") ? [a.only.split("/")[0]] : [];
   const want = [...a.group, ...inGroup];
-  const some = all.filter((g) => !want.length || want.some((w) => g.name === w || (g.name.startsWith(w) && !all.some((x) => x.name === w))));
-  if (!some.length) fail(`no group ${want.join(", ")}. There are: ${all.map((g) => g.name).join(", ")}`);
+  const named = (g: Group, w: string) => g.name === w || (g.name.startsWith(w) && !all.some((x) => x.name === w));
+  // a name that fits nothing is a typing error, and a check that left it out would say "the same"
+  const wrong = want.filter((w) => !w || !all.some((g) => named(g, w)));
+  if (wrong.length) fail(`no group ${wrong.map((w) => `"${w}"`).join(", ")}. There are: ${all.map((g) => g.name).join(", ")}\n  bun scripts/contract list`);
+  const some = all.filter((g) => !want.length || want.some((w) => named(g, w)));
   const name = a.only?.split("/").at(-1);
-  return name ? some.filter((g) => g.cases.some((c) => c.name.includes(name))) : some;
+  if (!name) return some;
+  const having = some.filter((g) => g.cases.some((c) => c.name.includes(name)));
+  if (!having.length) fail(`no case with "${name}" in its name${want.length ? ` in ${some.map((g) => g.name).join(", ")}` : ""}. The names are in:\n  bun scripts/contract list${want.length ? ` --group ${some.map((g) => g.name).join(",")}` : ""}`);
+  return having;
 }
 const wanted = (a: Args) => (name: string) => !a.only || name.includes(a.only.split("/").at(-1)!);
 
@@ -130,11 +137,12 @@ async function check(a: Args): Promise<number> {
     finished.add(g.name);
     tell();
   });
-  const list = [...got.values()], target = a.command.join(" ");
+  // it goes into pull requests: no path of whoever ran it
+  const list = [...got.values()], target = a.command.join(" ").replaceAll(`${ROOT}/`, "").replaceAll(homedir(), "~");
   if (a.json) console.log(JSON.stringify(json(list, target), null, 2));
   else console.log(summary(list, target, performance.now() - t0));
   if (a.report) writeFileSync(a.report, markdown(list, target));
-  return list.some((g) => g.failed || g.results.some(bad)) ? 1 : 0;
+  return same(list) ? 0 : 1;
 }
 
 async function record(a: Args): Promise<number> {

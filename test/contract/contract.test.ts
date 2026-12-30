@@ -5,6 +5,8 @@ import { groups } from "../../scripts/contract/cases/index";
 import { compare, lines } from "../../scripts/contract/diff";
 import { allowed, recordedCase, results } from "../../scripts/contract/golden";
 import { contentType, Marks, mask, tidy } from "../../scripts/contract/marks";
+import { ROOT } from "../../scripts/contract/paths";
+import { markdown, same, summary, type GroupResult } from "../../scripts/contract/report";
 import { routeOf, routes } from "../../scripts/contract/routes";
 import type { Case, Ran } from "../../scripts/contract/runner";
 
@@ -101,6 +103,47 @@ describe("a result", () => {
     const right = { ...was("shell/origin-null"), status: 403, body: { error: "origin not allowed" } };
     expect(state("shell/origin-null", right)).toBe("allowed");
     expect(state("shell/origin-null", { ...right, status: 200 })).toBe("differs");
+  });
+});
+
+describe("the whole check", () => {
+  const group = (state: "ok" | "allowed" | "differs" | "missing" | "new", o: Partial<GroupResult> = {}): GroupResult => ({ name: "rooms", title: "Rooms", ms: 1, results: [{ id: "rooms/one", route: "GET /x", also: [], state, differences: [], leaks: [], ms: 1 }], ...o });
+  test("only what was asked, compared and found the same is the same", () => {
+    expect([same([group("ok")]), same([group("ok"), group("allowed")])]).toEqual([true, true]);
+    const secret = group("ok");
+    secret.results[0].leaks = ["a password hash"];
+    const not = { differs: [group("differs")], missing: [group("missing")], "nothing recorded": [group("ok"), group("new")], "did not run": [group("ok"), group("ok", { failed: "no server" })], "nothing asked": [group("ok", { results: [] })], "no group": [], "a secret": [secret] };
+    for (const [why, groups] of Object.entries(not)) expect([why, same(groups), summary(groups, "x", 1).includes("not the same"), markdown(groups, "x").includes("**not the same**")]).toEqual([why, false, true, true]);
+  });
+});
+
+describe("the command line", () => {
+  const run = async (...args: string[]) => {
+    const p = Bun.spawn([process.execPath, "scripts/contract/index.ts", ...args], { cwd: ROOT, env: { ...process.env, FORCE_COLOR: "0" }, stdout: "pipe", stderr: "pipe" });
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return { code: await p.exited, out, err };
+  };
+  /** a stand-in for a server that runs already: what it says of its home, and everything it was asked */
+  const running = async (info: unknown) => {
+    const asked: string[] = [];
+    const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => (asked.push(`${r.method} ${new URL(r.url).pathname}`), info === undefined ? new Response("<html>") : Response.json(info)) });
+    const r = await run("check", `http://127.0.0.1:${s.port}`);
+    await s.stop(true);
+    return { ...r, asked };
+  };
+  test("somebody's own server is refused: the questions delete and reset, so it is asked only where it lives", async () => {
+    for (const info of [{ configFile: "/home/somebody/.config/purrbot/config.json" }, { configFile: "/somewhere/else.json" }, {}, null, undefined]) {
+      const r = await running(info);
+      expect([r.code, r.asked]).toEqual([2, ["GET /api/info"]]);
+      expect(r.err).toContain("nothing was asked of it");
+    }
+  });
+  test("a name that fits nothing is an error, not a check that passed", async () => {
+    for (const args of [["--only", "rooms/no-such-case"], ["--only", "no-such-case"], ["--group", "no-such-group"], ["--group", "rooms,no-such-group"]]) {
+      const r = await run("check", "bun", ...args);
+      expect([args, r.code, r.out]).toEqual([args, 2, ""]);
+      expect(r.err).toContain("bun scripts/contract list");
+    }
   });
 });
 
