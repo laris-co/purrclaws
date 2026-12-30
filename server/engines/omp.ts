@@ -15,13 +15,15 @@ const ROOT = join(homedir(), ".omp", "agent", "sessions");
 export const ompBin = () => Bun.which("omp-zai") ?? Bun.which("omp") ?? "omp"; // omp-zai: omp on Z.ai GLM, key from pass
 
 type OmpBlock = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown };
-type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: OmpUsage };
+type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: OmpUsage; errorMessage?: string };
 // what omp reports a message used (only the fields read here)
 type OmpUsage = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
 
 // one omp message as the SDK's {type, message} (Claude content blocks)
 export function ompToSdk(m: OmpMessage): { type: "assistant" | "user"; message: { role: string; content: unknown[]; model?: string } } | null {
-  const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
+  let content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
+  // an answer that failed (a wrong key, no credit) is empty in omp's file but for its reason: the chat says it
+  if (m.role === "assistant" && !content.length && m.errorMessage) content = [{ type: "text", text: m.errorMessage }];
   if (m.role === "assistant")
     return {
       type: "assistant",

@@ -41,7 +41,7 @@ import { type SyncDeps } from "./core/orchestra";
 import { cliTurn } from "./engines/cli-claude";
 import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
-import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
+import { engineHistory, engineSessionOf, engineTranscript, failureOf, listEngineSessions, recorded } from "./engines/engine-sessions";
 import { defaultEngine, hasClaude, pickEngine } from "./engines/registry";
 import { engineScreen } from "./engines/engine-screen";
 import { GLM_MODEL, withGlm } from "./core/glm";
@@ -753,6 +753,9 @@ async function turn(req: Request, body: TurnRequest) {
               dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
             }
             const usage = tokensOf((m as { usage?: unknown }).usage);
+            // thClaws and omp: what went wrong, before the result that only says that it did. (Claude Code says it as its answer)
+            const why = enginePlugin || engine === "omp" ? failureOf(m) : "";
+            if (why) send({ type: "error", message: why });
             send({
               type: "result",
               subtype: m.subtype,
@@ -785,7 +788,13 @@ async function turn(req: Request, body: TurnRequest) {
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
         if (id) {
           chatBusy.delete(id);
-          sessionIndex.put(ownRows(id, cwd)); // before the page hears of the end: it asks for the list then
+          // before the page hears of the end: it asks for the list then. A session file that cannot be read costs its row,
+          // never what comes after this: the page would wait forever, and the person's one turn slot stay taken
+          try {
+            sessionIndex.put(ownRows(id, cwd));
+          } catch (e) {
+            dlog("sessions.put-failed", id, String(e));
+          }
           emit({ type: "turn.ended", id });
           emit({ type: "working.changed", ids: [...chatBusy] });
         }

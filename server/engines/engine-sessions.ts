@@ -115,6 +115,13 @@ export function listEngineSessions(dir: string | undefined, limit: number): Engi
     });
 }
 
+/** why an ACP engine's turn failed, in the engine's own words (a wrong key, no credit, no network); "" when it did not, or
+ *  was stopped. Its last message is the only place that has them (acp.ts). */
+export const failureOf = (m: SDKMessage): string => {
+  const r = m as { type: string; is_error?: boolean; result?: unknown };
+  return r.type === "result" && r.is_error && typeof r.result === "string" ? r.result.trim() : "";
+};
+
 /**
  * A turn's messages as they pass, written to its session's transcript: the prompt once the session id is known, then
  * every user and assistant message (stream deltas are not kept). A resumed session appends to its own file. The file
@@ -142,6 +149,8 @@ export async function* recorded(engine: string, cwd: string, prompt: string, q: 
       }
       write({ type: "user", uuid: crypto.randomUUID(), at: Date.now(), message: { role: "user", content: [{ type: "text", text: prompt }] } });
     } else if (m.type === "assistant" || m.type === "user") write({ type: m.type, uuid: m.uuid, at: Date.now(), message: m.message });
+    // a failed turn keeps its reason, marked as Claude Code marks its own: the page opens a new chat again from this file
+    else if (failureOf(m)) write({ type: "assistant", uuid: crypto.randomUUID(), at: Date.now(), isApiErrorMessage: true, message: { role: "assistant", content: [{ type: "text", text: failureOf(m) }] } });
     yield m;
   }
 }
