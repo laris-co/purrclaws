@@ -77,6 +77,7 @@ COPY --from=thclaws /out/lib /opt/thclaws/lib
 COPY --from=thclaws /out/bin/thclaws /usr/local/bin/thclaws
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=omp /opt/omp /opt/omp
+COPY docker/omp/settings.yml /opt/omp/settings.yml
 COPY --from=release --chmod=755 /herdr /usr/local/bin/herdr
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/purrclaws-entrypoint
 # thClaws' libraries come last in the search order (zz-): a library Ubuntu has is always Ubuntu's own.
@@ -85,8 +86,8 @@ RUN echo /opt/thclaws/lib > /etc/ld.so.conf.d/zz-thclaws.conf && ldconfig \
  && ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
  && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr \
  && thclaws --version && omp --version && herdr --version
-# there is no keychain here, and the image decides which thClaws runs
-ENV THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0
+# there is no keychain here, and the image decides which thClaws and omp run
+ENV THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
 WORKDIR /app
 COPY --from=web /app/dist dist
 EXPOSE 4747

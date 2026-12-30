@@ -66,6 +66,18 @@ export function paneIn(hs: string, cwd: string): string | null {
   }
 }
 
+// Does this pane stand at its shell's prompt, with nothing running in it? (herdr brings the panes of a stopped session
+// back like that: after a reboot, or a new container.) Unknown is no: then something may be in it.
+export function atPrompt(hs: string, pane: string): boolean {
+  const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "process-info", "--pane", pane], { env: herdrEnv(), stdout: "pipe", stderr: "ignore", timeout: 4000 });
+  try {
+    const p = JSON.parse(r.stdout.toString())?.result?.process_info;
+    return Boolean(p?.shell_pid) && p.shell_pid === p.foreground_process_group_id;
+  } catch {
+    return false;
+  }
+}
+
 export const herdrArgs = (hsession: string) => (hsession && hsession !== "default" ? ["--session", hsession] : []);
 
 /** a pane's text without its colours */
@@ -97,6 +109,7 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
   if (!fresh && Date.now() - cache.at < 3000) return cache.agents;
   const agents: HerdrAgent[] = [];
   const waiting: HerdrAgent[] = [];
+  const engines: HerdrAgent[] = [];
   for (const hs of traced("herdrSessions()", {}, () => herdrSessions())) {
     const r = Bun.spawnSync(["herdr", ...herdrArgs(hs), "agent", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
     // workspace names, so a pane reads like a person would say it: "laris-co › viral-oracle", not "wPZ:p1"
@@ -111,8 +124,9 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
         // can say it is running and waiting, instead of "asleep" (2026-11-29: Wake all left two members there)
         if (a.agent === "claude" && a.agent_session?.kind !== "id")
           waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
-        if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
         const w = wsName.get(String(a.pane_id).split(":")[0]);
+        if (isEngineAgent(a)) engines.push(enginePane(hs, a, w?.label));
+        if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
         agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: paneStatus(hs, a), title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
       }
     } catch {
@@ -121,6 +135,7 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
   }
   cache = { at: Date.now(), agents };
   waitingCache = waiting;
+  enginesCache = engines;
   return agents;
 }
 
@@ -139,6 +154,7 @@ export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
   const sessions = (await run(["session", "list"])).split("\n").slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c[1] === "running").map((c) => c[0]);
   const agents: HerdrAgent[] = [];
   const waiting: HerdrAgent[] = [];
+  const engines: HerdrAgent[] = [];
   await Promise.all(
     sessions.map(async (hs) => {
       const [al, wl] = await Promise.all([run([...herdrArgs(hs), "agent", "list"]), run([...herdrArgs(hs), "workspace", "list"])]);
@@ -150,8 +166,9 @@ export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
         for (const a of JSON.parse(al)?.result?.agents ?? []) {
           if (a.agent === "claude" && a.agent_session?.kind !== "id")
             waiting.push({ sessionId: "", pane: a.pane_id, hsession: hs, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd });
-          if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
           const w = wsName.get(String(a.pane_id).split(":")[0]);
+          if (isEngineAgent(a)) engines.push(enginePane(hs, a, w?.label));
+          if (a.agent !== "claude" || a.agent_session?.kind !== "id") continue;
           agents.push({ sessionId: a.agent_session.value, pane: a.pane_id, hsession: hs, status: paneStatus(hs, a), title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace: w?.label, branch: w?.branch });
         }
       } catch {}
@@ -159,12 +176,22 @@ export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
   );
   cache = { at: Date.now(), agents };
   waitingCache = waiting;
+  enginesCache = engines;
   return agents;
 }
 
 // claude panes with no session id yet (at a first-run prompt), from the last herdrAgents() pass
 let waitingCache: HerdrAgent[] = [];
 export const herdrWaiting = () => waitingCache;
+
+// Panes with thClaws or omp in them (engines/engine-screen.ts), from the same pass. Kept apart from the agents: their
+// conversation is not one of the sessions in the list, so sessionId is empty. A team member that sits in one is awake.
+let enginesCache: HerdrAgent[] = [];
+export const herdrEngines = () => enginesCache;
+const isEngineAgent = (a: HerdrAgentRaw) => a.agent === "thclaws" || a.agent === "omp";
+const enginePane = (hsession: string, a: HerdrAgentRaw, workspace?: string): HerdrAgent => ({
+  sessionId: "", pane: a.pane_id, hsession, status: a.agent_status ?? "unknown", title: a.terminal_title_stripped ?? "", name: a.name, cwd: a.cwd, workspace,
+});
 
 // Move sessions out of herdr: close their panes so purrbot becomes the only writer and can continue them.
 // A pane whose Claude Code is still working is never closed; nothing is lost when a pane closes, because the

@@ -43,10 +43,11 @@ import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
 import { defaultEngine, hasClaude, pickEngine } from "./engines/registry";
+import { engineScreen } from "./engines/engine-screen";
 import { GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
-import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
+import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrEngines, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
 import { shell } from "./http/http";
 import { status } from "elysia";
 import type { TurnEvent, TurnRequest } from "./models/chat";
@@ -1282,7 +1283,7 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
   let data: TermSocketData;
   if (pane) {
     if (!PANE.test(pane)) return refuse(400, "bad pane id");
-    const hs = herdrAgents().find((a) => a.pane === pane && (!q.get("hsession") || a.hsession === q.get("hsession")))?.hsession ?? "";
+    const hs = [...herdrAgents(), ...herdrEngines()].find((a) => a.pane === pane && (!q.get("hsession") || a.hsession === q.get("hsession")))?.hsession ?? "";
     const argv = ["herdr", ...herdrArgs(hs), "agent", "attach", pane, ...(q.get("takeover") ? ["--takeover"] : [])];
     data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
   } else {
@@ -1308,9 +1309,12 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
       : undefined;
     if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
     if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
-    // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
-    const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
-    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
+    // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there. With no Claude
+    // Code here, a new terminal is the folder's own engine
+    const own = !sessionId && !hasClaude() ? engineScreen(cwd, q.get("model")) : null;
+    const omp = sessionId ? ompSessionFile(sessionId) : null;
+    const argv = own?.argv ?? (omp ? [ompBin(), "--resume", sessionId!] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra]);
+    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env: own || omp ? withGlm(env) : env, label: [own?.engine ?? (omp ? "omp" : "claude"), ...argv.slice(1)].join(" "), cols, rows };
   }
   dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
   return data;
@@ -1339,7 +1343,7 @@ setTimeout(warmRepos, 15_000).unref?.();
 // It only acts on sessions someone set to long run here; PURRBOT_KEEPER=0 turns it off.
 if (process.env.PURRBOT_KEEPER !== "0")
   startKeeper({
-    agents: () => herdrAgents(true),
+    agents: () => [...herdrAgents(true), ...herdrEngines()],
     waiting: () => herdrWaiting(),
     starting: (id) => Boolean(summoned.has(id) && wakingIn(id)),
     wake: async (id, hs, pane) => {
