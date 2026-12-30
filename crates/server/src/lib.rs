@@ -44,8 +44,11 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub sessions: sessions::Sessions,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
+    pub closing: purr_engine::CancellationToken,
 }
 
 impl App {
@@ -60,8 +63,10 @@ impl App {
             engines: Default::default(),
             chat: Default::default(),
             origins: Default::default(),
+            sessions: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            closing: Default::default(),
         });
         engines::install(&app);
         app
@@ -124,6 +129,9 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
+/// How long the answers that run may take to end once the server is told to stop.
+const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
@@ -132,8 +140,23 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     println!("purrclaws {VERSION} on http://{at}");
+    sessions::watch::start(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    let closing = app.closing.clone();
+    let stop = async move {
+        stopped().await;
+        closing.cancel();
+    };
+    let closing = app.closing.clone();
+    let late = async move {
+        closing.cancelled().await;
+        tokio::time::sleep(LAST_WORDS).await;
+    };
+    // a client that reads no more must not hold the server up
+    tokio::select! {
+        r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
+        _ = late => {}
+    }
     for e in app.engines.list() {
         e.close().await;
     }
