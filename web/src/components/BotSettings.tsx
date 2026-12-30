@@ -67,7 +67,10 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
   const [form, setForm] = useState(filled);
   // on a narrow page the panel stands under the bot: bring it into sight, or Bot settings seems to do nothing
   const panel = useRef<HTMLElement>(null);
-  useEffect(() => panel.current?.scrollIntoView({ block: "start" }), []);
+  // braces: a new Chromium's scrollIntoView answers with a Promise, which React would call as the clean-up and go blank
+  useEffect(() => {
+    panel.current?.scrollIntoView({ block: "start" });
+  }, []);
   const engines = useEngines();
   const runsOn = form.engine || defaultEngine(engines);
   const models = useModelsOf(runsOn) ?? [];

@@ -2,9 +2,13 @@
 // container holds a made-up key under glm/second-account (pass init, pass insert), so Z.ai refuses it: that is how one sees
 // which key the turn ran on. Then the same chat goes on with the server's own key.
 export default async ({ page, open, shot, say, idle, api }) => {
+  // LANGUAGE=th: the same in Thai, up to the panel
+  const th = process.env.LANGUAGE === "th";
+  if (th) await page.addInitScript(() => localStorage.setItem("purrbot-lang", "th"));
+  const refused = th ? /key ถูกปฏิเสธ/ : /The key was refused/;
   const [, team] = await api("/api/workspaces");
   const lead = (await api(`/api/workspaces/${team.id}`)).bots.find((b) => b.chief);
-  if (!((await api("/api/config")).providers ?? []).length) {
+  if (!th && !((await api("/api/config")).providers ?? []).length) {
     await open("/settings?s=engines", 1200);
     await page.getByRole("button", { name: "Add a key" }).click();
     await page.getByPlaceholder(/name/i).last().fill("Second account");
@@ -15,7 +19,7 @@ export default async ({ page, open, shot, say, idle, api }) => {
   }
   console.log(JSON.stringify((await api("/api/config")).providers));
   await open("/new", 1500);
-  await page.getByRole("button", { name: /^Environment/ }).last().click();
+  await page.getByRole("button", { name: /^(Environment|สภาพแวดล้อม)/ }).last().click();
   await page.getByRole("option", { name: /Second account/ }).click();
   await page.waitForTimeout(500);
   await say("What do we need for Monday? One word.");
@@ -25,11 +29,11 @@ export default async ({ page, open, shot, say, idle, api }) => {
   console.log("the turn ran on:", JSON.stringify(proof?.creds ?? proof));
   const h = await api(`/api/sessions/${s.sessionId}/health`);
   console.log(h.checks.map((c) => `${c.level} ${c.key}: ${c.text}`).join("\n"));
-  await page.getByText("The key was refused").first().waitFor();
-  await page.getByRole("button", { name: /The key was refused/ }).click();
+  await page.getByRole("button", { name: refused }).waitFor();
+  await page.getByRole("button", { name: refused }).click();
   await page.waitForTimeout(400);
   await shot("why-not");
-  if (process.env.LANGUAGE) return;
+  if (th) return;
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Environment/ }).last().click();
   await page.getByRole("option", { name: /Server/ }).first().click();
