@@ -74,6 +74,13 @@ pub fn read_text(on: &str, schema: Option<&Value>, given: impl IntoIterator<Item
     let mut out = Map::new();
     for (k, v) in given {
         let kind = schema.map(|s| type_of(&s["properties"][&k])).unwrap_or_default();
+        if kind == "array" {
+            // a list is its key repeated: ?cwd=a&cwd=b
+            if let Some(list) = out.entry(k).or_insert_with(|| json!([])).as_array_mut() {
+                list.push(Value::String(v));
+            }
+            continue;
+        }
         let value = match kind.as_str() {
             "number" | "integer" => match v.trim().parse::<f64>() {
                 Ok(n) if n.is_finite() && !v.trim().is_empty() => number(n),

@@ -55,6 +55,7 @@ pub fn read(app: &App) -> Prefs {
 /// A write MERGES into what is saved: a field the caller did not send keeps its value (a PUT with only `perm` once wiped
 /// every pin). Every write first copies the old file to backups/prefs (the last 30 stay).
 pub fn write(app: &App, input: &Value) -> Result<Prefs, Fail> {
+    let _saving = app.saving();
     let f = file(app);
     if let Ok(old) = std::fs::read(&f) {
         let dir = app.settings.data("backups/prefs");
@@ -139,6 +140,20 @@ pub fn permission_of(app: &App, cwd: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn writes_at_once_do_not_undo_each_other() {
+        let (app, _d) = App::for_test();
+        for _ in 0..20 {
+            write(&app, &json!({ "pinnedFolders": [], "model": {} })).unwrap();
+            std::thread::scope(|s| {
+                s.spawn(|| write(&app, &json!({ "pinnedFolders": ["/a"] })).unwrap());
+                s.spawn(|| write(&app, &json!({ "model": { "/a": "m" } })).unwrap());
+            });
+            let p = read(&app);
+            assert_eq!((p.pinned_folders.len(), p.model.len()), (1, 1));
+        }
+    }
 
     #[test]
     fn a_write_merges_and_keeps_a_backup() {
