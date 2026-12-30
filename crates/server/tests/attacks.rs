@@ -359,6 +359,24 @@ async fn the_hub_is_for_admins_only() {
     assert!(![401, 403].contains(&admin.status().as_u16()), "admin reaches the handler, got {}", admin.status());
 }
 
+// The terminal "runs anything", so it is admin-only too (#57), and herdr, the keeper and other machines with it (#49, #51).
+// The terminal's own WebSocket, opened cross-site or by a stranger, is refused in a real browser too (scripts/proof/attacks.mjs).
+#[tokio::test]
+async fn the_terminal_and_herdr_are_for_admins_only() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    // the terminal is wired, so a user is refused at the role check (403); it never upgrades to a WebSocket
+    assert_eq!(p.status("/api/term", &[PHONE]).await, 401, "stranger /api/term");
+    assert_eq!(p.status("/api/term", &[PHONE, ("cookie", &mai)]).await, 403, "user /api/term");
+    // herdr, the keeper and other machines: a stranger is turned away at the door (401); a user is refused (403), or 501
+    // where no herdr runs on this machine — either way it never answers
+    for path in ["/api/herdr", "/api/herdr/map", "/api/keep", "/api/machines"] {
+        assert_eq!(p.status(path, &[PHONE]).await, 401, "stranger {path}");
+        let user = p.status(path, &[PHONE, ("cookie", &mai)]).await;
+        assert!([403, 501].contains(&user), "user {path} refused, got {user}");
+    }
+}
+
 // ── what one person may use up ──
 
 #[tokio::test]
