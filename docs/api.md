@@ -145,7 +145,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/workspaces/:id | | one workspace with bots |
 | POST | /api/workspaces/new | `{name}` | new empty workspace |
 | POST | /api/workspaces/:id/add | `{cwd, name?, title?, soul?, engine?, model?, token?}` | adds an existing folder as a bot |
-| POST | /api/workspaces/import | `{type: fleet\|charter\|openbot, path, name?, team?, save}` | imported workspace. The same source again: its changes come in, what somebody changed in the app stays, and `changes` says both (charter/README.md) |
+| POST | /api/workspaces/import | `{type: fleet\|charter\|openbot, path, name?, team?, workspace?, save}` | imported workspace. The same source again: its changes come in, what somebody changed in the app stays, and `changes` says both (charter/README.md). `workspace`: read it again into that one, whatever its team is called there now |
 | POST | /api/workspaces/check | `{path}` | a team file, an OpenBot import or a charter folder, checked like a compiler: `{type, ok, bots, teams, lines: [{level, where, text}]}`; an unknown engine is an error with the list of known ones |
 | GET | /api/workspaces/:id/charter | | the charter's files as they are, its HEAD commit, and what the checker says about them (`check`) |
 | POST | /api/workspaces/:id/charter/members | `{name, role?, engine?, model?, soul?, body?, machine?, token?}` | the member as a commit on a branch of the charter, and in the team at once: `{branch, commit, files, inWorkspace}` |
