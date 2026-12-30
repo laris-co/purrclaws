@@ -113,6 +113,7 @@ async function init(m: Extract<Order, { t: "init" }>) {
     "providers.cacheWarming": "off", // no model calls between turns
     "compaction.idleEnabled": false,
     "todo.reminders": false, // an answer that ended is not continued because of an open item on a list
+    "features.yieldToAsk": "off",
     "dev.autoqa": false,
     "power.sleepPrevention": "off",
     "launch.enabled": false,
