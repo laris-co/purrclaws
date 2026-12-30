@@ -305,7 +305,14 @@ async fn a_stopped_call_leaves_a_talk_that_goes_on() {
     while e.history(&id).await.is_none_or(|h| h.len() < 3) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let ev = all(&e, Turn { resume: Some(id), ..turn(&p.root, "say on we go") }, Arc::new(DenyAll)).await;
+    // the file is whole a moment before the session is free: nobody listened, so nobody was told
+    let ev = loop {
+        let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") }, Arc::new(DenyAll)).await;
+        if outcome(&ev).error.is_none_or(|e| !e.contains("answering already")) {
+            break ev;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     assert_eq!(text(&ev), "on we go");
     // the model gets the call with a result: a service refuses a talk with a call that has none
     let m = script.seen.lock().unwrap().last().unwrap().messages.clone();
@@ -636,4 +643,19 @@ async fn a_long_answer_of_a_tool_does_not_travel_whole() {
     assert!(sent.len() < 70_000, "{}", sent.len());
     let kept = std::fs::read_dir(p.root.join(".thclaws/state/tool-output")).unwrap().next().unwrap().unwrap();
     assert!(kept.metadata().unwrap().len() < 5 << 20);
+}
+
+/// The server is killed while the first answer comes: nothing after this moment runs, so the file has to be there already.
+#[tokio::test]
+async fn what_the_person_wrote_is_kept_before_the_model_answers() {
+    let (e, _) = engine();
+    let p = place();
+    let mut s = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), CancellationToken::new());
+    let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
+    while !matches!(s.next().await, Some(Event::Text(_))) {}
+    let (after_a_restart, _) = engine();
+    assert_eq!(after_a_restart.sessions(Some(&p.root), 5).await[0].first_prompt, "slow");
+    let next = Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") };
+    assert_eq!(text(&all(&after_a_restart, next, Arc::new(DenyAll)).await), "on we go");
+    drop(s);
 }

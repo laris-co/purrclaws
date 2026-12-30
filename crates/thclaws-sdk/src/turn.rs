@@ -193,12 +193,11 @@ impl Ready {
                 match e {
                     None => break (Stop::Failed, Some("thClaws ended without an answer".to_string())),
                     Some(Err(e)) => break (Stop::Failed, Some(model::words(&e.to_string(), &self.model, &key))),
-                    Some(Ok(AgentEvent::IterationStart { iteration })) => {
+                    Some(Ok(AgentEvent::IterationStart { .. })) => {
                         said.clear();
                         results.clear();
-                        if iteration > 0 {
-                            open = keep(open, agent.history_snapshot()).await?;
-                        }
+                        // also before the first answer: a server that dies now still has what the person wrote
+                        open = keep(open, agent.history_snapshot()).await?;
                     }
                     Some(Ok(AgentEvent::Text(t))) => {
                         said.push_str(&t);
