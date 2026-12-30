@@ -117,10 +117,12 @@ pub(super) struct Chain {
 pub struct Rooms {
     chains: Mutex<HashMap<String, Chain>>,
     turns: RwLock<Arc<dyn BotTurn>>,
+    /// the rows of [`list`] by file name, with the version of the file each was made of
+    rows: Mutex<HashMap<String, (files::Version, Arc<RoomSummary>)>>,
 }
 impl Default for Rooms {
     fn default() -> Self {
-        Self { chains: Default::default(), turns: RwLock::new(Arc::new(HereOrPeer::default())) }
+        Self { chains: Default::default(), turns: RwLock::new(Arc::new(HereOrPeer::default())), rows: Default::default() }
     }
 }
 impl Rooms {
@@ -191,6 +193,35 @@ pub fn get(app: &App, id: &str) -> Option<Room> {
 }
 fn must(app: &App, id: &str) -> Result<Room, Fail> {
     get(app, id).ok_or_else(|| Fail::bad("no such room"))
+}
+
+/// The rows of [`all`]. Every open page asks for them again after each word in a room, so a file is read only when it is
+/// another one than last time.
+pub fn list(app: &App, ws: Option<&str>) -> Vec<Arc<RoomSummary>> {
+    let names = std::fs::read_dir(dir(app)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    let mut names: Vec<_> = names.filter(|n| n.ends_with(".json")).collect();
+    names.sort();
+    let had = app.rooms.rows.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let mut read = false;
+    let mut now = HashMap::new();
+    let mut rows = Vec::new();
+    for n in names {
+        // looked at before it is read: a change in between is seen the next time
+        let Some(v) = files::version(&dir(app).join(&n)) else { continue };
+        let kept = had.get(&n).filter(|(of, _)| *of == v).map(|(_, r)| r.clone());
+        read |= kept.is_none();
+        let row = kept.or_else(|| get(app, n.strip_suffix(".json")?).map(|r| Arc::new(r.into())));
+        if let Some(r) = row {
+            now.insert(n, (v, r.clone()));
+            rows.push(r);
+        }
+    }
+    if read || now.len() != had.len() {
+        *app.rooms.rows.lock().unwrap_or_else(|p| p.into_inner()) = now;
+    }
+    rows.retain(|r| ws.is_none_or(|w| r.workspace == w));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.last.as_ref().map_or(r.created_at, |m| m.at)));
+    rows
 }
 
 /// Every room (or one workspace's), the newest activity first. A file that is not a room is left out.
@@ -493,6 +524,26 @@ mod tests {
         assert_eq!(mentions("@Neo Two, and you too @neo, and @neo two", &bots), ["neo-two", "neo"]);
         assert_eq!(mentions("ถาม@มะลิช่วยดูที", &bots), ["mali"]);
         assert!(mentions("neo, mali: hello @ all", &bots).is_empty());
+    }
+
+    #[test]
+    fn the_list_follows_the_files() {
+        let (app, _d) = App::for_test();
+        let msg = |at, text: &str| RoomMsg { at, text: text.into(), ..Default::default() };
+        let room = |id: &str, ws: &str, m: Vec<RoomMsg>| Room { id: id.into(), workspace: ws.into(), messages: m, ..Default::default() };
+        save(&app, &room("a", "one", vec![msg(1, "hi")])).unwrap();
+        save(&app, &room("b", "one", vec![msg(2, "ho")])).unwrap();
+        save(&app, &room("c", "two", vec![])).unwrap();
+        let told = |ws| list(&app, ws).iter().map(|r| (r.id.clone(), r.last.as_ref().map(|m| m.text.clone()))).collect::<Vec<_>>();
+        let row = |id: &str, t: &str| (id.to_string(), Some(t.to_string()));
+        assert_eq!(told(Some("one")), [row("b", "ho"), row("a", "hi")]);
+        assert_eq!(told(None).len(), 3);
+        // the same size, a moment later
+        save(&app, &room("a", "one", vec![msg(3, "ha")])).unwrap();
+        assert_eq!(told(Some("one")), [row("a", "ha"), row("b", "ho")]);
+        std::fs::write(file(&app, "b").unwrap(), "{ broken").unwrap();
+        std::fs::remove_file(file(&app, "c").unwrap()).unwrap();
+        assert_eq!(told(None), [row("a", "ha")]);
     }
 
     #[tokio::test]

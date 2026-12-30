@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
-import { cpu, memory, pinned, start, type Kind, type Server } from "./server";
+import { cpu, drain, memory, pinned, start, type Kind, type Server } from "./server";
 import { tables } from "./tables";
 import { HUGE, ONE, template, world } from "./world";
 
@@ -97,14 +97,14 @@ const PARTS = {
     for (let i = 0; i < N.starts; i++) {
       const w = world(home, dir, "start");
       for (const into of [first, again]) {
-        const s = await start(kind, binary, w, port++, kind);
+        const s = await start(kind, binary, w, kind);
         into.push(s.startMs);
         const t = performance.now();
-        await fetch(`${s.base}/api/sessions`).then((r) => r.arrayBuffer());
+        await fetch(`${s.base}/api/sessions`).then(drain);
         if (into === first) {
           list.push(performance.now() - t);
           const h = performance.now();
-          await fetch(`${s.base}/api/sessions/${HUGE}`).then((r) => r.arrayBuffer());
+          await fetch(`${s.base}/api/sessions/${HUGE}`).then(drain);
           huge.push(performance.now() - h);
           await Bun.sleep(500);
         }
@@ -116,32 +116,52 @@ const PARTS = {
 
   /** memory when nobody has asked anything, and after an hour of five people pressed into a minute or two */
   async memory(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "memory"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "memory"), kind);
     const rest = await settled(s), idle0 = cpu(s), t0 = performance.now();
     await Bun.sleep(N.idle);
     const idleCpu = ((cpu(s) - idle0) / (performance.now() - t0)) * 1e5;
     const streams = Array.from({ length: 5 }, () => listen(s));
     await Promise.all(streams.map((x) => x.hello));
     const c0 = cpu(s);
-    // one person in an hour: 60 pages, each asking what a page asks; 40 chats opened, the big one twice; 20 turns
+    // one person in an hour: 60 pages, each asking what a page asks; 30 chats opened; 6 turns; ten times that
     await Promise.all(streams.map(async (_, who) => {
-      const get = (p: string) => fetch(s.base + p).then((r) => r.arrayBuffer(), () => null);
+      const get = (p: string) => fetch(s.base + p).then(drain).catch(() => 0);
       for (let i = 0; i < 60 * N.hour * 10; i++) {
         await Promise.all(ROUTES.map(([, p]) => get(p)));
         if (i % 2) await get(`/api/sessions/5e55${((who * 600 + i) % N.sessions).toString(16).padStart(4, "0")}-0002-4000-8000-${((who * 600 + i) % N.sessions).toString(16).padStart(12, "0")}`);
-        if (i % 300 === 7) await get(`/api/sessions/${HUGE}`);
         if (i % 10 === 5) await turn(s, kind, `hello ${i}`);
       }
     }));
-    const cpuS = cpu(s) - c0, busy = memory(s);
+    const cpuS = cpu(s) - c0, busy = memory(s), died = !s.alive();
     streams.forEach((x) => x.close());
     const after = await settled(s);
     await s.stop();
-    return { rest, busy, after, idleCpu: round(idleCpu, 2), cpuS: round(cpuS) };
+    return { rest, busy, after, died, idleCpu: round(idleCpu, 2), cpuS: round(cpuS) };
+  },
+
+  /** five people open the talk of 300 MB in the same moment */
+  async huge(kind: Kind) {
+    const s = await start(kind, binary, world(home, dir, "huge"), kind);
+    await fetch(`${s.base}/api/sessions`).then(drain);
+    const before = memory(s).all;
+    let most = 0, on = true;
+    const look = (async () => {
+      while (on && s.alive()) (most = Math.max(most, memory(s).all)), await Bun.sleep(20);
+    })();
+    const all = await Promise.all(Array.from({ length: 5 }, async () => {
+      const t = performance.now();
+      const bytes = await fetch(`${s.base}/api/sessions/${HUGE}`).then(drain).catch(() => -1);
+      return { ms: performance.now() - t, bytes };
+    }));
+    on = false;
+    await look;
+    const died = !s.alive(), after = died ? 0 : (await settled(s)).all;
+    await s.stop();
+    return { ms: times(all.map((x) => x.ms)), failed: all.filter((x) => x.bytes <= 0).length, mb: round(Math.max(...all.map((x) => x.bytes)) / 1048576), before: round(before), most: round(most), after: round(after), died };
   },
 
   async routes(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "routes"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "routes"), kind);
     await ask(s, "/api/sessions", 1, 300);
     const rows = [];
     for (const [name, path] of ROUTES) {
@@ -162,7 +182,7 @@ const PARTS = {
 
   /** pages that listen: how long until all of them heard of a new task, and what a listener costs */
   async events(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "events"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "events"), kind);
     await Bun.sleep(N.idle / 5);
     const before = memory(s).own, t = performance.now();
     const all = Array.from({ length: N.listeners }, () => listen(s));
@@ -183,14 +203,14 @@ const PARTS = {
   },
 
   async turns30(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "turns30"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "turns30"), kind);
     await turn(s, kind, "warm up");
     const beside: number[] = [];
     let on = true;
     const other = (async () => {
       while (on) {
         const t = performance.now();
-        await fetch(`${s.base}/api/sessions`).then((r) => r.arrayBuffer());
+        await fetch(`${s.base}/api/sessions`).then(drain);
         beside.push(performance.now() - t);
         await Bun.sleep(5);
       }
@@ -206,7 +226,7 @@ const PARTS = {
 
   /** one after another: does the memory grow with them? */
   async turns(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "turns"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "turns"), kind);
     for (let i = 0; i < 20; i++) await turn(s, kind, `warm up ${i}`);
     const before = await settled(s), took: number[] = [], own: number[] = [];
     let errors = 0, why: string | undefined;
@@ -223,7 +243,7 @@ const PARTS = {
 
   /** an answer of 64 MB, read at 1 MB a second for a while: what heaps up in the server, and do the others notice? */
   async slow(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "slow"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "slow"), kind);
     await turn(s, kind, "warm up");
     const quick0 = performance.now();
     const fast = await turn(s, kind, `flood ${N.flood}`);
@@ -235,7 +255,7 @@ const PARTS = {
     for (const t = performance.now(); performance.now() - t < 8000; ) {
       got += (await reader.read()).value?.byteLength ?? 0;
       const t1 = performance.now();
-      await fetch(`${s.base}/api/working`).then((r) => r.arrayBuffer());
+      await fetch(`${s.base}/api/working`).then(drain);
       beside.push(performance.now() - t1);
       most = Math.max(most, memory(s).all);
       await Bun.sleep(60);
@@ -248,7 +268,7 @@ const PARTS = {
 
   /** open, type a line in each, wait for it to come back */
   async terminals(kind: Kind) {
-    const s = await start(kind, binary, world(home, dir, "terminals"), port++, kind);
+    const s = await start(kind, binary, world(home, dir, "terminals"), kind);
     await Bun.sleep(N.idle / 5);
     const before = memory(s), opened: number[] = [], echoed: number[] = [], dec = new TextDecoder();
     let errors = 0, why: string | undefined;
@@ -304,7 +324,6 @@ function listen(s: Server): Listener {
   return { hello: hello.promise, close: () => stop.abort(), next: (type) => new Promise((res) => waiting.set(type, res)) };
 }
 
-let port = 47000 + Math.floor(Math.random() * 1000);
 mkdirSync(dir, { recursive: true });
 const home = template(dir, N.sessions, N.mb);
 type Results = { machine: object; when: string } & Partial<Record<Kind, Record<string, unknown>>>;

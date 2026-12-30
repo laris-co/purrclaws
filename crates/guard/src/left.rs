@@ -8,17 +8,19 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process, test_kill_process_group};
 
 /// A program that saw its stdin or its terminal close may write its last words for so long. Then it is asked, then made
-/// to go. All of it is over well within 5 seconds.
-const ASKED: Duration = Duration::from_millis(1500);
-const MADE_TO: Duration = Duration::from_millis(2500);
+/// to go: all of it is over within 5 seconds, also on a busy machine.
+const ASKED: Duration = Duration::from_millis(1000);
+const MADE_TO: Duration = Duration::from_millis(2000);
 const GIVE_UP: Duration = Duration::from_secs(10);
-/// How often a group whose leader has ended is looked at: its number is free for another program once it is empty.
-const SWEEP: Duration = Duration::from_secs(15);
+/// How often the guard looks who belongs to the groups. A few small files under /proc for each program that runs.
+const LOOK: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Groups {
     run: HashSet<i32>,
     left: HashSet<i32>,
+    /// what the programs had started at the last look
+    started: HashSet<(i32, u64)>,
 }
 
 fn lock(g: &Mutex<Groups>) -> MutexGuard<'_, Groups> {
@@ -42,8 +44,14 @@ pub fn guard() {
     let swept = groups.clone();
     std::thread::spawn(move || {
         loop {
-            std::thread::sleep(SWEEP);
-            lock(&swept).left.retain(|g| group_is_there(*g));
+            std::thread::sleep(LOOK);
+            let mut g = lock(&swept);
+            // the number of an empty group is free for another program
+            g.left.retain(|g| group_is_there(*g));
+            let all = g.run.iter().chain(&g.left).copied().collect::<Vec<_>>();
+            drop(g);
+            let started = below(all);
+            lock(&swept).started = started;
         }
     });
     for line in std::io::stdin().lock().lines() {
@@ -68,21 +76,35 @@ pub fn guard() {
             }
         }
     }
-    let groups: HashSet<i32> = {
+    let (groups, started) = {
         let g = lock(&groups);
-        g.run.union(&g.left).copied().collect()
+        (g.run.union(&g.left).copied().collect(), g.started.clone())
     };
-    end(&groups);
+    end(&groups, started);
 }
 
-fn end(groups: &HashSet<i32>) {
+/// Everything these started and what that started, by /proc/<pid>/task/<thread>/children. Empty where there is none.
+fn below(mut todo: Vec<i32>) -> HashSet<(i32, u64)> {
+    let mut all = HashSet::new();
+    while let Some(pid) = todo.pop() {
+        let Some(p) = read(pid).filter(|p| all.insert((pid, p.began))) else { continue };
+        for t in std::fs::read_dir(format!("/proc/{}/task", p.pid)).into_iter().flatten().flatten() {
+            let of = std::fs::read_to_string(t.path().join("children")).unwrap_or_default();
+            todo.extend(of.split_ascii_whitespace().filter_map(|c| c.parse::<i32>().ok()));
+        }
+    }
+    all
+}
+
+fn end(groups: &HashSet<i32>, started: HashSet<(i32, u64)>) {
     if groups.is_empty() {
         return;
     }
     // Held still for a moment: a program that goes at once, now that its stdin is closed, would leave its children without
-    // a parent, and nothing would say any more whose they were.
+    // a parent, and nothing would say any more whose they were. For one that was faster than this, the last look counts.
     groups.iter().for_each(|g| to_group(*g, Signal::STOP));
-    let mut all = Family::of(groups);
+    let mut all = Family(started);
+    all.grow(groups);
     groups.iter().for_each(|g| to_group(*g, Signal::CONT));
     let since = Instant::now();
     let mut asked = false;
@@ -101,16 +123,9 @@ fn end(groups: &HashSet<i32>) {
 
 /// Every process of these groups and sessions, and all they started: a number and when it began, because a number is used
 /// again.
-#[derive(Default)]
 struct Family(HashSet<(i32, u64)>);
 
 impl Family {
-    fn of(groups: &HashSet<i32>) -> Self {
-        let mut f = Self::default();
-        f.grow(groups);
-        f
-    }
-
     fn grow(&mut self, groups: &HashSet<i32>) {
         let table = table();
         // the ones that ended are let go: their number may come back
@@ -160,7 +175,11 @@ struct Process {
 fn table() -> Vec<Process> {
     let names = std::fs::read_dir("/proc").into_iter().flatten().flatten();
     let pids = names.filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok());
-    pids.filter_map(|pid| parse(pid, &std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)).collect()
+    pids.filter_map(read).collect()
+}
+
+fn read(pid: i32) -> Option<Process> {
+    parse(pid, &std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 fn parse(pid: i32, stat: &str) -> Option<Process> {

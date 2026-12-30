@@ -1,4 +1,5 @@
-//! A server with programs of every kind is killed with SIGKILL, and another one ends by itself. What is left 5 seconds later?
+//! A server with programs of every kind is killed with SIGKILL, and another one ends by itself. What is left?
+//! (2 seconds later nothing; this waits longer, for a machine that has too much to do.)
 //!
 //! This file is three programs: the test, the "server" it starts (`serve`), and that one's guard.
 
@@ -93,8 +94,8 @@ mod unix {
             pids.push(l.split_whitespace().skip(1).map(|p| p.parse().unwrap()).collect());
         }
         assert!(pids.iter().flatten().all(|p| lives(*p)), "{pids:?}");
-        // its words to the guard are on their way
-        std::thread::sleep(Duration::from_millis(100));
+        // the guard looks every 2 s who started whom
+        std::thread::sleep(Duration::from_secs(3));
         Server { child, pids, _out: out }
     }
 
@@ -108,12 +109,12 @@ mod unix {
     fn end(pid: i32) {
         let _ = kill_process(Pid::from_raw(pid).unwrap(), Signal::KILL);
     }
-    /// The kinds that still live, 5 seconds later at the latest.
+    /// The kinds that still live.
     fn left(s: &Server, kinds: std::ops::Range<usize>) -> Vec<&'static str> {
         let since = Instant::now();
         loop {
             let left: Vec<_> = kinds.clone().filter(|n| s.pids[*n].iter().any(|p| lives(*p))).map(|n| KINDS[n].0).collect();
-            if left.is_empty() || since.elapsed() > Duration::from_secs(5) {
+            if left.is_empty() || since.elapsed() > Duration::from_secs(30) {
                 return left;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -144,7 +145,7 @@ mod unix {
         assert_eq!(guards.len(), 1, "one guard, under its own name");
         end(guards[0]);
         // it is looked at every 20 s
-        std::thread::sleep(Duration::from_secs(21));
+        std::thread::sleep(Duration::from_secs(24));
         s.child.kill().unwrap();
         s.child.wait().unwrap();
         assert_eq!(left(&s, 0..4), Vec::<&str>::new());

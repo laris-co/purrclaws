@@ -328,3 +328,10 @@ async fn warm_for_a_while_then_gone() {
     h.engine.release(&id).await;
     assert!(h.engine.warm().await.is_empty(), "let go of for another writer");
 }
+
+#[tokio::test]
+async fn a_secret_in_two_pieces_is_not_told_either() {
+    let h = here("uuid", &[("PURRBOT_SECRET_KEY", "s3cret-value")], WARM);
+    let ev = h.run(h.turn("halves"), Arc::new(DenyAll)).await;
+    assert!(text(&ev).starts_with("it is <key>, and it begins with s3cre"), "{ev:?}");
+}

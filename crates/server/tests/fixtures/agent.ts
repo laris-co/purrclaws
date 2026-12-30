@@ -5,7 +5,7 @@
 //   shy             offers no modes and no "no" on its cards
 //   nosy            asks its client something before it opens a session, and waits for the answer
 // AGENT_MODES (a comma list) are the modes it offers instead of all four.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 
 const way = process.env.AGENT_WAY ?? "uuid";
 const log = (x: unknown) => process.env.AGENT_LOG && appendFileSync(process.env.AGENT_LOG, `${JSON.stringify(x)}\n`);
@@ -46,6 +46,10 @@ async function prompt(s: string, blocks: any[]) {
     update(s, { sessionUpdate: "tool_call", toolCallId: "env", title: "env", kind: "execute", rawInput: { command: all } });
     update(s, { sessionUpdate: "tool_call_update", toolCallId: "env", status: "completed", rawOutput: all });
     console.error(all);
+  }
+  if (text.includes("spin")) {
+    writeFileSync("acp.pid", String(process.pid));
+    for (;;); // its stdin may close: it does not look
   }
   if (text.includes("halves")) {
     const secret = Object.entries(process.env).find(([k]) => k.startsWith("PURRBOT_SECRET_"))![1]!;

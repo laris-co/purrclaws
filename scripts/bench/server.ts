@@ -11,13 +11,18 @@ const cores = navigator.hardwareConcurrency;
 /** the server gets 4 cores and whoever asks gets others: neither takes the other's time */
 export const pinned = (who: "server" | "client") => (cores >= 8 && has("taskset") ? ["taskset", "-c", who === "server" ? "0-3" : "4-7"] : []);
 
-export async function start(kind: Kind, binary: string, w: { home: string; bin: string }, port: number, name: string): Promise<Server> {
+export async function start(kind: Kind, binary: string, w: { home: string; bin: string }, name: string): Promise<Server> {
+  // a free one: asked for, and given back
+  const free = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }), port = free.port;
+  free.stop(true);
   const config = join(w.home, ".config/purrbot");
   const env = {
     HOME: w.home, LANG: "C.UTF-8", TZ: "UTC", USER: "bench",
     PATH: `${w.bin}:${join(process.execPath, "..")}:/usr/bin:/bin`,
     PURRBOT_PORT: String(port), PURRBOT_DATA_DIR: config, PURRBOT_HOME: join(w.home, ".purrbot"), PURRBOT_UPLOADS: join(w.home, ".cache/uploads"),
     PURRBOT_MACHINE: "bench", PURRBOT_PEERS: "", PURRBOT_KEEPER: "0",
+    // an agent that waits for its next turn goes after 5 minutes; the bench presses an hour into one
+    PURRBOT_WARM_MS: "5000",
     // the Bun server's thClaws is a plugin; ours is inside, and a scripted engine stands in for its model
     PURRBOT_PLUGIN_DIRS: join(ROOT, "plugins"),
     THCLAWS_BIN: join(w.bin, "thclaws"), PURRBOT_CLAUDE: join(w.bin, "claude"), ZAI_API_KEY: "made-up-for-the-bench",
@@ -38,7 +43,7 @@ export async function start(kind: Kind, binary: string, w: { home: string; bin: 
   }
   const startMs = performance.now() - t;
   return {
-    base, pid: p.pid, home: w.home, log, startMs, alive: () => p.exitCode === null,
+    base, pid: p.pid, home: w.home, log, startMs, alive: () => p.exitCode === null && p.signalCode === null,
     stop: async () => {
       p.kill("SIGTERM");
       const hard = setTimeout(() => p.kill("SIGKILL"), 12_000);
@@ -90,4 +95,11 @@ export function cpu(s: Server): number {
       return n;
     }
   }, 0);
+}
+
+/** reads an answer to its end and keeps none of it: the asking side has the same 3 GB as the server */
+export async function drain(r: Response): Promise<number> {
+  let n = 0;
+  for await (const c of (r.body ?? []) as AsyncIterable<Uint8Array>) n += c.byteLength;
+  return n;
 }

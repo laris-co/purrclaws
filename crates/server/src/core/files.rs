@@ -27,6 +27,15 @@ pub fn read_small(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Tells a file from what it was before: when it was written, its size, and which file it is ([`write`] makes a new one each
+/// time, so also two of one size in the same moment are two).
+pub type Version = (std::time::SystemTime, u64, u64);
+pub fn version(path: &Path) -> Option<Version> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len(), m.ino()))
+}
+
 /// Write the whole file or nothing: a temporary one beside it takes its place. Two spaces, like the Bun server wrote.
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
     write(path, &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?, false)

@@ -102,6 +102,15 @@ def play(o):
     elif word == "told":  # what reached it besides this turn
         ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:]}))
         done(t)
+    elif word == "spin":  # a command of the agent, and a host that stands still: neither sees that the server is gone
+        import subprocess
+
+        c = subprocess.Popen(["sleep", "300"], start_new_session=True, cwd=o["cwd"])
+        say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})
+        for name, pid in (("omp-command", c.pid), ("omp-host", os.getpid())):
+            with open(os.path.join(o["cwd"], name + ".pid"), "w") as f:
+                f.write(str(pid))
+        os.kill(os.getpid(), signal.SIGSTOP)
     elif word == "command":  # a command of the agent, in its own process group
         import subprocess
 

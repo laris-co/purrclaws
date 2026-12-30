@@ -99,6 +99,8 @@ pub fn size(cols: f64, rows: f64) -> (u16, u16) {
 
 enum Typed {
     Bytes(Vec<u8>),
+    /// The program ended: nothing is typed any more, and its thread goes
+    End,
     /// Enter, a moment after the text, so the program takes the text as typed
     Enter,
 }
@@ -364,9 +366,13 @@ impl Term {
         std::thread::Builder::new().name("term-in".into()).spawn(move || write_input(&me, typing, typed))?;
         let me = self.clone();
         let a = app.clone();
+        // it leads a session: when the server is killed, that ends with all its jobs
+        let watched = purr_guard::watch(child.process_id());
         std::thread::Builder::new().name("term-end".into()).spawn(move || {
             let code = child.wait().map(|s| exit_code(&s)).unwrap_or(1);
             me.reaped.store(true, Ordering::SeqCst);
+            drop(watched);
+            let _ = me.input.send(Typed::End);
             // what it wrote last comes before the news that it ended. Something it left running may keep the output open:
             // then the end is when nothing more comes
             let mut seen = me.read.load(Ordering::Relaxed);
@@ -530,6 +536,7 @@ fn exit_code(s: &portable_pty::ExitStatus) -> i32 {
 fn write_input(t: &std::sync::Weak<Term>, mut to: Box<dyn Write + Send>, typed: threads::Receiver<Typed>) {
     while let Ok(x) = typed.recv() {
         let (n, ok) = match x {
+            Typed::End => return,
             Typed::Bytes(b) => (b.len(), to.write_all(&b)),
             Typed::Enter => {
                 std::thread::sleep(Duration::from_millis(60));

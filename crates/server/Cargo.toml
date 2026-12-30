@@ -81,5 +81,10 @@ tempfile.workspace = true
 # paused clocks
 tokio = { workspace = true, features = ["test-util"] }
 
+# starts the server as a program of its own, and that one its guard and thClaws' sandbox
+[[test]]
+name = "leftovers"
+harness = false
+
 [lints]
 workspace = true

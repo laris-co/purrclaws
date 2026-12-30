@@ -55,8 +55,8 @@ impl Of {
     }
 }
 
-async fn list_rooms(State(app): Server, Q(q): Q<Of>) -> Answer<Vec<RoomSummary>> {
-    off(&app, move |app| Ok(rooms::all(app, q.ws()).into_iter().map(Into::into).collect())).await.map(Json)
+async fn list_rooms(State(app): Server, Q(q): Q<Of>) -> Answer<Vec<Arc<RoomSummary>>> {
+    off(&app, move |app| Ok(rooms::list(app, q.ws()))).await.map(Json)
 }
 async fn new_room(State(app): Server, B(b): B<NewRoom>) -> Answer<Room> {
     off(&app, move |app| rooms::create(app, b)).await.map(Json)

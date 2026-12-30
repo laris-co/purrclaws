@@ -61,7 +61,15 @@ async fn off_on_a_turn_and_off_again() {
 
     let switch =
         async |on: bool| s.ask(Method::PUT, "/api/plugin-library/cats", &[], Some(&json!({ "on": on }).to_string())).await.status();
+    // Settings > Plugins on another screen follows a switch made here
+    let mut events = s.get("/api/events").await;
+    assert!(String::from_utf8_lossy(&events.chunk().await.unwrap().unwrap()).contains("hello"));
     assert_eq!(switch(true).await, 200);
+    let mut heard = String::new();
+    while !heard.contains(r#"{"type":"plugins.changed"}"#) {
+        let next = tokio::time::timeout(Duration::from_secs(20), events.chunk()).await;
+        heard.push_str(&String::from_utf8_lossy(&next.unwrap_or_else(|_| panic!("only {heard:?}")).unwrap().unwrap()));
+    }
     for _ in 0..200 {
         if list().await[1]["ready"] == true {
             break;
@@ -100,6 +108,20 @@ async fn off_on_a_turn_and_off_again() {
     assert_eq!(json!(got), args, "Accept edits: read and edit tools only");
     let again = run(turn("and again", Some(id.clone()))).await;
     assert!(text(&again).contains("again (sess-fake0001): and again"), "{again:?}");
+
+    // the same as the page asks for it: a turn over HTTP, then its session in the list and its messages
+    let order = json!({ "prompt": "hello over HTTP", "cwd": cwd, "engine": "cats", "permissionMode": "acceptEdits" }).to_string();
+    let r = s.ask(Method::POST, "/api/turn", &[], Some(&order)).await;
+    assert_eq!(r.status(), 200);
+    let said: Vec<Value> = r.text().await.unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let one = |kind: &str| said.iter().find(|e| e["type"] == kind).unwrap_or_else(|| panic!("no {kind}: {said:?}"));
+    assert_eq!((&one("init")["claudeCode"], &one("result")["isError"]), (&json!("Cats acp"), &json!(false)));
+    let id = one("init")["sessionId"].as_str().unwrap();
+    let rows: Vec<Value> = s.get("/api/sessions").await.json().await.unwrap();
+    let row = rows.iter().find(|r| r["sessionId"] == id).unwrap_or_else(|| panic!("not in the list: {rows:?}"));
+    assert_eq!((&row["engine"], &row["cwd"]), (&json!("cats"), &json!(cwd)));
+    let talk = s.get(&format!("/api/sessions/{id}")).await.text().await.unwrap();
+    assert!(talk.contains("hello over HTTP") && talk.contains("first: hello over HTTP"), "{talk}");
 
     assert_eq!(switch(false).await, 200);
     assert_eq!(why().await, off);
