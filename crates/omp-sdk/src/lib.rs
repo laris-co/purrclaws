@@ -340,7 +340,9 @@ impl Engine for Omp {
 
     // omp starts a session under an id it is given; one that is there already it would open
     async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> Result<TerminalCommand> {
-        let mut run = self.terminal(cwd, None, model).ok_or(EngineError::Unsupported("omp"))?;
+        // a new talk without a model would take omp's own choice, not the one a chat turn takes here
+        let model = model.filter(|m| m.contains('/')).unwrap_or(&self.inner.default_model);
+        let mut run = self.terminal(cwd, None, Some(model)).ok_or(EngineError::Unsupported("omp"))?;
         run.argv.splice(1..1, ["--session-id".to_string(), session.into()]);
         Ok(run)
     }

@@ -67,6 +67,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("GET /api/omp/models", "omp's own list, Z.ai's first. Empty when omp is not in this server."),
     (
+        "GET /api/term",
+        "The terminal's WebSocket: thClaws or omp in a folder or on a session, or a herdr pane attached. Refused before the upgrade with 404 (a session its engine does not have), 403 or 409 (somebody else writes it); the same address without a WebSocket answers with the reason.",
+    ),
+    (
         "GET /api/peers",
         "Asks tailscaled over its local socket which machines are online, tries each one's https address for a server, and says whether the asking page may use it. Kept 15 s per origin.",
     ),
