@@ -25,7 +25,7 @@ use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
-use super::{Fail, audit, browser, crowd, pair, roles, tailnet};
+use super::{Fail, audit, browser, crowd, pair, pass, roles, tailnet};
 use crate::App;
 use crate::core::debug::{ms1, num};
 
@@ -169,6 +169,11 @@ async fn answered(app: &Arc<App>, req: Request, next: Next) -> Response {
             return with_cors(r, site.as_ref());
         }
     };
+    if let Some(p) = who.as_ref().and_then(|w| w.pass.as_ref())
+        && !pass::is_alive(app, p).await
+    {
+        return pass::over().into_response();
+    }
     let mut body_seen = None;
     let traced = uri.path().starts_with("/api/") && !["/api/debug", "/api/debug/client"].contains(&uri.path());
     // the way back from a sign-in provider carries its one-time code: no query of a sign-in route is written down
@@ -182,7 +187,7 @@ async fn answered(app: &Arc<App>, req: Request, next: Next) -> Response {
                 let r = next.run(req).await;
                 handled = Some(t1.elapsed().as_secs_f64() * 1000.0);
                 match (&who, rule) {
-                    (Some(w), Some(rule)) if !w.is_admin() && rule.filter != roles::Filter::None => {
+                    (Some(w), Some(rule)) if !w.is_admin() && w.pass.is_none() && rule.filter != roles::Filter::None => {
                         filtered(app, rule.filter, w, asked, r).await
                     }
                     _ => r,
@@ -247,7 +252,9 @@ async fn checked(
     let path = parts.uri.path().to_string();
     let Some(pattern) = parts.extensions.get::<MatchedPath>().map(|m| colon(m.as_str())) else {
         // the web page, or an API path nothing answers: for anybody who got in
-        return if path.starts_with("/api/") && !ours(app, &parts.headers) {
+        return if let Some(p) = who.and_then(|w| w.pass.as_ref()) {
+            Err(Fail::new(403, p.refusal()))
+        } else if path.starts_with("/api/") && !ours(app, &parts.headers) {
             Err(Fail::new(403, "origin not allowed"))
         } else if path.starts_with("/otel/") && !who.is_some_and(Who::is_admin) {
             Err(Fail::new(403, "admins only"))
@@ -255,6 +262,10 @@ async fn checked(
             Ok((Request::from_parts(parts, body), None, None))
         };
     };
+    // before a word of the request is read
+    if let Some(p) = who.and_then(|w| w.pass.as_ref()).filter(|p| !p.opens(&method, &pattern)) {
+        return Err(Fail::new(403, p.refusal()));
+    }
     let route = schema::route(&method, &pattern);
     let mut input = Input::default();
     let given: Vec<(String, String)> = url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
@@ -291,10 +302,14 @@ async fn checked(
         drop(place);
     }
     let rule = roles::rule_for(&method, &pattern);
-    roles::allowed(who, rule)?;
+    // what holds a pass was checked above: none of its few routes has a rule for a person
+    if who.is_none_or(|w| w.pass.is_none()) {
+        roles::allowed(who, rule)?;
+    }
     let asked = input.query.get("limit").and_then(Value::as_u64).map(|n| n as usize);
     if let (Some(w), Some(rule)) = (who, rule)
         && !w.is_admin()
+        && w.pass.is_none()
     {
         roles::guard(app, rule.guard, w, &mut input)?;
     }

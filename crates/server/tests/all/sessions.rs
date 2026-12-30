@@ -112,8 +112,8 @@ async fn a_name_a_copy_and_a_bot() {
     assert_eq!(error(post(&s, &at("file"), json!({})).await).await, (404, "no team workspace has this oracle as a bot".into()));
     let ws = json!({ "id": "purr", "name": "Purr", "kind": "team", "source": { "type": "manual", "path": "" }, "importedAt": "", "teams": [],
         "bots": [{ "id": "mali", "name": "Mali", "cwd": cwd }] });
-    std::fs::create_dir_all(s.app.settings.data("workspaces")).unwrap();
-    std::fs::write(s.app.settings.data("workspaces/purr.json"), ws.to_string()).unwrap();
+    std::fs::create_dir_all(s.app.settings.data.join("workspaces")).unwrap();
+    std::fs::write(s.app.settings.data.join("workspaces/purr.json"), ws.to_string()).unwrap();
     let r = post(&s, &at("file"), json!({ "workspace": "local" })).await;
     assert_eq!(r.json::<Value>().await.unwrap(), json!({ "workspace": "purr", "bot": "mali", "name": "Mali" }));
     let l = json_of(&s, "/api/sessions").await;

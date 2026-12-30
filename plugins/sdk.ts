@@ -40,7 +40,9 @@ export type Context = {
   dataDir: string; // a folder this plugin may keep files in
   status(s: Status): void;
   log(line: string): void;
-  api<T = unknown>(path: string, init?: RequestInit): Promise<T>; // purrbot's API, as this computer (no pairing)
+  // purrbot's API: as this computer, or with the pass this plugin was started with (PURRBOT_TOKEN: in the container, where it
+  // opens GET /api/session-states and nothing else)
+  api<T = unknown>(path: string, init?: RequestInit): Promise<T>;
 };
 
 // the person a call is made for, or null (signing in: nobody yet)
@@ -83,7 +85,9 @@ export function contextFromEnv(env: Record<string, string | undefined> = process
     },
     log: (line) => write({ type: "log", line }),
     async api<T>(path: string, init?: RequestInit): Promise<T> {
-      const r = await fetch(purrbot + path, init);
+      const headers = new Headers(init?.headers);
+      if (env.PURRBOT_TOKEN && !headers.has("authorization")) headers.set("authorization", `Bearer ${env.PURRBOT_TOKEN}`);
+      const r = await fetch(purrbot + path, { ...init, headers });
       const body = (await r.json().catch(() => null)) as { error?: string } | null;
       if (!r.ok) throw new Error(body?.error ?? `purrbot answered ${r.status} for ${path}`);
       return body as T;

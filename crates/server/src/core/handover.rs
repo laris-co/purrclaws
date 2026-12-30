@@ -27,8 +27,9 @@ use crate::App;
 const WAIT: Duration = Duration::from_secs(120);
 const LOOK: Duration = Duration::from_millis(30);
 
+// the pane's shell reads it, so it is not in the data folder
 fn folder(app: &App) -> PathBuf {
-    app.settings.data("handover")
+    app.settings.open("handover")
 }
 
 /// One word for a shell, whatever is in it.

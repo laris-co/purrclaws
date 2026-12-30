@@ -1,20 +1,29 @@
 #!/bin/sh
-# How the container starts. This script runs twice:
-#   1. as root, only to hand the model key to the server (the key file belongs to whoever made it on the host, so the
-#      server's user may not be able to read it), then it becomes that user for good: no capabilities, no way back;
-#   2. as purr (uid 1000), to start the server and to say where to open it once it answers.
-# With a command (docker compose run --rm purrclaws <command>) it runs that as purr instead of the server.
+# How the container starts. This script begins as root and gives that up for good before anything of yours runs:
+#   - it reads the model key (the key file belongs to whoever made it on the host, so the server's user may not be able to
+#     read it), shuts the file's folder, and makes the folder that only the server opens (docs/security.md, "Inside the
+#     container");
+#   - then it is the server, with the key on its standard input. The server becomes purr (uid 1000) in its first line: no
+#     capabilities, no way back. It does that itself, because it keeps one group that nothing it starts gets.
+# With a command (docker compose run --rm purrclaws <command>) it runs that as purr instead. `backup` and `restore` are
+# commands of its own (README.md).
 # What it says goes to stderr: stdout belongs to the command.
 set -eu
 secret=/run/secrets/glm_key
 key=/run/purrclaws/glm_key # only for the old server; compose.yaml puts /run/purrclaws in memory, so it never reaches a disk
+own=/var/lib/purrclaws     # a volume; its top folder is root's, so nobody can put another one in place of what is in it
 port=4747                  # inside the container; PURRCLAWS_PORT is the one on the host
 say() { echo "purrclaws: $*" >&2; }
-# The server takes the key on its standard input: a pipe that is empty once it was read, so no command of an agent, which is
-# the same user, finds it in a file. The old one (bun) and its engines read a file
-takes_a_pipe() { [ "${PURRCLAWS_SERVER%% *}" = purrclaws ]; }
+# The Rust server keeps the den, and takes the key on its standard input: a pipe that is empty once it was read, so no
+# command of an agent, which is the same user, finds it in a file. The old one (bun) knows nothing of the den (it gave it to
+# every command it starts), and it and its engines read a file
+fenced() { [ "${PURRCLAWS_SERVER%% *}" = purrclaws ]; }
 
 if [ "$(id -u)" = 0 ]; then
+  case "${1:-}" in
+    backup) exec tar cz -C / home/purr var/lib/purrclaws ;;
+    restore) exec tar xz -C / ;;
+  esac
   mkdir -p /run/purrclaws
   # The mounted file often belongs to uid 1000 on the host, and that is purr in here: shut the folder it is in.
   chmod 700 "${secret%/*}" 2> /dev/null || true
@@ -22,7 +31,7 @@ if [ "$(id -u)" = 0 ]; then
   glm=$(awk '{ gsub(/^[ \t\r]+|[ \t\r]+$/, "") } $0 != "" { print; exit }' "$secret" 2> /run/purrclaws/why) || true
   if [ -n "$glm" ]; then
     # in this order: once it is purr's, root may not change its mode
-    takes_a_pipe || { (umask 077 && echo "$glm" > "$key") && chmod 400 "$key" && chown purr:purr "$key"; }
+    fenced || { (umask 077 && echo "$glm" > "$key") && chmod 400 "$key" && chown purr:purr "$key"; }
   else
     why=$(cat /run/purrclaws/why)
     say "no model key${why:+ ($why)}: chats cannot answer yet. On the host, in purrclaws' folder:"
@@ -33,15 +42,33 @@ if [ "$(id -u)" = 0 ]; then
   [ "$(stat -c %u /home/purr)" = "$(id -u purr)" ] || chown purr:purr /home/purr
   export HOME=/home/purr USER=purr LOGNAME=purr SHELL=/bin/bash
   become="setpriv --reuid=purr --regid=purr --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs"
-  if [ $# -eq 0 ] && takes_a_pipe; then
-    export PURRCLAWS_GLM_KEY_FILE=-
-    # shellcheck disable=SC2086 # a command line, split on purpose. A text this short is a pipe in dash, never a file
-    exec $become "$0" << KEY
-$glm
-KEY
+  if [ $# -gt 0 ] || ! fenced; then
+    # shellcheck disable=SC2086 # a command line, split on purpose
+    exec $become "$0" "$@"
+  fi
+
+  # What only the server opens (data), and plugins you add yourself (docs/security.md says why neither is in the home).
+  # First whose it is, then its mode: root may change the mode of its own folders only.
+  mkdir -p $own/data $own/plugins
+  chown root:root $own $own/plugins && chmod 755 $own $own/plugins
+  chown root:den $own/data && chmod 770 $own/data
+  export PURRCLAWS_USER=purr PURRBOT_DATA_DIR=$own/data PURRCLAWS_OPEN_DIR="$HOME/.config/purrbot"
+  export PURRBOT_PLUGIN_DIRS="/app/plugins:$own/plugins" PURRCLAWS_GLM_KEY_FILE=- PURRBOT_HOST=0.0.0.0
+  # shellcheck disable=SC2086
+  if $become test -r "$secret"; then
+    say "warning: the agents' commands can read the key's file, $secret: its folder could not be closed to them"
   fi
   # shellcheck disable=SC2086
-  exec $become "$0" "$@"
+  $become thclaws __confine --selftest < /dev/null > /dev/null 2>&1 ||
+    say "note: no Landlock in this computer's kernel, so thClaws' shell can write in all of /home/purr, not only in a chat's folder"
+  # the program that gets the key is the image's, looked up before the agents' folder is on the PATH
+  server="$(command -v purrclaws)${PURRCLAWS_SERVER#purrclaws}"
+  # last: what an agent puts there is found, but never in place of a program the server starts (bun, git, direnv)
+  export PATH="$PATH:$HOME/.local/bin"
+  # shellcheck disable=SC2086 # a command line, split on purpose. A text this short is a pipe in dash, never a file
+  exec $server << KEY
+$glm
+KEY
 fi
 
 # ~/.local/bin goes on the PATH last, for what runs from here on. It is the agents' to write and it outlives a restart: a
@@ -54,8 +81,8 @@ elif [ -r "$secret" ]; then
 fi
 [ $# -eq 0 ] || PATH="$HOME/.local/bin:$PATH" exec "$@"
 
-# The address, once the server answers. Through the published port nobody is "this computer" for the server, so the
-# link carries the pairing token: it signs that browser in and is not needed again there.
+# The address, once the server answers; the Rust server prints it itself. Through the published port nobody is "this
+# computer" for the server, so the link carries the pairing token: it signs that browser in and is not needed again there.
 announce() {
   tries=0
   # -q, the first word: no ~/.curlrc. The agents can write one, and this runs while the server is still to read its key
@@ -78,7 +105,7 @@ announce() {
 export PURRBOT_HOST=0.0.0.0
 server=$PURRCLAWS_SERVER
 # the program that gets the key is the image's, looked up before the agents' folder is on the PATH
-! takes_a_pipe || server="$(command -v purrclaws)${PURRCLAWS_SERVER#purrclaws}"
+! fenced || server="$(command -v purrclaws)${PURRCLAWS_SERVER#purrclaws}"
 export PATH="$HOME/.local/bin:$PATH"
 # shellcheck disable=SC2086 # a command line, split on purpose
 exec $server

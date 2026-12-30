@@ -77,7 +77,7 @@ impl Purr {
         store::save(&self.0.app, &serde_json::from_value(team).unwrap()).unwrap();
     }
     fn audit(&self) -> Vec<Value> {
-        let text = std::fs::read_to_string(self.0.app.settings.data("audit.jsonl")).unwrap_or_default();
+        let text = std::fs::read_to_string(self.0.app.settings.data.join("audit.jsonl")).unwrap_or_default();
         text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
     /// A slow turn of this person that is under way: its answer, which nobody has read to the end.

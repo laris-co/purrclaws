@@ -27,6 +27,8 @@ use serde_json::{Value, json};
 use super::home;
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::Place;
+use crate::core::files;
 
 /// The first line of a transcript.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,8 +114,8 @@ pub fn find(app: &App, id: &str) -> Option<Entry> {
 }
 
 /// The last `max` lines of a file, oldest first, without reading what comes before them.
-pub fn last_lines(file: &Path, max: usize) -> Vec<Vec<u8>> {
-    let Ok(mut f) = File::open(file) else { return vec![] };
+pub fn last_lines(file: &(impl Place + ?Sized), max: usize) -> Vec<Vec<u8>> {
+    let Ok(mut f) = files::open(file) else { return vec![] };
     let mut at = f.metadata().map(|m| m.len()).unwrap_or(0);
     let mut tail: Vec<u8> = Vec::new();
     let mut step = 64 * 1024;

@@ -22,7 +22,7 @@ async fn this_computer_gets_in_and_anybody_else_pairs() {
     // a wrong token is refused from this computer too
     assert_eq!(s.ask(Method::GET, "/api/info", &[("authorization", "Bearer nope")], None).await.status(), 401);
     // the token is in no line of the audit log
-    let log = std::fs::read_to_string(s.app.settings.data("audit.jsonl")).unwrap();
+    let log = std::fs::read_to_string(s.app.settings.data.join("audit.jsonl")).unwrap();
     assert!(log.contains("pair (accepted)") && !log.contains(&token), "{log}");
 }
 

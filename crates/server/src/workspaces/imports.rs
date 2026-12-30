@@ -24,6 +24,7 @@ use super::store::{Source, TeamName, Workspace, WsBot};
 use super::teams::Team;
 use super::yaml::js;
 use crate::App;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -43,15 +44,15 @@ pub struct Record {
     pub members: Members,
 }
 
-fn dir(app: &App) -> std::path::PathBuf {
+fn dir(app: &App) -> DenPath {
     app.settings.data("workspaces/imports")
 }
 pub fn read(app: &App, id: &str) -> Option<Record> {
-    serde_json::from_slice(&std::fs::read(dir(app).join(format!("{id}.json"))).ok()?).ok()
+    serde_json::from_slice(&files::read(&dir(app).join(format!("{id}.json"))).ok()?).ok()
 }
 /// Every import this server remembers, also of a workspace somebody deleted since.
 pub fn all(app: &App) -> Vec<Record> {
-    let names = std::fs::read_dir(dir(app)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    let names = dir(app).list().into_iter().filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
     let mut ids: Vec<String> = names.filter_map(|n| n.strip_suffix(".json").map(String::from)).collect();
     ids.sort();
     ids.iter().filter_map(|id| read(app, id)).collect()

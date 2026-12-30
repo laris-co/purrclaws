@@ -105,7 +105,7 @@ impl Purr {
         (r.status().as_u16(), r.json().await.unwrap_or_default())
     }
     fn audit(&self) -> Vec<Value> {
-        let t = std::fs::read_to_string(self.s.app.settings.data("audit.jsonl")).unwrap();
+        let t = std::fs::read_to_string(self.s.app.settings.data.join("audit.jsonl")).unwrap();
         t.lines().map(|l| serde_json::from_str(l).unwrap()).filter(|l: &Value| l["action"] == "sign in with fake-signin").collect()
     }
 }

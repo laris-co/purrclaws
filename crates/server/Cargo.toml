@@ -44,7 +44,7 @@ icu_segmenter = "1.5"
 ignore = "0.4"
 indexmap.workspace = true
 mime_guess = "2"
-nix = { version = "0.32", default-features = false, features = ["fs"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "process", "user"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 p384 = { version = "0.13", features = ["ecdsa"] }
@@ -55,9 +55,9 @@ regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 # checks signatures only (Windows Hello signs with RSA): RUSTSEC-2023-0071 is about private keys, there is none here
 rsa = { version = "0.9", default-features = false, features = ["sha2", "u64_digit"] }
-# stops a program together with everything it started (direnv, pass, a plugin, a terminal), and says whether the server behind a lock
-# file still runs; safe Rust, already in the tree
-rustix = { version = "1", features = ["process"] }
+# stops a program together with everything it started (direnv, pass, a plugin, a terminal), and says whether the server behind a
+# lock file still runs; "thread": drops the capabilities in `core::den`. Safe Rust, already in the tree
+rustix = { version = "1", features = ["process", "thread"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true

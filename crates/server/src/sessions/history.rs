@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::{cut, from_line, index};
 use crate::App;
+use crate::core::files;
 
 /// Up to this size a transcript is read whole; of a larger one, [`END`] of its end.
 pub const WHOLE: u64 = 64 * 1024 * 1024;
@@ -184,7 +185,7 @@ struct Recall {
 }
 // what the brain found for this session's messages (saved by the turn, one line each)
 fn recalls(app: &App, id: &str) -> Vec<Recall> {
-    let text = std::fs::read_to_string(app.settings.data("recall").join(format!("{id}.jsonl"))).unwrap_or_default();
+    let text = files::read_text(&app.settings.data("recall").join(format!("{id}.jsonl"))).unwrap_or_default();
     text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 

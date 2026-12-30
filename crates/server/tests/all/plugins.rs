@@ -373,3 +373,34 @@ async fn maw_plugins_only_the_allowed_ones() {
     assert_eq!((r["ok"].as_bool(), r["code"].as_i64(), r["error"].as_str()), (Some(false), Some(7), Some("no\n")));
     assert_eq!(call("gone", "").await.0, 404);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn behind_the_fence_a_plugin_reads_the_states_and_no_more() {
+    let s = Server::start_with(|s| s.fenced = true).await;
+    let sdk = json!(repo("plugins/sdk.ts"));
+    // this server's port is not in its settings here, so the plugin is told where it is
+    let program = format!(
+        r#"{{ async start(ctx) {{
+            const {{ contextFromEnv }} = await import({sdk});
+            const c = contextFromEnv({{ ...process.env, PURRBOT_URL: ctx.settings.at }});
+            const states = await c.api("/api/session-states");
+            const no = await c.api("/api/config").catch((e) => e.message);
+            const bare = (await fetch(ctx.settings.at + "/api/session-states")).status;
+            ctx.status({{ state: "on", summary: JSON.stringify([states, no, bare]) }});
+        }} }}"#
+    );
+    let fields = json!([{ "key": "at", "label": "At" }]);
+    plugin(
+        &s.app.settings.plugin_dirs[0],
+        "asker",
+        json!({ "id": "asker", "name": "Asker", "entry": "index.ts", "fields": fields }),
+        &program,
+    );
+    let config = json!({ "plugins": { "asker": { "on": true, "settings": { "at": s.base } } } });
+    std::fs::create_dir_all(&s.app.settings.data).unwrap();
+    std::fs::write(s.app.settings.data.join("config.json"), config.to_string()).unwrap();
+    manager::apply(&s.app).await;
+    let said = until(&s.app, "asker", |v| v.status.state != "starting").await.status;
+    assert_eq!(said.summary.as_deref(), Some(r#"[[],"a plugin may only ask for the state of the sessions",401]"#), "{said:?}");
+    manager::stop_all(&s.app).await;
+}

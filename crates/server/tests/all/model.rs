@@ -443,7 +443,7 @@ async fn a_panes_ticket_is_good_after_a_restart_and_only_while_its_program_runs(
     let token = t.token().to_string();
     t.stays(app, "team", "w1:p1");
     assert_eq!(r.ask(CHAT, &token, "hi").await.status(), 200);
-    let file = app.settings.data("model-tickets.json");
+    let file = app.settings.data.join("model-tickets.json");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(!text.contains(&token) && !text.contains("pbm_") && text.contains("w1:p1"), "{text}");
     use std::os::unix::fs::PermissionsExt;

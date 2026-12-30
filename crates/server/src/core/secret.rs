@@ -11,7 +11,7 @@ impl Secret {
     }
     /// The first line of a file; `None` when there is no file or nothing in it.
     pub fn from_file(path: &Path) -> Option<Self> {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = super::files::read_text(path).ok()?;
         text.lines().next().map(str::trim).filter(|l| !l.is_empty()).map(Self::new)
     }
     /// The first line with something in it, and no more is read after it.

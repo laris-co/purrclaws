@@ -81,18 +81,28 @@ RUN bun --bun vite build && bun scripts/prune-assets.ts
 # ── everything but the server ───────────────────────────────────────────────────────────────────────────────────────
 FROM tools AS runtime
 COPY --from=rust /out/thclaws /usr/local/bin/thclaws
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+# 0715 and the group den (990): a program like any other for whoever calls it, but the server starts it with that group to
+# run what holds its keys (omp's host, plugins, your `purrbot`), and the group may not read it. Linux shuts the /proc of a
+# program its starter cannot read, so no command of an agent looks into those (crates/server/src/core/den.rs)
+COPY --from=bun --chown=0:990 --chmod=715 /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=omp /opt/omp /opt/omp
 COPY docker/omp/settings.yml /opt/omp/settings.yml
 COPY --from=release --chmod=755 /herdr /usr/local/bin/herdr
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/purrclaws-entrypoint
-# The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there.
+COPY --chmod=755 docker/purrbot.sh /usr/local/bin/purrbot
+# the omp host's source, root's: the server runs it from here, not from a folder an agent can write
+COPY crates/omp-sdk/host /usr/local/lib/purrclaws/omp-host
+# The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there. The group den is for the server alone: purr is not
+# in it, and /var/lib/purrclaws/data is its folder (docs/security.md).
 RUN ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
- && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr \
+ && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr && groupadd --system --gid 990 den \
  && thclaws --version && omp --version && herdr --version
 # there is no keychain here, and the image decides which thClaws and omp run. PURRCLAWS_CONTAINER: the server may treat a
 # browser at the published port as one at this computer (compose.yaml publishes it on 127.0.0.1 only)
 ENV PURRCLAWS_CONTAINER=1 THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
+# bun keeps what it transpiles under the home and runs it from there the next time. Agents write the home, and the server's
+# plugins and your own purrbot run on bun
+ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 WORKDIR /app
 COPY --from=web /app/dist dist
 # the team a new install opens with. The first start copies it to ~/charter, in the volume, and that copy counts from then on
@@ -120,7 +130,7 @@ COPY --from=rust /out/purrclaws /usr/local/bin/purrclaws
 COPY --from=cli --chmod=755 /out/purrbot bin/purrbot
 COPY package.json ./
 COPY plugins plugins
-RUN ln -s /app/bin/purrbot /usr/local/bin/purrbot && purrclaws --version && purrbot --version
+RUN purrclaws --version && bun bin/purrbot --version
 # what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER=purrclaws
 
@@ -136,7 +146,7 @@ COPY sdk sdk
 COPY server server
 COPY scripts/prove-engine.ts scripts/
 COPY web/src web/src
-RUN ln -s /app/bin/purrbot.ts /usr/local/bin/purrbot
+# what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER="bun /app/server.ts"
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────────────────────────────

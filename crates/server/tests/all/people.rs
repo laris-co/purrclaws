@@ -110,7 +110,7 @@ impl Purr {
         self.call("PUT", &format!("/api/users/{id}"), change, &vec![]).await
     }
     fn file(&self, name: &str) -> String {
-        std::fs::read_to_string(self.0.app.settings.data(name)).unwrap_or_default()
+        std::fs::read_to_string(self.0.app.settings.data.join(name)).unwrap_or_default()
     }
 }
 
@@ -488,7 +488,7 @@ async fn nothing_is_kept_in_clear() {
     for f in ["users.json", "user-sessions.json", "pair-token"] {
         use std::os::unix::fs::PermissionsExt;
         pair::token(&p.0.app, false).unwrap();
-        assert_eq!(std::fs::metadata(p.0.app.settings.data(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
+        assert_eq!(std::fs::metadata(p.0.app.settings.data.join(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
     }
 }
 
@@ -507,8 +507,8 @@ async fn the_bun_servers_own_file_is_read_and_kept() {
     ] });
     let sessions = json!({ users::sha("made-up-cookie"): { "user": "u_old", "created": 1, "expires": 4_102_444_800_000u64 }, users::sha("over"): { "user": "u_old", "created": 1, "expires": 2, "how": "password" } });
     std::fs::create_dir_all(&p.0.app.settings.data).unwrap();
-    std::fs::write(p.0.app.settings.data("users.json"), serde_json::to_vec_pretty(&users).unwrap()).unwrap();
-    std::fs::write(p.0.app.settings.data("user-sessions.json"), sessions.to_string()).unwrap();
+    std::fs::write(p.0.app.settings.data.join("users.json"), serde_json::to_vec_pretty(&users).unwrap()).unwrap();
+    std::fs::write(p.0.app.settings.data.join("user-sessions.json"), sessions.to_string()).unwrap();
     let r = p.login("ada", "mật khẩu ภาษาไทย 🐱", &phone()).await;
     assert_eq!((r.status, r.body["role"].as_str()), (200, Some("admin")), "{}", r.text);
     assert_eq!(p.login("ada", "mật khẩu ภาษาไทย", &phone()).await.status, 401);
@@ -526,7 +526,7 @@ async fn a_broken_users_file_lets_nobody_in_and_is_never_written_over() {
     let p = Purr::start().await;
     let mai = p.person("mai", "admin").await;
     let broken = p.file("users.json").replace("\"approved\"", "\"aproved\"");
-    std::fs::write(p.0.app.settings.data("users.json"), &broken).unwrap();
+    std::fs::write(p.0.app.settings.data.join("users.json"), &broken).unwrap();
     assert_eq!(p.get("/api/me", &mai).await.status, 401);
     // a new login would be written down as waiting: over everybody who was there
     let r = p.get("/api/me", &tailnet("new@example.com")).await;
@@ -620,13 +620,13 @@ async fn a_block_in_the_file_counts_too() {
     for status in ["blocked", "pending"] {
         let file = p.file("users.json").replace("\"approved\"", &format!("\"{status}\""));
         assert!(file.contains(status));
-        std::fs::write(p.0.app.settings.data("users.json"), file).unwrap();
+        std::fs::write(p.0.app.settings.data.join("users.json"), file).unwrap();
         for h in [&mai, &key] {
             assert_eq!(p.get("/api/me", h).await.status, 401, "{status}");
         }
         assert!(!users::still_in(&p.0.app, &who), "{status}: nor does an open connection stay");
         let back = p.file("users.json").replace(&format!("\"{status}\""), "\"approved\"");
-        std::fs::write(p.0.app.settings.data("users.json"), back).unwrap();
+        std::fs::write(p.0.app.settings.data.join("users.json"), back).unwrap();
         assert_eq!(p.get("/api/me", &mai).await.status, 200);
     }
 }
@@ -1040,7 +1040,7 @@ async fn the_pairing_token_is_in_no_log() {
     // with a cookie of her own the token is not looked at, and the request goes on to its route
     assert_eq!(p.get(&format!("/api/me?pair={token}"), &mai).await.status, 200);
     p.get(&format!("/api/me?pair={token}"), &phone()).await;
-    let log = p.0.app.settings.data("");
+    let log = p.0.app.settings.data.join("");
     let mut looked = 0;
     for f in std::fs::read_dir(log).unwrap().flatten().filter(|f| f.path().is_file() && f.file_name() != "pair-token") {
         looked += 1;
