@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use purr_engine::{Engine, Model, Status};
 use serde::Serialize;
+use serde_json::json;
 
 use crate::App;
 use crate::host::manager;
@@ -134,11 +135,9 @@ const MODELS_WAIT: Duration = Duration::from_secs(15);
 /// that is off is a 409, any other name a 404, in the words the page knows.
 pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
     let Some(e) = app.engines.get(id) else {
-        let off = manager::plugin(app, id).await.filter(|p| p.manifest.engine.is_some());
-        return Err(match off {
-            Some(p) => Fail::conflict(format!("{} is off", p.manifest.name)),
-            None => Fail::not_found(format!("no plugin \"{id}\"")),
-        });
+        // the plugin host knows why: no such plugin, off, or one that brings no engine
+        let none = || Fail::not_found(format!("no plugin \"{id}\""));
+        return manager::call(app, id, "engine/models", json!({}), None, MODELS_WAIT).await.and(Err(none()));
     };
     match tokio::time::timeout(MODELS_WAIT, e.models()).await {
         Ok(Ok(m)) => Ok(m),

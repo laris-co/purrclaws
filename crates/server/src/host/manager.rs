@@ -788,7 +788,7 @@ pub fn person(who: &Who) -> Value {
 /// A method of a running plugin (`signin/start`, `signin/finish`, `engine/models`), for a person or for nobody yet
 /// (`None`: signing in). 404 without such a plugin, 409 when it is off, 504 when it does not answer in time, 502 with its
 /// own words when it fails.
-pub async fn call(app: &Arc<App>, id: &str, method: &str, params: Value, who: Option<&Who>, patience: Duration) -> Result<Value, Fail> {
+pub async fn call(app: &App, id: &str, method: &str, params: Value, who: Option<&Who>, patience: Duration) -> Result<Value, Fail> {
     let (p, run) = running(app, id).await?;
     let name = &p.manifest.name;
     let run = run.ok_or_else(|| Fail::conflict(format!("{name} is off")))?;
