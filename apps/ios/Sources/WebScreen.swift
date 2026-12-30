@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-// purrbot's web app, full screen. The first load of a new server uses its pairing link (the server sets the
+// purrclaws' web app, full screen. The first load of a new server uses its pairing link (the server sets the
 // purrbot_pair cookie and redirects); after that the plain address opens straight in. Pull down to reload.
 struct WebScreen: View {
     let server: Server
@@ -24,7 +24,7 @@ struct WebScreen: View {
                     Image(systemName: "wifi.exclamationmark").font(.largeTitle).foregroundStyle(.orange)
                     Text("Can't reach \(server.name)").font(.headline)
                     Text(f).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Text("Is this device on the tailnet, and is purrbot running?").font(.footnote).foregroundStyle(.secondary)
+                    Text("Is this device on the tailnet, and is purrclaws running?").font(.footnote).foregroundStyle(.secondary)
                     Button("Try again") { failed = nil; reloadTick += 1 }.buttonStyle(.borderedProminent).tint(.orange)
                 }.padding(24).background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 20)).padding(30)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -41,7 +41,7 @@ struct WebScreen: View {
                 Image(systemName: "ellipsis.circle.fill").font(.title2).symbolRenderingMode(.hierarchical).foregroundStyle(.orange)
                     .padding(10)
             }
-            .padding(.trailing, 6).padding(.top, 64) }  // under purrbot's own header bar, not on its buttons
+            .padding(.trailing, 6).padding(.top, 64) }  // under the web app's own header bar, not on its buttons
         }
     }
     // the home page pairs a new server (pairLink); a page by route opens after that, with the cookie the home page set
