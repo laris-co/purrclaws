@@ -156,6 +156,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/brain | `cwd` | brain status |
 | PUT | /api/brain | `{cwd, on}` | recall on/off |
 | POST | /api/brain/build?stream=1 | `{cwd, name, title?, model?, workspace?}` | NDJSON: log lines, done / error |
+| POST | /api/brain/build/stop | `{cwd}` | `{stopped}`: ends a running build; the brain built before stays |
 | POST | /api/brain/search | `{cwd, q, k?}` | `{hits, ms}` |
 | GET | /api/brain/graph | `cwd` | real layout (points, links) |
 | GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |

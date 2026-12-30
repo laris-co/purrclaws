@@ -23,6 +23,36 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Sessions
+
+- **What is a session here**: a transcript in `~/.purrbot/projects/<folder>/<session>.jsonl` (every turn is written there,
+  whatever its engine), or a talk an engine keeps itself (`Engine::sessions`, `Engine::history`: started in a terminal).
+  A session both know is listed and shown from our transcript. **Claude Code's own `~/.claude` is not read**: no engine here
+  could continue those sessions.
+- **The list** (`sessions/index.rs`) is in memory. Ask it, never the disk: `index::list` (all), `list_dir` (one folder, read
+  now), `get` (one session, read now), `by_prefix`. The watcher (`sessions/watch.rs`) reads a written transcript again and
+  tells `sessions.changed`; when the watch ends it looks every 5 s and tries again every minute. Without it
+  (`PURRBOT_WATCH=0`) a list older than 30 s is read again behind its answer.
+  `sessions-list.json` in the data folder is only for a fast start and may be deleted.
+- **The messages** (`sessions/history.rs`): the ETag is the transcript's size and time. Of a transcript over 64 MB the
+  newest 16 MB are read, so its first messages are missing on the page.
+  What was read is kept (8 talks) and every answer is written out of it. One read at a time per session, and it goes on when
+  the asker leaves: the lock goes into `spawn_blocking` with it. Do the same wherever a request starts slow work under a lock.
+- **Lines** are read with `sessions::from_line`, not `serde_json` alone: Bun wrote texts cut in the middle of an emoji, and
+  serde_json refuses the whole line then.
+- **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
+  are in `session-names.json`.
+- To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
+
+## Plugins
+
+A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that
+is on with `bun`, found on the PATH, and talks to it in JSON lines. Without bun the plugin says so in Settings > Plugins.
+An engine plugin brings an agent that speaks ACP: while the plugin runs, `engines/acp.rs` is in the list of engines under
+its id. An engine plugin may not be named like an engine that is built in, so `plugins/thclaws`, which the Bun server
+needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
+needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
@@ -37,6 +67,18 @@ Claude logins from team files are not in it.
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as
 the first argument. `main` must call `thclaws_sdk::maybe_handle_confine_subcommand()` before anything else. Without it every
 shell command would start a second server.
+
+## Teams
+
+A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, read at every start) or by hand
+(`workspaces/`). `gix` does the git work: "Add a member" makes a commit on a branch of its own straight from the objects, so
+the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
+this folder?" in a terminal, so the button never types into a pane.
+
+The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
+and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
+holds `Teams::one_writer`.
 
 ## Working on it
 

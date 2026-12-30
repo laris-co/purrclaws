@@ -32,19 +32,24 @@ chrono-tz = "0.10"
 ciborium = "0.2"
 futures.workspace = true
 gethostname = "1"
+# git for the charter (a commit on a branch, a repository made from a folder): no git program is started
+gix = { version = "0.90", default-features = false, features = ["sha1", "index"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# Thai, Lao, Khmer and Chinese have no spaces between words: its dictionaries cut them (thClaws brings the same version)
+icu_segmenter = "1.5"
+ignore = "0.4"
 indexmap.workspace = true
 mime_guess = "2"
-notify = { version = "8", default-features = false }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 portable-pty = "0.9"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
-# stops a program together with everything it started (direnv, pass); safe Rust, already in the tree
+# stops a program together with everything it started (direnv, pass, a plugin); safe Rust, already in the tree
 rustix = { version = "1", features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
