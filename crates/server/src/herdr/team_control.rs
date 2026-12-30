@@ -28,7 +28,7 @@ use crate::core::{files, git};
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::keep::{self, Keep, Sleep};
-use crate::sessions::{home, index};
+use crate::sessions::{catch_up, home, index};
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
 use crate::workspaces::{config, prefs};
@@ -295,8 +295,7 @@ impl Crew {
         // where it slept from, else the session its team file names (started when it is down, never swapped for another
         // team's), else one of the team's own name
         let slept = slept_in(app).remove(&b.cwd).filter(|s| running.contains(s));
-        let own = || if self.ws.id == LOCAL { herdr_sdk::DEFAULT.into() } else { slug(&self.ws.id, "team") };
-        let hs = slept.or(b.session.clone().filter(|s| !s.is_empty())).unwrap_or_else(own);
+        let hs = slept.unwrap_or_else(|| session_of(&self.ws.id, b));
         if !panes::ensure_session(app, &hs).await {
             return Err(Fail::conflict(format!("herdr session {hs} would not start")));
         }
@@ -476,6 +475,10 @@ impl Crew {
             return did(row, format!("could not close {}: {}", a.pane, e.message));
         }
         remember_slept(&self.app, &b.cwd, &a.hsession);
+        // the chat goes on from here: with what was said in the pane
+        if purr_engine::is_session_id(&a.session_id) {
+            catch_up::session(&self.app, &a.session_id).await;
+        }
         self.app.bus.emit(BusEvent::Agents { ids: Some(a.session_id.clone()).filter(|s| !s.is_empty()).into_iter().collect() });
         with(row, json!({ "did": "asleep (pane closed, transcript kept)", "awake": false, "pane": null, "status": null }))
     }
@@ -502,7 +505,7 @@ impl Crew {
                 sleep: Sleep::Longrun,
                 since: String::new(),
                 cwd: Some(b.cwd.clone()),
-                hsession: b.session.clone(),
+                hsession: Some(session_of(&self.ws.id, b)),
                 pane: None,
                 quiet_min: None,
                 state: Some(state.into()),
@@ -625,6 +628,12 @@ struct Start {
     session: Option<String>,
     /// herdr could not start this one by itself
     brings_key: bool,
+}
+
+/// The herdr session a member lives in: the one its team file names, else one of the team's own name.
+pub fn session_of(ws: &str, b: &WsBot) -> String {
+    let own = || if ws == LOCAL { herdr_sdk::DEFAULT.into() } else { slug(ws, "team") };
+    b.session.clone().filter(|s| !s.is_empty()).unwrap_or_else(own)
 }
 
 fn is_local(app: &App, b: &WsBot) -> bool {

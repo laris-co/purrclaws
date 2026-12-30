@@ -4674,6 +4674,7 @@ dependencies = [
  "ignore",
  "indexmap",
  "mime_guess",
+ "nix 0.32.0",
  "notify 8.2.2",
  "omp-sdk",
  "p256",
