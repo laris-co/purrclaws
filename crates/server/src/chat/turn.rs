@@ -919,6 +919,10 @@ impl Ready {
             }
             _ if stopped => Some("The turn was stopped.".to_string()),
             Stop::Limit => Some(said.unwrap_or_else(|| "The turn reached the limit of its steps.".into())),
+            // a folder's own key is not this server's to mend
+            Stop::Failed if self.turn.key.is_none() => {
+                Some(said.map_or("The turn failed.".into(), |w| engines::with_key_hint(&self.app.settings, w)))
+            }
             Stop::Failed => Some(said.unwrap_or_else(|| "The turn failed.".into())),
             _ => None,
         };

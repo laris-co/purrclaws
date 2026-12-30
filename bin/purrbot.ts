@@ -1257,19 +1257,22 @@ if (cmd === "doctor") {
 } else if (cmd === "pair") {
   // the phone link: this server's tailnet HTTPS address (tailscale serve) + the pairing token, as text and a QR code
   const r = await purr.pair({ renew: Boolean(flags.new) });
+  // the server knows its address, and the port on the computer itself when it runs in a container
+  const at = await purr.pairLink();
   const sh = (c: string[]) => Bun.spawnSync(c, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
-  const base = servedBase(r.port) ?? "";
-  if (!base) {
+  if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
+  if (at.container) console.log(`Open on the computer that runs it:\n  http://127.0.0.1:${at.port}/?pair=${r.token}\n`);
+  if (!at.link && at.container) {
+    console.log("For a phone: open the link above, then Pair a phone.");
+  } else if (!at.link) {
     const host = (() => { try { return (JSON.parse(sh(["tailscale", "status", "--json"])) as { Self: { DNSName: string } }).Self.DNSName.replace(/\.$/, ""); } catch { return "<this-machine>.ts.net"; } })();
-    console.log(`Not on the tailnet yet. Serve it once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again. (Phone address will be https://${host}:${r.port + 1})`);
+    console.log(`Not on the tailnet yet. Serve it once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${at.port + 1} http://127.0.0.1:${at.port}\nthen run purrbot pair again. (Phone address will be https://${host}:${at.port + 1})`);
   } else {
-    const link = `${base}/?pair=${r.token}`;
-    if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
-    console.log(`Open on the phone (or scan):\n  ${link}\n`);
-    console.log(Bun.which("qrencode") ? sh(["qrencode", "-t", "ansiutf8", "-m", "1", link]) : pairQrText(link));
-    console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
-    console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
+    console.log(`Open on the phone (or scan):\n  ${at.link}\n`);
+    console.log(Bun.which("qrencode") ? sh(["qrencode", "-t", "ansiutf8", "-m", "1", at.link]) : pairQrText(at.link));
+    console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${at.port}/#/pair)\n`);
   }
+  console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
 } else if (cmd === "users") {
   // people and roles (server/http/users.ts, roles.ts): admins only, through the API like everything here
   const sub = pos[1] ?? "list";

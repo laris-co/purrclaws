@@ -430,7 +430,14 @@ impl Crew {
         {
             words.push(format!("--append-system-prompt \"$(cat {})\"", quoted(&file)));
         }
-        let line = words.join(" ");
+        // herdr knows omp when it sees it and thClaws not: the line says first who sits in the pane, or nothing can attach to
+        // it, the page's Terminal view included (the Bun server's engine-screen.ts types the same)
+        let hello = if engine.id() == "thclaws" {
+            r#"herdr pane report-agent "$HERDR_PANE_ID" --source purrclaws --agent thclaws --state idle; "#
+        } else {
+            ""
+        };
+        let line = format!("{hello}{}", words.join(" "));
         // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands
         // behind it is a command of its own. A team file is often somebody else's
         if line.chars().any(char::is_control) {

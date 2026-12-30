@@ -53,6 +53,10 @@ Identity is a ladder (`identify`). The first rung that matches wins:
 The sign-in mode (`signin`) can close rungs 1, 4 and 5 (for example "pair only" or "no password"). A cookie made by a way
 that has since been closed is treated as over.
 
+**In the container** one thing more is open to an admin: a browser that came by a loopback name without a proxy header may
+make a new pairing token and set the address phones are sent to (`pair::is_at_the_computer`). Those are headers, not proof:
+whoever reaches the port and holds an admin's credential can send them. `compose.yaml` publishes the port on 127.0.0.1 only.
+
 ### The client address the server believes
 
 `pair::client_ip` only reads `X-Forwarded-For` / `Cf-Connecting-IP` when the direct peer is a **trusted proxy**

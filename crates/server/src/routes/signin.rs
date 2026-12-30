@@ -33,7 +33,7 @@ use crate::http::pages::{esc, page};
 use crate::http::pair::{self, random, same};
 use crate::http::signin::{self, Installed, Way, outside};
 use crate::http::users::{self, Identity, Status};
-use crate::http::who::{Role, SessionHow};
+use crate::http::who::{How, Role, SessionHow};
 use crate::http::{B, Fail, P, Q, Who, audit, identity, signin_proxy, tailnet};
 
 pub fn routes() -> Routes {
@@ -116,7 +116,7 @@ fn way_back(app: &App, h: &HeaderMap, ip: &str, plugin: &str) -> Option<String> 
     if is_public_host(&host) {
         return Some(format!("https://{host}{}", callback(plugin)));
     }
-    app.settings.pair_base.as_ref().map(|b| format!("{b}{}", callback(plugin)))
+    tailnet::given_base(app).map(|b| format!("{b}{}", callback(plugin)))
 }
 /// Every address worth registering at the provider: this browser's, the tailnet one, this computer's.
 async fn ways_back(app: &App, h: &HeaderMap, ip: &str, plugin: &str) -> Vec<String> {
@@ -312,17 +312,39 @@ async fn set(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<Patch>)
 async fn pair_link(State(app): Server, ip: Ip, h: HeaderMap) -> Result<Json<Value>, Fail> {
     let link = pair::link(&app).await?;
     let qr = link.as_deref().and_then(pair::qr_svg);
-    Ok(Json(json!({ "link": link, "qr": qr, "port": app.port(), "here": !pair::is_remote(&h, &ip.0) })))
+    // the port on the computer itself: the page's `tailscale serve` command would put whatever runs on ours there on the
+    // tailnet
+    let port = app.settings.published_port.unwrap_or(app.port());
+    let mut v = json!({ "link": link, "qr": qr, "port": port, "here": pair::is_at_the_computer(&app, &h, &ip.0) });
+    if app.settings.container {
+        v["container"] = json!(true); // the page asks for the address: nobody in here can look it up
+    }
+    Ok(Json(v))
 }
 
 #[derive(Deserialize)]
-struct Renew {
+struct Pairing {
     renew: Option<bool>,
+    base: Option<String>,
 }
-/// The pairing token itself, for `purrbot pair`, and a new one (which unpairs every device): this computer only.
-async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<Renew>) -> Result<Json<Value>, Fail> {
-    if pair::is_remote(&h, &ip.0) || !pair::is_own_name(&h) || !who.is_admin() {
+/// The pairing token itself, for `purrbot pair`; a new one, which unpairs every device; the address other devices use. From
+/// this computer only.
+async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<Pairing>) -> Result<Response, Fail> {
+    if !pair::is_at_the_computer(&app, &h, &ip.0) || !who.is_admin() {
         return Err(Fail::new(403, "only from the computer running purrclaws"));
     }
-    Ok(Json(json!({ "token": pair::token(&app, b.renew == Some(true))?, "port": app.port() })))
+    if let Some(base) = &b.base {
+        pair::save_base(&app, base)?;
+    }
+    let renew = b.renew == Some(true);
+    let token = pair::token(&app, renew)?;
+    let mut r = Json(json!({ "token": token, "port": app.port() })).into_response();
+    // a new code unpairs the phones, not the browser that asked for it
+    if renew
+        && who.how == How::Pair
+        && let Ok(v) = HeaderValue::from_str(&pair::set_cookie("purrbot_pair", &token, 365 * 86400, &h))
+    {
+        r.headers_mut().insert(SET_COOKIE, v);
+    }
+    Ok(r)
 }

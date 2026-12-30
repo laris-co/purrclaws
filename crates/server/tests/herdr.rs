@@ -578,6 +578,78 @@ async fn a_charters_members_with_what_runs_for_them() {
     assert!(m[1].get("live").is_none() && b.get("/api/teams?path=~/charter").await["teams"][0]["members"][0].get("live").is_none());
 }
 
+/// What a new container leaves (docker compose): herdr brings a member's pane back with only its shell in it.
+#[tokio::test]
+async fn wake_uses_the_empty_shell_herdr_brought_back() {
+    let b = Box_::new().await;
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    let mali = b.folder("mali");
+    b.0.app.engines.add(Arc::new(Omp(vec![])));
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    b.team(vec![b.bot("mali", &mali)]);
+    let cwd = mali.clone();
+    herdr.on("pane.list", move |_| result(json!({ "panes": [{ "pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "t1", "cwd": cwd }] })));
+    herdr.on("agent.list", |_| result(json!({ "agents": [] })));
+    herdr.on("workspace.list", |_| result(json!({ "workspaces": [{ "workspace_id": "w1", "label": "mali" }] })));
+    // the shell alone, until the line is typed into it
+    let typed = Arc::new(AtomicBool::new(false));
+    let is_typed = typed.clone();
+    herdr.on("pane.process_info", move |_| {
+        let program = if is_typed.load(Ordering::Relaxed) {
+            json!({ "pid": 9, "name": "omp", "argv": ["omp"] })
+        } else {
+            json!({ "pid": 5, "name": "sh", "argv": ["sh"] })
+        };
+        result(json!({ "process_info": { "shell_pid": 5, "foreground_processes": [program] } }))
+    });
+    herdr.on("pane.send_input", move |_| {
+        typed.store(true, Ordering::Relaxed);
+        result(json!({ "type": "ok" }))
+    });
+
+    let r = b.post("/api/workspaces/clowder/bots/mali/wake", json!({})).await;
+    assert_eq!((&r["did"], &r["pane"]), (&json!("omp is open in demo, on a new talk"), &json!("w1:p1")), "{r}");
+    assert!(herdr.asked("workspace.create").is_empty(), "no second pane");
+    assert!(herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().contains(" omp "), "typed into the shell it had");
+}
+
+/// herdr knows omp when it sees it and thClaws not: without the report nothing can attach to a thClaws pane, the page's
+/// Terminal view included.
+#[tokio::test]
+async fn a_thclaws_member_is_told_to_herdr() {
+    let b = Box_::new().await;
+    purrclaws::engines::thclaws::install(&b.0.app);
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    let siam = b.folder("siam");
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    b.team(vec![WsBot { engine: Some("thclaws".into()), ..b.bot("siam", &siam) }]);
+    herdr.on("pane.list", |_| result(json!({ "panes": [] })));
+    herdr.on("agent.list", |_| result(json!({ "agents": [] })));
+    herdr.on("workspace.list", |_| result(json!({ "workspaces": [] })));
+    let typed = Arc::new(AtomicBool::new(false));
+    let is_typed = typed.clone();
+    herdr.on("pane.process_info", move |_| {
+        let program = if is_typed.load(Ordering::Relaxed) {
+            json!({ "pid": 9, "name": "thclaws", "argv": ["thclaws", "--cli"] })
+        } else {
+            json!({ "pid": 5, "name": "sh", "argv": ["sh"] })
+        };
+        result(json!({ "process_info": { "shell_pid": 5, "foreground_processes": [program] } }))
+    });
+    herdr.on("pane.send_input", move |_| {
+        typed.store(true, Ordering::Relaxed);
+        result(json!({ "type": "ok" }))
+    });
+
+    let r = b.post("/api/workspaces/clowder/bots/siam/wake", json!({})).await;
+    assert!(!herdr.asked("pane.send_input").is_empty(), "{r}");
+    let line = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
+    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; ZAI_API_KEY=";
+    assert!(line.starts_with(report) && line.contains(" thclaws --cli"), "{line}");
+}
+
 #[tokio::test]
 async fn behind_the_fence_a_woken_member_gets_a_pass_that_no_screen_shows() {
     let b = Box_(Server::start_with(|s| s.fenced = true).await);
