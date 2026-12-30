@@ -45,12 +45,14 @@ Every setting is in [`.env.example`](.env.example): copy the lines you want into
 ## First steps
 
 1. The page opens on a team of five cats. Press **Siam** and write what you want done, in English or in Thai.
-2. Before an agent changes a file or runs a command, a card asks you: **Allow**, **Always** or **Deny**. The bell says when one
+2. Before an agent changes a file or runs a command, a card asks you: **Allow**, **Always allow** or **Deny**. The bell says when one
    waits. How much it asks is up to you: the button **Ask me** under the chat.
 3. **New chat** starts one in any folder. Give each project a folder of its own ([bring your own folders in](#your-files)).
-4. On the team page, **Room with everyone** opens a chat with all five. `@Korat` asks one of them.
-5. **Tasks** gives a member a job and shows its result when it is done.
+4. **Workspaces → Rooms → New** makes a room with one cat or several. `@Korat` asks one of them; without a name, each answers.
+5. **Workspaces → Tasks** gives a member a job and shows its result when it is done.
 6. The switch **Chat | Terminal** at the top opens the same chat in the engine's own program, and back.
+
+![Before a file is written: the card with Allow and Deny](docs/proof/13-docs/allow.png)
 
 The page is there in Thai and in four looks: Settings → This browser.
 
