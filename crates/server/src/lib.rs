@@ -23,8 +23,8 @@ pub mod settings;
 pub mod workspaces;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use axum::Router;
@@ -40,6 +40,8 @@ pub struct App {
     port: AtomicU16,
     pub bus: core::bus::Bus,
     pub log: core::debug::Log,
+    pub env: core::env::Env,
+    saving: Mutex<()>,
     pub stats: http::shell::Stats,
     pub engines: engines::Engines,
     pub chat: chat::Chat,
@@ -50,6 +52,8 @@ pub struct App {
     /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
     pub closing: purr_engine::CancellationToken,
     pub panes: herdr::panes::Panes,
+    pub repos: workspaces::repos::Repos,
+    pub peers: http::peers::Peers,
     pub rooms: workspaces::rooms::Rooms,
 }
 
@@ -62,6 +66,8 @@ impl App {
             port,
             bus: Default::default(),
             log: Default::default(),
+            env: Default::default(),
+            saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
             chat: Default::default(),
@@ -71,6 +77,8 @@ impl App {
             plugins: Default::default(),
             closing: Default::default(),
             panes,
+            repos: Default::default(),
+            peers: Default::default(),
             rooms: Default::default(),
         });
         engines::install(&app);
@@ -80,6 +88,12 @@ impl App {
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
         core::secret::Secret::from_file(&self.settings.glm_key_file)
+    }
+
+    /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
+    /// the other. Never over an await.
+    pub fn saving(&self) -> MutexGuard<'_, ()> {
+        self.saving.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     pub fn port(&self) -> u16 {
@@ -149,6 +163,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     workspaces::tasks::settle(&app);
     println!("purrclaws {VERSION} on http://{at}");
     sessions::watch::start(&app);
+    workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let closing = app.closing.clone();
     let stop = async move {
