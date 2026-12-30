@@ -51,6 +51,8 @@ pub struct App {
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub people: http::users::People,
+    pub tailnet: http::tailnet::Tailnet,
     pub teams: workspaces::teams::Teams,
     pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
@@ -81,6 +83,8 @@ impl App {
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
+            people: Default::default(),
+            tailnet: Default::default(),
             teams: Default::default(),
             brains: Default::default(),
             repos: Default::default(),
@@ -117,7 +121,15 @@ impl App {
     /// An app on a fresh temporary folder with the scripted engine. The folder goes when the second value is dropped.
     pub fn for_test() -> (Arc<Self>, tempdir::Dir) {
         let d = tempdir::Dir::new();
-        (Self::new(Settings::for_test(d.path())), d)
+        (Self::for_test_with(Settings::for_test(d.path())), d)
+    }
+
+    /// The same with settings of its own. It never asks the tailscaled of the machine the test runs on.
+    pub fn for_test_with(settings: Settings) -> Arc<Self> {
+        let socket = settings.home.join("tailscaled.sock");
+        let app = Self::new(settings);
+        app.env.set("TS_SOCKET", &socket.to_string_lossy());
+        app
     }
 }
 
@@ -163,6 +175,7 @@ const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
+    http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
