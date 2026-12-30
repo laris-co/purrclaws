@@ -331,7 +331,11 @@ async fn run_chain(app: Arc<App>, room: String) {
         let turn = match off(&app, move |app| Ok(begin(app, &id))).await {
             Ok(Some(t)) => t,
             Ok(None) => return,
-            Err(e) => return app.log.add("rooms.error", None, json!({ "room": room, "message": e.message })),
+            Err(e) => {
+                // a chain that stays in the map with nobody running it would swallow every later message
+                app.rooms.lock().remove(&room);
+                return app.log.add("rooms.error", None, json!({ "room": room, "message": e.message }));
+            }
         };
         let said = bot_turn(&app, turn.workspace.clone(), turn.bot.clone(), turn.prompt.clone(), turn.session.clone()).await;
         let id = room.clone();
@@ -356,6 +360,13 @@ fn begin(app: &App, id: &str) -> Option<Turn> {
     loop {
         let Some(who) = chains.get_mut(id).and_then(|c| c.queue.pop_front()) else {
             chains.remove(id);
+            // an answer that could not be written (a full disk) left its bot "answering"
+            if let Some(mut r) = get(app, id)
+                && r.busy.take().is_some()
+                && let Err(e) = save(app, &r)
+            {
+                app.log.add("rooms.error", None, json!({ "room": id, "message": e.message }));
+            }
             return None;
         };
         // the members may have changed since it was put in the queue
@@ -482,6 +493,17 @@ mod tests {
         assert_eq!(mentions("@Neo Two, and you too @neo, and @neo two", &bots), ["neo-two", "neo"]);
         assert_eq!(mentions("ถาม@มะลิช่วยดูที", &bots), ["mali"]);
         assert!(mentions("neo, mali: hello @ all", &bots).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_chain_that_ends_leaves_nobody_answering() {
+        let (app, _d) = App::for_test();
+        // as after an answer that could not be written
+        save(&app, &Room { id: "r1".into(), busy: Some("a".into()), ..Default::default() }).unwrap();
+        app.rooms.lock().insert("r1".into(), Chain::default());
+        assert!(begin(&app, "r1").is_none());
+        assert_eq!(get(&app, "r1").unwrap().busy, None);
+        assert!(app.rooms.lock().is_empty());
     }
 
     #[test]
