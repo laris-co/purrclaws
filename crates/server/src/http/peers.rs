@@ -111,7 +111,8 @@ pub fn listed(app: &App) -> Vec<String> {
     all.split(',').map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| url::Url::parse(u).is_ok_and(|u| u.has_host())).collect()
 }
 
-fn first_label(address: &str) -> String {
+/// `https://box.example:4747` is `box`.
+pub(crate) fn first_label(address: &str) -> String {
     let u = url::Url::parse(address).ok();
     u.as_ref().and_then(|u| u.host_str()).and_then(|h| h.split('.').next()).unwrap_or_default().to_lowercase()
 }

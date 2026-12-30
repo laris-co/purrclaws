@@ -5,7 +5,7 @@
 //! herdr reaches another machine only through its program ([`ask`]), and never one that is switched off in its list.
 
 use std::process::Stdio;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use herdr_sdk::{Agent, DEFAULT, Read, Workspace};
@@ -16,6 +16,7 @@ use tokio::sync::Mutex;
 
 use super::{map, panes};
 use crate::App;
+use crate::http::peers;
 
 /// How long an answer about other machines is good for.
 const GOOD_FOR: Duration = Duration::from_secs(10);
@@ -238,23 +239,17 @@ pub async fn pane_text(app: &App, label: &str, pane: &str, lines: u32) -> String
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
 
 /// A request to another server: it lets us in by our tailnet login, or by `PURRBOT_PEER_TOKEN`.
-pub fn to_peer(method: reqwest::Method, url: String, at_most: Duration) -> reqwest::RequestBuilder {
+pub fn to_peer(app: &App, method: reqwest::Method, url: String, at_most: Duration) -> reqwest::RequestBuilder {
     let r = HTTP.request(method, url).timeout(at_most);
-    match std::env::var("PURRBOT_PEER_TOKEN").ok().filter(|t| !t.is_empty()) {
+    match app.env.var("PURRBOT_PEER_TOKEN") {
         Some(t) => r.bearer_auth(t),
         None => r,
     }
 }
 
-/// `https://box.example:4747` is `box`.
-fn peer_name(url: &str) -> String {
-    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
-    host.split('.').next().unwrap_or_default().to_lowercase()
-}
 /// The server that runs on this machine, from `PURRBOT_PEERS`.
-pub fn peer_of<'a>(app: &'a App, machine: &str) -> Option<&'a str> {
-    let want = machine.to_lowercase();
-    app.settings.peers.iter().find(|u| !want.is_empty() && peer_name(u) == want).map(String::as_str)
+pub fn peer_of(app: &App, machine: &str) -> Option<String> {
+    peers::url_of(app, &machine.to_lowercase()).filter(|_| !machine.is_empty())
 }
 
 /// Why a request to another server failed, without its address: the caller says which one.
@@ -267,12 +262,12 @@ pub fn why(e: reqwest::Error) -> String {
 
 /// What the servers of other machines see, each machine as `<server>__<label>`: so a box that cannot reach a machine over
 /// ssh still sees it through one that can.
-pub async fn peers(app: &Arc<App>) -> Vec<Machine> {
+pub async fn of_peers(app: &App) -> Vec<Machine> {
     kept(&app.herdr.machines.peers, async {
         let one = |url: String| async move {
-            let name = peer_name(&url);
+            let name = peers::first_label(&url);
             let gone = |why: String| vec![Machine::none(format!("{name}__unreachable"), format!("{url} ({why})"), &url)];
-            let r = match to_peer(reqwest::Method::GET, format!("{url}/api/machines"), PEER).send().await {
+            let r = match to_peer(app, reqwest::Method::GET, format!("{url}/api/machines"), PEER).send().await {
                 Ok(r) if !r.status().is_success() => return gone(format!("HTTP {}", r.status().as_u16())),
                 Ok(r) => r.json::<Vec<Machine>>().await,
                 Err(e) => Err(e),
@@ -290,7 +285,7 @@ pub async fn peers(app: &Arc<App>) -> Vec<Machine> {
             // what they have from others is not theirs to tell: two servers that know each other would go round
             theirs.into_iter().filter(|m| !m.label.contains("__")).map(named).collect()
         };
-        futures::future::join_all(app.settings.peers.iter().cloned().map(one)).await.concat()
+        futures::future::join_all(peers::listed(app).into_iter().map(one)).await.concat()
     })
     .await
 }
@@ -300,7 +295,7 @@ async fn peer_text(app: &App, label: &str, pane: &str, lines: u32) -> Option<Str
     let peer = peer_of(app, name)?;
     // both are names of letters, digits, dots, dashes and a colon: nothing in them needs an escape
     let url = format!("{peer}/api/machines/{rest}/pane/{pane}?lines={lines}");
-    let r = to_peer(reqwest::Method::GET, url, PEER).send().await.ok()?;
+    let r = to_peer(app, reqwest::Method::GET, url, PEER).send().await.ok()?;
     if r.status().is_success() { r.text().await.ok() } else { None }
 }
 
@@ -322,19 +317,17 @@ mod tests {
             "not a machine",
         ]);
         let on = switched_on(parse(herdr_sdk::without_nulls(all)));
-        assert_eq!(on.iter().map(|m| (m.label.as_str(), m.session(), m.host())).collect::<Vec<_>>(), [
-            ("box", "default", "box.example"),
-            ("box-team", "team", "box.example")
-        ]);
+        assert_eq!(
+            on.iter().map(|m| (m.label.as_str(), m.session(), m.host())).collect::<Vec<_>>(),
+            [("box", "default", "box.example"), ("box-team", "team", "box.example")]
+        );
     }
 
     #[test]
     fn servers_by_the_name_of_their_machine() {
-        let d = crate::tempdir::Dir::new();
-        let mut s = crate::Settings::for_test(d.path());
-        s.peers = vec!["https://box.example:4747".into(), "not an address".into()];
-        let app = App::new(s);
-        assert_eq!(peer_of(&app, "Box"), Some("https://box.example:4747"));
+        let (app, _d) = App::for_test();
+        app.env.set("PURRBOT_PEERS", "https://box.example:4747, not an address");
+        assert_eq!(peer_of(&app, "Box").as_deref(), Some("https://box.example:4747"));
         assert_eq!((peer_of(&app, "other"), peer_of(&app, "")), (None, None));
     }
 }

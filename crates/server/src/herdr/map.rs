@@ -186,7 +186,9 @@ pub async fn map(app: &App) -> Value {
             None => vec![],
         };
         let error = (running && part.is_none()).then_some("not answering");
-        sessions.push(json!({ "name": name, "machine": here, "via": null, "host": null, "running": running, "error": error, "workspaces": view }));
+        sessions.push(
+            json!({ "name": name, "machine": here, "via": null, "host": null, "running": running, "error": error, "workspaces": view }),
+        );
     }
     sessions.extend(others);
     with_note(json!({ "machine": here, "sessions": sessions }), note)
@@ -305,7 +307,10 @@ pub async fn targets(app: &App, repo: Option<&str>, session: Option<&str>) -> Va
     };
     let mut all: Vec<Target> = known.into_iter().map(own).chain(others).collect();
     all.sort_by(|a, b| {
-        a.rank().cmp(&b.rank()).then(b.bot_spaces.len().cmp(&a.bot_spaces.len())).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        a.rank()
+            .cmp(&b.rank())
+            .then(b.bot_spaces.len().cmp(&a.bot_spaces.len()))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     let suggested = all.iter().find(|t| t.ok && t.local).map(|t| t.at.clone());
     with_note(json!({ "board": false, "machine": here, "sessions": all, "suggested": suggested }), note)
@@ -403,7 +408,10 @@ mod tests {
         let t = |local, ok, bots: usize, original_here| {
             Target { local, ok, bot_spaces: vec![String::new(); bots], original_here, ..Default::default() }.rank()
         };
-        assert_eq!([t(true, true, 0, true), t(true, true, 1, false), t(true, true, 0, false), t(false, true, 3, false), t(true, false, 0, false)], [0, 1, 2, 3, 4]);
+        assert_eq!(
+            [t(true, true, 0, true), t(true, true, 1, false), t(true, true, 0, false), t(false, true, 3, false), t(true, false, 0, false)],
+            [0, 1, 2, 3, 4]
+        );
     }
 
     #[tokio::test]

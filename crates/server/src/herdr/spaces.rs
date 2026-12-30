@@ -176,7 +176,7 @@ fn put_together(read: &[Read], procs: &[Proc], stop: &Arc<AtomicBool>) -> Found 
                 });
             }
             if let Some(c) = git::checkout(Path::new(&s.checkout)).filter(|_| !s.repo.is_empty()) {
-                repos.entry(c.common.clone()).or_insert_with(|| (s.repo.clone(), c));
+                repos.entry(real(&c.common)).or_insert_with(|| (s.repo.clone(), c));
             }
             spaces.push(s);
         }
@@ -416,7 +416,8 @@ mod tests {
         herdr.on("workspace.list", {
             let repo = text(&repo);
             move |_| {
-                let linked = json!({ "checkout_path": format!("{repo}/wt/x"), "repo_name": "api", "repo_root": repo, "is_linked_worktree": true });
+                let linked =
+                    json!({ "checkout_path": format!("{repo}/wt/x"), "repo_name": "api", "repo_root": repo, "is_linked_worktree": true });
                 result(json!({ "workspaces": [
                     { "workspace_id": "w2", "label": "x", "number": 2, "agent_status": "idle", "worktree": linked },
                     { "workspace_id": "w1", "label": "api", "number": 1 },
@@ -425,10 +426,12 @@ mod tests {
         });
         herdr.on("pane.list", {
             let src = text(&repo.join("src"));
-            move |_| result(json!({ "panes": [
+            move |_| {
+                result(json!({ "panes": [
                 { "pane_id": "w1:p1", "workspace_id": "w1", "cwd": src },
                 { "pane_id": "w2:p1", "workspace_id": "w2", "agent": "codex", "agent_status": "working" },
             ] }))
+            }
         });
         herdr.on("agent.list", move |_| {
             result(json!({ "agents": [{ "pane_id": "w2:p1", "workspace_id": "w2", "agent": "codex", "agent_status": "working" }] }))
@@ -441,14 +444,20 @@ mod tests {
         let got = list(&app).await;
         let brief = |s: &Space| (s.label.clone(), s.repo.clone(), s.linked, s.branch.clone(), s.dirty, s.checkout.clone(), s.root.clone());
         let (root, x) = (text(&repo), text(&repo.join("wt/x")));
-        assert_eq!(got.spaces.iter().map(brief).collect::<Vec<_>>(), [
-            ("api".into(), "api".into(), false, "main".into(), 1, root.clone(), root.clone()),
-            ("x".into(), "api".into(), true, "feat/x".into(), 1, x, root.clone()),
-        ]);
+        assert_eq!(
+            got.spaces.iter().map(brief).collect::<Vec<_>>(),
+            [
+                ("api".into(), "api".into(), false, "main".into(), 1, root.clone(), root.clone()),
+                ("x".into(), "api".into(), true, "feat/x".into(), 1, x, root.clone()),
+            ]
+        );
         let (shell, codex) = (&got.spaces[0].panes[0], &got.spaces[1].panes[0]);
         assert_eq!((shell.agent.as_deref(), shell.status.as_str(), shell.pid), (None, "shell", 0));
         assert!(shell.rss_mb > 0 && got.spaces[0].rss_mb == shell.rss_mb, "{shell:?}");
-        assert_eq!((codex.agent.as_deref(), codex.status.as_str(), codex.top.as_str(), codex.rss_mb), (Some("codex"), "working", "codex", 0));
+        assert_eq!(
+            (codex.agent.as_deref(), codex.status.as_str(), codex.top.as_str(), codex.rss_mb),
+            (Some("codex"), "working", "codex", 0)
+        );
         assert_eq!(got.closed, [Closed { repo: "api".into(), path: format!("{root}/wt/loose"), branch: "(detached)".into() }]);
         assert!(got.note.is_none() && got.total_mb > 100);
     }

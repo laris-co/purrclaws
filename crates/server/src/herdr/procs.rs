@@ -169,7 +169,8 @@ pub fn top(procs: &[Proc], pids: &HashSet<u32>, shell: u32) -> String {
 }
 
 static APP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/([^/]+)\.app/").expect("a pattern"));
-static SCRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.(m?[jt]s|py)$|^[^-].*/\.?bin/[\w.-]+$|^/\.?bin/[\w.-]+$").expect("a pattern"));
+static SCRIPT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\.(m?[jt]s|py)$|^[^-].*/\.?bin/[\w.-]+$|^/\.?bin/[\w.-]+$").expect("a pattern"));
 static REPO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"github\.com/[^/]+/([^/]+)/").expect("a pattern"));
 
 /// What a process is, in a person's words: an agent, an app with its helpers under its own name, a script or an MCP server
@@ -268,7 +269,10 @@ mod tests {
     #[test]
     fn what_a_process_is_in_a_persons_words() {
         for (cmd, says) in [
-            ("/Applications/Paper.app/Contents/Frameworks/Paper Helper (Renderer).app/Contents/MacOS/Paper Helper --type=renderer", "Paper (app)"),
+            (
+                "/Applications/Paper.app/Contents/Frameworks/Paper Helper (Renderer).app/Contents/MacOS/Paper Helper --type=renderer",
+                "Paper (app)",
+            ),
             ("thclaws --cli --resume 114a", "thClaws (agent)"),
             ("bun /usr/local/bin/omp --model zai/glm-5.4", "omp (agent)"),
             ("claude --resume 114a", "claude (agent)"),

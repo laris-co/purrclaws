@@ -94,7 +94,7 @@ async fn raise(app: &App, wezterm: &Path, hsession: &str) -> &'static str {
         // raise its window
         let now = base64::engine::general_purpose::STANDARD.encode(now_ms().to_string());
         let told = w.tty_name.as_ref().map(|tty| write_to(tty, &format!("\x1b]1337;SetUserVar=purrbot_focus={now}\x07")));
-        if !told.is_some_and(|r| r.is_ok()) {
+        if told.is_none_or(|r| r.is_err()) {
             app.log.add("herdr.wezterm.raise", None, json!({ "tty": w.tty_name, "error": "tty not writable" }));
         }
         if cfg!(target_os = "macos") {
