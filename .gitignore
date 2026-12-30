@@ -18,7 +18,7 @@ site-dist/
 # docker compose: what belongs to this machine. The model key has its own rule in secrets/.gitignore
 .env
 compose.override.yaml
-purrclaws-home*.tgz
+purrclaws*.tgz
 
 # Rust
 target/

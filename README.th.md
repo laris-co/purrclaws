@@ -10,17 +10,23 @@ purrclaws คือหน้าเว็บสำหรับคุยกับ 
 
 ## ติดตั้ง
 
-ต้องมี Docker 28 ขึ้นไปที่มี `docker compose` กับ API key จาก Z.ai เราลองแล้วบน Linux ทั้ง x86-64 และ ARM
+ต้องมี Docker 28 ขึ้นไปที่มี `docker compose` (ต่ำกว่า 28 เครื่องอื่นในวงเดียวกันจะ
+[เข้าถึง port](https://docs.docker.com/engine/network/port-publishing/) ที่ตั้งใจเปิดให้แค่เครื่องนี้ได้) กับ API key จาก Z.ai
+เราลองแล้วบน Linux ทั้ง x86-64 และ ARM ส่วน Docker บน Mac ยังไม่ได้ลอง ถ้าใช้ Mac ให้[รันแบบไม่มี container](README.md#without-a-container)
 
 ```bash
 git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
 (umask 077; cat > secrets/glm_key)              # วาง key กด Enter แล้วกด Ctrl-D
-docker compose up -d --build --wait             # ครั้งแรกใช้เวลาหลายนาที
+docker compose up -d --build --wait             # ครั้งแรกต้อง compile ราว 10 นาที ใช้ RAM 4 GB
 docker compose logs | grep pair= | tail -1      # ได้ลิงก์มา เปิดใน browser บนเครื่องนี้
 ```
 
 เปิดลิงก์ครั้งเดียว browser นั้นก็เข้าได้ไปอีกหนึ่งปี หลังจากนั้นเข้าที่ <http://127.0.0.1:4747> ได้เลย ลิงก์นี้ใครเปิดก็ได้เป็น admin
-เก็บให้ดีเหมือนเก็บรหัสผ่าน
+เก็บให้ดีเหมือนเก็บรหัสผ่าน ถ้าหลุดไปแล้ว คำสั่งนี้จะออกลิงก์ใหม่ให้ และ browser ทุกตัวที่ใช้ลิงก์เก่าจะหลุดหมด
+
+```bash
+docker compose exec purrclaws purrbot pair --new
+```
 
 ถ้าลงบน server ที่ไม่มีจอ ให้รัน `ssh -L 4747:127.0.0.1:4747 <server>` ที่เครื่องคุณก่อน แล้วค่อยเปิดลิงก์ที่เครื่องนั้น
 
@@ -30,6 +36,7 @@ docker compose logs | grep pair= | tail -1      # ได้ลิงก์มา
 | `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env` แล้วรันคำสั่งที่สามอีกครั้ง |
 | แชตตอบว่า `401` หรือ `no API key found` | key ผิดหรือว่างอยู่ รันคำสั่งที่สองใหม่ แล้ว `docker compose restart` |
 | browser ขึ้นหน้า Sign in | รันคำสั่งที่สี่ จะได้ลิงก์มาอีกครั้ง |
+| build จบด้วย `signal: 9, SIGKILL` หรือ `cannot allocate memory` | RAM ไม่พอ ให้ Docker ใช้ RAM เพิ่ม หรือ compile ทีละอย่างด้วย `docker compose build --build-arg JOBS=1` แล้วรันคำสั่งที่สามอีกครั้ง |
 | อย่างอื่น | `docker compose logs` |
 
 ค่าที่ปรับได้อยู่ใน [`.env.example`](.env.example) ครบทุกตัว อยากเปลี่ยนบรรทัดไหนก็ก๊อปไปใส่ไฟล์ `.env` แล้วรัน `docker compose up -d`
@@ -37,7 +44,7 @@ docker compose logs | grep pair= | tail -1      # ได้ลิงก์มา
 ## เริ่มใช้
 
 1. เปิดมาจะเจอทีมแมวห้าตัว กดที่ **Siam** แล้วพิมพ์งานที่อยากให้ทำ ไทยหรืออังกฤษก็ได้
-2. ก่อน agent จะแก้ไฟล์หรือรันคำสั่ง จะมีการ์ดขึ้นมาถาม ให้คุณกด **อนุญาต** หรือ **ปฏิเสธ** ถ้าไม่ได้เปิดแชตนั้นอยู่
+2. ก่อน agent จะแก้ไฟล์หรือรันคำสั่ง จะมีการ์ดขึ้นมาถาม ให้คุณกด **อนุญาต** หรือ **ปฏิเสธ** (จะอนุญาตเครื่องมือนั้นไปตลอดแชตก็ได้) ถ้าไม่ได้เปิดแชตนั้นอยู่
    กระดิ่งด้านบนจะบอกว่ามีเรื่องรอ จะให้ถามบ่อยแค่ไหน เลือกได้ที่ปุ่ม **ถามก่อน** ใต้แชต
 3. **แชตใหม่** เริ่มในโฟลเดอร์ไหนก็ได้ แยกโฟลเดอร์ให้แต่ละงานจะดีที่สุด ([เอาโฟลเดอร์ในเครื่องเข้ามาใช้](#ไฟล์ของคุณ))
 4. ในหน้าทีม กด **ห้องรวมทั้งทีม** แล้วคุยกับทั้งห้าตัวพร้อมกัน อยากถามตัวเดียวก็พิมพ์ `@Korat`
@@ -49,8 +56,9 @@ docker compose logs | grep pair= | tail -1      # ได้ลิงก์มา
 ## ใช้จากมือถือ
 
 purrclaws เปิดรับเฉพาะในเครื่องตัวเอง เครื่องอื่นต้องเข้าผ่าน [Tailscale](https://tailscale.com) เครือข่ายส่วนตัวของเครื่องคุณเอง
-พอลงไว้ทั้งคอมทั้งมือถือแล้ว ไปที่ **ตั้งค่า → จับคู่มือถือ** จะมีคำสั่งให้รันบนคอมหนึ่งบรรทัด จากนั้นก็มี QR ให้มือถือสแกน
-สแกนครั้งเดียวแล้วเข้าได้ยาว จะกด "Add to Home Screen" ให้เป็นแอปก็ได้
+พอลงไว้ทั้งคอมทั้งมือถือแล้ว ไปที่ **ตั้งค่า → จับคู่มือถือ** จะมีคำสั่งให้รันบนคอมหนึ่งบรรทัด เอาที่อยู่ที่คำสั่งนั้นพิมพ์ออกมาไปใส่ในช่องบนหน้าเดียวกัน แล้วใช้มือถือสแกน QR ที่ขึ้นมา
+สแกนครั้งเดียวแล้วเข้าได้ยาว จะกด "Add to Home Screen" ให้เป็นแอปก็ได้ มีแอป native สำหรับ iPhone กับ iPad ด้วย
+แต่ต้อง build เองด้วย Xcode ตาม [`apps/ios`](apps/ios/README.md)
 
 ถ้าอยากให้บัญชี Tailscale ของคุณเข้าได้เลยโดยไม่ต้องสแกน ใส่สองบรรทัดนี้ใน `.env` แล้วรัน `docker compose up -d`
 
@@ -97,11 +105,21 @@ PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # ที่อยู�
 [herdr](https://herdr.dev) เครื่องรีสตาร์ตก็กลับมาเปิดต่อให้ และยังดูจากหน้าเว็บได้เหมือนเดิม
 
 นอกจากนี้ยังมี plugin [MQTT](plugins/mqtt/README.md), [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md)
-หรือจะ[เขียนเอง](plugins/README.md) มี [command line](docs/cli.md) และ [HTTP API](docs/api.md) ที่ต่อ MCP ได้ด้วย
+หรือจะ[เขียนเอง](plugins/README.md) ก็ได้ และมี [HTTP API](docs/api.md) ที่ต่อ MCP ได้ด้วย
+
+## สั่งจาก command line
+
+อะไรที่หน้าเว็บทำได้ สั่งจาก terminal หรือให้ agent ตัวอื่นสั่งก็ได้ คำสั่งทั้งหมดอยู่ใน [`docs/cli.md`](docs/cli.md)
+
+```bash
+docker compose exec purrclaws purrclaws doctor            # ตอนนี้ส่งข้อความแล้วจะได้คำตอบไหม
+docker compose exec purrclaws purrclaws ask siam "hello"  # คำตอบไหลออกมาเรื่อยๆ
+```
 
 ## ไฟล์ของคุณ
 
-agent อยู่ใน `/home/purr` ของ container ซึ่งเป็น Docker volume แชต ค่าที่ตั้งไว้ และทีมจึงไม่หายไปกับ container
+agent อยู่ใน `/home/purr` ของ container ซึ่งเป็น Docker volume แชตกับทีมจึงไม่หายไปกับ container ส่วนค่าที่ตั้งไว้ รายชื่อคน
+และ key อยู่อีก volume หนึ่งที่ agent เปิดไม่ได้
 ถ้าอยากให้มันทำงานในโฟลเดอร์ของเครื่องนี้ เขียนชื่อโฟลเดอร์ลงใน `compose.override.yaml` ข้างๆ `compose.yaml` แล้วรัน
 `docker compose up -d` มันจะอ่านเขียนที่นั่นด้วย user id 1000
 
@@ -124,7 +142,15 @@ image ตัวเก่ายังอยู่ในดิสก์ จะเ�
 
 ทุกอย่างรวมเป็นไฟล์เดียว ในนั้นมีข้อมูลที่ใช้เข้าระบบอยู่ด้วย ไฟล์จึงตั้งให้คุณอ่านได้คนเดียว
 
-@@BACKUP@@
+```bash
+docker compose stop; (umask 077; docker compose run --rm -T purrclaws backup > purrclaws.tgz < /dev/null); docker compose up -d --wait
+```
+
+เอากลับคืน จะคืนที่เดิมหรือที่ clone ใหม่บนเครื่องอื่นก็ได้ (เครื่องนั้นต้องมี key แล้ว)
+
+```bash
+docker compose stop; docker compose run --rm -T --cap-add FOWNER purrclaws restore < purrclaws.tgz; docker compose up -d --wait
+```
 
 ### ถอนการติดตั้ง
 
@@ -136,14 +162,27 @@ docker compose down --volumes --rmi local
 
 ## agent เข้าถึงอะไรได้บ้าง
 
-@@REACH@@
+- server กับ agent รันด้วย user ธรรมดา (id 1000) ไม่มี capability ใช้ RAM ได้ไม่เกิน 4 GB เปิดได้ไม่เกิน 2048 process
+  และขอสิทธิ์เพิ่มเองไม่ได้ แต่ต่อเน็ตได้
+- shell ของ thClaws เขียนได้เฉพาะโฟลเดอร์ของแชต `/tmp` และ cache ของ package (ใช้ Landlock ของ Linux ถ้า kernel ไม่มี
+  log จะบอก) แชตที่ไม่ได้เลือกโฟลเดอร์จะรันใน home จึงเขียนได้ทั้ง home แยกโฟลเดอร์ให้แต่ละงานไว้ดีกว่า
+- omp ไม่มีรั้วแบบนั้น มันถามก่อน ยกเว้นคุณเลือก **ข้ามทั้งหมด** พอสั่งรันแล้ว คำสั่งนั้นเขียนที่ไหนใน `/home/purr` ก็ได้
+- คำสั่งที่ agent รันไม่ถือว่าเป็นคุณ มันอ่านค่าที่ตั้งไว้ รายชื่อคน หรือลิงก์จับคู่ไม่ได้ สั่ง purrclaws แทนคุณไม่ได้
+  และกดอนุญาตการ์ดของตัวเองไม่ได้ แต่ยังคุยกับ agent ตัวอื่นในทีมได้ ซึ่งตัวนั้นทำงานด้วยสิทธิ์ของมันเอง
+  รายละเอียดกับช่องที่ยังเหลืออยู่ใน [`docs/security.md`](docs/security.md#inside-the-container) (ภาษาอังกฤษ)
+  ถึงอย่างนั้นสิ่งที่กันไว้ได้แน่ๆ คือตัว container เข้าถึงได้แค่สิ่งที่คุณ mount เข้าไป กับเน็ต
+- key ไม่ได้อยู่ใน image ค่าของ container หรือ log และคำสั่งที่ agent รันใน container ก็อ่านไม่ได้ มีแค่ server ที่ถือไว้
+  แล้วส่งต่อคำขอของ engine ไปที่ Z.ai ให้ ส่วนในหน้าจอของ engine เอง (Terminal กับ herdr) คำสั่งจะเจอแค่ ticket
+  ซึ่งใช้ถามโมเดลได้ตราบที่หน้าจอนั้นยังเปิดอยู่ ใช้ทำอย่างอื่นไม่ได้ ถ้ารันแบบไม่มี container ไฟล์ key เป็นไฟล์ของคุณ
+  คำสั่งที่คุณอนุญาตอาจอ่านได้
 
 ## ข้างในเป็นยังไง
 
-หน้าเว็บเป็น React ส่วน server เป็นโปรแกรม Rust ตัวเดียว thClaws เป็น library อยู่ในนั้นเลย omp กับ herdr คุยกันผ่าน SDK และ socket
-ของมันเอง ทั้งหน้าเว็บและแนวคิดมาจาก [purrbot](https://github.com/nat-build-with-oracle/purrbot) เว็บแชตสำหรับ Claude Code
-ที่เราเปลี่ยน engine แล้วเขียน server ใหม่ ตัวเก่ายังอยู่ใน [`server/`](server) เพราะเราบันทึกไว้ว่ามันตอบอะไร แล้วเอา server ใหม่
-[ไปเทียบทีละ route](docs/contract/README.md)
+หน้าเว็บเป็น React ส่วน server เป็นโปรแกรม Rust ตัวเดียว thClaws เป็น library อยู่ในนั้นเลย ส่วน omp กับ herdr server
+คุยด้วยผ่าน SDK ของ omp และ socket ของ herdr key ของโมเดลมีโปรแกรมนี้ถืออยู่ตัวเดียว ทั้งหน้าเว็บและแนวคิดมาจาก
+[purrbot](https://github.com/nat-build-with-oracle/purrbot) เว็บแชตสำหรับ Claude Code ที่เราเปลี่ยน engine แล้วเขียน server ใหม่
+server เดิมยังเก็บไว้ใน [`server/`](server) เราบันทึกไว้ว่ามันตอบอะไรบ้าง แล้วถาม server ใหม่ด้วยคำถามชุดเดียวกัน
+[เทียบทีละ route](docs/contract/README.md)
 
 ถ้าจะพัฒนาต่อ รูปวาดกับคำสั่งทั้งหมดอยู่ใน [README ภาษาอังกฤษ](README.md#how-it-is-built) กติกาของ repo อยู่ใน
 [`AGENTS.md`](AGENTS.md) และรายละเอียดของ server อยู่ใน [`docs/rust.md`](docs/rust.md) จะรันโดยไม่ใช้ container

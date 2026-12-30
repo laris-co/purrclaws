@@ -15,8 +15,10 @@ Read [`docs/rust.md`](docs/rust.md) before you change the server: how a request 
 | `web/` | the page: React, built by Vite into `dist/` |
 | `charter/` | the team a new install opens with |
 | `plugins/` | plugins: TypeScript programs that the server starts with bun |
-| `bin/`, `sdk/` | the command line and the client library it uses, in TypeScript |
-| `server/`, `server.ts` | **the old server, on Bun. It does not run any more: it is the specification** (below) |
+| `bin/`, `sdk/` | the command line and the client library it uses, in TypeScript ([`docs/cli.md`](docs/cli.md)) |
+| `apps/ios` | the native app for iPhone and iPad, in SwiftUI |
+| `Dockerfile`, `compose.yaml`, `docker/` | the image and how it starts |
+| `server/`, `server.ts` | **the old server, on Bun. It is not what runs any more: it is the specification** (below) |
 | `test/contract/`, `scripts/contract/` | what the old server answered, and the tool that asks |
 | `docs/proof/`, `scripts/proof/` | the pictures of the pull requests, and the scripts that took them |
 
@@ -29,20 +31,24 @@ Names from before: the data folder, the environment variables and the command ar
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                                       # needs bun on the PATH: some tests start real plugins
+bun scripts/steady.ts                                        # all of it 20 times beside busy loops; after a change to what waits
 
 bun install && bunx tsc --noEmit -p . && bun --bun vite build
 bun test test/web                                            # CI (.github/workflows/ci.yml) has the whole list
+bun test test/bin test/sdk test/maw                          # the command line; some of it needs the server built above
 
 PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747, a scripted engine
 ```
 
 bun has to be 1.4.5 or newer. Use the scripted engine wherever the model is not the point: it costs nothing and says the same
-each time. Tests get a home folder of their own (`App::for_test()`, `test/preload.ts`); never let one touch the real one.
+each time. The server's tests over HTTP are one program, `crates/server/tests/all/`: a new file needs its line in `main.rs`
+(`cargo test -p purrclaws --test all rooms::` runs one part). Wait for the thing a test expects, not for a time
+([`docs/rust.md`](docs/rust.md#tests)). Tests get a home folder of their own (`App::for_test()`, `test/preload.ts`); never let one touch the real one.
 
 ## The contract: the old server says what is right
 
 The Rust server answers the same routes with the same JSON as the Bun one: names, nesting, null or missing, the order of lists,
-error texts, status codes. That is recorded, so it can be asked:
+error texts, status codes. That is recorded, so it can be asked (with git, bun and the real omp installed; the model is a script, no key is needed):
 
 ```bash
 cargo build -p purrclaws
@@ -68,7 +74,10 @@ bun scripts/contract check --brief --group rooms ./target/debug/purrclaws   # on
   `spawn_blocking`.
 - No Claude Code: no engine, no login, no `~/.claude`. Where the old code says Claude Code, say thClaws or omp.
 - **Every error says what to do next**, best as a command that can be copied, with the real values in it.
-- A model key is never in an answer, a log, a command line or the environment of a command that an agent runs.
+- A model key is never in an answer, a log, a command line or the environment of a command that an agent runs. A program that
+  has to call the model gets a ticket and asks this server.
+- In the container a command of an agent must not reach what is the server's: a file of ours is a `DenPath`, a program that
+  holds something of ours starts with `den::private` ([`docs/rust.md`](docs/rust.md#the-fence-data-commands-passes), [`docs/security.md`](docs/security.md)).
 - Comments say why, in plain words. Tests stand beside the code.
 
 ## Finding code
@@ -95,8 +104,9 @@ claude mcp add --scope local serena -- serena start-mcp-server --context=claude-
    ```bash
    scripts/proof/run.sh <container> scripts/proof/<scenario>.mjs docs/proof/<issue>-<slug>     # a browser, in the container's network
    ```
-5. CI is green and there is no conflict: merge your own, `gh pr merge <n> --squash --delete-branch`. Never somebody else's, never
-   with `--admin`.
+5. CI of the last commit is green and there is no conflict: merge your own, `gh pr merge <n> --squash --delete-branch`. Never
+   somebody else's, never with `--admin`, and never `[skip ci]` in a commit, a title or a merge: CI costs this public repository
+   nothing. When the pull request asks for a second pair of eyes, that one merges.
 6. Pull main, remove the worktree, tell those who wait for it.
 
 Never by force: no `git push --force` (nor `--force-with-lease`), no amended or rebased commit once it is pushed, no
