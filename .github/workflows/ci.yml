@@ -83,7 +83,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # (as in the job "rust": the file thClaws watches, and only main writes the cache)
+      - run: mkdir -p ~/.config/thclaws && touch -d 2020-01-01 ~/.config/thclaws/bundled-sso.env
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
