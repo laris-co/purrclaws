@@ -5751,14 +5751,21 @@ version = "26.12.30"
 dependencies = [
  "async-stream",
  "async-trait",
+ "base64 0.22.1",
  "futures",
+ "globset",
+ "ignore",
  "libdbus-sys",
  "purr-engine",
+ "regex",
+ "rustix",
  "serde_json",
+ "tempfile",
  "thclaws-core",
  "tokio",
  "tokio-util",
  "uuid",
+ "zip 2.6.1",
 ]
 
 [[package]]
