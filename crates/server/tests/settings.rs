@@ -81,6 +81,8 @@ async fn credentials_and_starting_over() {
     assert_eq!(v["folder"], json!({ "status": "none", "token": null, "hasClaudeAuth": false, "gateway": "api.z.ai" }));
     let info = body(s.get("/api/info").await).await;
     assert_eq!(info["gateway"], "api.z.ai");
+    // a list, also with none open: the page fell over anything else when a session opened
+    assert_eq!(info["terminals"], json!([]));
     // where the key is read from, never the key
     assert_eq!(info["glm"], json!({ "from": "file", "file": s.app.settings.glm_key_file }));
 
