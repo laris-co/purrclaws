@@ -51,8 +51,8 @@ function flagRows(spec: FlagSpec, p: Paint, width: number): string[] {
   return out;
 }
 
-// The name this CLI answers to in usage lines and hints. `maw purr` runs this same CLI and sets PURRBOT_CLI_NAME
-// (maw/purr.ts), so its help says `maw purr ask ...`; the server keeps its own name ("the purrbot server") everywhere.
+// The name this CLI answers to in usage lines and hints: `purrclaws` in the container and `maw purr` run this same CLI and
+// set PURRBOT_CLI_NAME, so its help says `purrclaws ask ...` to whoever typed that.
 export const PROG = process.env.PURRBOT_CLI_NAME?.trim() || "purrbot";
 // "purrbot <command>" inside a line, said the way this CLI was run: "purrbot ws use <id>" -> "maw purr ws use <id>"
 const COMMAND_AT = new RegExp(`\\bpurrbot (?=(?:${COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]).join("|")})\\b)`, "g");
@@ -65,7 +65,7 @@ export function renderOverview(p: Paint, ctx: HelpCtx): string {
   const shown = COMMANDS.filter((c) => !c.hidden);
   const col = Math.max(...shown.map((c) => c.name.length));
   const lines: string[] = [];
-  lines.push(`${p.bold(PROG)} ${ctx.version}  ${p.dim("·")}  drive the purrbot server from a terminal, or from another agent`);
+  lines.push(`${p.bold(PROG)} ${ctx.version}  ${p.dim("·")}  talk to your agents from a terminal, or from another agent`);
   for (const g of GROUPS) {
     const cs = shown.filter((c) => c.group === g);
     if (!cs.length) continue;
@@ -83,9 +83,10 @@ export function renderOverview(p: Paint, ctx: HelpCtx): string {
   }
   const ex: [string, string][] = [
     ["purrbot doctor", "is everything wired up?"],
-    ['purrbot talk neo "what are you on?" --wait', "message the open agent, print its answer"],
+    ['purrbot ask siam "hello"', "one message to a bot of your team"],
+    ['purrbot talk siam "what are you on?" --wait', "into its open pane when there is one, and print its answer"],
     ['purrbot ask ./my-repo "summarise the README" --json', "one turn, one JSON object"],
-    ["purrbot chat mycelium", "a terminal chat"],
+    ["purrbot chat siam", "a terminal chat"],
     ["purrbot active --watch --cols 3", "a live board of every session"],
     ["purrbot ws use demo-team && purrbot tasks", "a team's task board"],
   ].map(([c, why]): [string, string] => [named(c), why]);
@@ -97,7 +98,7 @@ export function renderOverview(p: Paint, ctx: HelpCtx): string {
     `${p.dim("server")}     ${ctx.url} ${p.dim(ctx.urlFromEnv ? "(PURRBOT_URL)" : "(the default; PURRBOT_URL changes it)")}`,
     `${p.dim("workspace")}  ${ctx.workspace} ${p.dim(`(--ws <id>, or ${PROG} ws use <id>)`)}`,
     `${p.dim("more")}       ${PROG} help <command> ${p.dim("for its flags and examples · --json for scripts")}`,
-    `${p.dim("exits")}      ${p.dim("0 ok · 1 error · 2 usage · 3 a turn gave up on an API error (ask)")}`,
+    `${p.dim("exits")}      ${p.dim("0 ok · 1 error · 2 usage · 3 a turn ran and failed (ask)")}`,
   );
   return lines.join("\n");
 }
@@ -144,7 +145,7 @@ export function helpJson(ctx: HelpCtx) {
     version: ctx.version,
     server: ctx.url,
     workspace: ctx.workspace,
-    exitCodes: { 0: "ok", 1: "runtime error", 2: "usage error", 3: "API give-up: a turn (ask) ended on an API error; the reply is Claude Code's error line, not an answer" },
+    exitCodes: { 0: "ok", 1: "runtime error", 2: "usage error", 3: "a turn (ask) ran and failed: no model key, or the model's API refused; what it said is no answer" },
     globalFlags: flagJson(GLOBAL),
     groups: GROUPS,
     commands: COMMANDS.map(commandJson),

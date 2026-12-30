@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures::future::join_all;
-use purr_engine::{Engine, Mode};
+use purr_engine::{Engine, EngineError, Mode};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,6 +32,7 @@ use crate::engines::{
 use crate::http::Fail;
 use crate::http::pass;
 use crate::sessions::keep::{self, Keep, Sleep};
+use crate::sessions::writer::{self, Writer};
 use crate::sessions::{home, index, live};
 use crate::workspaces::prefs;
 use crate::workspaces::store::{Workspace, WsBot, slug};
@@ -291,7 +292,7 @@ impl Crew {
         if !panes::ensure_session(app, &hs).await {
             return Err(Fail::conflict(format!("herdr session {hs} would not start")));
         }
-        let start = self.command(b, &*engine).await?;
+        let mut start = self.command(b, &*engine, None).await?;
 
         // herdr brings its panes back when a session starts again: never a second one beside it
         let mut shell = None;
@@ -315,6 +316,11 @@ impl Crew {
             return Ok(Opened { awake: true, pane: None, hsession: None, did: format!("already {}: not started again", outside(&pids)) });
         }
 
+        // a new talk gets its id from us: then it is known who writes it from its first moment, whatever its screen says
+        let is_new = start.session.is_none();
+        if is_new {
+            start = self.command(b, &*engine, Some(purr_engine::new_session_id())).await?;
+        }
         // one writer: held until its program shows itself, so no message to the chat begins a turn meanwhile
         // its session's own page has a Wake, too: both hold the session, and who comes second finds the pane
         let held = match &start.session {
@@ -325,12 +331,12 @@ impl Crew {
             Some(s) => {
                 let busy = || Fail::conflict("it answers in the chat right now: open it when that is done");
                 let c = Claim::quiet(app, s).ok_or_else(busy)?;
-                let there = match live::agent(app, s, true).await {
-                    Some(a) => Some((a.hsession, a.pane)),
-                    None => live::waking_in(app, s).await,
-                };
-                if let Some((hs, pane)) = there {
-                    return Ok(Opened::there(&hs, &pane, format!("already open in {hs} {pane}: not started again")));
+                match writer::beside_chat(app, s, true).await {
+                    Some(Writer { hsession: Some(hs), pane: Some(pane), .. }) => {
+                        return Ok(Opened::there(&hs, &pane, format!("already open in {hs} {pane}: not started again")));
+                    }
+                    Some(_) => return Err(Fail::conflict("its talk is open in the Terminal view: close that first")),
+                    None => {}
                 }
                 // what the engine keeps warm of this talk lets go of it
                 engine.release(s).await;
@@ -354,14 +360,14 @@ impl Crew {
         app.log.add(
             "team.wake",
             start.session.as_deref(),
-            json!({ "bot": b.id, "engine": engine.id(), "resume": start.session, "reused": shell.is_some(), "up": up, "hsession": hs, "pane": ran.pane }),
+            json!({ "bot": b.id, "engine": engine.id(), "resume": start.session, "new": is_new, "reused": shell.is_some(), "up": up, "hsession": hs, "pane": ran.pane }),
         );
         app.bus.emit(BusEvent::Agents { ids: start.session.iter().cloned().collect() });
         let name = engine.label();
         let did = match &start.session {
             _ if !up => format!("{name} did not come up in {hs} {}: open that pane to see why", ran.pane),
-            Some(s) => format!("{name} is open in {hs}, on its talk {}", s.chars().take(8).collect::<String>()),
-            None => format!("{name} is open in {hs}, on a new talk"),
+            Some(s) if !is_new => format!("{name} is open in {hs}, on its talk {}", s.chars().take(8).collect::<String>()),
+            _ => format!("{name} is open in {hs}, on a new talk"),
         };
         Ok(Opened { awake: up, pane: Some(ran.pane), hsession: up.then_some(hs), did })
     }
@@ -385,8 +391,8 @@ impl Crew {
     }
 
     /// The line to type: the engine's terminal command on the member's newest talk, with its way to the model, its permission
-    /// and, for a new talk, who it is.
-    async fn command(&self, b: &WsBot, engine: &dyn Engine) -> Result<Start, Fail> {
+    /// and, for a new talk, who it is. `new`: the id a new talk is to have; without it only the engine will know which one it is.
+    async fn command(&self, b: &WsBot, engine: &dyn Engine, new: Option<String>) -> Result<Start, Fail> {
         let app = &self.app;
         let cwd = Path::new(&b.cwd);
         let talks = index::list_dir(app, cwd, 100).await;
@@ -397,12 +403,23 @@ impl Crew {
         // our engines' models are provider/id; `sonnet` in an old team file means nothing to them
         let own = b.model.as_ref().filter(|_| b.engine.as_deref().is_none_or(|e| e == engine.id()));
         let model = own.or(models.get(&b.cwd)).or(turn.model.as_ref()).filter(|m| m.contains('/'));
-        let Some(run) = engine.terminal(cwd, session.as_deref(), model.map(String::as_str)) else {
+        let model = model.map(String::as_str);
+        let is_new = session.is_none();
+        let begun = match new.as_deref().filter(|_| is_new) {
+            Some(id) => match engine.terminal_on_new(cwd, id, model).await {
+                Ok(run) => Some(run),
+                Err(EngineError::Unsupported(_)) => None,
+                Err(no) => return Err(Fail::conflict(no.to_string())),
+            },
+            None => None,
+        };
+        let session = session.or(new.filter(|_| begun.is_some()));
+        let Some(run) = begun.or_else(|| engine.terminal(cwd, session.as_deref(), model)) else {
             return Err(Fail::conflict(format!("{} has no terminal of its own", engine.label())));
         };
 
         let mut argv = run.argv;
-        argv.extend(permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).map(String::from));
+        argv.extend(live::permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).iter().map(|w| w.to_string()));
         // it asks the model with a ticket, never with the key. The ticket and the folder's variables come through a pipe: they
         // are in no command line, no log, and herdr never has them
         let ticket = tickets::for_pane(app, engine.id(), turn.key.as_ref(), &b.cwd);
@@ -413,9 +430,7 @@ impl Crew {
             more.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         }
         let mut line = handover::line(app, &argv, &turn, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
-        if session.is_none()
-            && let Some(file) = self.soul_file(b, engine.id())?
-        {
+        if is_new && let Some(file) = self.soul_file(b, engine.id())? {
             line.push_str(&format!(" --append-system-prompt \"$(cat {})\"", handover::quoted(&file)));
         }
         // herdr knows omp when it sees it and thClaws not: the line says first who sits in the pane, or nothing can attach to
@@ -649,20 +664,6 @@ fn is_local(app: &App, b: &WsBot) -> bool {
 }
 fn outside(pids: &[u32]) -> String {
     format!("running outside herdr (pid {})", pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
-}
-
-/// The folder's permission as the program's own flag. Always said: without it both run every command without a question,
-/// where the page says "Ask me".
-fn permission(engine: &str, mode: Mode) -> impl Iterator<Item = &'static str> {
-    let words: &[&str] = match (engine, mode) {
-        ("thclaws", Mode::SkipAll) => &["--permission-mode", "auto"],
-        ("thclaws", _) => &["--permission-mode", "ask"],
-        ("omp", Mode::SkipAll) => &["--approval-mode", "yolo"],
-        ("omp", Mode::AcceptEdits) => &["--approval-mode", "write"],
-        ("omp", _) => &["--approval-mode", "always-ask"],
-        _ => &[],
-    };
-    words.iter().copied()
 }
 
 /// Wait until the program shows itself in its pane. False: it is not there after some seconds (not installed, or it ended).

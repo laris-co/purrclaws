@@ -194,23 +194,26 @@ v0.1 is plain on purpose: one `query()` per turn, no background sessions.
 
 ## CLI
 
-The `purrbot` command (`bin/purrbot.ts`, the package's bin) drives a running server from a terminal or from another
-agent (`PURRBOT_URL`, default `http://127.0.0.1:4747`):
+Everything the page does, from a terminal or from another agent. The command is called `purrclaws` in the container
+(`purrbot`, its old name, works too):
+
+```bash
+docker compose exec purrclaws purrclaws doctor            # can a message be answered here?
+docker compose exec purrclaws purrclaws ask siam "hello"  # the answer streams; exit 3 when the turn failed
+docker compose exec purrclaws purrclaws sessions
+```
+
+Without the container it is `cargo run -p purrclaws -- ask …`, or `bin/purrbot.ts` with bun. `PURRBOT_URL` names another
+server (default `http://127.0.0.1:4747`):
 
 ```bash
 purrbot help              # every command, grouped; purrbot help <cmd> for one
-purrbot doctor            # read-only check: server, version, data, claude, herdr, peers
+purrbot doctor            # read-only check: server, thClaws, omp, the model key, the charter, herdr
 purrbot ask ./repo "what changed today?" --dry
 purrbot oc ls             # any purrbot-<name> on PATH runs as purrbot <name> (here Oracle Chat's oc)
 ```
 
-`--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error (`ask`). The CLI section of `docs/api.md` has the rest.
-
-With no server, `ask` and `talk` still reach a sleeping oracle: `--direct` (or the automatic fallback when the server
-does not answer; `--no-direct` turns it off) runs `claude -p --resume <id>` in the folder from the CLI itself, on the
-folder's newest session that no herdr pane holds, with the folder's `.envrc` through direnv. `purrbot-lite`
-(`bin/purrbot-lite.ts`, 127.0.0.1:4749 or `PURRBOT_LITE_PORT`) is the same turn as a tiny server with only
-`GET /api/info` and `POST /api/turn`: `PURRBOT_URL=http://127.0.0.1:4749 purrbot ask neo "..."`.
+`--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that ran and failed (`ask`). The CLI section of `docs/api.md` has the rest.
 
 `maw purr` is the same CLI as a maw plugin (`maw plugin install nat-build-with-oracle/purrbot`; `maw/README.md`). Both
 reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use

@@ -13,7 +13,7 @@ Update: `maw plugin update purr`
 
 ## Quick start
 
-A purrbot server runs on this machine (`bun server.ts` in a purrbot checkout, port 4747), or set the one to use once:
+A purrclaws server runs on this machine (`docker compose up -d`, port 4747), or set the one to use once:
 
 ```bash
 export PURRBOT_URL=http://127.0.0.1:4747
@@ -23,7 +23,7 @@ Then:
 
 ```bash
 maw purr doctor                                    # is everything wired up?
-maw purr herdr                                     # the Claude Code panes open in herdr
+maw purr herdr                                     # the agents open in herdr
 maw purr ask ./my-repo "summarise the README"      # one turn, the reply streams
 maw purr talk neo "what are you on?" --wait        # message the open agent, print its answer
 maw purr sessions                                  # sessions, newest first
@@ -33,7 +33,7 @@ maw purr sessions                                  # sessions, newest first
 |---|---|
 | `ask`, `talk`, `chat` | a turn with a bot, folder or oracle; talk keeps one session; chat is a terminal chat |
 | `sessions`, `peek`, `online`, `active` | sessions, one transcript, what is live, a board of panes |
-| `herdr`, `summon`, `release`, `move` | Claude Code panes: open a session in one, close it, hand idle ones to purrbot |
+| `herdr`, `summon`, `release`, `move` | herdr panes: open a session in one, close it, bring idle ones into the chat |
 | `keep`, `wake`, `sleep` | how a session lives between messages (ad hoc, short, long run) |
 | `ws`, `bots`, `add`, `tasks`, `rooms` | team workspaces, their bots, tasks and rooms |
 | `brain`, `recall`, `plugins`, `pair`, `data` | a folder's brain, the plugin library, phone pairing, purrbot's data |
@@ -50,12 +50,11 @@ maw purr sessions                                  # sessions, newest first
 ## Notes
 
 - The same CLI as `purrbot` (`bin/purrbot.ts`): the same commands, flags, `--json` answers and exit codes
-  (0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error). Only the name in its help and hints changes.
+  (0 ok, 1 error, 2 usage, 3 a turn that ran and failed). Only the name in its help and hints changes.
 - It only calls the server's HTTP API, through the purr SDK (`sdk/`); no server code runs inside maw.
 - maw answers `maw purr version` itself, from `plugin.json` and the plugin's commit.
 - Ctrl-C: maw ends the plugin process, so in `maw purr chat` it ends the chat. `purrbot chat` stops only the running reply.
-- `maw purr pair` draws its QR code with `qrencode` when it is installed; otherwise with `uqr`, which needs `bun install`
-  in the plugin folder (`~/.maw/plugins/purr`). Every other command runs without installing anything.
+- `maw purr pair` draws its QR code with `uqr`, which needs `bun install` in the plugin folder (`~/.maw/plugins/purr`). Every other command runs without installing anything.
 
 ## Development
 

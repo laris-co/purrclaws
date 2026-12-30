@@ -56,7 +56,7 @@ const world = () => ({
       PID(56),
     ),
     "w6:p2": idle(PID(60)),
-    "w7:p1": running(PID(70), [{ pid: PID(71), name: "bun", argv: ["/usr/local/bin/bun", "/r/purrbot/server.ts"] }]),
+    "w7:p1": running(PID(70), [{ pid: PID(71), name: "purrclaws", argv: ["/usr/local/bin/purrclaws"] }]),
   } as Record<string, unknown>,
 });
 type World = ReturnType<typeof world>;
@@ -124,6 +124,18 @@ group("listSkeletons", () => {
     expect(f.skeletons.find((s) => s.id === "w2")!.keep).toBe("this command runs in it");
     expect(f.skeletons.find((s) => s.id === "w7")!.keep).toBe("it runs the purrbot server");
     expect(f.skeletons.find((s) => s.id === "w5")!.keep).toBeNull();
+  });
+  test("thClaws and omp are agents too when herdr does not name them: their space is never closed", () => {
+    const w = world();
+    const s = stand({ s: w });
+    const chosen = pick(["sandbox", "tui-demo"], listSkeletons(["s"], s.run)).chosen;
+    // both woke up since the list
+    (w.procs as Record<string, unknown>)["w2:p1"] = running(PID(20), [{ pid: PID(21), name: "thclaws", argv: ["thclaws", "--cli", "--resume", "80e01ad2"] }]);
+    (w.procs as Record<string, unknown>)["w5:p1"] = running(PID(50), [{ pid: PID(51), name: "bun", argv: ["bun", "/usr/local/bin/omp", "--resume", "01a2"] }]);
+    expect(closeSkeletons(chosen, s.run).map((x) => `${x.id} ${x.result}: ${x.why}`)).toEqual(["w2 skipped: an agent opened in it since the list (w2:p1 thclaws)", "w5 skipped: an agent opened in it since the list (w5:p1 omp)"]);
+    const f = listSkeletons(["s"], s.run);
+    expect(f.skeletons.map((x) => x.id)).toEqual(["w3", "w4", "w7"]);
+    expect(f.spaces.find((x) => x.id === "w2")!.agents).toEqual(["w2:p1 thclaws"]);
   });
   test("a herdr session that does not answer is an error line, the others still listed", () => {
     const { run } = stand({ s: world(), gone: "down" });

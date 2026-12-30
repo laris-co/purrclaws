@@ -171,7 +171,7 @@ describe("help", () => {
     expect(j.commands.length).toBe(COMMANDS.length);
     expect(j.commands.find((c) => c.name === "sessions")?.flags).toEqual([{ flag: "--limit", kind: "number", arg: "<n>", help: "how many (default 20)" }]);
     expect(j.exitCodes[2]).toBe("usage error");
-    expect(j.exitCodes[3]).toContain("API give-up");
+    expect(j.exitCodes[3]).toContain("ran and failed");
   });
 });
 
@@ -263,50 +263,59 @@ describe("doctor", () => {
     cli: { version: "0.6.0", bun: "1.4.5", path: "/x/bin/purrbot.ts" },
     url: "http://127.0.0.1:4747",
     urlFromEnv: false,
-    local: true,
-    server: { ok: true, ms: 5, info: { machine: "m5", version: "0.6.0", claude: "/bin/claude", claudeVersion: "2.1.337", configFile: "/h/.config/purrbot/config.json", port: 4747 } },
+    server: { ok: true, ms: 5, info: { machine: "box", version: "0.6.0", claude: "thclaws", claudeVersion: "0.162.0", configFile: "/h/data/config.json", port: 4747, gateway: "api.z.ai", charter: "/h/charter", glm: { from: "file", file: "/run/glm_key" } } },
+    engines: { ok: true, value: [{ id: "thclaws", label: "thClaws", kind: "builtin", ready: true, default: true }, { id: "omp", label: "omp", kind: "builtin", ready: true }, { id: "other", label: "Other", kind: "plugin", ready: false, on: false }] },
+    charter: { ok: true, value: { teams: [{ name: "Clowder", members: [1, 2, 3, 4, 5] }] } },
+    teams: { ok: true, value: [{ id: "local" }, { id: "clowder" }] },
     keep: { ok: true, value: {} },
-    data: { ok: true, value: [{ what: "Rooms", path: "/h/.config/purrbot/rooms", files: 3, bytes: 3000 }] },
-    dataDirExists: true,
-    cliConfig: { path: "/h/.config/purrbot/cli.json", exists: true, workspace: "demo-team", talk: 2 },
-    workspace: { id: "demo-team", probe: { ok: true, value: { name: "Demo team", bots: [1, 2] } } },
-    herdrPanes: { ok: true, value: [] },
+    data: { ok: true, value: [{ what: "Rooms", path: "/h/data/rooms", files: 3, bytes: 3000 }] },
+    cliConfig: { path: "/h/cli.json", exists: true, workspace: "clowder", talk: 2 },
+    workspace: { id: "clowder", probe: { ok: true, value: { name: "Clowder", bots: [1, 2] } } },
+    herdr: { ok: true, value: { sessions: [1] } },
+    agents: { ok: true, value: [{ status: "idle" }, { status: "blocked" }] },
     peers: { ok: true, value: { tailnet: { online: 4, peers: [{ name: "white", machine: "white", state: "ok" }, { name: "gb", machine: null, state: "pair" }] } } },
-    tools: { claude: { path: "/bin/claude", version: "2.1.337" }, herdr: { path: "/bin/herdr", version: "herdr 0.9.5" }, maw: { path: null }, tailscale: { path: "/bin/tailscale" } },
-    served: null,
+    phone: { ok: true, value: { address: null } },
+    maw: null,
     ...over,
   });
-  const status = (checks: ReturnType<typeof evaluate>, name: string) => checks.find((c) => c.name === name)?.status;
+  const info = (over: object) => ({ ...(base().server as { info: object }).info, ...over });
+  const of = (checks: ReturnType<typeof evaluate>, name: string) => checks.find((c) => c.name === name);
 
-  test("a healthy setup: nothing fails or warns", () => {
+  test("a healthy setup: nothing fails or warns; an engine that is off is not named", () => {
     const c = evaluate(base());
     expect(c.filter((x) => x.status === "fail" || x.status === "warn")).toEqual([]);
-    expect(c.find((x) => x.name === "peers")?.detail).toContain("white, gb (needs pairing)");
-    expect(status(c, "maw")).toBe("info");
+    expect(of(c, "thclaws")?.detail).toBe("thClaws (the default): ready · 0.162.0");
+    expect(of(c, "other")).toBeUndefined();
+    expect(of(c, "model key")?.detail).toContain("read from /run/glm_key");
+    expect(of(c, "charter")?.detail).toContain("Clowder (5 members)");
+    expect(of(c, "herdr")?.detail).toBe("1 session · 2 agents open · 1 waiting at a question");
+    expect(of(c, "peers")?.detail).toContain("white, gb (needs pairing)");
   });
 
-  test("no server: it fails with the next step; the server checks are left out", () => {
+  test("no server: it fails with the next step; what only a server knows is left out", () => {
     const c = evaluate(base({ server: { ok: false, error: "connection refused" } }));
-    const s = c.find((x) => x.name === "server")!;
-    expect(s.status).toBe("fail");
-    expect(s.hint).toContain("bun server.ts");
-    expect(c.some((x) => x.name === "version" || x.name === "peers")).toBe(false);
+    expect(of(c, "server")).toMatchObject({ status: "fail", hint: expect.stringContaining("docker compose up -d") });
+    expect(c.some((x) => ["thclaws", "model key", "charter", "peers"].includes(x.name))).toBe(false);
+    // it is there, and does not know who asks
+    expect(of(evaluate(base({ server: { ok: false, error: "not paired", status: 401 } })), "server")?.detail).toContain("does not let this command in");
   });
 
-  test("an older server: no version, no keep route", () => {
-    const c = evaluate(base({ server: { ok: true, ms: 3, info: { machine: "m5" } }, keep: { ok: false, missing: true, error: "not found" } }));
-    expect(status(c, "version")).toBe("warn");
-    expect(c.find((x) => x.name === "features")?.detail).toContain("keep");
+  test("no key, no engine: nobody can answer, so it fails and says what to type", () => {
+    const c = evaluate(base({ server: { ok: true, ms: 1, info: info({ glm: { from: null, file: "/run/glm_key" } }) }, engines: { ok: true, value: [{ id: "thclaws", label: "thClaws", kind: "builtin", ready: false, default: true, note: "no key" }] } }));
+    expect(of(c, "model key")).toMatchObject({ status: "fail", hint: expect.stringContaining("secrets/glm_key") });
+    expect(of(c, "thclaws")).toMatchObject({ status: "fail", detail: "thClaws (the default): not ready · 0.162.0 · no key" });
+    expect(of(c, "engines")?.status).toBe("fail");
   });
 
-  test("a version mismatch warns; a missing workspace fails; a broken cli.json fails", () => {
-    expect(status(evaluate(base({ server: { ok: true, ms: 1, info: { version: "0.5.0" } } })), "version")).toBe("warn");
-    expect(status(evaluate(base({ workspace: { id: "nope", probe: { ok: false, missing: false, error: "no such workspace" } } })), "workspace")).toBe("fail");
-    expect(status(evaluate(base({ cliConfig: { path: "/h/cli.json", exists: true, error: "not valid JSON", talk: 0 } })), "cli config")).toBe("fail");
+  test("an older server warns; a missing workspace fails; a broken cli.json fails", () => {
+    expect(of(evaluate(base({ keep: { ok: false, missing: true, error: "not found" } })), "features")?.status).toBe("warn");
+    expect(of(evaluate(base({ workspace: { id: "nope", probe: { ok: false, missing: false, error: "no such workspace" } } })), "workspace")?.status).toBe("fail");
+    expect(of(evaluate(base({ cliConfig: { path: "/h/cli.json", exists: true, error: "not valid JSON", talk: 0 } })), "cli config")?.status).toBe("fail");
   });
 
-  test("render: words in a pipe, hints under their check, the tally last", () => {
-    const out = renderDoctor(evaluate(base({ server: { ok: false, error: "connection refused" } })), paint(false), "http://127.0.0.1:4747");
+  test("render: words in a pipe, hints under their check, the tally last, the name it was called by", () => {
+    const out = renderDoctor(evaluate(base({ server: { ok: false, error: "connection refused" } })), paint(false), "http://127.0.0.1:4747", "purrclaws");
+    expect(out).toStartWith("purrclaws doctor");
     expect(out).toContain("FAIL server");
     expect(out).toContain("hint: start it");
     expect(out.trim().split("\n").at(-1)).toMatch(/^1 failed · 0 warnings · \d+ ok$/);

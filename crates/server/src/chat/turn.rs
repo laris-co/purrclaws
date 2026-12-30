@@ -376,6 +376,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     // the engine: the session's own, always; else the turn's, the team member's, the folder's, Settings'
     let (own, before) = engine_of(app, known.as_ref(), session.as_deref()).await;
     if let Some(s) = session.as_ref().filter(|_| own.is_none()) {
+        // a new talk in a pane that nothing was said in yet: no engine has it, but it is there and somebody's
+        if let Some(w) = writer::of(app, s).await {
+            return Err(being_written(app, s, w));
+        }
         // never tried on an engine by guess: its first turn here would tie the session to that one
         return Err(Fail::not_found(format!("no such session: {s} (no engine that is ready here has it)")));
     }
@@ -631,25 +635,29 @@ async fn engine_of(app: &App, known: Option<&Entry>, session: Option<&str>) -> (
     (None, vec![])
 }
 
-async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
-    let refuse = |w: writer::Writer| {
-        app.log.add("lock.refused", Some(session), json!({ "want": "chat turn", "writer": w }));
-        let by = match &w.pane {
-            Some(p) if w.by == "herdr" => format!("herdr pane {p}"),
-            _ => w.by.to_string(),
-        };
-        Fail::conflict(format!("this session is being written by {by}")).with("writer", json!(w))
+/// The answer to a turn on a session that somebody else writes: it names where.
+fn being_written(app: &App, session: &str, w: writer::Writer) -> Fail {
+    app.log.add("lock.refused", Some(session), json!({ "want": "chat turn", "writer": w }));
+    let by = match &w.pane {
+        Some(p) if w.by == "herdr" => format!("herdr pane {p}"),
+        _ => w.by.to_string(),
     };
-    let by = |by| writer::Writer { by, pane: None, hsession: None };
+    // open twice: every pane is named, as for a message that would be typed there
+    let words = w.alone().err().unwrap_or_else(|| format!("this session is being written by {by}"));
+    Fail::conflict(words).with("writer", json!(w))
+}
+
+async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
+    let refuse = |w| being_written(app, session, w);
     if let Some(w) = writer::of(app, session).await {
         return Err(refuse(w));
     }
-    let claim = Claim::take(app, session).ok_or_else(|| refuse(by("chat")))?;
-    // a terminal that opened between the look and the claim
-    if app.terminals.is_running(session) {
-        return Err(refuse(by("terminal")));
+    let claim = Claim::quiet(app, session).ok_or_else(|| refuse(writer::Writer::ours("chat")))?;
+    // a terminal or a pane that opened between the look and the claim, or in the seconds an old look is good for
+    if let Some(w) = writer::beside_chat(app, session, true).await {
+        return Err(refuse(w));
     }
-    Ok(claim)
+    Ok(claim.announced())
 }
 
 /// What the folder's brain knows about this message. It never holds a turn up for long (`brain::search`).
@@ -1099,5 +1107,15 @@ mod tests {
         assert_eq!(v(r)["tokens"], json!({ "in": 5, "out": 0, "cacheRead": 0, "cacheWrite": 0 }));
         let o: TurnRequest = serde_json::from_value(json!({ "prompt": "x", "sessionId": null, "queuedAt": 5 })).unwrap();
         assert_eq!((o.prompt.as_deref(), o.session_id, o.queued_at), (Some("x"), None, Some(5.0)));
+    }
+
+    #[test]
+    fn a_turn_beside_a_talk_that_is_open_twice_names_both_panes() {
+        let (app, _d) = App::for_test();
+        let mut w = writer::Writer { by: "herdr", pane: Some("w1:p1".into()), hsession: Some("cafe".into()), also: vec![] };
+        assert_eq!(being_written(&app, "s", w.clone()).message, "this session is being written by herdr pane w1:p1");
+        w.also.push(writer::Place { hsession: "two".into(), pane: "w1:p1".into() });
+        let both = "this talk is open 2 times, in herdr cafe w1:p1 and in herdr two w1:p1: close all but one of them first";
+        assert_eq!(being_written(&app, "s", w).message, both);
     }
 }

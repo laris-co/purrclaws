@@ -118,7 +118,7 @@ WORKDIR /app
 COPY package.json bun.lock tsconfig.json ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production --omit=optional
 
-# the command line, in one file: docker compose exec -u purr purrclaws purrbot help
+# the command line, in one file: docker compose exec purrclaws purrclaws help
 FROM packages AS cli
 COPY bin bin
 COPY sdk sdk

@@ -248,11 +248,15 @@ pub struct Claim {
 impl Claim {
     /// `None`: a chat turn writes it already, here or on another server of this machine.
     pub fn take(app: &Arc<App>, session: &str) -> Option<Self> {
-        let mut c = Self::quiet(app, session)?;
-        c.quiet = false;
-        app.bus.emit(BusEvent::TurnStarted { id: session.into() });
-        app.bus.emit(BusEvent::Working { ids: app.chat.busy() });
-        Some(c)
+        Some(Self::quiet(app, session)?.announced())
+    }
+
+    /// A turn begins on it now: everybody is told, and told when it ends.
+    pub fn announced(mut self) -> Self {
+        self.quiet = false;
+        self.app.bus.emit(BusEvent::TurnStarted { id: self.session.clone() });
+        self.app.bus.emit(BusEvent::Working { ids: self.app.chat.busy() });
+        self
     }
 
     /// The same for a moment that is no turn (a session on its way into a pane): held, and nobody hears of a turn.

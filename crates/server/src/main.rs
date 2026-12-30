@@ -1,4 +1,4 @@
-//! `purrclaws`: starts the server.
+//! `purrclaws`: starts the server. With any other word it is the command line (`purrclaws ask …`, `purrclaws help`).
 //!
 //! thClaws runs inside this program, and it runs shell commands in a sandbox by starting this very program again with
 //! `__confine` as its first argument. That call must be answered before anything else happens, or every shell command
@@ -32,12 +32,8 @@ fn main() -> std::process::ExitCode {
             println!("purrclaws {}", purrclaws::VERSION);
             return std::process::ExitCode::SUCCESS;
         }
-        Some(other) => {
-            eprintln!(
-                "purrclaws: unknown command {other}\n  purrclaws serve                    start the server (the default)\n  purrclaws as-owner <program> ...   as root: run it as the ordinary user, with the owner's token\n  purrclaws hub <command> ...        inside a chat: send, tree, sync, reply, report\n  purrclaws --version"
-            );
-            return std::process::ExitCode::from(2);
-        }
+        // every other word is the command line's: it asks the running server (command.rs)
+        Some(_) => return fail(&purrclaws::command::run(std::env::args().skip(1).collect())),
     }
     let mut settings = purrclaws::Settings::from_env();
     if settings.key_on_stdin() {

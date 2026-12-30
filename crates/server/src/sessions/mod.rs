@@ -1,4 +1,5 @@
 //! Sessions: which there are, what was said in them, who started them, who writes them now, how they live between messages.
+pub mod answer;
 pub mod bot_memory;
 pub mod catch_up;
 pub mod fork;
@@ -13,6 +14,7 @@ pub mod names;
 pub mod origin;
 pub mod proof;
 pub mod table;
+pub mod tail;
 pub mod timings;
 pub mod transcripts;
 pub mod uploads;

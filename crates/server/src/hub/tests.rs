@@ -33,7 +33,7 @@ struct Stage {
 
 fn by(by: &'static str) -> Writer {
     let herdr = by == "herdr";
-    Writer { by, pane: herdr.then(|| "w1:p2".into()), hsession: herdr.then(|| "demo".into()) }
+    Writer { by, pane: herdr.then(|| "w1:p2".into()), hsession: herdr.then(|| "demo".into()), ..Default::default() }
 }
 
 impl Stage {
@@ -166,7 +166,7 @@ fn rig() -> Rig {
         ..Default::default()
     };
     store::save(&app, &w).unwrap();
-    Rig { hub: Hub { app, hands: stage.clone() }, stage, w, bot, home, _d: d }
+    Rig { hub: Hub { app, hands: stage.clone(), person: "Ann".into() }, stage, w, bot, home, _d: d }
 }
 
 impl Rig {
@@ -238,13 +238,13 @@ async fn the_tree_and_its_report() {
     let last = v["nodes"][1]["last"].as_str().unwrap();
     assert!(last.len() == 420 && last.ends_with("x the button is bigger."), "{last}");
 
-    let text = report(&t);
+    let text = r.hub.report_of(&t);
     let lines: Vec<&str> = text.lines().collect();
     assert!(lines[0].starts_with("[purrbot sync → Shop Oracle main] 20") && lines[0].ends_with(" · 2 worktrees"), "{}", lines[0]);
     assert_eq!(lines[2..4], ["1. login-fix · live in herdr w1:p2 · 1m ago", "   session bbbbbbbb \"A bigger button please\""]);
     assert!(lines[4].starts_with("   git: 0 changed · no upstream · last ") && lines[4].contains(" first ("), "{}", lines[4]);
     assert_eq!(lines[8], "2. old-idea · idle · 3d ago");
-    assert!(text.ends_with("Do not change files for this."));
+    assert!(text.contains("done or need Ann, and") && text.ends_with("Do not change files for this."));
 }
 
 #[tokio::test]
@@ -286,18 +286,18 @@ async fn a_bot_that_lives_inside_a_repository() {
 #[tokio::test(start_paused = true)]
 async fn a_line_to_an_idle_main() {
     let r = rig();
-    let sent = r.send("main", "Is it done?", None, Some("Ann [x]\n")).await.unwrap();
+    let sent = r.send("main", "Is it done?", None, Some("Bo [x]\n")).await.unwrap();
     assert_eq!(serde_json::to_value(&sent).unwrap(), json!([{ "session": MAIN, "branch": "main", "how": "turn" }]));
     assert_eq!(
         r.stage.wait(MAIN, 1).await[0],
-        "[⌘J from Ann x via purrbot ⌘J on testbox → Shop Oracle main] Is it done?\n\
-         (Answer here in this session: your reply is what Nat reads in purrbot.)(To tell Shop Oracle's main session: purrbot send shop-oracle \"<text>\" --ws demo · another bot: purrbot send <bot-id> \"<text>\" --ws demo · their answer comes back to you as a new turn.)\n\
+        "[⌘J from Bo x via purrbot ⌘J on testbox → Shop Oracle main] Is it done?\n\
+         (Answer here in this session: your reply is what Ann reads in purrbot.)(To tell Shop Oracle's main session: purrbot send shop-oracle \"<text>\" --ws demo · another bot: purrbot send <bot-id> \"<text>\" --ws demo · their answer comes back to you as a new turn.)\n\
          (How: purrbot runs this as one turn in your session.)"
     );
     assert_eq!(lock(&r.stage.heard)[0].1, r.home);
     // a report names a session by its first letters, and that is enough to answer it; so is an older session's id
     assert_eq!(r.send("bbbbbbbb", "Go on.", None, None).await.unwrap()[0].session, FIX);
-    assert!(r.stage.wait(FIX, 1).await[0].starts_with("[⌘J from Nat via purrbot ⌘J on testbox → you] Go on.\n"));
+    assert!(r.stage.wait(FIX, 1).await[0].starts_with("[⌘J from Ann via purrbot ⌘J on testbox → you] Go on.\n"));
     for nobody in [ASKER, "bbbb", ""] {
         assert_eq!(r.send(nobody, "x", None, None).await.unwrap_err(), Fail::bad("no such session in this bot"), "{nobody}");
     }
@@ -326,7 +326,7 @@ async fn a_persons_line_to_all_goes_to_the_worktrees_and_they_tell_main() {
     assert_eq!(how, [("bbbbbbbb", "turn", None), ("cccccccc", "live", Some("terminal"))]);
     let h = &r.stage.wait(FIX, 1).await[0];
     assert!(
-        h.starts_with("[⌘J from Nat via purrbot ⌘J on testbox → all Shop Oracle · 2 sessions] What is left?\n(Do what is asked."),
+        h.starts_with("[⌘J from Ann via purrbot ⌘J on testbox → all Shop Oracle · 2 sessions] What is left?\n(Do what is asked."),
         "{h}"
     );
     assert!(h.contains(&format!("\npurrbot send shop-oracle \"<your answer, a few lines>\" --to {MAIN} --ws demo --no-reply\n")));
@@ -473,10 +473,10 @@ async fn a_sync_asks_everybody_and_hands_the_reports_to_main() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(r.hub.sync(&s.id).unwrap().delivered.is_none(), "one report is missing");
 
-    assert_eq!(r.hub.report(&s.id, "", "x"), None, "no session named");
-    assert_eq!(r.hub.report(&s.id, "aaaaaaaa", "x"), None, "main was not asked");
-    assert_eq!(r.hub.report("zzzzzz", "cccccccc", "x"), None);
-    assert_eq!(r.hub.report(&s.id, "cccccccc", "Done.\nNothing is stuck."), Some(Ack { ok: true, waiting: 0, delivered: None }));
+    assert_eq!(r.hub.report(&s.id, "", "x").await, None, "no session named");
+    assert_eq!(r.hub.report(&s.id, "aaaaaaaa", "x").await, None, "main was not asked");
+    assert_eq!(r.hub.report("zzzzzz", "cccccccc", "x").await, None);
+    assert_eq!(r.hub.report(&s.id, "cccccccc", "Done.\nNothing is stuck.").await, Some(Ack { ok: true, waiting: 0, delivered: None }));
     let s = r.delivered(&s.id).await;
     assert!(matches!(&s.delivered, Some(Delivered::To { to, .. }) if to == "main (turn)"));
     let got = &r.stage.wait(MAIN, 1).await[0];
@@ -534,4 +534,107 @@ async fn a_sync_that_cannot_reach_main_says_why() {
     lock(&r.stage.rows).remove(0);
     let s = r.hub.start_sync(&r.w, &r.bot, None, None).await;
     assert_eq!(serde_json::to_value(r.delivered(&s.id).await.delivered).unwrap(), json!({ "error": "this bot has no main session yet" }));
+}
+
+/// The next server on the same folder, with the same sessions.
+fn restarted(r: &Rig) -> Hub {
+    let app = App::for_test_with(crate::Settings::for_test(r._d.path()));
+    Hub { app, hands: r.stage.clone(), person: SOMEBODY.into() }
+}
+/// The old one is gone at this moment: nothing it still does counts.
+fn killed(r: &Rig) {
+    r.hub.app.closing.cancel();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_restart_forgets_no_line_and_says_none_twice() {
+    let r = rig();
+    // two lines wait for a busy session, one is being answered, one answer waits for its busy asker
+    r.stage.set(FIX, Some("chat"));
+    r.send(FIX, "one", to_asker(), None).await.unwrap();
+    r.send(FIX, "two", None, None).await.unwrap();
+    r.send(OLD, "slow please", to_asker(), None).await.unwrap();
+    r.stage.set(ASKER, Some("chat"));
+    r.send("main", "Is it done?", to_asker(), None).await.unwrap();
+    r.stage.wait(MAIN, 1).await;
+    r.stage.wait(OLD, 1).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    killed(&r);
+    let hub = restarted(&r);
+    tokio::spawn(hub.clone().resume());
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(r.stage.heard(FIX).is_empty() && r.stage.heard(ASKER).is_empty(), "both are busy still");
+    r.stage.set(FIX, None);
+    r.stage.set(ASKER, None);
+    let h = r.stage.wait(FIX, 2).await;
+    assert!(h[0].contains("] one\n") && h[1].contains("] two\n"));
+    let mut back = r.stage.wait(ASKER, 3).await;
+    back.sort();
+    assert_eq!(
+        back,
+        [
+            "[reply from Shop Oracle] answer of aaaaaaaa",
+            "[reply from Shop Oracle] answer of bbbbbbbb",
+            "[reply from Shop Oracle] failed: purrclaws was restarted while it answered",
+        ]
+    );
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!((r.stage.heard(OLD).len(), r.stage.heard(MAIN).len(), r.stage.heard(ASKER).len()), (1, 1, 3), "nothing is said twice");
+    // and nothing is left for a third one
+    let third = restarted(&r);
+    third.clone().resume().await;
+    assert!(third.app.log.follow(None).0.iter().all(|e| e.kind != "orchestra.resumed"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_sent_as_the_next_server_starts_writes_over_nothing() {
+    let r = rig();
+    r.stage.set(FIX, Some("chat"));
+    r.send(FIX, "one", None, None).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    killed(&r);
+    let hub = restarted(&r);
+    // what was left is read as the call is made; the task that brings it has not run when the first request is served
+    let bring = hub.clone().resume();
+    hub.send(&r.w, &r.bot, FIX, "two", None, None).await.unwrap();
+    tokio::spawn(bring);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    r.stage.set(FIX, None);
+    let h = r.stage.wait(FIX, 2).await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(r.stage.heard(FIX).len(), 2, "each once: {h:?}");
+    assert!(h.iter().any(|l| l.contains("] one\n")) && h.iter().any(|l| l.contains("] two\n")), "{h:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sync_goes_on_after_a_restart() {
+    let r = rig();
+    r.stage.set(OLD, Some("herdr"));
+    let s = r.hub.start_sync(&r.w, &r.bot, Some("slow please"), Some(30.0)).await;
+    r.stage.wait(FIX, 1).await;
+    r.stage.wait(OLD, 1).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    killed(&r);
+    let hub = restarted(&r);
+    hub.clone().resume().await;
+    let now = hub.sync(&s.id).expect("it is known still");
+    assert_eq!((now.reports[0].via, now.reports[0].text.as_deref()), (Via::Error, Some("purrclaws was restarted while it answered")));
+    assert_eq!((now.reports[1].via, now.waiting(), &now.delivered), (Via::Live, 1, &None));
+    assert_eq!(hub.report(&s.id, "cccccccc", "Done.").await, Some(Ack { ok: true, waiting: 0, delivered: None }));
+    let got = &r.stage.wait(MAIN, 1).await[0];
+    assert!(got.contains("restarted while it answered") && got.contains("\n   Done.\n") && got.contains("Sum this up for Ann"), "{got}");
+    assert_eq!((r.stage.heard(FIX).len(), r.stage.heard(OLD).len()), (1, 1), "nobody is asked twice");
+    // a sync that is done can still be read by the one after
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let third = restarted(&r);
+    third.clone().resume().await;
+    assert!(third.sync(&s.id).is_some_and(|s| s.delivered.is_some()));
+}
+
+#[tokio::test]
+async fn the_agents_are_told_who_asks() {
+    let (app, _d) = App::for_test();
+    let named = |how, name: &str| Hub::of_person(&app, &Who { how, name: name.into(), ..Who::local() }).person;
+    assert_eq!(named(How::Session, "Ann [x]\n"), "Ann x");
+    assert_eq!((named(How::Local, "This computer"), named(How::Tailnet, " ")), (SOMEBODY.into(), SOMEBODY.into()));
 }

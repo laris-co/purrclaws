@@ -17,7 +17,7 @@ const purr = new Purr(); // $PURRBOT_URL, else http://127.0.0.1:4747
 const info = await purr.info();
 console.log(info.machine, info.version);
 
-// the Claude Code agents open in herdr panes
+// the agents open in herdr panes
 for (const a of await purr.herdr.agents()) console.log(a.pane, a.status, a.cwd);
 
 // every agent on this machine, whatever holds it (herdr panes of any kind, background sessions, headless turns), flagged
@@ -83,7 +83,7 @@ purrbot); `purr.with({ onError: undefined })` the same client without the hook.
 | server | `info` `working` `peer` `peers` `machines` `sessionStates` `pair` `pairLink` `data` `exportData` `proof` `startedFor` `upload` | `/api/info`, `/api/working`, `/api/peer`, `/api/peers`, `/api/machines`, `/api/session-states`, `/api/pair`, `/api/data`, `/api/data/export`, `/api/proof`, `/api/proof/started`, `/api/upload` |
 | turns | `turn` (NDJSON events) `stop` `debug` (Server-Sent Events) `approvals.list` `approvals.answer` | `/api/turn`, `/api/turn/stop`, `/api/debug`, `/api/approvals` |
 | herdr | `herdr.agents` `herdr.move` | `/api/herdr`, `/api/herdr/move` |
-| sessions | `sessions.list` `history` `writer` `send` `keepView` `keep` `keeps` `fork` `file` `summon` `release` | `/api/sessions/...`, `/api/keep` |
+| sessions | `sessions.list` `history` `tail` `meta` `writer` `send` `keepView` `keep` `keeps` `fork` `file` `summon` `release` | `/api/sessions/...`, `/api/keep` |
 | workspaces | `workspaces.list` `get` `create` `add` | `/api/workspaces/...` |
 | rooms, tasks | `rooms.list` `get` `create` `say` · `tasks.list` `create` | `/api/rooms/...`, `/api/tasks` |
 | plugins | `plugins.list` `update` `run` | `/api/plugin-library/...` |

@@ -22,6 +22,18 @@ type Status =
 let ready: Promise<void> | null = null;
 const ghostty = () => (ready ??= init());
 
+// the server's words for a terminal it refused; null when it would open it now, or does not answer at all
+async function whyNot(address: string): Promise<string | null> {
+  try {
+    const r = await fetch(address);
+    const said = r.status === 401 || r.ok ? null : ((await r.json()) as { error?: string }).error;
+    // it is only sorry that this is no WebSocket
+    return said && said !== "upgrade failed" ? said.replace(/[\x00-\x1f]/g, " ") : null;
+  } catch {
+    return null;
+  }
+}
+
 const THEMES = {
   dark: { background: "#121110", foreground: "#e8e6e3", cursor: "#e8892b", selectionBackground: "#5a3a1e" },
   light: { background: "#171513", foreground: "#ebe8e4", cursor: "#e8892b", selectionBackground: "#5a3a1e" },
@@ -90,8 +102,11 @@ export function TerminalView({
         q.set("workspace", workspace);
         q.set("bot", bot);
       }
-      const ws = new WebSocket(wsUrl(`/api/term?${q}`));
+      const address = `/api/term?${q}`;
+      const ws = new WebSocket(wsUrl(address));
       ws.binaryType = "arraybuffer";
+      let opened = false;
+      ws.onopen = () => (opened = true);
       sock.current = ws;
       setStatus({ s: "connecting" });
       ws.onmessage = (e) => {
@@ -108,6 +123,8 @@ export function TerminalView({
       };
       ws.onclose = (e) => {
         report("ws.close", { code: e.code, reason: e.reason }, sessionId);
+        // never opened: the server said no, and a browser does not tell a page why. The same address without a WebSocket does
+        if (!opened) void whyNot(address).then((why) => !disposed && why && term?.write(`\x1b[31m${why}\x1b[0m\r\n`));
         setStatus((cur) => (cur.s === "live" || cur.s === "connecting" ? { s: "closed", reason: e.reason || "disconnected" } : cur));
       };
       term.onData((data) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "input", data })));
