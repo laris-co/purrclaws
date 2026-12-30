@@ -37,6 +37,9 @@ const SHELL_ONLY: Duration = Duration::from_secs(20);
 /// How long an engine may take to say when it last wrote.
 const ENGINE_TIME: Duration = Duration::from_secs(5);
 
+/// Why [`type_into`] types nothing now: who has the time tries again until it is over.
+pub const WORKS: &str = "it is working, and thClaws takes no message until it is done: send it again then";
+
 /// What this module keeps in memory (`App::lives`).
 #[derive(Default)]
 pub struct Lives {
@@ -387,7 +390,7 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
         "blocked" => return Err(Fail::conflict("it waits at a question in its pane: answer that first")),
         // it reads nothing while it works: the line would lie there and answer its next question
         "working" if a.engine == "thclaws" => {
-            return Err(Fail::conflict("it is working, and thClaws takes no message until it is done: send it again then"));
+            return Err(Fail::conflict(WORKS));
         }
         _ => {}
     }
