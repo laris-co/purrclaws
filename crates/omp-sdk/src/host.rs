@@ -62,6 +62,16 @@ pub struct Program {
     pub version: String,
 }
 
+type Spawn = dyn Fn(&mut Command) -> std::io::Result<tokio::process::Child> + Send + Sync;
+/// Somebody else's way to start the process.
+#[derive(Clone)]
+pub struct Start(pub Arc<Spawn>);
+impl std::fmt::Debug for Start {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Start")
+    }
+}
+
 /// How to start a host.
 #[derive(Debug, Clone)]
 pub struct Launch {
@@ -71,6 +81,8 @@ pub struct Launch {
     pub sessions: PathBuf,
     /// another program instead of bun with our source: tests
     pub instead: Option<Vec<OsString>>,
+    /// how its process is started, when not by `spawn()`
+    pub start: Option<Start>,
     pub patience: Patience,
 }
 
@@ -437,7 +449,11 @@ impl Launch {
         // a process, on purpose: omp is TypeScript and cannot be linked; this one serves every turn
         let (how, with) = (self.clone(), omp.clone());
         let command = tokio::task::spawn_blocking(move || how.command(&with)).await.unwrap_or_else(|e| Err(e.into()));
-        let mut child = command.and_then(|mut c| c.spawn()).map_err(|e| {
+        let begin = |mut c: Command| match &self.start {
+            Some(start) => (start.0)(&mut c),
+            None => c.spawn(),
+        };
+        let mut child = command.and_then(begin).map_err(|e| {
             format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(omp.bun.as_path(), |c| Path::new(&c[0])).display())
         })?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {

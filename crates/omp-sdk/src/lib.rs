@@ -38,6 +38,7 @@ use purr_engine::{
 
 pub use host::Patience;
 use host::{Host, Keeper, Launch, Program, lock};
+use tokio::process::{Child, Command};
 use wire::{Keys, Order};
 
 /// The model of a turn that names none.
@@ -101,7 +102,7 @@ impl Omp {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 default_model: DEFAULT_MODEL.into(),
-                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, patience: Patience::default() },
+                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, start: None, patience: Patience::default() },
                 keeper: Default::default(),
                 store: Arc::new(store::Store::new(sessions)),
                 models: Mutex::default(),
@@ -148,6 +149,10 @@ impl Omp {
     /// Another program instead of bun with our host: a scripted one, in tests. It speaks the lines of `src/wire.rs`.
     pub fn host_command(self, command: Vec<OsString>) -> Self {
         self.with(|i| i.launch.instead = Some(command).filter(|c| !c.is_empty()))
+    }
+    /// Who starts the host's process, when that takes more than `spawn()`. Nothing async may be in it.
+    pub fn started_by(self, start: impl Fn(&mut Command) -> std::io::Result<Child> + Send + Sync + 'static) -> Self {
+        self.with(|i| i.launch.start = Some(host::Start(Arc::new(start))))
     }
     /// Load the host now, so the first turn does not wait for it.
     pub async fn load(&self) -> Result<()> {

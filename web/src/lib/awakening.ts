@@ -7,7 +7,7 @@ import type { AwakenLine } from "../components/Awaken";
 import { toolSummary } from "./transcript";
 import { t } from "./i18n";
 
-export type AwakenBot = { name: string; title?: string; soul?: string; folder: string; workspace?: string; botId?: string; model?: string; token?: string };
+export type AwakenBot = { name: string; title?: string; soul?: string; folder: string; workspace?: string; botId?: string; model?: string };
 
 export function useAwakening() {
   const [scene, setScene] = useState<{ done: null | { href: string } } | null>(null);
@@ -30,12 +30,12 @@ export function useAwakening() {
     const started = Date.now();
     const onEvent = (phaseFrom: number, phaseTo: number, expect: number) => (e: TurnEvent) => {
       const step = () => setProgress(phaseFrom + (phaseTo - phaseFrom) * Math.min(1, results / expect));
-      if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `claude ${e.claudeCode ?? ""} · ${e.model ?? t("default model")} · ${t("session @id", { "@id": e.sessionId.slice(0, 8) })}` });
+      if (e.type === "init") (session = e.sessionId), push({ kind: "sys", text: `${e.claudeCode ? `${e.claudeCode} · ` : ""}${e.model || t("default model")} · ${t("session @id", { "@id": e.sessionId.slice(0, 8) })}` });
       else if (e.type === "thinking_delta") (thinking += e.text), say({ kind: "think", text: thinking.trim().split("\n").filter(Boolean).pop()?.slice(0, 160) ?? "" });
       else if (e.type === "delta") (words += e.text), say({ kind: "say", text: words.trim().slice(-220) });
       else if (e.type === "assistant") {
         thinking = "";
-        for (const bl of e.blocks) if (bl.type === "tool_use" && "name" in bl && /^(Write|Edit|MultiEdit|NotebookEdit|Bash)$/.test(bl.name ?? "")) writes++;
+        for (const bl of e.blocks) if (bl.type === "tool_use" && "name" in bl && /^(write|edit|multiedit|notebookedit|bash)$/i.test(bl.name ?? "")) writes++;
         for (const bl of e.blocks) if (bl.type === "tool_use" && "name" in bl) push({ kind: "cmd", text: `${bl.name} ${toolSummary(bl.name ?? "", "input" in bl ? bl.input : undefined)}` });
       } else if (e.type === "user") {
         for (const bl of e.blocks)
@@ -62,7 +62,7 @@ export function useAwakening() {
         });
       } else if (e.type === "approval_done") setAsk(null);
     };
-    const base = { origin: "human" as const, via: "awaken", cwd: b.folder, model: b.model || undefined, auth: b.token ? `token:${b.token}` : undefined, permissionMode: "acceptEdits" as const, ...(b.workspace && b.workspace !== "local" && b.botId ? { workspace: b.workspace, bot: b.botId } : {}) };
+    const base = { origin: "human" as const, via: "awaken", cwd: b.folder, model: b.model || undefined, permissionMode: "acceptEdits" as const, ...(b.workspace && b.workspace !== "local" && b.botId ? { workspace: b.workspace, bot: b.botId } : {}) };
     const who = [b.title ? `Your title: ${b.title}.` : "", b.soul ? `Your soul (who you are):\n${b.soul}` : ""].filter(Boolean).join("\n");
     const date = new Date().toISOString().slice(0, 10);
     const stamp = new Date().toTimeString().slice(0, 5).replace(":", "");
@@ -86,7 +86,7 @@ export function useAwakening() {
     const greet =
       mode === "first"
         ? [
-            `You are ${b.name}, an Oracle that purrbot created a moment ago in this folder. This is your awakening, and your human is watching it happen.`,
+            `You are ${b.name}, an Oracle that purrclaws created a moment ago in this folder. This is your awakening, and your human is watching it happen.`,
             who,
             "",
             "Before you set yourself up, talk to your human: greet them in one line, then ask up to 3 short numbered questions whose answers you need to become useful (for example who they are, what they want from you first, how they like their answers). " + speak + " Do not use any tools in this message, and stop after the questions.",

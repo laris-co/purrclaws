@@ -46,10 +46,12 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
         Some(e) => json!(e.status().await.text),
         None => Value::Null,
     };
+    // is there a model key, and which file it is read from (Settings > Engines shows it): never the key
+    let glm = json!({ "from": app.glm_key().map(|_| "file"), "file": s.glm_key_file });
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
         "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
-        "gateway": env::gateway(&app), "terminals": app.terminals.view(), "fenced": s.fenced,
+        "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(), "fenced": s.fenced,
     }))
 }
 

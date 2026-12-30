@@ -35,7 +35,7 @@ export function SendBar({ ws, bots, start, onClose }: { ws: string; bots: WsBot[
   const worktrees = (tree?.nodes ?? []).filter((n) => !n.main);
   const targets: Target[] = [
     { key: "main", label: t("main"), sub: tree?.main ? tree.main.slice(0, 8) : t("no main yet") },
-    { key: "all", label: t("all @n", { "@n": worktrees.length }), sub: t("every worktree answers; purrbot hands the answers to main, main sums up and sends next steps") },
+    { key: "all", label: t("all @n", { "@n": worktrees.length }), sub: t("every worktree answers; purrclaws hands the answers to main, main sums up and sends next steps") },
     ...worktrees.map((n) => ({ key: n.sessions[0].id, label: n.branch ?? n.cwd.split("/").pop() ?? "?", sub: n.sessions[0].title, live: Boolean(n.sessions[0].writer) })),
   ];
   const cur = targets[Math.min(pick, targets.length - 1)];

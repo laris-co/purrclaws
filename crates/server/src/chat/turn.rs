@@ -19,7 +19,7 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
-use crate::http::{Fail, How, Who, roles};
+use crate::http::{Fail, How, Who, pass, roles};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
@@ -280,6 +280,8 @@ struct Ready {
     asker: Arc<Asker>,
     engine: Arc<dyn Engine>,
     turn: Turn,
+    /// what its commands may ask this server; it ends with the turn
+    pass: Option<pass::Held>,
     /// the name of the key it runs on
     key: proof::KeyName,
     stop: CancellationToken,
@@ -385,7 +387,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     let engine = engines::pick(app, &name).await?;
     if person && !fence::KEEPS_THE_FENCE.contains(&engine.id()) {
         return Err(Fail::conflict(format!(
-            "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engine)",
+            "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engines)",
             engine.label()
         )));
     }
@@ -401,11 +403,14 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     }
     let key = proof::KeyName::of(app, &auth, own_env.key.is_some());
 
-    // the model: this turn's, the bot's, the one the session last answered on, Settings' for a new session, the engine's
-    let chosen = given(&order.model).map(String::from).or(model_arg);
+    // the model: this turn's, the composer's choice for this bot, the bot's own, the engine's in Settings > Engines, the one
+    // the session last answered on, Settings' old default for a new session, the engine's. The page shows the same order
+    // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
+    let kept = prefs::models_of(app, engine.id(), &cwd_text);
+    let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
     let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
     let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
-    let model = match (chosen.or_else(bots), known.as_ref().map(|k| k.file.clone())) {
+    let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
         (m, _) => m.or_else(settings),
     }
@@ -513,6 +518,8 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         turn.env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         turn.env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
     }
+    let pass = if person { None } else { a_pass(app, &cwd_text, workspace.as_deref(), bot.as_ref(), session.as_deref(), &turn_id) };
+    turn.env.extend(pass.iter().map(|p| (pass::VAR.to_string(), p.token().to_string())));
     let trace = clock.trace.clone();
     let out =
         Arc::new(Out { app: app.clone(), tx: Mutex::default(), clock: Mutex::new(Some(clock)), session: Mutex::new(session.clone()) });
@@ -532,6 +539,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     });
     Ok(Ready {
         turn,
+        pass,
         key,
         app: app.clone(),
         out,
@@ -560,6 +568,27 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         before,
         at,
     })
+}
+
+/// What the commands of this turn may ask the server: the hub, as this member of this team, in this session. A chat in a
+/// member's folder is that member's, whoever opened it.
+fn a_pass(app: &App, cwd: &str, ws: Option<&str>, bot: Option<&store::WsBot>, session: Option<&str>, turn: &str) -> Option<pass::Held> {
+    if !app.settings.fenced {
+        return None;
+    }
+    let (workspace, bot) = match ws.zip(bot) {
+        Some((w, b)) => (Some(w.to_string()), Some(b.clone())),
+        None => store::for_path(app, cwd, ws).map(|f| (f.workspace, f.bot)).unzip(),
+    };
+    let bearer = pass::Bearer {
+        workspace,
+        name: bot.as_ref().map(|b| b.name.clone()).unwrap_or_default(),
+        bot: bot.map(|b| b.id),
+        session: session.map(String::from),
+        turn: Some(turn.into()),
+        pane: None,
+    };
+    pass::issue(app, pass::Kind::Turn, bearer)
 }
 
 /// The engine a session belongs to: its transcript names it. A talk that was started in a terminal has none of ours: then
@@ -673,7 +702,7 @@ impl Ready {
             let _ = off_thread(move || c.end(&app, end)).await;
         }
         self.out.log("turn.end", json!({ "ms": now_ms().saturating_sub(self.at) }));
-        drop((named, self.claim.take(), self.slot.take()));
+        drop((named, self.claim.take(), self.slot.take(), self.pass.take()));
         self.out.close();
     }
 
@@ -752,6 +781,7 @@ impl Ready {
         }
         *lock(&self.out.session) = Some(id.clone());
         *lock(&self.asker.session) = Some(id.clone());
+        self.pass.iter().for_each(|p| p.pass.session_is(&id));
         let stops = self.app.chat.run(&self.app, &id, &self.stop, None);
         self.app.chat.turn_is_in(&self.turn_id, &id);
         let model = model.or_else(|| self.turn.model.clone()).unwrap_or_else(|| self.engine.label().to_string());

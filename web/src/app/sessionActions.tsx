@@ -4,6 +4,7 @@ import { Archive as ArchiveIcon, Copy as CopyIcon, Crown, EyeOff, GitFork, Penci
 import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot, getHerdr, moveFromHerdr, fileSession, forkSessionApi, openInHerdr, summonToHerdr, setMainSession } from "../lib/api";
 import { type MenuItem, type useMenu } from "../components/ContextMenu";
 import { t } from "../lib/i18n";
+import { engineProgram } from "../lib/engines";
 import { copyText, resumeCommand } from "../lib/util";
 import { titleOf } from "../lib/lib";
 import { botOfSession, type useWorkspace } from "../components/workspace";
@@ -88,7 +89,7 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
               .catch((e) => alert((e as Error).message)),
         },
         "sep",
-        { label: t("Copy resume command"), icon: <CopyIcon size={14} />, onSelect: () => copyText(resumeCommand(s.cwd, s.sessionId)) },
+        ...(engineProgram(s.engine) ? [{ label: t("Copy resume command"), icon: <CopyIcon size={14} />, onSelect: () => copyText(resumeCommand(s.cwd, s.sessionId, engineProgram(s.engine)!)) }] : []),
         { label: t("Copy session ID"), icon: <CopyIcon size={14} />, hint: s.sessionId.slice(0, 8), onSelect: () => copyText(s.sessionId) },
         "sep",
         ...(!s.tag && /-oracle(\/|$)/.test(s.cwd ?? "")
@@ -154,7 +155,7 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
           },
         },
         {
-          label: t("Hide from purrbot"),
+          label: t("Hide from purrclaws"),
           icon: <EyeOff size={14} />,
           danger: true,
           onSelect: () => savePrefs({ ...prefs, hiddenSessions: [...(prefs.hiddenSessions ?? []), s.sessionId] }),

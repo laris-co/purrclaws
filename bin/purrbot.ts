@@ -92,9 +92,13 @@ function cliFail(e: PurrError): void {
   if (e.kind === "http") failed(e.status ?? 0, e.error, e.method, e.path, e.url);
   die(`no purrbot server answers at ${e.url}`, serverHint(e.url));
 }
-const purr = new Purr({ url: BASE, onError: cliFail });
+// the owner's token (docker/purrbot.sh, in the container) opens everything of this one server: no program this command
+// starts gets it, and no other machine
+const OWNER = process.env.PURRBOT_TOKEN?.startsWith("pbo_") ? process.env.PURRBOT_TOKEN : undefined;
+if (OWNER) delete process.env.PURRBOT_TOKEN;
+const purr = new Purr({ url: BASE, onError: cliFail, token: REMOTE ? undefined : OWNER });
 // a peer's purrbot (a team member on another machine): the same client, its address
-const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base }));
+const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base, token: undefined }));
 // a stream the caller stopped before any answer came ends quietly; stopped while it was read, it throws (to chat's catch)
 async function* quietStop<E>(events: AsyncIterable<E>): AsyncGenerator<E> {
   try {
@@ -687,6 +691,15 @@ function parseWhere(text: string): Record<string, string> | null {
   return o;
 }
 
+// the hub's two commands about one bot. A command inside a chat may ask the hub and nothing else (its pass, PURRBOT_TOKEN), so
+// there the name goes to the hub as it is: that finds a bot by id, name or alias too, and says when there is none
+async function teamBot(ref: string): Promise<{ ws: { id: string }; bot: { id: string; name: string } }> {
+  if (process.env.PURRBOT_TOKEN?.startsWith("pbh_")) return { ws: { id: wsId() }, bot: { id: ref, name: ref } };
+  const { bot, ws } = await resolveBot(ref);
+  if (!bot || !ws) die(`no bot "${ref}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  return { ws, bot };
+}
+
 // ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
 type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean; permissionMode?: string; origin?: "human" | "agent"; via?: string };
 async function target(ref: string): Promise<Target> {
@@ -1236,7 +1249,7 @@ const cmd = pos[0] ?? "help";
 
 if (cmd === "doctor") {
   // read-only checks of everything the CLI leans on (bin/cli/doctor.ts); exit 1 when one fails, warnings do not
-  const facts = await gatherFacts({ url: BASE, urlFromEnv: Boolean(process.env.PURRBOT_URL), cliVersion: VERSION, cliPath: import.meta.path, cliConfigPath: CFG, workspace: wsId(), servedBase });
+  const facts = await gatherFacts({ url: BASE, token: REMOTE ? undefined : OWNER, urlFromEnv: Boolean(process.env.PURRBOT_URL), cliVersion: VERSION, cliPath: import.meta.path, cliConfigPath: CFG, workspace: wsId(), servedBase });
   const checks = evaluate(facts);
   const bad = checks.some((c) => c.status === "fail");
   out({ ok: !bad, server: BASE, version: VERSION, checks }, () => console.log(renderDoctor(checks, P, BASE)));
@@ -2970,15 +2983,13 @@ if (cmd === "doctor") {
 } else if (cmd === "tree") {
   if (!pos[1]) usage("tree needs a bot");
   if (wsId() === "local") usage("tree works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   const t = await purr.orchestra.tree(ws.id, bot.id);
   out(t, () => console.log(`main: ${t.main ?? "(none yet)"}\n\n${t.report}`));
 } else if (cmd === "sync") {
   if (!pos[1]) usage("sync needs a bot");
   if (wsId() === "local") usage("sync works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   type S = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; where: { machine: string; herdr?: string; pane?: string }; text: string | null; at: number | null }[]; delivered: null | { to?: string; error?: string } };
   let s: S = await purr.orchestra.sync({ ws: ws.id, bot: bot.id, ask: typeof flags.ask === "string" ? flags.ask : undefined, minutes: flags.minutes ? Number(flags.minutes) : undefined });
   if (!asJson) console.log(`· sync ${s.id} → ${s.reports.length} worktree sessions of ${bot.name}, main ${s.main?.slice(0, 8) ?? "(none)"}`);

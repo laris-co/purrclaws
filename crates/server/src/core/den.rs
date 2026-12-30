@@ -127,6 +127,13 @@ pub fn inside<T>(work: impl FnOnce() -> T) -> T {
     work()
 }
 
+/// Start a program that holds something of ours: the omp host, a plugin. It does not get the den, but it is private from its
+/// first instruction on: the image gives `bun` to the group den to run and not to read (mode 0715), and Linux shuts the
+/// `/proc` of a program its starter cannot read. Started from outside the den the same `bun` is a program like any other.
+pub fn private<T>(start: impl FnOnce() -> T) -> T {
+    inside(start)
+}
+
 #[cfg(target_os = "linux")]
 struct Back(Gid);
 #[cfg(target_os = "linux")]

@@ -34,9 +34,9 @@ use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Vars, read_pass, which};
-use crate::core::files;
+use crate::core::{den, files};
 use crate::engines::{self, acp};
-use crate::http::{Fail, Who};
+use crate::http::{Fail, Who, pass};
 use crate::workspaces::config::{self, PluginConfig};
 
 const LOG_LINES: usize = 60;
@@ -122,6 +122,8 @@ struct Run {
     since: u64,
     /// the settings it was started with: it starts again when they change
     settings: IndexMap<String, String>,
+    /// good while it runs
+    _pass: Option<pass::Held>,
     secrets: Vec<String>,
     stopping: AtomicBool,
     /// what waits for an answer, by id; `None` once it ended
@@ -379,6 +381,9 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
         ("PURRBOT_MACHINE".into(), app.settings.machine.clone()),
     ];
     env.extend(host);
+    // the one thing it may ask this server by itself (`ctx.api`)
+    let pass = pass::issue(app, pass::Kind::Plugin, pass::Bearer { name: m.id.clone(), ..Default::default() });
+    env.extend(pass.iter().map(|p| (pass::VAR.to_string(), p.token().to_string())));
     env.extend(own.clone());
 
     let run = Arc::new(Run {
@@ -390,6 +395,7 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
         since: now_ms(),
         settings,
         secrets,
+        _pass: pass,
         stopping: AtomicBool::new(false),
         pending: Mutex::new(Some(HashMap::new())),
         engine: OnceLock::new(),
@@ -398,19 +404,21 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
     c.arg(&p.entry).current_dir(&p.dir).env_clear().envs(&env);
     let (a1, r1, a2, r2) = (Arc::downgrade(app), Arc::downgrade(&run), Arc::downgrade(app), Arc::downgrade(&run));
     let both = |a: &Weak<App>, r: &Weak<Run>| Some((a.upgrade()?, r.upgrade()?));
-    let started = Program::start(
-        c,
-        move |l| {
-            if let Some((app, run)) = both(&a1, &r1) {
-                heard(&app, &run, &l);
-            }
-        },
-        move |l| {
-            if let Some((app, run)) = both(&a2, &r2) {
-                note(&app, &run, &l);
-            }
-        },
-    );
+    let started = den::private(|| {
+        Program::start(
+            c,
+            move |l| {
+                if let Some((app, run)) = both(&a1, &r1) {
+                    heard(&app, &run, &l);
+                }
+            },
+            move |l| {
+                if let Some((app, run)) = both(&a2, &r2) {
+                    note(&app, &run, &l);
+                }
+            },
+        )
+    });
     let program = match started {
         Ok(p) => p,
         Err(e) => return refuse(format!("could not start {}: {e}", bun.display())),

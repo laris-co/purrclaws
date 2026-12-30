@@ -61,7 +61,8 @@ export function direnvFor(cwd: string): Direnv {
   return traced("direnvFor()", { cwd }, () => direnvInner(cwd));
 }
 function direnvInner(cwd: string): Direnv {
-  if (!Bun.which("direnv")) return { status: "none", vars: {} };
+  // a chat may outlive its folder: Bun throws on a working folder that is not there, and GET /api/auth answered 500
+  if (!Bun.which("direnv") || !existsSync(cwd)) return { status: "none", vars: {} };
   // direnv reports only what CHANGES against the env it runs in: run it without the server's gateway variables, or a
   // folder that sets the same gateway as the server would report nothing and lose it when the gateway is dropped
   const clean = baseEnv();
@@ -108,8 +109,9 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
   const d = direnvFor(cwd);
   // A folder that brings its own Claude credentials (a subscription token or an API key, or its own gateway) must not
   // keep the server's gateway: before this, a folder with only CLAUDE_CODE_OAUTH_TOKEN still carried the server's
-  // ANTHROPIC_BASE_URL / AUTH_TOKEN / MODEL (Z.ai), so a turn meant for Claude went to Z.ai.
-  const ownAuth = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string");
+  // ANTHROPIC_BASE_URL / AUTH_TOKEN / MODEL (Z.ai), so a turn meant for Claude went to Z.ai. The same for a folder with a
+  // GLM key of its own: glm.ts would take the server's gateway for the turn's chosen key.
+  const ownAuth = ["ZAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string");
   if (ownAuth) for (const k of Object.keys(env)) if (GATEWAY.test(k)) delete env[k];
   for (const [k, v] of Object.entries(d.vars)) {
     if (k.startsWith("DIRENV_")) continue;
@@ -120,7 +122,7 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
   // Claude's own login and the server's gateway are dropped, so the turn can only go to that provider.
   if (auth.startsWith("provider:")) {
     const p = providerById(auth.slice(9));
-    if (!p) throw new Error(`no provider "${auth.slice(9)}" in Settings → Providers`);
+    if (!p) throw new Error(`no provider "${auth.slice(9)}" in Settings → Engines`);
     for (const k of Object.keys(env)) if (GATEWAY.test(k) || k === "CLAUDE_CODE_OAUTH_TOKEN" || k === "CLAUDE_TOKEN_NAME") delete env[k];
     env.ANTHROPIC_BASE_URL = p.baseUrl;
     env.ANTHROPIC_AUTH_TOKEN = readPass(p.keyRef);
@@ -153,7 +155,8 @@ export function parseAuth(v: unknown): Auth {
 export function authOptions(cwd: string | null) {
   const d = cwd ? direnvFor(cwd) : { status: "none" as const, vars: {} as Record<string, string | null> };
   const folderToken = typeof d.vars.CLAUDE_TOKEN_NAME === "string" ? d.vars.CLAUDE_TOKEN_NAME : null;
-  const folderHasClaude = "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
+  // the field keeps purrbot's name (hasClaudeAuth); here it says the folder brings a model key of its own, GLM's included
+  const folderHasClaude = "ZAI_API_KEY" in d.vars || "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
   return {
     tokens: tokenNames(),
     // providers from Settings: id, name and the door's host only (the key stays in pass)

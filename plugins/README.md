@@ -104,7 +104,7 @@ definePlugin({
 | `secret(key)` | a `pass` field's value |
 | `status({...})` | what Settings shows: `state` (`starting`, `on`, `error`, `off`), `summary`, `url`, `error`, `facts`, `copy` (a command to copy), `actions` (which buttons make sense now) |
 | `log(line)` | a line in the plugin's log (so is anything it prints) |
-| `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")` |
+| `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")`. In the container a plugin is not the owner: there it reads that route and no other |
 | `machine`, `port`, `purrbot`, `dataDir` | this machine's name, purrbot's port and address, a folder the plugin may keep files in |
 
 A **sign-in plugin** (`"provides": ["signin"]`) answers who someone is, never what they may do: purrbot's users and
@@ -150,7 +150,7 @@ it, `session/set_config_option` for a model named `provider/id`, then `session/p
 - `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
   (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from Claude's.
 - The plugin's own process only reports (`status`: `on` when the agent can run) and answers `engine/models`.
-- The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engine, the composer's
+- The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engines, the composer's
   engine picker, `purrbot engines`. An engine plugin that is off or not ready refuses a turn (409); it never falls
   back to Claude quietly. A built-in's name (`cli`, `pool`, `oneshot`, `omp`) cannot be taken.
 - purrbot keeps the transcript (`~/.purrbot/projects/<folder>/<session>.jsonl`), so its sessions are in the list and

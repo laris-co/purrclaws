@@ -75,16 +75,21 @@ RUN bun --bun vite build && bun scripts/prune-assets.ts
 FROM tools AS runtime
 COPY --from=thclaws /out/lib /opt/thclaws/lib
 COPY --from=thclaws /out/bin/thclaws /usr/local/bin/thclaws
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+# 0715 and the group den (990): a program like any other for whoever calls it, but the server starts it with that group to
+# run what holds its keys (omp's host, plugins, your `purrbot`), and the group may not read it. Linux shuts the /proc of a
+# program its starter cannot read, so no command of an agent looks into those (crates/server/src/core/den.rs)
+COPY --from=bun --chown=0:990 --chmod=715 /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=omp /opt/omp /opt/omp
 COPY docker/omp/settings.yml /opt/omp/settings.yml
 COPY --from=release --chmod=755 /herdr /usr/local/bin/herdr
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/purrclaws-entrypoint
+COPY --chmod=755 docker/purrbot.sh /usr/local/bin/purrbot
 # thClaws' libraries come last in the search order (zz-): a library Ubuntu has is always Ubuntu's own.
-# The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there.
+# The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there. The group den is for the server alone: purr is not
+# in it, and /var/lib/purrclaws/data is its folder (docs/security.md).
 RUN echo /opt/thclaws/lib > /etc/ld.so.conf.d/zz-thclaws.conf && ldconfig \
  && ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
- && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr \
+ && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr && groupadd --system --gid 990 den \
  && thclaws --version && omp --version && herdr --version
 # there is no keychain here, and the image decides which thClaws and omp run
 ENV THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
@@ -113,8 +118,6 @@ COPY sdk sdk
 COPY server server
 COPY scripts/prove-engine.ts scripts/
 COPY web/src web/src
-# its command line: docker compose exec -u purr purrclaws purrbot help
-RUN ln -s /app/bin/purrbot.ts /usr/local/bin/purrbot
 # what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER="bun /app/server.ts"
 
