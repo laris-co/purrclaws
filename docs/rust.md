@@ -62,9 +62,9 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
 - **One writer.** `sessions/writer.rs::of` says who writes a session now: a chat turn, a terminal, a pane, or nobody. Ask it
   before anything writes. While a session is on its way into a pane it is held with `Claim::quiet`, as a turn holds it.
   Waking and putting to sleep wait for each other (`live::hold`): hold it until the choice in `keep.json` is written, too.
-- **Waking** (`sessions/live.rs::wake`) types one line into a pane. The model key is not in it: the line names a named pipe of
-  this user, and the server writes the folder's variables and the key into it for the first reader, once
-  (`core/handover.rs`). The program then has the key in its environment, as in a terminal: whoever sits there can read it.
+- **Waking** (`sessions/live.rs::wake`) types one line into a pane. No secret is in it: the line names a named pipe of
+  this user, and the server writes the folder's variables and a ticket for the model ("The model key" below) into it for the
+  first reader, once (`core/handover.rs`).
   The folder's permission goes along as a flag, always: without it thClaws and omp run every command unasked.
 - **The keeper** (`sessions/keeper.rs`) looks every 30 s and wakes long runs again after a restart of herdr, the server or the
   machine: a minute after herdr came up, in their old pane when herdr brought it back, three times in 15 minutes at most. A
@@ -97,8 +97,8 @@ needs a key names a `pass` entry in its settings. The tests of the plugin host s
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
 direnv, only when it is allowed), and apart from them the turn's own GLM key when there is one: `ZAI_API_KEY` in that
 `.envrc`, or a provider from Settings on Z.ai whose key is in `pass`. No key of its own means the server's. `TurnEnv::give`
-puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`). A model
-key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
+puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`: thClaws
+and omp can). A model key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
 
 ## The hub
@@ -107,6 +107,37 @@ Claude logins from team files are not in it.
 (`start_sync`). It reaches sessions only through the trait `Hands` (`hub/hands.rs`), so a new way to write into a session goes
 there, and the tests play every session themselves (`hub/tests.rs`). Lines to one session wait for each other and for a turn
 that runs, at most 15 minutes. `hub/git.rs` reads a checkout with gix: `git::state` gives what `git status --porcelain` counts.
+
+## The model key
+
+**The key stays in this server.** thClaws runs inside it and calls Z.ai with the key itself. Every other program that calls the
+model (omp's host, the engines' own screens in a terminal or a herdr pane) asks this server on loopback, with a ticket where
+its key would be:
+
+```
+POST /api/model/zai/v1/messages            ->  https://api.z.ai/api/anthropic/v1/messages
+POST /api/model/zai/chat/completions       ->  https://api.z.ai/api/coding/paas/v4/chat/completions
+```
+
+- **The route** (`http/model.rs`) puts the key in the ticket's place and passes the call on; the answer comes back piece by
+  piece, with Z.ai's status and `Retry-After`. Nothing else is there: no other path, method or host, no redirect is followed,
+  and it answers programs on this computer only, never a page. It stands beside the shell, because no person asks there. When
+  the asker goes, the call to Z.ai ends. 32 MB at most for a request; the key is cut out of whatever comes back.
+- **A ticket** (`engines/tickets.rs`, `pbm_…`) opens these two routes and nothing else, and ends with what it was made for: the
+  host, the turn, the terminal, the program in the pane. It stands for one key: the server's, read at each call, or a folder's
+  or provider's own. A call that runs when its ticket ends stops, and does not look like a whole answer.
+- **A pane outlives the server.** Its ticket is kept in `model-tickets.json` as a hash, with the place of the pane, so the next
+  server knows it again; the ticket itself is written nowhere. It is good while the program it was given to is in that pane
+  (herdr says so, looked at every 10 s), also when the pane moves.
+- **How the programs are told**: thClaws reads `ZAI_BASE_URL`. omp has no variable for it: its host is told by the server, its
+  own screen by a small extension of ours (`crates/omp-sdk/host/screen.ts`).
+- **What a command of an agent can still do**: ask the model with the ticket it finds in the environment of a screen it runs
+  in, for as long as that is open. `scripts/proof/key-hunt.sh` looks for the key as such a command.
+- **What it costs**: 0.2 ms until the first byte, 0.4 ms on a whole answer (`--example model-route`; Z.ai's own first byte takes
+  0.8 to 3.7 s). Every debug line `model.call` says for whom a call was, how it ended and how long it took.
+
+On a computer without the container the key's file belongs to you, and so do the commands you allow: whoever may read your
+files may read it. The server only shuts its own memory there (Linux).
 
 ## Who gets in
 

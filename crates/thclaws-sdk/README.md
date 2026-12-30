@@ -84,7 +84,8 @@ Many turns share one process. thClaws keeps some things once per process; this i
 ## Sessions
 
 One file per session, thClaws' own form, in the folder it belongs to: `.thclaws/state/sessions/<id>.jsonl`. In that folder
-`thclaws --cli --resume <id>` goes on with the same talk in a terminal (it needs a key of its own there), and the next turn
+`thclaws --cli --resume <id>` goes on with the same talk in a terminal (it needs a key of its own there, or an address that
+takes something else: `ThClaws::screen_asks`), and the next turn
 here has what was said. When a talk fills 80 % of what the model can hold, the oldest messages are no longer sent, as in
 thClaws; the file and the history keep them.
 
