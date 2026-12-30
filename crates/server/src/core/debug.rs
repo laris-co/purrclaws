@@ -102,6 +102,12 @@ impl Log {
         self.newest.subscribe()
     }
 
+    /// What is kept now, and the way to hear of more.
+    pub fn follow(&self, session: Option<&str>) -> (Vec<Arc<DebugEvent>>, watch::Receiver<u64>) {
+        let newest = self.newest();
+        (self.since(0, session), newest)
+    }
+
     /// Open a span by hand; [`Open::end`] closes it. `None`: the session of the span around it.
     pub fn open(&self, name: &str, info: Value, session: Option<&str>) -> Open<'_> {
         let parent = here();
@@ -231,7 +237,7 @@ static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
         (r"(?i)\b(bearer )[A-Za-z0-9._~+/=-]{8,}", "$1***"),
         (r#"(?i)([?&#](?:pair|invite|code|state|key|[a-z_-]*(?:token|secret|password|api_?key))=)[^&\s"'#]+"#, "$1***"),
         // a variable in a command line
-        (r"\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_KEY)=)\S+", "$1***"),
+        (r"\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_KEY)=)(?:'[^']*'|\S+)", "$1***"),
         // well known keys: Z.ai, `sk-`, GitHub, Slack, AWS, Google, a JWT, a private key
         (r"\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b", "***"),
         (r"\bsk-[A-Za-z0-9_-]{16,}", "sk-***"),
@@ -369,7 +375,7 @@ mod tests {
             None,
             json!({
                 "path": "/?pair=abcDEF123&x=1", "back": "/api/auth/signin/google/callback?state=st4te&code=4/0Abc", "invite": "http://h/?invite=qwe123",
-                "argv": ["env", "ANTHROPIC_AUTH_TOKEN=abc.def", "thclaws"], "head": "Authorization: Bearer abcdefgh12345", "mine": "pbt_abcdef123456",
+                "argv": ["env", "ANTHROPIC_AUTH_TOKEN=abc.def", "thclaws"], "run": "GH_TOKEN='two words' thclaws", "head": "Authorization: Bearer abcdefgh12345", "mine": "pbt_abcdef123456",
                 "cookie": "purrbot_user=abc", "line": "cookie purrbot_pair=abc; x", "known": "see Zq9-by-heart_77 there", "apiKey": "k", "env": { "GLM_API_KEY": "v", "list_token": ["a", 1] },
                 "zai": "0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp"
             }),

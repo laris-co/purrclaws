@@ -107,7 +107,8 @@ pub fn write(app: &App, l: Line<'_>) {
     row.insert("who".into(), json!(who));
     row.insert("from".into(), from);
     row.insert("action".into(), json!(l.action));
-    if let Some(q) = clean_query(l.uri) {
+    // a line written at the door (pairing, a stranger refused) has no time and tells no query, as before
+    if let Some(q) = clean_query(l.uri).filter(|_| l.ms.is_some()) {
         row.insert("query".into(), json!(q));
     }
     if let Some(b) = l.body {

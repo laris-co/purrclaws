@@ -56,7 +56,7 @@ async fn stream(State(app): State<Arc<App>>, Q(of): Q<Of>) -> Response {
             }
             tokio::select! {
                 more = newest.changed() => if more.is_err() { break },
-                _ = app.stopping.cancelled() => break,
+                _ = app.closing.cancelled() => break,
                 _ = ping.tick() => yield Ok(Bytes::from_static(b": ping\n\n")),
             }
         }

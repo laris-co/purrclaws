@@ -59,7 +59,7 @@ async fn the_kept_lines_first_then_the_live_ones() {
 async fn an_open_stream_ends_when_the_server_stops() {
     let s = Server::start().await;
     let r = s.get("/api/debug").await;
-    s.app.stopping.cancel();
+    s.app.closing.cancel();
     tokio::time::timeout(Duration::from_secs(2), r.bytes()).await.expect("the stream ends").unwrap();
 }
 
