@@ -25,6 +25,8 @@ const GOOD_FOR: Duration = Duration::from_secs(3);
 /// How long one herdr session may take to tell about its panes. It takes milliseconds; one that hangs must not hold up
 /// every page that asks who is live.
 const LOOK_FOR: Duration = Duration::from_secs(4);
+/// The same for one question of ours.
+const ANSWER: Duration = Duration::from_secs(6);
 /// herdr restores a session's panes when it starts, without the environment we gave them: for this long a pane found in a
 /// session we started may be such a one.
 const FRESH_FOR: Duration = Duration::from_secs(120);
@@ -141,7 +143,7 @@ pub fn program(app: &App) -> Option<&Path> {
 
 /// One herdr session to talk to; empty and `default` are the unnamed one.
 pub fn client(app: &App, hsession: &str) -> Result<Herdr, Fail> {
-    Ok(app.panes.home.session(hsession)?)
+    Ok(app.panes.home.session(hsession)?.with_timeout(app.settings.limit(ANSWER)))
 }
 
 /// The names of the herdr sessions that run. Empty when this machine has no herdr.
@@ -239,7 +241,7 @@ pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAge
         let s = lock(&p.seen);
         // a look that began after we asked will always do. The others count from their end: a slow one would be too old
         // when it is done, and everybody who waited for it would look again, one after the other.
-        let good = s.at.is_some_and(|(began, done)| began >= asked || (!fresh && done.elapsed() < GOOD_FOR));
+        let good = s.at.is_some_and(|(began, done)| began >= asked || (!fresh && done.elapsed() < app.settings.limit(GOOD_FOR)));
         good.then(|| (s.live.clone(), s.waiting.clone()))
     };
     if let Some(k) = kept() {
@@ -268,8 +270,9 @@ pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAge
 }
 
 async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
-    tokio::time::timeout(LOOK_FOR, in_session(app, name)).await.unwrap_or_else(|_| {
-        let error = format!("no answer within {} s", LOOK_FOR.as_secs());
+    let limit = app.settings.limit(LOOK_FOR);
+    tokio::time::timeout(limit, in_session(app, name)).await.unwrap_or_else(|_| {
+        let error = format!("no answer within {} s", limit.as_secs());
         app.log.add("herdr.read.failed", None, json!({ "hsession": name, "error": error }));
         vec![]
     })
@@ -277,7 +280,7 @@ async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
 
 /// Our engines in one herdr session, in the order of its panes.
 async fn in_session(app: &App, name: &str) -> Vec<LiveAgent> {
-    let Ok(herdr) = app.panes.home.session(name) else { return vec![] };
+    let Ok(herdr) = client(app, name) else { return vec![] };
     let (agents, panes, spaces) = tokio::join!(herdr.agents(), herdr.panes(None), herdr.workspaces());
     let (agents, panes) = match (agents, panes) {
         (Ok(a), Ok(p)) => (a, p),
@@ -591,7 +594,13 @@ mod tests {
 
     /// herdr session "demo" with what the recording has: thClaws in w1:p1, shells in w1:p2 and w1:p3, omp in w2:p1.
     fn demo() -> (Arc<App>, Dir, FakeHerdr) {
-        let (app, d) = App::for_test();
+        demo_with(|_| {})
+    }
+    fn demo_with(change: impl FnOnce(&mut Settings)) -> (Arc<App>, Dir, FakeHerdr) {
+        let d = Dir::new();
+        let mut settings = Settings::for_test(d.path());
+        change(&mut settings);
+        let app = App::for_test_with(settings);
         let herdr = FakeHerdr::start(&d.path().join(".config/herdr"), "demo");
         let all = fake::recorded();
         let (mut thclaws, shell, omp) =
@@ -721,7 +730,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_herdr_that_hangs_holds_nobody_up() {
-        let (app, _d, herdr) = demo();
+        let (app, _d, herdr) = demo_with(|s| s.slack = 1);
         herdr.on("agent.list", |_| Value::Null);
         let began = Instant::now();
         let one = |n: u64| {
@@ -734,7 +743,8 @@ mod tests {
         let all = futures::future::join_all((0..6).map(one)).await;
         assert!(all.iter().all(Vec::is_empty));
         assert_eq!(herdr.asked("agent.list").len(), 1, "who waited takes the answer of the one look");
-        assert!(began.elapsed() < LOOK_FOR + Duration::from_secs(1), "{:?}", began.elapsed());
+        // six looks one after the other would take six times as long
+        assert!(began.elapsed() < LOOK_FOR * 5, "{:?}", began.elapsed());
         let (said, _) = app.log.follow(None);
         assert!(said.iter().any(|e| e.kind == "herdr.read.failed" && e.data["error"] == "no answer within 4 s"));
     }

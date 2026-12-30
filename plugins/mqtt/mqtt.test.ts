@@ -1,5 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { brokerUrl, cleanPrefix, connectPacket, eventOf, MqttLink, publishPacket, remainingLength, subCommand, summaryOf, type SessionState } from "./mqtt";
+import { freePort, until } from "../../test/wait";
+
+setDefaultTimeout(60_000);
 
 describe("MQTT packets", () => {
   test("remaining length is MQTT's 7-bit varint", () => {
@@ -61,37 +64,33 @@ afterAll(() => {
 
 describe.skipIf(!mosquitto || !sub)("against a real mosquitto", () => {
   test("publishes status, summary and retained session states, and clears a finished session", async () => {
-    const port = 18900 + Math.floor(Math.random() * 90);
+    const port = freePort();
     broker = Bun.spawn([mosquitto!, "-p", String(port)], { stdout: "ignore", stderr: "ignore" });
-    await Bun.sleep(400);
     let map = new Map<string, SessionState>([["s1", { state: "work", title: "fix the bug", bot: "purrbot" }]]);
     link = new MqttLink({ url: brokerUrl(`mqtt://127.0.0.1:${port}`), prefix: "test/purr", machine: "m5", snapshot: async () => map, every: 300 });
     link.start();
-    for (let i = 0; i < 40 && link.state().state !== "on"; i++) await Bun.sleep(50);
-    expect(link.state().state).toBe("on");
-    await Bun.sleep(300);
+    await until("the link is on", () => link!.state().state === "on");
+    // what is kept under a topic; "" when nothing is, after its two seconds
     const read = async (topic: string) => {
       const p = Bun.spawn([sub!, "-h", "127.0.0.1", "-p", String(port), "-t", topic, "-C", "1", "-W", "2", "-v"], { stdout: "pipe", stderr: "ignore" });
       return (await new Response(p.stdout).text()).trim();
     };
-    expect(await read("test/purr/status")).toBe("test/purr/status online");
-    const s1 = await read("test/purr/session/s1");
+    await until("online", async () => (await read("test/purr/status")) === "test/purr/status online");
+    const s1 = await until("the session is told", () => read("test/purr/session/s1"));
     expect(JSON.parse(s1.slice("test/purr/session/s1 ".length))).toMatchObject({ state: "work", title: "fix the bug", bot: "purrbot", machine: "m5" });
     expect(JSON.parse((await read("test/purr/summary")).split(" ").slice(1).join(" "))).toMatchObject({ need: 0, working: 1, live: 1 });
     expect(link.test()).toBe("sent to test/purr/test");
     // the session ends: its retained state goes away
     map = new Map();
-    await Bun.sleep(900);
-    expect(await read("test/purr/session/s1")).toBe("");
+    await until("the session is gone", async () => (await read("test/purr/session/s1")) === "");
     link.stop();
-    await Bun.sleep(200);
-    expect(await read("test/purr/status")).toBe("test/purr/status offline");
-  }, 20_000);
+    await until("offline", async () => (await read("test/purr/status")) === "test/purr/status offline");
+  });
 
   test("no broker: an error that says so, and it keeps trying", async () => {
     const l = new MqttLink({ url: brokerUrl("mqtt://127.0.0.1:1"), prefix: "x", machine: "m5", snapshot: async () => new Map() });
     l.start();
-    for (let i = 0; i < 40 && l.state().state !== "error"; i++) await Bun.sleep(50);
+    await until("the error", () => l.state().state === "error");
     const s = l.state();
     l.stop();
     expect(s.state).toBe("error");

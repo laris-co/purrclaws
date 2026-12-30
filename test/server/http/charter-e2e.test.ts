@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "./test-server";
-setDefaultTimeout(20_000); // at the top: see test-server.ts
+import { until } from "../../wait";
+setDefaultTimeout(60_000); // at the top: see test-server.ts
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "purr-charter-e2e-")));
@@ -26,11 +27,7 @@ const boot = async () => {
     FAKE_THCLAWS_LOG: logs.thclaws,
     FAKE_OMP_LOG: logs.omp,
   });
-  for (let i = 0; i < 100; i++) {
-    if ((await s.call("GET", "/api/engines")).body.find((e: { id: string }) => e.id === "thclaws")?.ready) return;
-    await Bun.sleep(100);
-  }
-  throw new Error(`thClaws did not come up: ${s.log()}`);
+  await until("thClaws is ready", async () => (await s.call("GET", "/api/engines")).body.find((e: { id: string }) => e.id === "thclaws")?.ready);
 };
 const git = (...args: string[]) => Bun.spawnSync(["git", "-C", join(home, "charter"), ...args], { stdout: "pipe" }).stdout.toString().trim();
 const last = (f: string) => JSON.parse(readFileSync(f, "utf8").trim().split("\n").at(-1)!) as { cwd: string; prompt: string; model?: string | null; args?: string[] };
@@ -130,13 +127,10 @@ describe("the order: the turn, its session, the member, the folder, Settings", (
 const ask = async (members: string[], text: string, n: number) => {
   const room = (await s.call("POST", "/api/rooms", { workspace: "clowder", members })).body;
   await s.call("POST", `/api/rooms/${room.id}/messages`, { text });
-  let r: Ev = {} as Ev;
-  for (let i = 0; i < 100; i++) {
-    r = (await s.call("GET", `/api/rooms/${room.id}`)).body;
-    if (r.messages.length === n && !r.busy) break;
-    await Bun.sleep(100);
-  }
-  return r.messages as Ev[];
+  return until(`${n} messages`, async () => {
+    const r = (await s.call("GET", `/api/rooms/${room.id}`)).body;
+    return r.messages.length >= n && !r.busy && (r.messages as Ev[]);
+  });
 };
 test("a room: both engines answer one question, and each answer says where it came from", async () => {
   expect((await ask([siam.bot, supha.bot], "Who are you?", 3)).map((m) => [m.name, m.engine])).toEqual([["you", undefined], ["Siam", "thclaws"], ["Supha", "omp"]]);

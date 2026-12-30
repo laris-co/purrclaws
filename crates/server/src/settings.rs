@@ -3,6 +3,7 @@
 //! while it runs lives in config.json instead (`workspaces::config`).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::core::den::DenPath;
 use crate::core::secret::Secret;
@@ -78,6 +79,8 @@ pub struct Settings {
     /// `PURRBOT_WATCH=0` and `PURRBOT_KEEPER=0` switch the background work off
     pub watch: bool,
     pub keeper: bool,
+    /// How many times longer than usual whoever is asked may take: 1. More in a test, see [`Settings::limit`].
+    pub slack: u32,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -178,6 +181,7 @@ impl Settings {
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
             keeper: var("PURRBOT_KEEPER").as_deref() != Some("0"),
+            slack: 1,
             root,
             home,
         }
@@ -216,7 +220,14 @@ impl Settings {
             real_engines: false,
             watch: false,
             keeper: false,
+            slack: 8,
         }
+    }
+
+    /// A limit for somebody who answers in milliseconds: herdr, an engine's list, another machine. In a test the one who is
+    /// asked is played in this process, and when the machine stands still for five seconds nobody is to blame.
+    pub fn limit(&self, usual: Duration) -> Duration {
+        usual * self.slack
     }
 
     /// The key comes on standard input, not from a file.

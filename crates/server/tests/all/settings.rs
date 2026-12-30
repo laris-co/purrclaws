@@ -1,8 +1,6 @@
 //! Settings and system routes over real HTTP.
 
-mod common;
-
-use common::{REMOTE, Server, error};
+use crate::common::{REMOTE, Server, error};
 use reqwest::Method;
 use serde_json::{Value, json};
 

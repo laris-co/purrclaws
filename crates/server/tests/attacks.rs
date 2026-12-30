@@ -9,6 +9,7 @@ use std::time::Duration;
 use common::{Server, error};
 use futures::StreamExt;
 use purrclaws::http::pair;
+use purrclaws::testing;
 use purrclaws::workspaces::store;
 use reqwest::{Method, Response};
 use serde_json::{Value, json};
@@ -88,19 +89,14 @@ impl Purr {
     }
     /// Waits until a turn runs, or none does.
     async fn until(&self, running: bool) {
-        for _ in 0..200 {
-            if self.0.app.chat.busy().is_empty() != running {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        panic!("still {}", if running { "no turn" } else { "a turn that runs" });
+        let what = if running { "a turn that runs" } else { "no turn" };
+        testing::until_so(what, || self.0.app.chat.busy().is_empty() != running).await;
     }
 }
 async fn ends(r: Response, what: &str) {
     let mut s = r.bytes_stream();
     let all = async { while s.next().await.is_some_and(|b| b.is_ok()) {} };
-    tokio::time::timeout(Duration::from_secs(4), all).await.unwrap_or_else(|_| panic!("{what}: still open"));
+    testing::ends(&format!("{what}: its stream"), all).await;
 }
 
 // ── a website its owner visits ──
@@ -474,5 +470,5 @@ async fn a_stranger_who_sends_slowly_keeps_nobody_from_signing_in() {
         held.push(c);
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
-    tokio::time::timeout(Duration::from_secs(5), p.login("mai")).await.expect("mai waits for a stranger");
+    testing::ends("her sign-in, which waits for a stranger", p.login("mai")).await;
 }

@@ -1,8 +1,6 @@
 //! `/mcp` over real HTTP. What a real client (the TypeScript SDK) makes of it: `scripts/proof/mcp-client.ts`.
 
-mod common;
-
-use common::{Server, error};
+use crate::common::{Server, error};
 use reqwest::{Method, Response};
 use serde_json::{Value, json};
 

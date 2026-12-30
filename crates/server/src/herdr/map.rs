@@ -100,7 +100,7 @@ pub async fn everyone(app: &App, fresh: bool) -> Vec<Part> {
         async move {
             let herdr = panes::client(app, &name).ok()?;
             let asked = async { tokio::join!(herdr.workspaces(), herdr.panes(None), herdr.agents()) };
-            let (spaces, panes, theirs) = tokio::time::timeout(WAIT, asked).await.ok()?;
+            let (spaces, panes, theirs) = tokio::time::timeout(app.settings.limit(WAIT), asked).await.ok()?;
             Some(Part { spaces: spaces.ok()?, panes: panes.ok()?, agents: together(theirs.unwrap_or_default(), ours), name })
         }
     };
@@ -439,7 +439,8 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    // the clock stands still: a machine that does would otherwise finish the read behind before the second ask
+    #[tokio::test(start_paused = true)]
     async fn the_last_answer_at_once_and_a_new_one_behind_it() {
         let (app, _d) = App::for_test();
         let n = Arc::new(AtomicU32::new(0));

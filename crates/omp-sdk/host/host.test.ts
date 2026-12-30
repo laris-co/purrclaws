@@ -195,7 +195,7 @@ describe("a command", () => {
         return true;
       }
     };
-    for (let i = 0; i < 200 && !gone(); i++) await Bun.sleep(20);
+    for (const t = performance.now(); !gone() && performance.now() - t < 30_000; ) await Bun.sleep(20);
     expect(gone()).toBe(true);
     expect(running.size).toBe(0);
   });
@@ -212,9 +212,10 @@ describe("a command", () => {
     expect(long.length).toBeLessThan(51_000);
     expect(long).toStartWith("[");
     expect(long).toEndWith("the end");
-    const t = performance.now();
-    expect((await b.run({ command: "sleep 20 & echo started" })).text).toBe("started");
-    expect(performance.now() - t).toBeLessThan(3000);
+    // it does not wait for the ten minutes (the test's own limit is far below that)
+    const { text } = await b.run({ command: "sleep 600 & echo started $!" });
+    expect(text).toMatch(/^started \d+$/);
+    process.kill(Number(text.split(" ")[1]));
   });
 });
 

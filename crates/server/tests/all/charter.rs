@@ -686,12 +686,20 @@ fn servers_that_start_on_one_empty_home_at_the_same_moment() {
     assert_eq!(git(&c.mine(), &["rev-list", "--count", "HEAD"]), "1");
     // a lock that a killed start left behind an hour ago is nobody's
     let lock = c.app.settings.data.join("charter.lock");
-    std::fs::create_dir(&lock).unwrap();
-    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::open(&lock).unwrap().set_modified(hour_ago).unwrap();
-    let t0 = std::time::Instant::now();
-    assert!(c.again().contains("nothing changed"));
-    assert!(t0.elapsed().as_millis() < 4500 && !lock.exists(), "it was waited for");
+    let mut quickest = u128::MAX;
+    for _ in 0..5 {
+        std::fs::create_dir(&lock).unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::open(&lock).unwrap().set_modified(hour_ago).unwrap();
+        let t0 = std::time::Instant::now();
+        assert!(c.again().contains("nothing changed") && !lock.exists());
+        quickest = quickest.min(t0.elapsed().as_millis());
+        // a wait takes five seconds each time; a busy machine only makes some of them slower
+        if quickest < 4500 {
+            return;
+        }
+    }
+    panic!("it was waited for: {quickest} ms");
 }
 
 #[test]

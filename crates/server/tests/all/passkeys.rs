@@ -2,12 +2,10 @@
 //! server's own library (fixtures/passkeys.ts): the same must be taken here, and the same key kept. Then every way to
 //! bend one. The whole round, with a device that signs, runs over real HTTP.
 
-mod common;
-
+use crate::common::Server;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ciborium::{Value as Cbor, cbor};
-use common::Server;
 use p256::ecdsa::signature::Signer;
 use purrclaws::http::passkeys::{self, Party, check_new, check_sign_in};
 use purrclaws::http::users;
@@ -16,7 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 fn recorded() -> (Party, Value) {
-    let v: Value = serde_json::from_str(include_str!("fixtures/passkeys.json")).unwrap();
+    let v: Value = serde_json::from_str(include_str!("../fixtures/passkeys.json")).unwrap();
     (Party { rp: v["rp"].as_str().unwrap().into(), origin: v["origin"].as_str().unwrap().into() }, v["keys"].clone())
 }
 fn text(v: &Value) -> &str {

@@ -1,8 +1,6 @@
 //! The shell around every route: who gets in, what is refused and in which words.
 
-mod common;
-
-use common::{REMOTE, Server, error};
+use crate::common::{REMOTE, Server, error};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 

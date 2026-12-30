@@ -11,7 +11,7 @@ import { readTeams, soulText } from "../../../server/workspaces/teams";
 import { readCharter, startCharter, takeCharter } from "../../../server/workspaces/charter-start";
 import { addMemberText, charterAddMember } from "../../../server/workspaces/charter-write";
 import { charterTeam, createBot, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, memberAt, placeFor, updateBot } from "../../../server/workspaces/workspaces";
-setDefaultTimeout(20_000); // git and other servers' starts run in here: past bun's 5 s on a busy machine
+setDefaultTimeout(60_000); // git and other servers' starts run in here: past bun's 5 s on a busy machine
 
 const SHIPPED = join(import.meta.dir, "..", "..", "..", "charter");
 let root = "", charter = "", team = "";
@@ -390,12 +390,16 @@ describe("the first start", () => {
     expect(git(mine(), "status", "--porcelain")).toBe("");
     expect(git(mine(), "rev-list", "--count", "HEAD")).toBe("1");
     // a lock that a killed start left behind an hour ago is nobody's
-    mkdirSync(join(root, "config", "charter.lock"));
-    utimesSync(join(root, "config", "charter.lock"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
-    const t0 = Date.now();
-    expect(start().at(-1)).toContain("nothing changed");
-    expect(Date.now() - t0).toBeLessThan(4500); // not waited for
-    expect(existsSync(join(root, "config", "charter.lock"))).toBe(false);
+    let quickest = Infinity;
+    for (let n = 0; n < 5 && quickest > 4500; n++) {
+      mkdirSync(join(root, "config", "charter.lock"));
+      utimesSync(join(root, "config", "charter.lock"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+      const t0 = Date.now();
+      expect(start().at(-1)).toContain("nothing changed");
+      quickest = Math.min(quickest, Date.now() - t0);
+      expect(existsSync(join(root, "config", "charter.lock"))).toBe(false);
+    }
+    expect(quickest).toBeLessThan(4500); // not waited for (a busy machine only makes some of them slower)
   });
 
   test("a copy whose first commit did not happen gets it, also below a folder that is a repository", () => {

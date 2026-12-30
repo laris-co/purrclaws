@@ -1,18 +1,16 @@
 //! The way to the model for programs that must not have its key (`http::model`), over real HTTP, with a stand-in for Z.ai
 //! that writes down what it was asked.
 
-mod common;
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::common::{REMOTE, Server};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use common::{REMOTE, Server};
 use futures::StreamExt;
 use herdr_sdk::fake::{FakeHerdr, result};
 use purr_engine::Key;
@@ -159,11 +157,7 @@ impl Rig {
 }
 
 async fn until(what: impl Fn() -> bool) {
-    let t = Instant::now();
-    while !what() {
-        assert!(t.elapsed() < Duration::from_secs(10), "it did not happen in 10 s");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    purrclaws::testing::until_so("what the test waits for", what).await;
 }
 
 /// The status, and the words a client shows.
