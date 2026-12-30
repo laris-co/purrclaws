@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use gix::bstr::BString;
+use gix::bstr::{BStr, BString};
 use gix::remote::Direction;
 use gix::status::{Item, UntrackedFiles};
 use serde::Serialize;
@@ -85,8 +85,15 @@ fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
         .should_interrupt_owned(stop.clone())
         .into_iter(None::<BString>)
         .ok()?;
+    let index = repo.index_or_empty().ok()?;
+    // git shows a folder with nothing tracked in it as one line, also when it is full of worktrees (`wt/`); gix names each
+    let shown = |path: &BStr| {
+        let mut folders = path.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(i, _)| i);
+        let whole = folders.find(|i| index.prefixed_entries(path[..=*i].into()).is_none_or(|e| e.is_empty()));
+        path[..whole.unwrap_or(path.len())].into()
+    };
     // a file changed in the index and again on the disk is one line; one deleted in the index and there again is two
-    let mut paths = HashSet::new();
+    let mut paths: HashSet<(bool, BString)> = HashSet::new();
     for item in all {
         match item.ok()? {
             Item::TreeIndex(c) => {
@@ -95,7 +102,8 @@ fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
             Item::IndexWorktree(c) => {
                 use gix::status::index_worktree::iter::Summary;
                 if let Some(what) = c.summary() {
-                    paths.insert((what == Summary::Added, c.rela_path().to_owned()));
+                    let new = what == Summary::Added;
+                    paths.insert((new, if new { shown(c.rela_path()) } else { c.rela_path().to_owned() }));
                 }
             }
         }
@@ -220,9 +228,13 @@ mod tests {
         assert_eq!((s.changed, s.ahead, s.behind), (7, None, None));
         // a folder inside it is the same checkout
         assert_eq!(state(&repo.join("deep").to_string_lossy()).await.unwrap().changed, 7);
+        for n in ["one", "two"] {
+            git(&repo, &["worktree", "add", "-q", "--detach", &format!("wt/{n}")]);
+        }
+        assert_eq!(same_as_git(&repo).await.changed, 8, "a folder of worktrees is one line");
         // the same date on the disk is not a change
         write(&repo, "f", "the file f\nwith two lines\n");
-        assert_eq!(same_as_git(&repo).await.changed, 7);
+        assert_eq!(same_as_git(&repo).await.changed, 8);
     }
 
     #[tokio::test]
