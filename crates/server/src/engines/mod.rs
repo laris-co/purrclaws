@@ -1,5 +1,8 @@
 //! The engines a turn can run on: thClaws (first), omp, engine plugins, and the scripted one for tests.
 
+pub mod omp;
+pub mod thclaws;
+
 use std::sync::{Arc, RwLock};
 
 use purr_engine::Engine;
@@ -29,6 +32,17 @@ impl Engines {
     }
     pub fn get(&self, id: &str) -> Option<Arc<dyn Engine>> {
         self.list().into_iter().find(|e| e.id() == id)
+    }
+}
+
+/// Put this server's engines in the list, in the order of the pickers.
+pub fn install(app: &App) {
+    if app.settings.real_engines {
+        thclaws::install(app);
+        omp::install(app);
+    }
+    if app.settings.fake_engine {
+        app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
     }
 }
 

@@ -63,10 +63,13 @@ impl App {
             terminals: Default::default(),
             plugins: Default::default(),
         });
-        if app.settings.fake_engine {
-            app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
-        }
+        engines::install(&app);
         app
+    }
+
+    /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
+    pub fn glm_key(&self) -> Option<core::secret::Secret> {
+        core::secret::Secret::from_file(&self.settings.glm_key_file)
     }
 
     pub fn port(&self) -> u16 {

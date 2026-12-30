@@ -18,6 +18,8 @@ path = "src/main.rs"
 [dependencies]
 purr-engine.workspace = true
 thclaws-sdk.workspace = true
+omp-sdk.workspace = true
+herdr-sdk.workspace = true
 anyhow.workspace = true
 argon2 = { version = "0.5", features = ["std"] }
 async-stream.workspace = true

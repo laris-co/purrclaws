@@ -30,6 +30,8 @@ pub struct Settings {
     pub glm_key_file: PathBuf,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
+    /// thClaws and omp are in the list (not in a unit test)
+    pub real_engines: bool,
     /// `PURRBOT_WATCH=0` and `PURRBOT_KEEPER=0` switch the background work off
     pub watch: bool,
     pub keeper: bool,
@@ -62,6 +64,7 @@ impl Settings {
                 .collect(),
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
+            real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
             keeper: var("PURRBOT_KEEPER").as_deref() != Some("0"),
             root,
@@ -84,6 +87,7 @@ impl Settings {
             sites: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,
+            real_engines: false,
             watch: false,
             keeper: false,
         }
