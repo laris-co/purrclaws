@@ -37,7 +37,7 @@ bun install && bunx tsc --noEmit -p . && bun --bun vite build
 bun test test/web                                            # CI (.github/workflows/ci.yml) has the whole list
 bun test test/bin test/sdk test/maw                          # the command line; some of it needs the server built above
 
-PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747, a scripted engine
+PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747; pick the engine "Fake" under a chat
 ```
 
 bun has to be 1.4.5 or newer. Use the scripted engine wherever the model is not the point: it costs nothing and says the same

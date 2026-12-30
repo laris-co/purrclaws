@@ -240,7 +240,7 @@ You need Rust 1.88 and bun 1.4.5, or newer.
 
 ```bash
 bun install && bun --bun vite build                                          # the page, into dist/
-PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws    # a scripted engine: no key, no cost
+PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws    # then pick the engine "Fake": no key, no cost
 cargo test --workspace && bun test test/web                                  # the tests
 ```
 
