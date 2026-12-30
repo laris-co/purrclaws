@@ -23,6 +23,16 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## The debug log and its call tree
+
+`app.log.add("kind", session, json!({…}))` writes a line the page's bug button shows, at once. The kind's first word is its
+filter there (`turn.start`, `herdr.move`). The log masks what looks like a secret (`core/debug.rs`: names of fields, shapes of
+keys, and every value given to `app.log.hide`), but write names and sizes, not values.
+
+Every request is a span. Work worth a line of its own under it: `app.log.traced("listSpaces()", json!({}), work).await`,
+`tried` when it can fail, `traced_now` when it does not wait. What it calls nests by itself; a new task or a blocking thread
+takes its place in the tree along: `let here = debug::here();`, then `here.within(work)` or `here.enter(|| …)`.
+
 ## Sessions
 
 - **What is a session here**: a transcript in `~/.purrbot/projects/<folder>/<session>.jsonl` (every turn is written there,
@@ -70,6 +80,9 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 
 - **This computer** is a connection from loopback that was asked by a loopback name (`localhost`, `127.0.0.1`), without any
   sign of a proxy. A page on another site that points its own name at 127.0.0.1 (DNS rebinding) is a stranger.
+- **`Tailscale-User-Login`** counts only on a request that also came by a tailnet name (`Host` ends in `.ts.net`): `tailscale
+  serve` answers under no other, and a page that points its own name here may send any header but not that Host. A tailnet
+  with a domain of its own (Headscale) pairs or signs in instead.
 - **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
   our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
   `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
@@ -91,6 +104,18 @@ per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones),
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as
 the first argument. `main` must call `thclaws_sdk::maybe_handle_confine_subcommand()` before anything else. Without it every
 shell command would start a second server.
+
+## Teams
+
+A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, read at every start) or by hand
+(`workspaces/`). `gix` does the git work: "Add a member" makes a commit on a branch of its own straight from the objects, so
+the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
+this folder?" in a terminal, so the button never types into a pane.
+
+The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
+and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
+holds `Teams::one_writer`.
 
 ## Working on it
 

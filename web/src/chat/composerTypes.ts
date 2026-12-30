@@ -35,6 +35,7 @@ onPermission?: (p: Permission) => void;
 footer?: React.ReactNode; // a line of session actions under the composer (herdr)
 engine?: string; // "" = Settings' engine; pool | oneshot | cli | omp, or an engine plugin's id
 onEngine?: (e: string) => void; // absent: fixed (an omp or engine-plugin session stays on its engine)
+engineNote?: string; // why it is fixed, when it is not the session's (a team member's own engine)
 };
 
 export type ComposerFile = Attachment & { preview?: string };

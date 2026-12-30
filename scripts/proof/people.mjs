@@ -14,7 +14,7 @@ export default async ({ page, context, shot, api }) => {
   for (const u of await api("/api/users")) await api(`/api/users/${u.id}`, { method: "DELETE" });
   const ada = await invite("ada", "Ada", "admin");
   const mai = await invite("mai", "Mai", "user");
-  const noi = await page.request.get(`${base}/api/me`, { headers: { "x-forwarded-for": "198.51.100.7", "tailscale-user-login": "noi@example.com" } });
+  const noi = await page.request.get(`${base}/api/me`, { headers: { "x-forwarded-for": "198.51.100.7", "tailscale-user-login": "noi@example.com", host: "box.example.ts.net" } });
   ok("a tailnet login nobody knows waits for approval", (await noi.json()).status === "pending");
 
   // Ada opens her link and sets a password

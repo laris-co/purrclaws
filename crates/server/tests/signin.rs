@@ -118,13 +118,18 @@ async fn the_button_and_what_settings_says() {
     let page = p.s.ask(Method::GET, "/", &[PHONE], None).await.text().await.unwrap();
     assert!(page.contains("<a class=b href=\"/api/auth/signin/fake-signin\">Sign in with &#60;Fake&#62; ID</a>"), "{page}");
     let (_, v) = p
-        .json(Method::GET, "/api/users/signin", &[PHONE, ("tailscale-user-login", "owner@example.com"), ("host", "chat.example.com")], None)
+        .json(
+            Method::GET,
+            "/api/users/signin",
+            &[PHONE, ("tailscale-user-login", "owner@example.com"), ("host", "chat.example.ts.net")],
+            None,
+        )
         .await;
     assert_eq!(
         v,
         json!({ "mode": "everything", "from": "default", "admins": [], "ways": ["password", "invite", "passkey", "signin", "tailnet", "token"], "plugins": [
             { "id": "fake-signin", "name": "Fake ID", "label": "Sign in with Fake ID", "kind": "redirect", "on": true, "ready": true, "waysBack": [
-                "https://chat.example.com/api/auth/signin/fake-signin/callback",
+                "https://chat.example.ts.net/api/auth/signin/fake-signin/callback",
                 "https://purr.example/api/auth/signin/fake-signin/callback",
                 "http://localhost:0/api/auth/signin/fake-signin/callback"] },
             { "id": "signin-tailnet", "name": "Tailnet sign-in", "label": "Tailnet login", "kind": "proxy", "on": true, "ready": true, "waysBack": [] },
@@ -279,7 +284,7 @@ async fn owner_only_closes_the_plugins_way() {
 async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
     use axum::routing::get;
     let s = Server::start_with(|_| {}).await;
-    let owner = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "Ann@example.com")];
+    let owner = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "Ann@example.com"), ("host", "box.example.ts.net")];
     assert_eq!(s.ask(Method::GET, "/api/me", &owner, None).await.status(), 401, "no socket: nobody owns anything");
 
     let asked: &'static AtomicUsize = Box::leak(Box::default());
@@ -307,7 +312,7 @@ async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
     down.store(true, Ordering::Relaxed);
     s.app.tailnet.ask_again();
     assert_eq!(s.ask(Method::GET, "/api/me", &owner, None).await.status(), 200);
-    let bob = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "bob@example.com")];
+    let bob = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "bob@example.com"), ("host", "box.example.ts.net")];
     assert_eq!(s.ask(Method::GET, "/api/me", &bob, None).await.status(), 401);
     let v: Value = s.get("/api/pair").await.json().await.unwrap();
     assert!(v["link"].as_str().unwrap().starts_with("https://box.example.net/?pair="), "{v}");

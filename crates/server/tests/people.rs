@@ -13,6 +13,8 @@ use reqwest::{Method, Response, StatusCode};
 use serde_json::{Value, json};
 
 const BASE: &str = "https://purr.example";
+/// The name `tailscale serve` answers under.
+const SERVED: &str = "box.example.ts.net";
 const PASSWORD: &str = "correct horse battery";
 type Headers = Vec<(&'static str, String)>;
 
@@ -27,7 +29,7 @@ fn with(mut h: Headers, more: &[(&'static str, &str)]) -> Headers {
     h
 }
 fn tailnet(login: &str) -> Headers {
-    with(phone(), &[("tailscale-user-login", login)])
+    with(phone(), &[("tailscale-user-login", login), ("host", SERVED)])
 }
 
 struct Got {
@@ -197,8 +199,7 @@ async fn a_tunnel_visitor_is_nobody_whatever_the_headers_say() {
     let p = Purr::start().await;
     let tunnel = |more: &[(&'static str, &str)]| with(vec![("cf-ray", "8f0-SIN".into()), ("cf-connecting-ip", "203.0.113.9".into())], more);
     for login in ["owner@example.com", "evil@example.com"] {
-        for h in [tunnel(&[("tailscale-user-login", login)]), with(phone(), &[("cdn-loop", "cloudflare"), ("tailscale-user-login", login)])]
-        {
+        for h in [tunnel(&[("tailscale-user-login", login), ("host", SERVED)]), with(tailnet(login), &[("cdn-loop", "cloudflare")])] {
             assert_eq!(p.get("/api/me", &h).await.status, 401, "{h:?}");
             assert_eq!(p.get("/api/config", &h).await.status, 401);
         }
@@ -239,10 +240,18 @@ async fn headers_never_make_somebody_this_computer() {
     assert_eq!(p.call("PUT", "/api/config", json!({}), &evil).await.status, 401);
     assert_eq!(p.get("/api/pair", &vec![("host", "evil.example".into())]).await.status, 401);
     assert_eq!(p.call("POST", "/api/pair", json!({}), &vec![("host", "evil.example".into())]).await.status, 401);
+    // it may add any header, but it cannot take its own name off
+    for more in ["owner@example.com", "somebody@example.com"] {
+        let evil = with(evil.clone(), &[("tailscale-user-login", more), ("x-forwarded-for", "198.51.100.9")]);
+        assert_eq!(p.get("/api/me", &evil).await.status, 401, "{more}");
+        assert_eq!(p.call("POST", "/api/users/invite", json!({ "login": "thief", "role": "admin" }), &evil).await.status, 401);
+    }
+    assert!(p.people().await.is_empty());
     // two logins in one request are not from tailscale serve
     let r =
         p.0.http
             .get(format!("{}/api/me", p.0.base))
+            .header("host", SERVED)
             .header("tailscale-user-login", "x@example.com")
             .header("tailscale-user-login", "owner@example.com");
     assert_eq!(r.send().await.unwrap().status(), 401);

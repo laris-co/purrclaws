@@ -31,7 +31,10 @@ pub fn random(n: usize) -> String {
 pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let file = app.settings.data("pair-token");
     let read = || match std::fs::read_to_string(&file) {
-        Ok(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
+        Ok(t) if !t.trim().is_empty() => {
+            app.log.hide(t.trim());
+            Ok(Some(t.trim().to_string()))
+        }
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(None),
     };
@@ -45,6 +48,7 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
         return Ok(t);
     }
     let t = random(24);
+    app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
     Ok(t)
 }
@@ -133,13 +137,26 @@ pub fn client_ip(app: &App, h: &HeaderMap, ip: &str) -> String {
     or(last.split(',').map(str::trim).rfind(|x| !x.is_empty()).unwrap_or(ip), "?")
 }
 
+/// Was this server asked by a name of a tailnet? `tailscale serve` answers under no other, and keeps the Host. A web page
+/// whose own name was made to point at this computer (DNS rebinding) comes from loopback too, a container's published port
+/// makes it the gateway, and it may send any header; but the Host it comes with is its own. The name in
+/// `PURRBOT_PAIR_BASE` does not count: when it is no tailnet name, another proxy answers there and passes on whatever login a
+/// visitor claims.
+fn is_tailnet_name(h: &HeaderMap) -> bool {
+    let mut all = h.get_all("host").iter();
+    let host = all.next().and_then(|v| v.to_str().ok()).unwrap_or_default().trim().to_lowercase();
+    let name = host.rsplit_once(':').map_or(host.as_str(), |(name, _)| name);
+    all.next().is_none() && !name.contains(':') && name.trim_end_matches('.').ends_with(".ts.net")
+}
+
 /// The tailnet login `tailscale serve` names: it sets the header itself and strips any value a client sends. A Cloudflare
 /// tunnel passes on whatever a visitor sends, and so does a client that connects by itself: there it counts for nothing.
 pub fn tailnet_login(app: &App, h: &HeaderMap, ip: &str) -> Option<String> {
     let mut all = h.get_all("tailscale-user-login").iter();
     let login = all.next()?.to_str().ok()?.trim().to_lowercase();
     // serve sends one: two are not from it
-    (all.next().is_none() && !login.is_empty() && !via_cloudflare(h) && from_our_proxy(app, ip)).then_some(login)
+    let serve = !via_cloudflare(h) && from_our_proxy(app, ip) && is_tailnet_name(h);
+    (all.next().is_none() && !login.is_empty() && serve).then_some(login)
 }
 
 /// The tailnet login of an owner: the owner of this machine's tailnet node (`http::tailnet`) and `PURRBOT_TAILNET_USERS`.
@@ -191,13 +208,23 @@ mod tests {
         s.tailnet_users = vec!["owner@example.com".into()];
         s.proxies = vec!["172.19.0.1".into()];
         let app = App::for_test_with(s);
-        let login = h(&[("tailscale-user-login", " Owner@Example.com "), ("x-forwarded-for", "198.51.100.5")]);
+        let login =
+            h(&[("tailscale-user-login", " Owner@Example.com "), ("x-forwarded-for", "198.51.100.5"), ("host", "Box.example.ts.net:8443")]);
         assert_eq!(tailnet_trusted(&app, &login, "127.0.0.1").as_deref(), Some("owner@example.com"));
         assert_eq!(tailnet_trusted(&app, &login, "172.19.0.1").as_deref(), Some("owner@example.com"));
         assert_eq!(tailnet_trusted(&app, &login, "172.19.0.7"), None, "another container writes any header it likes");
         let mut tunnel = login.clone();
         tunnel.insert("cf-ray", "8f0-SIN".parse().unwrap());
         assert_eq!(tailnet_login(&app, &tunnel, "127.0.0.1"), None);
+        // a page that points its own name at this computer sends the header, but not the name
+        for own in ["evil.example:4747", "ts.net", "box.example.ts.net.evil.example", "evil.example:4747.ts.net:1", "127.0.0.1:4747", ""] {
+            let mut page = login.clone();
+            page.insert("host", own.parse().unwrap());
+            assert_eq!(tailnet_login(&app, &page, "127.0.0.1"), None, "{own}");
+        }
+        let mut two = login.clone();
+        two.append("host", "evil.example".parse().unwrap());
+        assert_eq!(tailnet_login(&app, &two, "127.0.0.1"), None);
         let mut twice = login.clone();
         twice.append("tailscale-user-login", "x@example.com".parse().unwrap());
         assert_eq!(tailnet_login(&app, &twice, "127.0.0.1"), None);

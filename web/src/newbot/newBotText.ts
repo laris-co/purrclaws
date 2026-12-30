@@ -16,4 +16,4 @@ export function starterSoul(name: string, title: string) {
 }
 
 // The form New bot fills in.
-export type BotForm = { name: string; id: string; title: string; soul: string; model: string; token: string; cwd: string };
+export type BotForm = { name: string; id: string; title: string; soul: string; engine: string; model: string; token: string; cwd: string };

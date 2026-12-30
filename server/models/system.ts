@@ -25,7 +25,7 @@ export const Info = t.Object(
     claude: t.String({ description: 'the claude binary path, or "bundled"' }),
     claudeVersion: t.Nullable(t.String({ description: "first word of `claude --version`; null when claude is bundled" })),
     configFile: t.String({ description: "absolute path of config.json" }),
-    charter: t.Nullable(t.String({ description: "PURRBOT_CHARTER" })),
+    charter: t.Nullable(t.String({ description: "The team charter in use: PURRBOT_CHARTER, or the copy the first start made of it", examples: ["/home/you/charter"] })),
     uploads: t.Nullable(t.String({ description: "PURRBOT_UPLOADS" })),
     gateway: t.Nullable(t.String({ description: "host of the server's own ANTHROPIC_BASE_URL" })),
     terminals: t.Array(SystemTerminal),

@@ -77,7 +77,7 @@ pub fn who_is(app: &App, headers: &HeaderMap, ip: &str, who: Option<&Who>) -> (S
         let role = if w.role == Role::Admin { "admin" } else { "user" };
         return (format!("{}:{} ({role})", if w.how == How::Tailnet { "tailnet" } else { "user" }, w.login), from);
     }
-    if let Some(l) = pair::tailnet_trusted(app, headers, ip).or_else(|| h("tailscale-user-login").map(String::from)) {
+    if let Some(l) = pair::tailnet_login(app, headers, ip) {
         return (format!("tailnet:{l}"), from);
     }
     let proxied = h("x-forwarded-for").is_some() || headers.keys().any(|k| k.as_str().starts_with("tailscale-"));
@@ -170,6 +170,7 @@ mod tests {
         let h = HeaderMap::from_iter([
             ("tailscale-user-login".parse().unwrap(), "owner@example.com".parse().unwrap()),
             ("x-forwarded-for".parse().unwrap(), "198.51.100.9".parse().unwrap()),
+            ("host".parse().unwrap(), "box.example.ts.net".parse().unwrap()),
             ("cookie".parse().unwrap(), "purrbot_pair=guess".parse().unwrap()),
         ]);
         assert_eq!(who_is(&app, &h, "127.0.0.1", None), ("tailnet:owner@example.com".into(), json!("198.51.100.9")));
