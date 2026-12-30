@@ -28,6 +28,8 @@ pub struct Settings {
     pub plugin_dirs: Vec<PathBuf>,
     /// `PURRBOT_SITES`: other origins whose page may use this server (exact origins)
     pub sites: Vec<String>,
+    /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
+    pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
@@ -41,6 +43,12 @@ pub struct Settings {
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// A comma list of addresses, without the slash at the end.
+fn addresses(name: &str) -> Vec<String> {
+    let all = std::env::var(name).unwrap_or_default();
+    all.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
 }
 
 impl Settings {
@@ -63,12 +71,8 @@ impl Settings {
             transcripts: var("PURRBOT_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".purrbot")),
             uploads: var("PURRBOT_UPLOADS").map(PathBuf::from).unwrap_or_else(|| home.join(".cache/purrbot/uploads")),
             dist: var("PURRCLAWS_DIST").map(PathBuf::from).or(beside).unwrap_or_else(|| root.join("dist")),
-            sites: std::env::var("PURRBOT_SITES")
-                .unwrap_or_default()
-                .split(',')
-                .map(|s| s.trim().trim_end_matches('/').to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            sites: addresses("PURRBOT_SITES"),
+            peers: addresses("PURRBOT_PEERS"),
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -93,6 +97,7 @@ impl Settings {
             root: dir.join("root"),
             plugin_dirs: vec![dir.join("root/plugins"), dir.join("data/plugins")],
             sites: vec![],
+            peers: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,
             real_engines: false,
