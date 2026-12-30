@@ -72,7 +72,8 @@ ones, and they ask a model that follows a script ([`model.ts`](../../scripts/con
 
 `check` and `serve` start that model by themselves and name it in `ZAI_BASE_URL`, the variable a server reads for Z.ai's address (`--env
 ZAI_BASE_URL=...` names another one; `CONTRACT_MODEL_LOG=<file>` keeps what it was asked). Such a server also finds in its home what
-only it needs ([`engines.ts`](../../scripts/contract/engines.ts)): thClaws' own session files of the seed's talks, and omp's package.
+only it needs ([`engines.ts`](../../scripts/contract/engines.ts)): thClaws' own session files of the seed's talks, and omp's package. omp
+reads no such variable, so the home also gets a `models.yml` of omp's own, in the folder the server gives it, that names the model.
 
 ## How answers are compared
 

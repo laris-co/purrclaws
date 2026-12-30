@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { pointOmp } from "./engines";
 import { startModel } from "./model";
 import { ROOT } from "./paths";
 import { newWorld, removeWorld, type World } from "./seed";
@@ -119,7 +120,9 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   const fd = openSync(logFile, "w");
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(argv, { cwd: ours ? ROOT : process.cwd(), env: environment(world, port, ours ? o.env : { ...(o.env?.ZAI_BASE_URL ? {} : scripted()), ...o.env }), stdin: "ignore", stdout: fd, stderr: fd });
+    const env = ours ? o.env : { ...(o.env?.ZAI_BASE_URL ? {} : scripted()), ...o.env };
+    if (env?.ZAI_BASE_URL && !ours) pointOmp(world.home, env.ZAI_BASE_URL);
+    proc = Bun.spawn(argv, { cwd: ours ? ROOT : process.cwd(), env: environment(world, port, env), stdin: "ignore", stdout: fd, stderr: fd });
   } catch (e) {
     removeWorld(world);
     throw new Error(`could not start ${argv[0]}: ${(e as Error).message}`);

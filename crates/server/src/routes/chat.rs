@@ -154,7 +154,7 @@ struct File {
 /// Stage a file for a turn: the raw file is the body.
 async fn upload(State(app): State<Arc<App>>, Q(q): Q<File>, req: Request) -> Result<Json<uploads::Staged>, Fail> {
     // read to the limit and no further, whatever its length says
-    let bytes = to_bytes(req.into_body(), uploads::MAX).await.map_err(|_| Fail::new(500, "file over 20 MB"))?;
+    let bytes = to_bytes(req.into_body(), uploads::MAX).await.map_err(|_| Fail::new(413, "file over 20 MB"))?;
     let save = move || uploads::save(&app, q.name.as_deref(), q.kind.as_deref(), &bytes);
     Ok(Json(tokio::task::spawn_blocking(save).await.map_err(anyhow::Error::from)??))
 }

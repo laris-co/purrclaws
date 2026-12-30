@@ -415,7 +415,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
     // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
     let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
-    let bots = || bot.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // the member the turn names, else the one who lives in this folder (a room, the hub and the command line name none)
+    let lives_here = || store::member_at(app, &asked.to_string_lossy()).or_else(|| store::member_at(app, &cwd_text)).map(|f| f.bot);
+    let at_home = bot.clone().or_else(lives_here);
+    let bots = || at_home.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
     // (an engine plugin has models of its own, which Settings' default is none of)
     let settings = || {
         let ours = session.is_none() && engines::is_built_in(engine.id());
@@ -925,6 +928,8 @@ impl Ready {
             let (e, model, to) = (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host(&self.app)));
             let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &to)).await;
         }
+        // whoever hears the result may ask for the list at once: it must not wait for the watcher to see the file
+        crate::sessions::index::touch(&self.app, vec![open.session.clone()]).await;
         if why.is_none()
             && let Some((ws, b)) = self.workspace.as_deref().zip(self.bot.as_ref())
         {

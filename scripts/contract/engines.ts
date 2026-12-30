@@ -65,6 +65,14 @@ function sessions(home: string) {
   writeFileSync(join(data, "thclaws-folders"), [...folders].map((d) => `${d}\n`).join(""));
 }
 
+/** thClaws reads `ZAI_BASE_URL`, omp does not: its own `models.yml`, in the folder the server gives it, names the other of
+ *  the two APIs of the same model */
+export function pointOmp(home: string, zaiBaseUrl: string) {
+  const agent = join(home, ".config/purrbot/omp/agent");
+  mkdirSync(agent, { recursive: true, mode: 0o700 });
+  writeFileSync(join(agent, "models.yml"), `providers:\n  zai:\n    baseUrl: ${new URL("/zai", zaiBaseUrl).href}\n`);
+}
+
 export function forEnginesInside(home: string) {
   sessions(home);
   linkOmp(home);

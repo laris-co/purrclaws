@@ -7,7 +7,8 @@
 //!   - any sign of a proxy makes a request remote, a header with nothing or nonsense in it too;
 //!   - what a proxy says about the visitor counts only when the connection comes from where our proxies are.
 
-use axum::http::HeaderMap;
+use axum::http::header::SET_COOKIE;
+use axum::http::{HeaderMap, HeaderValue};
 use base64::Engine as _;
 use qrcode::{Color, EcLevel, QrCode};
 use rand::RngCore;
@@ -105,6 +106,41 @@ pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
         || !is_loopback(ip)
 }
 
+/// A browser that opened `http://127.0.0.1:<port>` itself, no proxy between: this computer, although through a container's
+/// published port the server sees another address. Safari keeps no `Secure` cookie that came over plain http, not even from
+/// there, so the word is left out of these answers: the cookie never touches a network.
+fn plain_loopback(h: &HeaderMap) -> bool {
+    let proxied = via_cloudflare(h)
+        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
+        || h.keys().any(|k| k.as_str().starts_with("tailscale-"));
+    let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if !port.is_empty() && port.bytes().all(|c| c.is_ascii_digit()) => name,
+        _ => host.as_str(),
+    };
+    !proxied && matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+/// Take `Secure` out of the cookies of an answer to such a request (`asked`: the request's headers).
+pub(super) fn keep_cookies(asked: &HeaderMap, answer: &mut HeaderMap) {
+    if !answer.contains_key(SET_COOKIE) || !plain_loopback(asked) {
+        return;
+    }
+    let cookies: Vec<HeaderValue> = answer
+        .get_all(SET_COOKIE)
+        .iter()
+        .map(|v| {
+            let kept =
+                v.to_str().ok().map(|c| c.split(';').filter(|p| !p.trim().eq_ignore_ascii_case("secure")).collect::<Vec<_>>().join(";"));
+            kept.and_then(|c| HeaderValue::from_str(&c).ok()).unwrap_or_else(|| v.clone())
+        })
+        .collect();
+    answer.remove(SET_COOKIE);
+    for c in cookies {
+        answer.append(SET_COOKIE, c);
+    }
+}
+
 /// Was this server asked by a name of this computer? A page on another site can point its own name at 127.0.0.1 (DNS
 /// rebinding): its requests then come from this computer, with an origin that matches the host, and carry that name here.
 pub fn is_own_name(h: &HeaderMap) -> bool {
@@ -168,7 +204,6 @@ pub fn tailnet_trusted(app: &App, h: &HeaderMap, ip: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
 
     fn h(kv: &[(&'static str, &str)]) -> HeaderMap {
         kv.iter().map(|(k, v)| (axum::http::HeaderName::from_static(k), v.parse().unwrap())).collect()
@@ -187,6 +222,27 @@ mod tests {
             assert!(is_remote(&odd, "127.0.0.1"), "{k}, no text");
         }
         assert!(via_cloudflare(&h(&[("cdn-loop", "Cloudflare; loops=1")])));
+    }
+
+    #[test]
+    fn only_a_plain_loopback_answer_loses_secure_from_its_cookies() {
+        let cookies = |asked: &[(&'static str, &str)]| {
+            let mut answer = h(&[("set-cookie", "a=; Path=/; HttpOnly; Secure; SameSite=Lax")]);
+            keep_cookies(&h(asked), &mut answer);
+            answer.get_all(SET_COOKIE).iter().map(|v| v.to_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        for host in ["127.0.0.1:4747", "localhost", "[::1]:4747"] {
+            assert_eq!(cookies(&[("host", host)]), ["a=; Path=/; HttpOnly; SameSite=Lax"], "{host}");
+        }
+        for asked in [
+            &[("host", "box.tail.example:4747")][..],
+            &[("host", "127.0.0.1.evil.example")],
+            &[("host", "127.0.0.1:4747"), ("x-forwarded-for", "203.0.113.9")],
+            &[("host", "localhost"), ("tailscale-user-login", "a@b")],
+            &[],
+        ] {
+            assert_eq!(cookies(asked), ["a=; Path=/; HttpOnly; Secure; SameSite=Lax"], "{asked:?}");
+        }
     }
 
     #[test]

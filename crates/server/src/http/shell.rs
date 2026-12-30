@@ -179,6 +179,8 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
             } else if act && r.status() == StatusCode::UNAUTHORIZED {
                 line(format!("{method} {} (refused: not paired)", uri.path()), None, None, 401, None);
             }
+            let mut r = r;
+            pair::keep_cookies(&headers, r.headers_mut());
             return with_cors(r, site.as_ref());
         }
     };
@@ -239,6 +241,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     if act {
         line(format!("{method} {}", uri.path()), who.as_ref(), body_seen, status, Some(ms.round() as u64));
     }
+    pair::keep_cookies(&headers, r.headers_mut());
     with_cors(r, site.as_ref())
 }
 
