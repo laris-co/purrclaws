@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, ensure};
 
-use super::words;
+use super::{numbers, words};
 
 /// one more of a word in a passage says less each time (K1: low, so finding all that was asked beats one word often), and a
 /// long passage has every word more often (B)
@@ -238,7 +238,6 @@ impl Index {
         };
         ensure!(take(8)? == Self::MARK, "not a word index of this version");
         ensure!(take(8)? == stamp.to_le_bytes(), "the word index is from another build");
-        let numbers = |b: &[u8]| b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>();
         let head = numbers(take(12)?);
         let (words, posts, docs) = (head[0] as usize, head[1] as usize, head[2] as usize);
         let starts = numbers(take((words + 1) * 4)?);

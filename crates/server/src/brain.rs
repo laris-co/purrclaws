@@ -328,7 +328,7 @@ fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
     })
 }
 fn numbers(bytes: &[u8]) -> Vec<u32> {
-    bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    bytes.as_chunks().0.iter().map(|c| u32::from_le_bytes(*c)).collect()
 }
 
 impl Shelf {
@@ -424,11 +424,8 @@ pub fn graph(app: &App, cwd: &Path) -> anyhow::Result<Graph> {
     let xyz: Vec<f64> = numbers(&read(&d.join("xyz.f32"))?).into_iter().map(|b| f64::from(f32::from_bits(b))).collect();
     let total = xyz.len() / 3;
     let near = std::fs::read(d.join("knn.u32")).map(|b| numbers(&b)).unwrap_or_default();
-    let like: Vec<f64> = std::fs::read(d.join("knn_cos.f16"))
-        .unwrap_or_default()
-        .chunks_exact(2)
-        .map(|c| from_half(u16::from_le_bytes([c[0], c[1]])))
-        .collect();
+    let like = std::fs::read(d.join("knn_cos.f16")).unwrap_or_default();
+    let like: Vec<f64> = like.as_chunks().0.iter().map(|c| from_half(u16::from_le_bytes(*c))).collect();
     let k = near.len() / total.max(1);
     let step = if total > DRAWN { total as f64 / DRAWN as f64 } else { 1.0 };
     let ids: Vec<usize> = (0..total.min(DRAWN)).map(|i| (i as f64 * step) as usize).collect();
