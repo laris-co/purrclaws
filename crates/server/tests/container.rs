@@ -174,7 +174,7 @@ async fn a_chat_says_how_the_key_gets_in_and_keeps_it() {
     let ask = |engine: &str| json!({ "prompt": "x", "cwd": dir, "engine": engine }).to_string();
     let steps = "(umask 077; cat > secrets/glm_key)    # paste the key, press Enter, then Ctrl-D\n    docker compose restart";
     let (status, e) = error(s.ask(Method::POST, "/api/turn", &[], Some(&ask("thclaws"))).await).await;
-    assert!(status == 409 && e.contains(steps), "{e}");
+    assert!(status == 409 && e.ends_with(steps), "{e}");
 
     // Z.ai refuses the key: the reason is in the chat when it is opened again
     struct Refused;

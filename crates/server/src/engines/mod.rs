@@ -65,7 +65,7 @@ pub fn install(app: &App) {
 pub fn key_hint(s: &Settings) -> String {
     match &s.glm_key_on_host {
         Some(there) => format!(
-            "on the computer that runs purrclaws, in its folder:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
+            "on the computer that runs purrclaws, in its folder, run:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
         ),
         None => format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", s.glm_key_file.display()),
     }
@@ -74,7 +74,7 @@ pub fn key_hint(s: &Settings) -> String {
 /// Why a turn failed, in the engine's words, and with them what to do when Z.ai refused this server's key.
 pub fn with_key_hint(s: &Settings, why: String) -> String {
     let refused = why.contains("refused the key") || why.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "401");
-    if refused { format!("{why}\n\nThe right key goes in like this: {}", key_hint(s)) } else { why }
+    if refused { format!("{why}\n\nTo mend it, {}", key_hint(s)) } else { why }
 }
 
 /// One row of GET /api/engines.
@@ -190,5 +190,7 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
         return Ok(e);
     }
     let see = if is_built_in(name) { "" } else { ": see Settings → Plugins" };
-    Err(Fail::conflict(format!("engine {} is not ready ({}){see}", e.label(), s.text)))
+    // commands to copy stand on lines of their own: no bracket behind the last one
+    let why = if s.text.contains('\n') { format!(": {}", s.text) } else { format!(" ({}){see}", s.text) };
+    Err(Fail::conflict(format!("engine {} is not ready{why}", e.label())))
 }

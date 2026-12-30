@@ -868,7 +868,7 @@ async fn an_error_never_shows_the_key() {
     }));
     let ev = r.turn(json!({ "prompt": "x" })).await;
     let why = of(&ev, "error")[0]["message"].as_str().unwrap().to_string();
-    assert!(why.starts_with("401: <key> is not valid\n\nThe right key goes in like this: "), "{why}");
+    assert!(why.starts_with("401: <key> is not valid\n\nTo mend it, "), "{why}");
     let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
     assert!(!all.contains("made-up"));
 }
