@@ -559,6 +559,28 @@ async fn a_reset_and_a_block_end_everything() {
     assert_eq!((r.status, r.error()), (404, "no such person"));
 }
 
+// the admin edits users.json by hand: nobody ends the sign-ins then, so the status itself has to count
+#[tokio::test]
+async fn a_block_in_the_file_counts_too() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    let key = p.token(&mai).await;
+    let who = users::by_login(&p.0.app, "mai").unwrap().as_who(purrclaws::http::How::Session, None);
+    assert!(users::still_in(&p.0.app, &who));
+    for status in ["blocked", "pending"] {
+        let file = p.file("users.json").replace("\"approved\"", &format!("\"{status}\""));
+        assert!(file.contains(status));
+        std::fs::write(p.0.app.settings.data("users.json"), file).unwrap();
+        for h in [&mai, &key] {
+            assert_eq!(p.get("/api/me", h).await.status, 401, "{status}");
+        }
+        assert!(!users::still_in(&p.0.app, &who), "{status}: nor does an open connection stay");
+        let back = p.file("users.json").replace(&format!("\"{status}\""), "\"approved\"");
+        std::fs::write(p.0.app.settings.data("users.json"), back).unwrap();
+        assert_eq!(p.get("/api/me", &mai).await.status, 200);
+    }
+}
+
 #[tokio::test]
 async fn a_role_counts_from_the_next_request() {
     let p = Purr::start().await;

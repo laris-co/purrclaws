@@ -1,10 +1,9 @@
 // #6: who may come in. The sign-in page a stranger gets, Settings > People, and a passkey made and used for real: the
 // browser's own virtual device answers WebAuthn, so the page, the browser and the server do the whole round.
 // People here are made up. A visitor from another computer is this browser with the header a proxy adds.
-export default async ({ page, context, shot, api, outDir }) => {
+export default async ({ page, context, shot, api }) => {
   const base = "http://localhost:4747"; // passkeys need a name, not a number
   const visitor = () => context.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.9" });
-  const owner = () => context.setExtraHTTPHeaders({});
   const invite = async (login, name, role) => (await api("/api/users/invite", { method: "POST", body: { login, name, role } })).link.split("?invite=")[1];
   const ok = (what, is) => {
     console.log(`${is ? "ok" : "NOT OK"}  ${what}`);
@@ -81,5 +80,4 @@ export default async ({ page, context, shot, api, outDir }) => {
   await account();
   await shot("passkey");
 
-  await owner();
 };
