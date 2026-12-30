@@ -34,12 +34,12 @@ static WRITING: Mutex<()> = Mutex::new(());
 /// Add whole lines to a transcript. One that ends in half a line (a crash while it was written) gets its end first.
 pub(super) fn add_lines(file: &Path, lines: &[Value]) -> std::io::Result<()> {
     let mut f = OpenOptions::new().read(true).append(true).open(file)?;
-    let mut last = [b'\n'];
+    let mut last = *b"\n";
     if f.seek(SeekFrom::End(0))? > 0 {
         f.seek(SeekFrom::End(-1))?;
         f.read_exact(&mut last)?;
     }
-    let mut out = if last == [b'\n'] { String::new() } else { "\n".into() };
+    let mut out = if last == *b"\n" { String::new() } else { "\n".into() };
     for l in lines {
         out.push_str(&format!("{l}\n"));
     }
