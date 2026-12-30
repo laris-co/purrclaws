@@ -77,6 +77,23 @@ pub struct Along {
     pub refused: usize,
 }
 
+/// A copy of a staged file in the `uploads` of a person's folder; `None` when that leads somewhere else (a link that was
+/// left there) or cannot be written.
+fn copy_into(dir: &Path, from: &Path, name: &str) -> Option<PathBuf> {
+    let to = dir.join("uploads");
+    std::fs::create_dir_all(&to).ok()?;
+    if std::fs::canonicalize(&to).ok()? != std::fs::canonicalize(dir).ok()?.join("uploads") {
+        return None;
+    }
+    let to = to.join(name);
+    // a second turn may name the same file; a link in its place is never written through
+    if std::fs::symlink_metadata(&to).is_ok() {
+        std::fs::remove_file(&to).ok()?;
+    }
+    std::fs::copy(from, &to).ok()?;
+    Some(to)
+}
+
 /// The staged files among `asked`. With `into` (a fenced turn, whose engine sees only that folder) each is copied there
 /// first. Blocking.
 pub fn along(app: &App, asked: &[Attachment], into: Option<&Path>) -> Along {
@@ -89,12 +106,14 @@ pub fn along(app: &App, asked: &[Attachment], into: Option<&Path>) -> Along {
         };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if let Some(d) = into {
-            let to = d.join("uploads").join(&name);
-            if std::fs::create_dir_all(d.join("uploads")).and_then(|()| std::fs::copy(&path, &to)).is_ok() {
-                path = to;
-            }
+            let Some(copy) = copy_into(d, &path, &name) else {
+                out.refused += 1;
+                continue;
+            };
+            path = copy;
         }
-        if a.media_type.starts_with("image/") {
+        // the kinds a model can look at; any other picture is a file with a name
+        if ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&a.media_type.as_str()) {
             let bytes = std::fs::read(&path).unwrap_or_default();
             out.content.push(
                 blocks::picture(&a.media_type, &bytes)
@@ -163,5 +182,19 @@ mod tests {
         std::fs::create_dir_all(&own).unwrap();
         let a = along(&app, &[at(&ok, "text/plain"), at(&shot, "image/png")], Some(&own));
         assert!(a.files.len() == 2 && a.files.iter().all(|f| f.path.starts_with(&own) && f.path.is_file()));
+        // again, and with a link in the way: nothing is written behind it, and nothing outside is named
+        assert_eq!(along(&app, &[at(&ok, "text/plain")], Some(&own)).files.len(), 1);
+        #[cfg(unix)]
+        {
+            let (away, trap) = (d.path().join("away"), d.path().join("trap"));
+            std::fs::create_dir_all(&away).unwrap();
+            std::fs::create_dir_all(&trap).unwrap();
+            std::os::unix::fs::symlink(&away, trap.join("uploads")).unwrap();
+            let a = along(&app, &[at(&ok, "text/plain")], Some(&trap));
+            assert_eq!((a.files.len(), a.refused, std::fs::read_dir(&away).unwrap().count()), (0, 1, 0));
+        }
+        // a drawing is no picture for a model: it goes by its name
+        let a = along(&app, &[at(&shot, "image/svg+xml")], None);
+        assert!(a.content.is_empty() && a.files.len() == 1 && a.note.contains("a.png)"));
     }
 }
