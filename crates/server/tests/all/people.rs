@@ -139,6 +139,46 @@ impl Outside for OnlyTailnet {
     }
 }
 
+/// A person with role user looks at the team: who is in it, and neither its souls nor the names of its keys.
+#[tokio::test]
+async fn a_person_looks_at_the_team() {
+    let p = Purr::start().await;
+    let h = &p.0.app.settings.home;
+    let charter = h.join("shipped");
+    for (f, text) in [
+        ("teams/cats.yaml", "name: New\nbodies: ~/team/{name}\nmembers:\n  - name: ada\n    role: Leads\n    machine: testbox\n"),
+        ("oracles/ada/config.yaml", "engine: omp\nclaude_token: t3\ntoken_ref: pass discord/ada\nstate_dir: ~/state\nsoul: You are Ada.\n"),
+    ] {
+        std::fs::create_dir_all(charter.join(f).parent().unwrap()).unwrap();
+        std::fs::write(charter.join(f), text).unwrap();
+    }
+    let app = p.0.app.clone();
+    tokio::task::spawn_blocking(move || purrclaws::workspaces::charter_start::start(&app, charter.to_str(), None)).await.unwrap();
+    let mai = p.person("mai", "user").await;
+    let rows = p.get("/api/workspaces", &mai).await;
+    assert_eq!((rows.status, &rows.body[1]["id"], &rows.body[1]["name"]), (200, &json!("new"), &json!("New")), "{}", rows.text);
+    // a team called New has the address of the route that makes one
+    let one = p.get("/api/workspaces/new", &mai).await;
+    let ada = &one.body["bots"][0];
+    assert_eq!((one.status, &ada["name"], &ada["title"]), (200, &json!("ada"), &json!("Leads")), "{}", one.text);
+    for (what, text) in [("the list", &rows.text), ("the team", &one.text)] {
+        for secret in ["t3", "discord/ada", "You are Ada"] {
+            assert!(!text.contains(secret), "{what} says {secret}: {text}");
+        }
+    }
+    for (m, path, body) in [
+        ("GET", "/api/workspaces/new/charter", Value::Null),
+        ("GET", "/api/teams", Value::Null),
+        ("POST", "/api/workspaces/import", json!({ "type": "charter", "path": "~/charter", "workspace": "new", "save": true })),
+        ("POST", "/api/workspaces/new/charter/members", json!({ "name": "mee" })),
+        ("PUT", "/api/workspaces/new/bots/new-ada", json!({ "soul": "x" })),
+        ("DELETE", "/api/workspaces/new", Value::Null),
+    ] {
+        assert_eq!(p.call(m, path, body, &mai).await.status, 403, "{m} {path}");
+    }
+    assert_eq!(p.get("/api/workspaces/new", &vec![]).await.body["bots"][0]["token"], "t3", "an admin sees all of it");
+}
+
 // ── who gets in ──
 
 #[tokio::test]

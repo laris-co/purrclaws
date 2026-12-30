@@ -244,7 +244,7 @@ async fn starting_a_session() {
     let e = home.ensure("demo", std::path::Path::new("/nowhere/herdr"), env).await.unwrap_err();
     assert!(e.to_string().starts_with("herdr session \"demo\" did not start: /nowhere/herdr"), "{e}");
     // a program that ends at once
-    let e = home.ensure("demo", std::path::Path::new("/bin/false"), env).await.unwrap_err();
+    let e = home.ensure("demo", std::path::Path::new("/usr/bin/false"), env).await.unwrap_err();
     assert!(e.to_string().contains("ended (exit status: 1)"), "{e}");
     // one that runs is not started again
     let _fake = FakeHerdr::start(d.path(), "demo");

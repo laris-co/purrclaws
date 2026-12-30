@@ -166,7 +166,10 @@ fn a_home_that_cannot_be_made_names_the_folder() {
     let f = d.path().join("t.yaml");
     put(&f, &format!("bots:\n  - {{ name: Z, soul: hi, cwd: {cwd} }}\n"));
     let e = store::import(&app, &Import { kind: "fleet".into(), path: f.to_string_lossy().into(), save: true, ..Default::default() });
-    assert!(e.err().unwrap().message.contains(&cwd));
+    // the team is saved, and what did not work is said
+    let done = e.unwrap();
+    assert_eq!(done.ws.bots.len(), 1);
+    assert!(done.changes.unwrap()[0].starts_with("Z: its home ~/file/a could not be written, so its engine does not know who it is ("));
     let e = store::create_bot(&app, &NewBot { name: Some("Z".into()), cwd: Some(cwd.clone()), ..Default::default() }).unwrap_err();
     assert!(e.message.contains(&cwd), "{e}");
 }
@@ -225,7 +228,7 @@ async fn a_member_that_cannot_join_leaves_no_commit() {
     tokio::task::spawn_blocking(move || start(&app, &from)).await.unwrap();
     let body = format!("{}/team/ada", s.app.settings.home.display());
     let (status, v) = send(&s, Method::POST, "/api/workspaces/cats/charter/members", json!({ "name": "zoe", "body": body })).await;
-    assert_eq!((status, v["error"].as_str()), (400, Some(format!("Cats already has a member in {body}").as_str())));
+    assert_eq!((status, v["error"].as_str()), (400, Some(format!("Cats already has a member in {body}: ada").as_str())));
     let git =
         Command::new("git").arg("-C").arg(s.app.settings.home.join("charter")).args(["branch", "--list", "purrbot/*"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&git.stdout), "", "it said no, so nothing may be left of it");
