@@ -6,7 +6,7 @@ export default async ({ page, open, shot, api }) => {
   await page.getByRole("button", { name: "Add a member" }).click();
   await page.getByPlaceholder("small letters, like mee").fill("mee");
   await page.getByPlaceholder("answers the shop chat").fill("Answers the phone");
-  await page.locator("select").last().selectOption({ label: "omp" }).catch(() => {});
+
   await page.locator("textarea").last().fill("You are Mee, who answers the phone.\n\nYou are short and kind, and you never promise what nobody checked.");
   await page.waitForTimeout(300);
   await shot("add-member-form");
