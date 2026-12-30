@@ -15,12 +15,12 @@ const stateOf = (e: EngineView, glm: Info["glm"]): { ok: boolean; said: string }
   e.ready && glm && !glm.from && (e.id === "thclaws" || e.id === "omp") ? { ok: false, said: t("needs the GLM key (below)") } : { ok: e.ready, said: engineStatus(e) };
 
 export function EngineSettings({ s }: { s: SettingsState }) {
-  const { cfg, info, changed, set, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, loadInfo } = s;
+  const { cfg, info, changed, set, removeProvider, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, loadInfo } = s;
   const engines = useEngines();
   const glm = info?.glm;
   const providers = cfg.providers ?? [];
   const keys = providers.filter(isGlmProvider);
-  const setKeys = (id: string, k: Provider | null) => set("providers", providers.flatMap((p) => (p.id !== id ? [p] : k ? [k] : [])));
+  const setKey = (k: Provider) => set("providers", providers.map((p) => (p.id === k.id ? k : p)));
   const addKey = () => {
     let n = 2; // the server's own is the first
     while (providers.some((p) => p.id === `glm-${n}`)) n++;
@@ -94,9 +94,9 @@ export function EngineSettings({ s }: { s: SettingsState }) {
         <CRow label={t("More GLM keys")} note={t("A second account, say. The key stays in pass: only the entry's name is kept here. Pick one per folder in the box under a chat.")} dot={changed("providers")}>
           {keys.map((k) => (
             <div key={k.id} className="flex w-full flex-wrap items-center gap-2">
-              <input aria-label={t("Name")} placeholder={t("Name")} className={`${cBox(false)} min-w-[110px] flex-1 px-3`} value={k.name} onChange={(e) => setKeys(k.id, { ...k, name: e.target.value })} />
-              <input aria-label={t("pass entry")} placeholder={t("pass entry, e.g. glm/second")} className={`${cBox(false, true)} min-w-[130px] flex-1 px-3`} value={k.keyRef} onChange={(e) => setKeys(k.id, { ...k, keyRef: e.target.value })} />
-              <button type="button" aria-label={t("Remove @name", { "@name": k.name || k.id })} title={t("Remove @name", { "@name": k.name || k.id })} onClick={() => setKeys(k.id, null)} className="grid size-[38px] shrink-0 place-items-center rounded-[10px] text-faint hover:bg-raise hover:text-ink">
+              <input aria-label={t("Name")} placeholder={t("Name")} className={`${cBox(false)} min-w-[110px] flex-1 px-3`} value={k.name} onChange={(e) => setKey({ ...k, name: e.target.value })} />
+              <input aria-label={t("pass entry")} placeholder={t("pass entry, e.g. glm/second")} className={`${cBox(false, true)} min-w-[130px] flex-1 px-3`} value={k.keyRef} onChange={(e) => setKey({ ...k, keyRef: e.target.value })} />
+              <button type="button" aria-label={t("Remove @name", { "@name": k.name || k.id })} title={t("Remove @name", { "@name": k.name || k.id })} onClick={() => removeProvider(k.id)} className="grid size-[38px] shrink-0 place-items-center rounded-[10px] text-faint hover:bg-raise hover:text-ink">
                 <Trash2 size={14} />
               </button>
             </div>

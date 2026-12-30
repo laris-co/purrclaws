@@ -1287,7 +1287,7 @@ export const TH: Record<string, string> = {
   "Turns on thClaws": "turn บน thClaws",
   "Turns on omp": "turn บน omp",
   "Turns on other engines": "turn บน engine อื่น",
-  "Answered by GLM": "GLM เป็นคนตอบ",
+  "Answered by GLM": "ตอบด้วย GLM",
   "One tiny turn on each engine that is ready, in a scratch folder. Each must answer PONG.": "ส่ง turn เล็ก ๆ ให้ engine ที่พร้อมทุกตัว ในโฟลเดอร์ชั่วคราว แต่ละตัวต้องตอบ PONG",
   "The name of the key this turn carried, never its value": "ชื่อ key ที่ turn นี้ใช้ ไม่มีค่าจริง",
   "The model of @engine in Settings": "โมเดลของ @engine ในหน้าตั้งค่า",
@@ -1312,5 +1312,4 @@ export const TH: Record<string, string> = {
   "pass entry, e.g. glm/second": "รายการใน pass เช่น glm/second",
   "Both fields are needed: a row without one is not kept.": "ต้องใส่ครบทั้งสองช่อง แถวที่ขาดจะไม่ถูกบันทึก",
   "Add a key": "เพิ่ม key",
-  // more than one GLM key
 };

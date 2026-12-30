@@ -14,6 +14,7 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
   const [saved, setSaved] = useState<Config>({});
   const [info, setInfo] = useState<Info | null>(null);
   const [modelDraft, setModelDraft] = useState<Record<string, string>>({}); // engine id -> model, not saved yet
+  const [notKept, setNotKept] = useState(false); // the server did not take the models: Save stays there to try again
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [grouping, setGrouping] = useState(() => localStorage.getItem("purrbot-sidebar") ?? "bots");
@@ -51,12 +52,17 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
   const setEngineModel = (id: string, m: string) => (setModelDraft((d) => ({ ...d, [id]: m })), setDone(false));
   const modelsChanged = Object.keys(modelDraft).filter(engineModelChanged);
   const cfgDirty = JSON.stringify(cfg) !== JSON.stringify(saved);
-  const dirty = cfgDirty || modelsChanged.length > 0;
+  const dirty = cfgDirty || modelsChanged.length > 0 || notKept;
   const changed = (k: keyof Config) => JSON.stringify(cfg[k]) !== JSON.stringify(saved[k]);
-  const changes = Math.max(cfgDirty ? 1 : 0, (Object.keys({ ...saved, ...cfg }) as (keyof Config)[]).filter(changed).length) + modelsChanged.length;
+  const changes = Math.max(cfgDirty ? 1 : 0, (Object.keys({ ...saved, ...cfg }) as (keyof Config)[]).filter(changed).length) + (notKept ? Object.keys(modelDraft).length : modelsChanged.length);
   const sectionChanged = (s: Sec) => Boolean(KEYS[s]?.some(changed)) || (s === "engines" && modelsChanged.length > 0);
   const set = (k: keyof Config, v: string | number | Provider[] | undefined) => {
     setCfg({ ...cfg, [k]: v === "" ? undefined : v });
+    setDone(false);
+  };
+  // a key that goes takes the default that names it along: a new chat would be refused ("no provider ...")
+  const removeProvider = (id: string) => {
+    setCfg({ ...cfg, providers: (cfg.providers ?? []).filter((p) => p.id !== id), ...(cfg.defaultAuth === `provider:${id}` ? { defaultAuth: undefined } : {}) });
     setDone(false);
   };
   const save = async () => {
@@ -68,8 +74,10 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
         setSaved(c);
         void loadEngines(true); // the list marks the default one, and the composer reads it there
       }
-      if (modelsChanged.length) {
-        const failed = await savePrefs({ ...prefs, model: { ...prefs.model, ...Object.fromEntries(modelsChanged.map((id) => [engineModelKey(id), modelDraft[id]])) } });
+      if (modelsChanged.length || notKept) {
+        // every draft, not only what differs: after a failed try the page's own prefs already hold them
+        const failed = await savePrefs({ ...prefs, model: { ...prefs.model, ...Object.fromEntries(Object.entries(modelDraft).map(([id, m]) => [engineModelKey(id), m])) } });
+        setNotKept(Boolean(failed));
         if (failed) throw failed;
       }
       setModelDraft({});
@@ -151,6 +159,6 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
   const theme = { label: t("Theme"), value: dark ? "dark" : "light", onChange: (v: string) => setDark(v === "dark"), options: [{ value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }] };
   const sidebar = { label: t("Sidebar grouping"), value: grouping, onChange: setGrouping, options: [{ value: "bots", label: t("Bots") }, { value: "folders", label: t("Folders") }, { value: "sessions", label: t("Sessions") }] };
   const notSaved = changes === 1 ? t("@n change not saved", { "@n": changes }) : t("@n changes not saved", { "@n": changes });
-  return { cfg, info, loadInfo, error, done, debugOpen, setDebugOpen, section, setSection, dirty, changed, sectionChanged, set, save, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, kept, server, lookCards, siteLinks, sites, theme, sidebar, notSaved };
+  return { cfg, info, loadInfo, error, done, debugOpen, setDebugOpen, section, setSection, dirty, changed, sectionChanged, set, removeProvider, save, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, kept, server, lookCards, siteLinks, sites, theme, sidebar, notSaved };
 }
 export type SettingsState = ReturnType<typeof useSettings>;

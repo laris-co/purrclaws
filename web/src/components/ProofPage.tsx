@@ -55,7 +55,8 @@ export function ProofPage() {
   const check = async () => {
     setRun({ busy: true });
     const r = await fetch("/api/proof/run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json()).catch((e) => ({ ok: false, output: String(e) }));
-    setRun({ busy: false, ...r });
+    // a refusal ({error}) is said too: the button did nothing to see
+    setRun({ busy: false, ok: Boolean(r.ok), output: r.output || r.error });
     load();
   };
   const n = rows?.length ?? 0;

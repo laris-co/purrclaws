@@ -73,12 +73,13 @@ export function SessionHeading({
           </button>
           <span>·</span>
           {program && (
-            <>
+            // not on a phone: there is no terminal to paste it into, and the row ran under the Chat / Terminal switch
+            <span className="flex shrink-0 items-center gap-2 max-sm:hidden">
               <button type="button" onClick={() => copy("cmd", resumeCommand(cwd, id, program))} title={t("Copy: @command", { "@command": resumeCommand(cwd, id, program) })} className="flex items-center gap-1 hover:text-ink">
                 {copied === "cmd" ? t("copied") : t("resume")} <Copy size={10} />
               </button>
               <span>·</span>
-            </>
+            </span>
           )}
           <span className="truncate font-mono" title={cwd}>{cwd.split("/").filter(Boolean).pop()}</span>
         </div>

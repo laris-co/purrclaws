@@ -1,7 +1,8 @@
 // The engines a turn can run on (GET /api/engines), in the server's order: thClaws, omp, engine plugins. The Bun server
 // also names Claude Code's three where the machine has one; this app runs without it, so they are not offered. Fetched
-// once a page load and shared by the composer, Settings and the model picker; Settings → Plugins asks again after a switch. The page names no engine by itself, except the one it falls back
-// to until the server answers (or for a person who may not ask: the list is for admins).
+// once a page load and shared by the composer, Settings and the model picker; Settings → Plugins asks again after a
+// switch. The page names no engine by itself, except the one it falls back to until the server answers (or for a person
+// who may not ask: the list is for admins).
 import { useEffect, useState } from "react";
 import { t } from "./i18n";
 import { type EngineView, type ModelOption, getEngineModels, getEngines, getOmpModels } from "./api";

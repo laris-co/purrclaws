@@ -297,8 +297,8 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
             {fileRow}
             {teamPick}
             {nameInput}
-            <div className="flex items-center gap-2 pt-0.5">
-              <p className="min-w-0 flex-1 text-[12.5px] leading-4 text-faint">{summary ?? t("Preview lists its bots before anything is saved.")}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <p className="min-w-0 flex-1 basis-[180px] text-[12.5px] leading-4 text-faint">{summary ?? t("Preview lists its bots before anything is saved.")}</p>
               {previewBtn}
               {importBtn}
               {startBtn}
