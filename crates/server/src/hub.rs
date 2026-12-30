@@ -164,7 +164,8 @@ fn plural(n: usize) -> &'static str {
 }
 
 fn ago(at: u64) -> String {
-    let m = ((now_ms() as f64 - at as f64) / 60_000.0).round();
+    // + 0.0: a file written a moment after we looked at the clock is "0m ago", not "-0m ago"
+    let m = ((now_ms() as f64 - at as f64) / 60_000.0).round() + 0.0;
     match m {
         m if m < 60.0 => format!("{m}m ago"),
         m if m < 1440.0 => format!("{}h ago", (m / 60.0).round()),

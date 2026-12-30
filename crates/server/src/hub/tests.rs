@@ -192,6 +192,7 @@ fn cutting_counts_as_the_old_server_did() {
     assert_eq!((cut("สวัสดี", 3), cut("ab", 5), cut("a🐱b", 2), cut("a🐱b", 3)), ("สวั", "ab", "a", "a🐱"));
     assert_eq!((cut_start("abc", 2), cut_start("a🐱", 1), cut_start("ab", 5)), ("bc", "", "ab"));
     assert_eq!(on_one_line(" a \n\t b"), " a b");
+    assert_eq!(ago(now_ms() + 5_000), "0m ago");
 }
 
 #[tokio::test]

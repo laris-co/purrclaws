@@ -111,9 +111,6 @@ async fn wait_for(s: &Server, path: &str, ok: impl Fn(&Value) -> bool) -> Value 
 async fn real_sessions_are_asked_and_answer() {
     let s = Server::start().await;
     let home = team(&s);
-    if s.ask(Method::POST, "/api/turn", &[], Some(r#"{"prompt":"x"}"#)).await.status() == 501 {
-        return eprintln!("not checked: this server has no chat turn yet (#7)");
-    }
     let git = |args: &[&str]| {
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"];
         assert!(std::process::Command::new("git").arg("-C").arg(&home).args(who).args(args).status().unwrap().success());

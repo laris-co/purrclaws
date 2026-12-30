@@ -162,7 +162,9 @@ impl Hub {
     pub async fn start_sync(&self, w: &Workspace, bot: &WsBot, ask: Option<&str>, minutes: Option<f64>) -> Sync {
         let tree = self.tree(w, bot).await;
         let id = new_id();
-        let ask = ask.map(str::trim).filter(|a| !a.is_empty()).unwrap_or(DEFAULT_ASK).to_string();
+        let ask = ask.map(str::trim).filter(|a| !a.is_empty()).unwrap_or(DEFAULT_ASK);
+        // as long as a line may be: every sync is kept, and goes into every worktree's message
+        let ask = cut(ask, 8000).to_string();
         let wait = Duration::from_secs_f64(minutes.unwrap_or(6.0).clamp(0.0, 7.0 * 24.0 * 60.0) * 60.0);
         let host = &self.app.settings.machine;
         let header = format!(
@@ -232,7 +234,8 @@ impl Hub {
                 return;
             }
             Ok(Done::Said(t)) if t.is_empty() => (Via::Turn, "(no answer)".into()),
-            Ok(Done::Said(t)) => (Via::Turn, t),
+            // main reads 700 characters of it, the page the rest; an answer without an end is not kept whole
+            Ok(Done::Said(t)) => (Via::Turn, cut(&t, 12_000).into()),
             Err(why) => (Via::Error, why),
         };
         self.change(&sync, |s| {

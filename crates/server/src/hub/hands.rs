@@ -121,7 +121,9 @@ impl Hands for Real {
             Err(herdr_sdk::Error::NotFound { .. })
                 if panes::agents(app, false).await.iter().any(|a| a.pane == pane && a.hsession == at) =>
             {
-                let text = text.replace("\r\n", "\n").replace('\x1b', "");
+                // no key but the ones a text has: an Enter in the middle would send half of it, a ctrl+c end the program
+                let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
+                text.retain(|c| !c.is_control() || c == '\n' || c == '\t');
                 // as pasted text, so its line ends do not send it in pieces
                 let text = if text.contains('\n') { format!("\x1b[200~{text}\x1b[201~") } else { text };
                 herdr.run(pane, &text).await
@@ -150,15 +152,18 @@ impl Hands for Real {
     }
 }
 
-// the last words an agent said in a transcript of ours, from its end only: a session that lives for weeks is huge
+// the last words an agent said in a transcript of ours, from its end only: a session that lives for weeks is huge. A few
+// pictures or long outputs may stand behind them: then a larger end is read, once
 fn last_in(file: &Path) -> Option<String> {
-    const END: u64 = 1024 * 1024;
+    [1, 16].into_iter().find_map(|mib| last_in_the_end(file, mib * 1024 * 1024))
+}
+fn last_in_the_end(file: &Path, most: u64) -> Option<String> {
     let mut f = File::open(file).ok()?;
     let size = f.metadata().ok()?.len();
-    f.seek(SeekFrom::Start(size.saturating_sub(END))).ok()?;
+    f.seek(SeekFrom::Start(size.saturating_sub(most))).ok()?;
     let mut end = Vec::new();
     // only up to the size it had: it may grow while we read
-    f.take(END).read_to_end(&mut end).ok()?;
+    f.take(most).read_to_end(&mut end).ok()?;
     let said = |line: &[u8]| {
         // the first piece may be half a line: that is no JSON
         let l: Value = serde_json::from_slice(line).ok()?;
@@ -198,6 +203,9 @@ mod tests {
         text += "{\"type\":\"assist";
         std::fs::write(&f, &text).unwrap();
         assert_eq!(last_in(&f).as_deref(), Some("It is done."));
+        text += &format!("\n{}", say("user", json!([{ "type": "tool_result", "content": "x".repeat(3_000_000) }])));
+        std::fs::write(&f, &text).unwrap();
+        assert_eq!(last_in(&f).as_deref(), Some("It is done."), "behind a long output");
     }
     #[tokio::test]
     async fn a_line_typed_into_a_pane() {
@@ -228,7 +236,7 @@ mod tests {
 
         assert_eq!(typed("w2:p1", "one\ntwo").await, Ok(()));
         assert_eq!(herdr.asked("agent.prompt")[0]["text"], "one\ntwo");
-        assert_eq!(typed("w1:p1", "one\n\x1b[201~two").await, Ok(()));
+        assert_eq!(typed("w1:p1", "one\r\x1b[201~t\x03wo").await, Ok(()));
         assert_eq!(herdr.asked("pane.send_input")[0]["text"], "\x1b[200~one\n[201~two\x1b[201~", "one paste, and no way out of it");
         assert_eq!(typed("w1:p2", "rm notes").await, Err("agent target nobody not found".into()));
         assert_eq!(herdr.asked("pane.send_input").len(), 1, "a shell would run it: nothing is typed");
