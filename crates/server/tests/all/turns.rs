@@ -17,7 +17,7 @@ use purrclaws::chat::{Claim, approvals};
 use purrclaws::http::users::User;
 use purrclaws::http::{How, Role, Who};
 use purrclaws::sessions::{origin, transcripts};
-use purrclaws::testing::{until, until_so};
+use purrclaws::testing::{self, until, until_so};
 use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -531,14 +531,12 @@ async fn a_members_new_chat_stays_in_its_own_folder() {
 /// for pass. Every key in it is made up.
 #[tokio::test]
 async fn the_key_and_the_variables_of_a_turn() {
-    use std::os::unix::fs::PermissionsExt;
     let r = Rig::start().await;
     let app = r.app();
     let bin = app.settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, script) in [("direnv", "echo \"direnv: loading $PWD/.envrc\" >&2\n. ./.envrc"), ("pass", "echo made-up-provider-key")] {
-        std::fs::write(bin.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        testing::program(&bin.join(name), &format!("#!/bin/sh\n{script}\n"));
     }
     app.env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(&app.settings.glm_key_file, "made-up-server-key\n").unwrap();
@@ -830,13 +828,11 @@ struct SlowDirenv {
     go: PathBuf,
 }
 fn slow_direnv(r: &Rig) -> SlowDirenv {
-    use std::os::unix::fs::PermissionsExt;
     let bin = r.app().settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let d = SlowDirenv { asked: bin.join("asked"), go: bin.join("go") };
     let wait = format!("touch {}\nwhile [ ! -e {} ]; do sleep 0.02; done", d.asked.display(), d.go.display());
-    std::fs::write(bin.join("direnv"), format!("#!/bin/sh\n{wait}\necho '{{}}'\n")).unwrap();
-    std::fs::set_permissions(bin.join("direnv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    testing::program(&bin.join("direnv"), &format!("#!/bin/sh\n{wait}\necho '{{}}'\n"));
     r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(r.dir.join(".envrc"), "").unwrap();
     d

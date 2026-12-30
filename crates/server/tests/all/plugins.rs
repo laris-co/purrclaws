@@ -81,9 +81,7 @@ fn with_pass(app: &App, dir: &Path) {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let script = "#!/bin/sh\n[ \"$2\" = \"test/key\" ] && echo \"s3cret-value\" && exit 0\necho \"not in the store\" >&2\nexit 1\n";
-    purrclaws::core::files::write(&bin.join("pass"), script.as_bytes(), false).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(bin.join("pass"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    purrclaws::testing::program(&bin.join("pass"), script);
     app.env.set("PATH", &format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
 }
 

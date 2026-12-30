@@ -1,7 +1,6 @@
 //! The pages about herdr over HTTP: with no herdr at all, with one of its own (a recording behind a real socket), and with
 //! other machines behind a stand-in for its program.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,8 +74,7 @@ impl Box_ {
     fn program(&self, script: &str) {
         let f = self.home().join(".local/bin/herdr");
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-        std::fs::write(&f, format!("#!/bin/sh\necho \"$*\" >> {}/asked\n{script}\n", self.home().display())).unwrap();
-        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        purrclaws::testing::program(&f, &format!("#!/bin/sh\necho \"$*\" >> {}/asked\n{script}\n", self.home().display()));
     }
     fn asked(&self) -> String {
         std::fs::read_to_string(self.home().join("asked")).unwrap_or_default()

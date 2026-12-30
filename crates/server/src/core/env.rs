@@ -532,7 +532,6 @@ mod tests {
     use super::*;
     use crate::tempdir;
     use crate::testing::{LONG, until_so};
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
 
     // direnv and pass as small scripts, first on the PATH; everything in them is made up
@@ -542,8 +541,7 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let script = |name: &str, body: &str| {
             let f = bin.join(name);
-            std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testing::program(&f, &format!("#!/bin/sh\n{body}\n"));
         };
         // the .envrc of a test folder is what direnv says about it
         // (one without: the .envrc direnv was asked for is above the temporary folder, so it is not the test's)

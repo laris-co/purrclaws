@@ -32,3 +32,15 @@ pub async fn until_so(what: &str, mut so: impl FnMut() -> bool) {
 pub async fn ends<T>(what: &str, f: impl Future<Output = T>) -> T {
     tokio::time::timeout(LONG, f).await.unwrap_or_else(|_| panic!("it does not end: {what}"))
 }
+
+/// Write a program that a test is going to start. Another process writes it: were the file open for writing in this one,
+/// a program that another test starts at that moment would take a copy of the handle along, and starting ours fails with
+/// "text file busy".
+pub fn program(path: &std::path::Path, text: &str) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("/bin/sh");
+    sh.args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"]).arg(path).stdin(std::process::Stdio::piped());
+    let mut sh = sh.spawn().expect("a shell");
+    sh.stdin.take().expect("a pipe").write_all(text.as_bytes()).expect("it reads");
+    assert!(sh.wait().expect("it ends").success(), "not written: {}", path.display());
+}
