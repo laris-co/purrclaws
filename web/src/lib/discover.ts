@@ -3,7 +3,7 @@
 // machine this browser has used; one on this computer under both localhost and 127.0.0.1 (a server on 127.0.0.1 does not
 // answer when localhost means ::1). Then it asks the first purrbot that answered for the others on its tailnet
 // (/api/peers, tailnet.ts): that server tries each online machine's https address itself.
-// The hosted bundle is public (scripts/build-site.ts checks it). Its one port is the default on this computer (Nat asked
+// A hosted copy of the page is public (purrclaws has none: docs/RETIRED.md, 2026-12-30). Its one port is the default on this computer (Nat asked
 // again, "auto detect?", after being told so): it reaches nothing but the visitor's own machine, since purrbot listens on
 // 127.0.0.1. The tailnet port, IPs and tailnet names are never in it; those come from /api/peers at runtime.
 import { useEffect, useState } from "react";

@@ -1,62 +1,168 @@
 # purrclaws
 
-A web page for your own AI agents: chat with them, give them a team, rooms and tasks, open their terminals. They run on
-[thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi), both on GLM with one
-[Z.ai](https://z.ai) key. All of it is one container on your own computer: the page, the server, the engines, and the
-files the agents work on. It opens with a team of five cats; [`charter/`](charter/README.md) says who they are and how to
-make it your own team.
+**English** · [ภาษาไทย](README.th.md)
+
+purrclaws is a web page for your own AI agents: talk to them, give them rooms and tasks, open their terminals, from your desk
+or from your phone. The agents run on [thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi),
+both on the model GLM, with one key from [Z.ai](https://z.ai). Everything else stays on your computer, in one container.
+
+![The team page: five cats, each with a job and an engine](docs/proof/13-docs/team.png)
 
 ## Install
 
 You need Docker 28 or newer with `docker compose` (before 28, other computers on your network
-[can reach](https://docs.docker.com/engine/network/port-publishing/) a port meant for this one only), and a Z.ai API key.
-Tested on Linux, x86-64 and ARM; not yet on a Mac, where it runs [without a container](#without-a-container).
+[can reach](https://docs.docker.com/engine/network/port-publishing/) a port meant for this one only), and an API key from Z.ai.
+Tested on Linux, x86-64 and ARM; not yet with Docker on a Mac, where it runs [without a container](#without-a-container).
 
-1. Get it:
+```bash
+git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
+(umask 077; cat > secrets/glm_key)              # paste the key, press Enter, then Ctrl-D
+docker compose up -d --build --wait             # the first time compiles: about 10 minutes, 4 GB of memory
+docker compose logs | grep pair= | tail -1      # the link: open it in a browser on this computer
+```
 
-   ```bash
-   git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
-   ```
-
-2. Give it the key: run this, paste the key, press Enter, then Ctrl-D. It goes into a file only you can read, not into
-   your shell's history.
-
-   ```bash
-   (umask 077; cat > secrets/glm_key)
-   ```
-
-3. Build and start it. The first time it downloads about 1 GB and compiles the server and thClaws: 7 to 10 minutes with
-   four processors, and it needs 4 GB of free memory. After that only what changed is compiled again.
-
-   ```bash
-   docker compose up -d --build --wait
-   ```
-
-4. Print the link and open it in a browser on this computer:
-
-   ```bash
-   docker compose logs | grep pair= | tail -1
-   ```
-
-The link signs that browser in for a year; from then on <http://127.0.0.1:4747> is enough. Treat the link like a
-password: whoever opens it is the admin. This makes a new one, prints it, and signs out every browser that used the old
-one (so does **New code** on the page **Pair a phone**, and that keeps the browser you press it in signed in):
+The link signs that browser in for a year. After that <http://127.0.0.1:4747> is enough. Treat the link like a password:
+whoever opens it is an admin. This makes a new one, prints it, and signs out every browser that used the old one:
 
 ```bash
 docker compose exec purrclaws purrbot pair --new
 ```
 
-For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
-Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.example) lists them.
+On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on your own computer, then open the link there.
 
 | When you see | Do |
 |---|---|
-| `bind source path does not exist: …/secrets/glm_key` | there is no key yet: step 2, then step 3 |
-| `port is already allocated`, `address already in use` | put `PURRCLAWS_PORT=4750` in `.env`, then step 3 |
-| a chat that answers `401` or `no API key found` | the key is wrong or empty: step 2 again, then `docker compose restart` |
-| "Sign in" in the browser | step 4 prints the link again |
-| the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then step 3 |
+| `bind source path does not exist: …/secrets/glm_key` | the second command, then the third |
+| `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env`, then the third command again |
+| a chat that answers `401` or `no API key found` | the key is wrong or empty: the second command, then `docker compose restart` |
+| "Sign in" in the browser | `docker compose exec purrclaws purrbot pair` prints a link that works; open it there |
+| the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then the third command again |
 | anything else | `docker compose logs` |
+
+Every setting is in [`.env.example`](.env.example): copy the lines you want into a file `.env` and run
+`docker compose up -d`.
+
+## First steps
+
+1. The page opens on a team of five cats. Press **Siam**, then **New chat**, and write what you want done, in English or in Thai.
+2. Before an agent changes a file or runs a command, a card asks you: **Allow**, **Always allow** or **Deny**. The bell says when one
+   waits. How much it asks is up to you: the button **Ask me** under the chat.
+3. **New chat** starts one in any folder. Give each project a folder of its own ([bring your own folders in](#your-files)).
+4. **Workspaces → Rooms → New** makes a room with one cat or several. `@Korat` asks one of them; without a name, each answers.
+5. **Workspaces → Tasks** gives a member a job and shows its result when it is done.
+6. The switch **Chat | Terminal** at the top opens the same chat in the engine's own program, and back.
+
+![Before a file is written: the card with Allow and Deny](docs/proof/13-docs/allow.png)
+
+The page is there in Thai and in four looks: Settings → This browser.
+
+## From a phone
+
+purrclaws listens on this computer only. Other devices come through [Tailscale](https://tailscale.com), a private network of
+your own machines; with it on both, go to **Settings → Pair a phone**. It shows one command to run on this computer, a
+field for the address that command prints, and then a QR code for the phone. A phone that opened it once stays signed in, and "Add to Home Screen" makes it an app. There is also a
+native app for iPhone and iPad, which you build with Xcode yourself: [`apps/ios`](apps/ios/README.md).
+
+To let your own Tailscale login in without a code, put these two lines into `.env` and run `docker compose up -d`:
+
+```bash
+PURRBOT_TAILNET_USERS=you@example.com                     # your Tailscale login: gets in as an admin
+PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address that tailscale serve printed
+```
+
+## People
+
+Others can have an account of their own: **Settings → People** makes a link that lets them choose a password; they can add a
+passkey. There are two roles:
+
+- **admin** can do everything you can.
+- **user** talks to the members of the team, and sees only their own chats. Their agent works in a folder of their own inside the
+  member's, without a shell and without the network, and an admin says yes before it writes a file (unless you let it write
+  there without asking: Settings → People).
+
+Somebody else on your tailnet who opens the address waits until you approve them there. For [Google](plugins/signin-google/README.md)
+there is a plugin.
+
+## The team
+
+| | job | engine |
+|---|---|---|
+| **Siam** สยาม | leads: splits the work, keeps everyone honest | thClaws |
+| **Supha** ศุภา | builds | omp |
+| **Korat** โคราช | reviews, and tries to break it | thClaws |
+| **Manee** มณี | writes, in Thai and in English | thClaws |
+| **Konja** โกนจา | keeps the machine healthy | omp |
+
+They are Thailand's five old cat breeds, and a few YAML files in `~/charter`, a git repository in the container that is yours.
+Change them there and press **Read it again** on the team page, press **Add a member**, or import a team of your own:
+[`charter/README.md`](charter/README.md).
+
+## Engines and models
+
+- **thClaws** runs inside the server and is the default. Its shell is confined to the chat's folder.
+- **omp** runs beside it, in one process for all its chats, and asks before each command and each edit.
+
+Both use GLM through your Z.ai key; without a choice it is `zai/glm-5.4`. Pick the engine and the model for one folder in the box
+under a chat, for a member in its settings, for everything in Settings → Engines. A chat stays on the engine it began with.
+
+A chat sleeps between two messages and costs nothing then. **Run in herdr** keeps one awake in a terminal of
+[herdr](https://herdr.dev), also over restarts, and the page still shows it.
+
+More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md), or
+[your own](plugins/README.md); an [HTTP API](docs/api.md) with MCP.
+
+## Command line
+
+Everything the page does also works from a terminal, or from another agent: [`docs/cli.md`](docs/cli.md).
+
+```bash
+docker compose exec purrclaws purrclaws doctor            # can a message be answered here?
+docker compose exec purrclaws purrclaws ask siam "hello"  # the answer streams
+```
+
+## Your files
+
+The agents live in `/home/purr` in the container. That is a Docker volume: the chats and the team outlive the container. So do
+your settings, the people and the keys, in a second volume that the agents cannot open. To let them work in a folder of this
+computer, name it in a file `compose.override.yaml` beside `compose.yaml` and run `docker compose up -d`. They read and write
+there as user id 1000:
+
+```yaml
+services:
+  purrclaws:
+    volumes:
+      - ~/Code/my-project:/home/purr/my-project
+```
+
+### Update
+
+```bash
+git pull && docker compose up -d --build --wait
+```
+
+The image from before stays on the disk until `docker image prune`.
+
+### Backup
+
+Everything in one file. It holds your sign-ins, so only you may read it:
+
+```bash
+docker compose stop; (umask 077; docker compose run --rm -T purrclaws backup > purrclaws.tgz < /dev/null); docker compose up -d --wait
+```
+
+Put it back, here or in a new clone on another computer that has its key already:
+
+```bash
+docker compose stop; docker compose run --rm -T --cap-add FOWNER purrclaws restore < purrclaws.tgz; docker compose up -d --wait
+```
+
+### Uninstall
+
+With every chat and file in it:
+
+```bash
+docker compose down --volumes --rmi local
+```
 
 ## Without a container
 
@@ -84,61 +190,6 @@ It keeps its things in `~/.config/purrbot`, `~/.purrbot` and `~/.cache/purrbot`,
 it apart from everything else, give it a home of its own: `HOME=/tmp/purr-home` before the last command, with the
 built program (`target/release/purrclaws`) in place of `cargo run`, which needs your real home.
 
-## From a phone
-
-purrclaws listens on this computer only (127.0.0.1). Other devices come through
-[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking. **Settings → Pair a
-phone** shows the way: one command to run on this computer, a field for the address it prints, then a QR code for the phone.
-
-Without a code for each device: tell purrclaws who you are, in `.env`, and run `docker compose up -d`. Then open the address
-on the phone.
-
-```bash
-PURRBOT_TAILNET_USERS=you@example.com                     # your tailscale login: gets in directly, as admin
-PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed, instead of the field
-```
-
-Another login on your tailnet sees a waiting page until you approve it in Settings →
-People. Approve it as admin: a person with the role user cannot chat in purrclaws yet.
-
-## Files, updates, backup
-
-The agents live in the container's home folder, `/home/purr`, which is a Docker volume: the chats and the team (its charter
-is `/home/purr/charter`) outlive the container. So do your settings, the people and the keys, in a second volume that the
-agents cannot open. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
-`compose.yaml` and run `docker compose up -d` (they read and write there as user id 1000):
-
-```yaml
-services:
-  purrclaws:
-    volumes:
-      - ~/Code/my-project:/home/purr/my-project
-```
-
-Update. The image it had before stays on the disk, 0.9 GB, until `docker image prune`:
-
-```bash
-git pull && docker compose up -d --build --wait
-```
-
-Back up everything into one file, which holds your sign-ins, so only you may read it:
-
-```bash
-docker compose stop; (umask 077; docker compose run --rm -T purrclaws backup > purrclaws.tgz < /dev/null); docker compose up -d --wait
-```
-
-Put it back, here or in a new clone on another computer (after steps 1 and 2):
-
-```bash
-docker compose stop; docker compose run --rm -T --cap-add FOWNER purrclaws restore < purrclaws.tgz; docker compose up -d --wait
-```
-
-Uninstall, with every chat and file in it:
-
-```bash
-docker compose down --volumes --rmi local
-```
-
 ## What the agents can reach
 
 - The server and the agents run as an ordinary user (id 1000) with no capabilities, at most 4 GB of memory and 2048
@@ -155,137 +206,46 @@ docker compose down --volumes --rmi local
   `/home/purr`.
 - A command of an agent is not you: it cannot read your settings, the people or the pairing link, ask purrclaws for what the
   page can do, or say yes to its own card. It can speak to the other agents of its team, which work with their own
-  permissions. [docs/security.md](docs/security.md#inside-the-container) says how, and what is left. What holds in any
-  case is the container: only what you mount into it, and the network, are in reach.
-- The key is not in the image, the container's settings or the logs. In the container, with the Rust server, no command of
-  an agent can read it either: only the server has it, and it passes the engines' calls to Z.ai on. In an engine's own screen
-  (Terminal, herdr) a command finds a ticket instead: with it, it can ask the model while that screen is open, and nothing
-  else ([docs/rust.md](docs/rust.md), "The model key"). Without a container the key's file is yours, and a command you allow
-  may read it. The old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
+  permissions. [`docs/security.md`](docs/security.md#inside-the-container) says how, and what is left. What holds in any case
+  is the container: only what you mount into it, and the network, are in reach.
+- The key is not in the image, the container's settings or the logs. In the container no command of an agent can read it: only
+  the server has it, and it passes the engines' calls on to Z.ai. In an engine's own screen (Terminal, herdr) a command finds
+  a ticket instead: with it, it can ask the model while that screen is open, and nothing else
+  ([`docs/rust.md`](docs/rust.md#the-model-key)). Without a container the key's file is yours, and a command you allow may
+  read it. The old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
 
----
+## How it is built
 
-# purrbot
+```
+ browser, phone            the container
+┌──────────────┐  HTTP    ┌───────────────────────────────────────────────┐
+│ the page     │ ───────▶ │ purrclaws, one program in Rust                │
+│ React, web/  │ ◀─────── │   people, chats, teams, rooms, tasks          │       GLM
+└──────────────┘  events  │   the model key: only this program has it ────┼────▶ api.z.ai
+ command line,            │   ├─ thClaws     a library inside it          │
+ MCP          ──────────▶ │   ├─ omp         one host, with its own SDK   │
+                          │   ├─ herdr       its socket: terminals        │
+                          │   └─ plugins     a program for each           │
+                          │ /home/purr: chats, folders, the team          │
+                          └───────────────────────────────────────────────┘
+```
 
-purrclaws is a fork of purrbot. What follows is purrbot's README, kept until each part is rewritten for purrclaws; where
-it says Claude Code, purrclaws has thClaws and omp.
+The page and the ideas are [purrbot](https://github.com/nat-build-with-oracle/purrbot)'s, a web chat for Claude Code. purrclaws
+has other engines and a new server under it. purrbot's server, in TypeScript on Bun, is still in [`server/`](server): what it
+answered is recorded, and the Rust one is [checked against it](docs/contract/README.md), route by route.
+[`docs/rust.md`](docs/rust.md) explains the new one.
 
-A web chat for Claude Code, built on the Claude Agent SDK. Web first; a desktop shell can come later.
+## Working on it
 
-purrbot drives the full `query()` loop of `@anthropic-ai/claude-agent-sdk`, the same way OpenBot does: one long-lived
-query per session fed by a streaming input queue, host tools as in-process MCP servers, and tool approvals that wait
-for a click in the browser. The older cc-chat-ui ran each turn through `claude -p`; purrbot does not.
-
-## Run (v0.1, plain)
+You need Rust 1.88 and bun 1.4.5, or newer.
 
 ```bash
-bun install
-bun server.ts                 # http://127.0.0.1:4747, uses the SDK's bundled claude and its login
-scripts/start-glm.sh          # same, with Claude Code pointed at Z.ai glm-5.4 (key from pass)
-PURRBOT_CLAUDE=$(command -v claude) bun server.ts   # use another claude binary
+bun install && bun --bun vite build                                          # the page, into dist/
+PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws    # then pick the engine "Fake": no key, no cost
+cargo test --workspace && bun test test/web                                  # the tests
 ```
 
-v0.1 is plain on purpose: one `query()` per turn, no background sessions.
-- **List**: `GET /api/sessions?dir=&limit=` -> `listSessions()`
-- **Load**: `GET /api/sessions/<id>` -> `getSessionMessages()`
-- **Start / continue**: `POST /api/turn {prompt, cwd, sessionId?}` -> `query()` with `resume` when `sessionId` is set;
-  the answer streams back as NDJSON (`init`, `delta`, `assistant`, `user`, `result`, `error`)
-- Tools that need a permission prompt are denied for now (no `canUseTool` yet); the result line names them.
+[`AGENTS.md`](AGENTS.md) is for coding agents and says the same to people: where things are, the rules, how a change gets to
+main. Every pull request shows a picture of what it does.
 
-## CLI
-
-Everything the page does, from a terminal or from another agent. The command is called `purrclaws` in the container
-(`purrbot`, its old name, works too):
-
-```bash
-docker compose exec purrclaws purrclaws doctor            # can a message be answered here?
-docker compose exec purrclaws purrclaws ask siam "hello"  # the answer streams; exit 3 when the turn failed
-docker compose exec purrclaws purrclaws sessions
-```
-
-Without the container it is `cargo run -p purrclaws -- ask …`, or `bin/purrbot.ts` with bun. `PURRBOT_URL` names another
-server (default `http://127.0.0.1:4747`):
-
-```bash
-purrbot help              # every command, grouped; purrbot help <cmd> for one
-purrbot doctor            # read-only check: server, thClaws, omp, the model key, the charter, herdr
-purrbot ask ./repo "what changed today?" --dry
-purrbot oc ls             # any purrbot-<name> on PATH runs as purrbot <name> (here Oracle Chat's oc)
-```
-
-`--json` gives machine output; exits are 0 ok, 1 error, 2 usage, 3 a turn that ran and failed (`ask`). The CLI section of `docs/api.md` has the rest.
-
-`maw purr` is the same CLI as a maw plugin (`maw plugin install nat-build-with-oracle/purrbot`; `maw/README.md`). Both
-reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use
-(`sdk/README.md`).
-
-## The team that comes with it
-
-[`charter/`](charter/README.md) is a team charter: five cats with one job each, three on thClaws and two on omp. With
-`PURRBOT_CHARTER=<this repo>/charter` the first start copies it to `~/charter`, a git repository of its own, makes each
-member a home in `~/team/<name>` with its soul as `AGENTS.md`, and the page opens on the team. Change it there and
-restart, or press **Read it again** on the Team page; what somebody changed in the app stays.
-
-## Plugins
-
-Extra pieces run beside purrbot, each in its own process, on and off in Settings → Plugins or with `purrbot plugins`:
-[`mqtt`](plugins/mqtt/README.md) publishes what every session is doing to a broker, and
-[`cloudflare-tunnel`](plugins/cloudflare-tunnel/README.md) gives this purrbot a public https address. A plugin is a
-folder with a `plugin.json`; [`plugins/README.md`](plugins/README.md) says how to write one.
-
-## Bot icons
-
-A bot's face comes from, in order:
-
-1. `<bot folder>/.purrbot/bot.json` in the repo itself, e.g. `{"name": "Nexus", "icon": "icon.png"}` with
-   `.purrbot/icon.png` beside it. It travels with git, so every computer sees it after a commit, and an agent can
-   set its own icon by writing these two files. The icon path must stay inside `.purrbot/`.
-2. This computer only: `~/.config/purrbot/prefs.json` (`bots[<key>].icon`, file under `~/.config/purrbot/icons/`).
-3. Otherwise the automatic cat, coloured per bot.
-
-The bot page's **Icon** button sets or removes either one.
-
-## Planned screens
-
-| screen | what it does | SDK call |
-|---|---|---|
-| Cats (session list) | every Claude Code session on this machine, newest first: title, folder, last message, live or asleep | `listSessions()`, `getSessionInfo()` |
-| New kitten | pick a folder and a model, start a session | `query({ prompt: queue, options: { cwd, model, sessionId } })` |
-| Chat | streamed text and thinking, tool calls, results, cost | `includePartialMessages: true`, `SDKMessage` stream |
-| Approve | Allow once / Always / Deny when a tool needs a yes | `canUseTool` resolves when the browser answers |
-| Resume | open an asleep session and keep talking | `options.resume = sessionId`, `getSessionMessages()` for history |
-| Stop | stop the turn in flight | `query.interrupt()` |
-
-## Shape
-
-```
- browser (React)  <-- WebSocket -->  purrbot server (Bun)  <-- stdio stream-json -->  claude (Claude Code CLI)
-   Cats / Chat / Approve               one Query per open session                       spawned by the Agent SDK
-                                       AsyncQueue<SDKUserMessage> in
-                                       SDKMessage out -> ws events
-                                       canUseTool -> ws "approve?" -> wait
-                                       createSdkMcpServer("purrbot") host tools
-```
-
-## Rules
-
-- Serve on 127.0.0.1 (or a tailscale address). No public listener.
-- Pin the SDK version (`0.3.309` today) and the `claude` binary it runs; show both in the UI.
-- `env` passed to `query()` replaces the child environment; build it on purpose, never pass secrets to the browser.
-- Model access: your own Claude Code login on your own machine, an API key, or a gateway such as Z.ai GLM
-  (`ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN`).
-- purrbot's own files live in `~/.config/purrbot`, and every path to them comes from `server/core/datadir.ts`
-  (`PURRBOT_DATA_DIR` moves them). `bun test` points that at a fresh temp folder before any test loads
-  (`bunfig.toml` → `test/preload.ts`), so tests never touch this machine's settings. A second server for testing
-  still gets its own `HOME` (`HOME=/tmp/purr-test-home bun server.ts`), so it also has its own `~/.claude`: the
-  session locks are in the data folder, and two servers that share transcripts must share them.
-
-## Study notes
-
-The design follows a read of OpenBot 0.80.0 `src/backend/claude-client.ts` and the SDK 0.3.309 type declarations.
-The notes live in the nexus-oracle vault (`ψ/learn/anthropics/claude-agent-sdk-typescript/2026-11-28/`).
-
-## License
-
-The Claude Agent SDK is proprietary (© Anthropic PBC, used under Anthropic's legal agreements); purrbot depends on it
-and does not copy its code.
+This repository has no license file yet.
