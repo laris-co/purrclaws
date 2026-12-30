@@ -54,7 +54,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 1
+# Made for being compiled by the person who installs it (Dockerfile): the server waits for models and files, not for the
+# processor. Optimising over all crates (lto) took more memory than a small machine has.
 [profile.release]
-lto = "thin"
+lto = "off"
 strip = "symbols"
-codegen-units = 4
+# the largest crate by far: in many small pieces rustc needs 2.9 GB for it and not 3.7
+[profile.release.package.thclaws-core]
+codegen-units = 256

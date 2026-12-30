@@ -9,24 +9,75 @@ use crate::core::secret::Secret;
 
 pub fn install(app: &App) {
     let file = app.settings.glm_key_file.clone();
-    let hint = format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", file.display());
     // the file is read at every turn, so a new key counts without a restart
     let key = file.clone();
     let mut engine = ThClaws::new(move || Secret::from_file(&key).map(|k| k.expose().to_string()))
         .key_file(file)
-        .key_hint(hint)
+        .key_hint(super::key_hint(&app.settings))
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
         .folders_file(app.settings.data("thclaws-folders"));
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);
     }
+    if let Some(at) = &app.settings.zai_base_url {
+        engine = engine.base_url(at.clone());
+    }
+    adopt_old(app, &engine);
     app.engines.add(Arc::new(engine));
+}
+
+/// The Bun server ran the `thclaws` program, which names its sessions itself; a small file per chat said which one is
+/// whose. Those chats go on here: each session gets a copy under the chat's own id, once.
+fn adopt_old(app: &App, engine: &ThClaws) {
+    #[derive(serde::Deserialize)]
+    struct Whose {
+        id: String,
+        cwd: std::path::PathBuf,
+        thclaws: String,
+    }
+    for f in std::fs::read_dir(app.settings.data("plugin-data/thclaws/sessions")).into_iter().flatten().flatten() {
+        let Some(w) = std::fs::read(f.path()).ok().and_then(|b| serde_json::from_slice::<Whose>(&b).ok()) else { continue };
+        if let Err(e) = engine.adopt(&w.cwd, &w.thclaws, &w.id) {
+            eprintln!("the chat {} of the old server cannot go on: {e}", w.id);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::engines::{pick, views};
+
+    #[tokio::test]
+    async fn a_chat_of_the_bun_server_goes_on() {
+        let (app, dir) = App::for_test();
+        let (id, cwd) = ("f37c5164-6ea4-4078-a06f-3ce7019a103c", dir.path().join("siam"));
+        let old = cwd.join(".thclaws/state/sessions");
+        let whose = app.settings.data("plugin-data/thclaws/sessions");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&whose).unwrap();
+        // as both wrote them
+        let talk = r#"{"type":"header","id":"sess-18f60f4a48b19b1a","model":"zai/glm-5.4","cwd":"/x","created_at":1798641912,"closed_gate":1}
+{"type":"user","content":[{"type":"text","text":"Remember the number 47"}],"timestamp":1798641914}
+"#;
+        std::fs::write(old.join("sess-18f60f4a48b19b1a.jsonl"), talk).unwrap();
+        let row =
+            |id: &str, theirs: &str| serde_json::json!({ "id": id, "cwd": cwd, "thclaws": theirs, "mode": "default", "at": 1 }).to_string();
+        std::fs::write(whose.join(format!("{id}.json")), row(id, "sess-18f60f4a48b19b1a")).unwrap();
+        std::fs::write(whose.join("bad.json"), row("../../x", "sess-18f60f4a48b19b1a")).unwrap();
+        std::fs::write(whose.join("gone.json"), row("0a2c7690-6ea4-4078-a06f-3ce7019a103c", "../sess-1")).unwrap();
+        // what a start that was killed in the middle of the copy leaves
+        std::fs::write(old.join(format!("{id}.part")), "half a li").unwrap();
+        install(&app);
+        let thclaws = app.engines.get("thclaws").unwrap();
+        assert_eq!(thclaws.history(id).await.unwrap().len(), 1);
+        assert_eq!(std::fs::read_dir(&old).unwrap().count(), 2, "one copy, and the old one stays");
+        // the next start leaves what was said since alone
+        let new = old.join(format!("{id}.jsonl"));
+        std::fs::write(&new, talk.replace("47", "48")).unwrap();
+        install(&app);
+        assert!(std::fs::read_to_string(&new).unwrap().contains("48"));
+    }
 
     #[tokio::test]
     async fn it_is_ready_when_there_is_a_key() {

@@ -597,7 +597,9 @@ async fn attached_files_can_be_opened() {
         file(cwd.join("here.txt"), "text/plain"),
         file(uploads.join("red.png"), "image/png"),
     ];
-    let ev = all(&e, Turn { attachments: files.clone(), ..turn(&cwd, "say ok") }, Arc::new(DenyAll)).await;
+    // glm-4.7 takes no picture: it is told there is one
+    let blind = Turn { attachments: files.clone(), model: Some("zai/glm-4.7".into()), ..turn(&cwd, "say ok") };
+    let ev = all(&e, blind, Arc::new(DenyAll)).await;
     let sent = script.seen.lock().unwrap()[0].messages[0].content.clone();
     let ContentBlock::Text { text: note } = &sent[1] else { panic!("{sent:?}") };
     assert!(note.contains("- here.txt (text/plain)") && note.contains("does not see pictures"), "{note}");

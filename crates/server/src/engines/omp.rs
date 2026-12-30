@@ -10,10 +10,9 @@ use crate::core::secret::Secret;
 
 pub fn install(app: &App) {
     let file = app.settings.glm_key_file.clone();
-    let hint = format!("install -m 600 /dev/stdin {} (then type the key, Enter, Ctrl-D)", file.display());
     let mut omp = Omp::new(app.settings.data("omp"), move || Secret::from_file(&file).map(|s| s.expose().to_string()))
         .sessions_in(app.settings.home.join(".omp/agent/sessions"))
-        .key_hint(hint);
+        .key_hint(super::key_hint(&app.settings));
     // the same variable as the Bun server's
     if let Some(m) = std::env::var("PURRCLAWS_GLM_MODEL").ok().filter(|m| m.contains('/')) {
         omp = omp.default_model(m);

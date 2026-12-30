@@ -1,0 +1,23 @@
+{
+  "case": "engine-plugin/a-turn-while-off",
+  "note": "a folder set to an engine that is off never quietly answers on another one",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "engine": "cats"
+    }
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "engine Cats is off: turn its plugin on in Settings → Plugins, or pick another engine"
+    }
+  }
+}

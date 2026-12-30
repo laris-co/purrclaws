@@ -465,8 +465,17 @@ pub async fn turn_env(app: &App, cwd: &Path, auth: &Auth) -> Result<Vars, Fail> 
 
 /// The host this server's own turns go to; `None` when it has no key.
 pub fn gateway(app: &App) -> Option<String> {
-    app.glm_key()?;
-    Some(app.env.var("ZAI_BASE_URL").and_then(|u| host_of(&u)).unwrap_or_else(|| GLM_HOST.into()))
+    app.glm_key().map(|_| glm_host(app))
+}
+
+/// Where thClaws asks for GLM: Z.ai, unless `ZAI_BASE_URL` names another address.
+pub fn glm_host(app: &App) -> String {
+    app.settings.zai_base_url.as_deref().and_then(host_of).unwrap_or_else(|| GLM_HOST.into())
+}
+
+/// Where a turn on this engine asks for GLM. omp does not read `ZAI_BASE_URL`: it always asks Z.ai.
+pub fn glm_host_of(app: &App, engine: &str) -> String {
+    if engine == "thclaws" { glm_host(app) } else { GLM_HOST.into() }
 }
 
 /// GET /api/auth: what a turn in this folder can run on. Names and hosts, never a value. Only what an engine here can
@@ -545,7 +554,8 @@ mod tests {
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
         // the .envrc of a test folder is what direnv says about it
-        script("direnv", "echo \"direnv: loading $PWD/.envrc\" >&2\n. ./.envrc");
+        // (one without: the .envrc direnv was asked for is above the temporary folder, so it is not the test's)
+        script("direnv", "[ -f .envrc ] || exit 0\necho \"direnv: loading $PWD/.envrc\" >&2\n. ./.envrc");
         script("pass", "[ \"$1 $2\" = 'show glm/second' ] && { printf 'made-up-second-key\\nnote\\n'; exit 0; }\nexit 1");
         app.env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
         (app, d)
@@ -629,7 +639,9 @@ mod tests {
         // direnv itself, on an .envrc that stops in the middle: its own notes, and an exit code
         assert_eq!(status(place(&d, "fails", Some("echo '{\"DIRENV_DIR\":\"-x\"}'; exit 1"))).await.0, FolderStatus::Error);
         std::os::unix::fs::symlink(place(&d, "blocked/inside", None), d.path().join("link")).unwrap();
-        assert!(has_envrc(&d.path().join("link")) && !has_envrc(&d.path().join("blocked/../plain")), "above the real folder");
+        assert!(has_envrc(&d.path().join("link")), "above the real folder");
+        // (the temporary folder may be in a home that has an .envrc itself)
+        assert_eq!(has_envrc(&d.path().join("blocked/../plain")), has_envrc(d.path()));
         // no direnv on this machine: as if there were no .envrc
         app.env.set("PATH", "/nowhere");
         assert_eq!(status(d.path().join("noise")).await.0, FolderStatus::None);

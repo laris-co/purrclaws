@@ -19,7 +19,7 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
-use crate::http::{Fail, How, Who, roles};
+use crate::http::{Fail, How, Who, roles, users};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
@@ -74,7 +74,7 @@ pub enum TurnEvent {
         model: String,
         cwd: String,
         claude_code: String,
-        /// the engine's id: a room writes it beside the answer
+        /// its id in GET /api/engines
         engine: String,
         trace: String,
     },
@@ -302,6 +302,7 @@ struct Ready {
     by: String,
     /// a person of users.json: a new chat is theirs
     owner: Option<String>,
+    who: Who,
     human: bool,
     via: Option<String>,
     trace: String,
@@ -312,7 +313,11 @@ struct Ready {
 
 async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id: String, stop: CancellationToken) -> Result<Ready, Fail> {
     let prompt = given(&order.prompt).ok_or_else(|| Fail::bad("empty prompt"))?.to_string();
-    let asked = app.settings.expand(order.cwd.as_deref().unwrap_or_default());
+    // the team member this turn is for: it brings its soul, engine and model, and its folder when the caller names none
+    let workspace = given(&order.workspace).map(String::from);
+    let bot = workspace.as_deref().zip(given(&order.bot)).and_then(|(ws, b)| store::bot(app, ws, b));
+    let its_own = bot.as_ref().map(|b| b.cwd.as_str());
+    let asked = app.settings.expand(given(&order.cwd).or(its_own).unwrap_or_default());
     let asked = std::path::absolute(&asked).unwrap_or(asked);
     if !asked.is_dir() {
         return Err(Fail::bad(format!("no such folder: {}", asked.display())));
@@ -351,6 +356,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         }
         // a person's turn stays in their own folder, never lifted to the repository's root
         None if person => home::Home { cwd: asked.clone(), sub: String::new() },
+        // a member's new chat stays in its own folder too: who it is stands there (AGENTS.md), and a home folder that is a
+        // git repository (dotfiles) is a root above every member's home
+        None if session.is_none() && store::is_home(app, &asked.to_string_lossy()) => home::Home { cwd: asked.clone(), sub: String::new() },
         None => home::turn_home(app, &asked, session.as_deref()),
     };
     let cwd = home.cwd.clone();
@@ -360,8 +368,6 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     }
 
     let model_arg = model_argument(order.args.as_deref())?;
-    let workspace = given(&order.workspace).map(String::from);
-    let bot = workspace.as_deref().zip(given(&order.bot)).and_then(|(ws, b)| store::bot(app, ws, b));
 
     // the engine: the session's own, always; else the turn's, the team member's, the folder's, Settings'
     let (own, before) = engine_of(app, known.as_ref(), session.as_deref()).await;
@@ -408,8 +414,17 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
     let kept = prefs::models_of(app, engine.id(), &cwd_text);
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
-    let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
-    let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
+    // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
+    let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
+    // the member the turn names, else the one who lives in this folder (a room, the hub and the command line name none)
+    let lives_here = || store::member_at(app, &asked.to_string_lossy()).or_else(|| store::member_at(app, &cwd_text)).map(|f| f.bot);
+    let at_home = bot.clone().or_else(lives_here);
+    let bots = || at_home.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // (an engine plugin has models of its own, which Settings' default is none of)
+    let settings = || {
+        let ours = session.is_none() && engines::is_built_in(engine.id());
+        config::read(app).default_model.filter(|m| ours && !is_claudes(m))
+    };
     let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
         (m, _) => m.or_else(settings),
@@ -570,6 +585,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
             _ => who.login.clone(),
         },
         owner: who.user.as_ref().map(|_| who.login.clone()),
+        who: who.clone(),
         speaker,
         human,
         via: order.via,
@@ -681,7 +697,9 @@ impl Ready {
         let approver = Arc::new(TurnApprover(self.asker.clone()));
         let named = self.app.chat.run(&self.app, &self.turn_id, &self.stop, Some(approver.clone()));
         drop(expected);
+        let here = self.app.chat.answers_in(&self.app, &self.turn.cwd);
         let end = self.play(approver).await;
+        drop(here);
         // the end row, then the session and the person's place are free, then the stream ends: whoever reads its end may
         // send the next message at once
         let clock = lock(&self.out.clock).take();
@@ -711,8 +729,11 @@ impl Ready {
             stop.cancelled().await;
             tokio::time::sleep(patience).await;
         };
-        tokio::pin!(over, hung);
-        let mut over_time = false;
+        // blocked, removed, no admin any more: what they began ends with that (signing out ends nothing)
+        let (app, who) = (self.app.clone(), self.who.clone());
+        let not_theirs = async move { users::no_longer(&app, &who, users::may_go_on).await };
+        tokio::pin!(over, hung, not_theirs);
+        let (mut over_time, mut taken) = (false, false);
         let mut w = Written::default();
         let outcome = loop {
             let e = tokio::select! {
@@ -720,6 +741,12 @@ impl Ready {
                 () = &mut over, if !over_time => {
                     over_time = true;
                     self.out.log("turn.wallclock", json!({ "s": limit.map(|l| l.as_secs()) }));
+                    self.stop.cancel();
+                    continue;
+                }
+                () = &mut not_theirs, if !taken => {
+                    taken = true;
+                    self.out.log("turn.not_theirs", json!({ "login": self.who.login }));
                     self.stop.cancel();
                     continue;
                 }
@@ -787,7 +814,7 @@ impl Ready {
             model: model.clone(),
             cwd: cwd.clone(),
             claude_code: version.clone(),
-            engine: self.engine.id().into(),
+            engine: engine.id().into(),
             trace: trace.clone(),
         };
         let (sid, dir, shown) = (id.clone(), self.turn.cwd.clone(), model.clone());
@@ -908,6 +935,10 @@ impl Ready {
             }
             _ if stopped => Some("The turn was stopped.".to_string()),
             Stop::Limit => Some(said.unwrap_or_else(|| "The turn reached the limit of its steps.".into())),
+            // a folder's own key is not this server's to mend
+            Stop::Failed if self.turn.key.is_none() => {
+                Some(said.map_or("The turn failed.".into(), |w| engines::with_key_hint(&self.app.settings, w)))
+            }
             Stop::Failed => Some(said.unwrap_or_else(|| "The turn failed.".into())),
             _ => None,
         };
@@ -921,9 +952,12 @@ impl Ready {
             if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
                 let _ = t.failed(why);
             }
-            let (e, model) = (t.entry.clone(), open.model.clone());
-            let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &proof::dest(&model))).await;
+            let (e, model, to) =
+                (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host_of(&self.app, self.engine.id())));
+            let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &to)).await;
         }
+        // whoever hears the result may ask for the list at once: it must not wait for the watcher to see the file
+        crate::sessions::index::touch(&self.app, vec![open.session.clone()]).await;
         if why.is_none()
             && let Some((ws, b)) = self.workspace.as_deref().zip(self.bot.as_ref())
         {
@@ -967,7 +1001,7 @@ pub struct Said {
     /// the words after its last tool call, trimmed
     pub text: String,
     pub session: Option<String>,
-    /// the id of the engine that answered
+    /// the engine it answered on
     pub engine: Option<String>,
 }
 
@@ -1018,10 +1052,10 @@ mod tests {
                 model: "m".into(),
                 cwd: "/".into(),
                 claude_code: "c".into(),
-                engine: "e".into(),
+                engine: "omp".into(),
                 trace: "t".into()
-            })["claudeCode"],
-            "c"
+            }),
+            json!({ "type": "init", "sessionId": "s", "model": "m", "cwd": "/", "claudeCode": "c", "engine": "omp", "trace": "t" })
         );
         let r = TurnEvent::Result {
             subtype: "success".into(),

@@ -50,11 +50,14 @@ pub struct App {
     pub sessions: sessions::Sessions,
     pub lives: sessions::live::Lives,
     pub panes: herdr::panes::Panes,
+    pub herdr: herdr::State,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub hub: hub::State,
     pub people: http::users::People,
     pub tailnet: http::tailnet::Tailnet,
+    pub refused: http::audit::Refused,
+    pub crowd: http::crowd::Crowd,
     pub teams: workspaces::teams::Teams,
     pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
@@ -66,6 +69,7 @@ pub struct App {
 
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
+        core::files::enough_open_files();
         let port = AtomicU16::new(settings.port);
         let chat = chat::Chat::new(settings.data("locks"));
         let panes = herdr::panes::Panes::new(&settings);
@@ -84,11 +88,14 @@ impl App {
             sessions: Default::default(),
             lives: Default::default(),
             panes,
+            herdr: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
             hub: Default::default(),
             people: Default::default(),
             tailnet: Default::default(),
+            refused: Default::default(),
+            crowd: Default::default(),
             teams: Default::default(),
             brains: Default::default(),
             repos: Default::default(),
@@ -149,7 +156,12 @@ pub mod tempdir {
     }
     impl Dir {
         pub fn new() -> Self {
-            let p = std::env::temp_dir().join(format!("purrclaws-{}", uuid::Uuid::new_v4().simple()));
+            let base = std::env::temp_dir();
+            let base = std::fs::canonicalize(&base).unwrap_or(base);
+            // the path of a socket has room for 104 bytes on a Mac, and its own temporary folder takes 57 of them
+            let base = if base.as_os_str().len() > 45 { PathBuf::from("/tmp") } else { base };
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let p = base.join(format!("purr-{}", &id[..12]));
             std::fs::create_dir_all(&p).expect("a temporary folder");
             Self(std::fs::canonicalize(&p).unwrap_or(p))
         }

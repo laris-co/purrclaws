@@ -71,16 +71,14 @@ fn heard(app: Arc<App>, who: Who) -> impl Stream<Item = Option<String>> {
         yield Some(HELLO.to_string());
         let mut beat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // signed out, blocked, or another role now: the page comes back and gets what counts today
+        let over = users::no_longer(&app, &who, users::still_in);
+        tokio::pin!(over);
         loop {
             tokio::select! {
                 _ = app.closing.cancelled() => break,
-                _ = beat.tick() => {
-                    // blocked, or another role now: the page comes back and gets what counts today
-                    if !users::still_in(&app, &who) {
-                        break;
-                    }
-                    yield None;
-                }
+                _ = &mut over => break,
+                _ = beat.tick() => yield None,
                 e = rx.recv() => match e {
                     Ok(e) => {
                         if !users::still_in(&app, &who) {

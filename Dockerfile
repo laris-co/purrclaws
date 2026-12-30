@@ -3,25 +3,25 @@
 #
 #   release     the official release files, each refused unless its checksum is the one written here
 #   tools       Ubuntu with the programs an agent uses
-#   bun, omp, thclaws, web     what is made from them, side by side
+#   rust        the server and thClaws' own terminal program, compiled from crates/
+#   bun, omp, web, packages, cli     what is made from them, side by side
 #   runtime     all of it, the user and the entrypoint: everything but a server
-#   server-*    the server on top. SERVER says which one is built and runs (bun today)
+#   server-*    the server on top. SERVER says which one is built and runs: rust, or the old one (bun) to compare with
 #
-# Nothing is ever cleaned up here: package lists, archives and downloads stay in cache mounts or in a stage that is
-# not shipped, so no layer carries them.
-ARG SERVER=bun
+# Nothing is ever cleaned up here: package lists, archives, downloads and compiled parts stay in cache mounts or in a
+# stage that is not shipped, so no layer carries them.
+ARG SERVER=rust
 
 # ── versions ────────────────────────────────────────────────────────────────────────────────────────────────────────
 # A newer one: change the address and the checksum, for both machines. Checksums come from the release itself:
-#   thClaws  the .sha256 file beside each archive     bun  SHASUMS256.txt     herdr  https://herdr.dev/latest.json
-# omp is not here: docker/omp/bun.lock pins it and everything it depends on.
+#   bun  SHASUMS256.txt     herdr  https://herdr.dev/latest.json
+# omp is not here: docker/omp/bun.lock pins it and everything it depends on. thClaws neither: Cargo.toml names its version
+# and Cargo.lock its commit.
 FROM scratch AS release-amd64
-ADD --checksum=sha256:94e4a8c4fd67ded78ec7e1834652f0b60ac8a7f12fe5b47b7974f433ab7d7017 https://github.com/thClaws/thClaws/releases/download/v0.162.0/thclaws-v0.162.0-x86_64-unknown-linux-gnu.tar.gz /thclaws.tar.gz
 ADD --checksum=sha256:dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463 https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip /bun.zip
 ADD --checksum=sha256:14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64 /herdr
 
 FROM scratch AS release-arm64
-ADD --checksum=sha256:aee4c1a246f35b9510276df8157ba79267015c93ee8a68ac4671f229fedfb253 https://github.com/thClaws/thClaws/releases/download/v0.162.0/thclaws-v0.162.0-aarch64-unknown-linux-gnu.tar.gz /thclaws.tar.gz
 ADD --checksum=sha256:18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84 https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip /bun.zip
 ADD --checksum=sha256:17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-aarch64 /herdr
 
@@ -34,7 +34,7 @@ RUN --mount=type=cache,sharing=locked,target=/var/lib/apt/lists --mount=type=cac
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl direnv git jq less openssh-client poppler-utils procps python3 ripgrep tzdata unzip
 
-# ── bun: runs omp, the plugins and (for now) the server, and builds the page ────────────────────────────────────────
+# ── bun: runs omp, the plugins and the command line, and builds the page ────────────────────────────────────────────
 FROM tools AS bun
 COPY --from=release /bun.zip /dl/bun.zip
 RUN unzip -q -j /dl/bun.zip '*/bun' -d /usr/local/bin && ln -s bun /usr/local/bin/bunx && bun --version
@@ -45,21 +45,28 @@ WORKDIR /opt/omp
 COPY docker/omp/package.json docker/omp/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production
 
-# ── thClaws ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-# The release is the desktop program: it is linked to GTK and WebKit and does not start without them, even where it
-# never opens a window. Their packages bring Mesa, LLVM, icon themes and a media stack along: 520 MB. It needs only the
-# libraries it is linked to, so those are picked out here, without the ones "tools" has already: 185 MB.
-FROM tools AS thclaws
-RUN find /usr/lib -name '*.so*' | sort > /had
-RUN --mount=type=cache,sharing=locked,target=/var/lib/apt/lists --mount=type=cache,sharing=locked,target=/var/cache/apt \
-    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      libdbus-1-3 libgtk-3-0t64 libsoup-3.0-0 libwebkit2gtk-4.1-0 libxdo3
-COPY --from=release /thclaws.tar.gz /dl/thclaws.tar.gz
-RUN set -eu; mkdir -p /out/bin /out/lib; tar xzf /dl/thclaws.tar.gz -C /out/bin thclaws; \
-    ldd /out/bin/thclaws > /linked; if grep 'not found' /linked; then exit 1; fi; \
-    awk '$3 ~ /^\// { print $3 }' /linked | while read -r lib; do \
-      real="/usr/lib${lib#*/lib}"; grep -qxF "$real" /had || cp -L "$lib" /out/lib/; done; \
-    ls /out/lib | wc -l; du -sh /out/lib
+# ── the server and thClaws, in Rust ─────────────────────────────────────────────────────────────────────────────────
+# thClaws runs inside the server. The program `thclaws` is for a terminal: the same source, without its desktop window, so
+# it needs no GTK and no WebKit. Debian 12 has an older C library than "tools": what is linked here starts there.
+FROM rust:1.94-slim-bookworm AS rust
+ARG TARGETARCH
+# how many crates are compiled at once. Without a number: one more than there are times 2.2 GB of memory, at most one per
+# processor. thClaws alone takes 2.9 GB; with three at once a 4 GB machine ran out, with two it built.
+ARG JOBS
+WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY docs/contract docs/contract
+COPY crates crates
+# touch: compiled parts are kept from build to build, and cargo goes by the time of a file. One that is older than the last
+# build (another clone, an older version) would count as compiled already. The empty file is one thClaws' build looks for:
+# without it, or with a new date on it, thClaws would be compiled again each time.
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,id=purrclaws-target-$TARGETARCH,sharing=locked,target=/build/target \
+    set -eu; find crates docs -type f -exec touch {} +; \
+    mkdir -p ~/.config/thclaws; touch -d @0 ~/.config/thclaws/bundled-sso.env; \
+    fits=$(awk '/^MemTotal/ { print int($2 / 2200000) + 1 }' /proc/meminfo); [ "$fits" -lt "$(nproc)" ] || fits=$(nproc); \
+    cargo build --release --locked --jobs "${JOBS:-$fits}" -p purrclaws --bin purrclaws -p thclaws-core --bin thclaws; \
+    mkdir /out; cp target/release/purrclaws target/release/thclaws /out/
 
 # ── the web page ────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM bun AS web
@@ -73,21 +80,19 @@ RUN bun --bun vite build && bun scripts/prune-assets.ts
 
 # ── everything but the server ───────────────────────────────────────────────────────────────────────────────────────
 FROM tools AS runtime
-COPY --from=thclaws /out/lib /opt/thclaws/lib
-COPY --from=thclaws /out/bin/thclaws /usr/local/bin/thclaws
+COPY --from=rust /out/thclaws /usr/local/bin/thclaws
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=omp /opt/omp /opt/omp
 COPY docker/omp/settings.yml /opt/omp/settings.yml
 COPY --from=release --chmod=755 /herdr /usr/local/bin/herdr
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/purrclaws-entrypoint
-# thClaws' libraries come last in the search order (zz-): a library Ubuntu has is always Ubuntu's own.
 # The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there.
-RUN echo /opt/thclaws/lib > /etc/ld.so.conf.d/zz-thclaws.conf && ldconfig \
- && ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
+RUN ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
  && userdel --remove ubuntu && useradd --create-home --uid 1000 --shell /bin/bash purr \
  && thclaws --version && omp --version && herdr --version
-# there is no keychain here, and the image decides which thClaws and omp run
-ENV THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
+# there is no keychain here, and the image decides which thClaws and omp run. PURRCLAWS_CONTAINER: the server may treat a
+# browser at the published port as one at this computer (compose.yaml publishes it on 127.0.0.1 only)
+ENV PURRCLAWS_CONTAINER=1 THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
 WORKDIR /app
 COPY --from=web /app/dist dist
 # the team a new install opens with. The first start copies it to ~/charter, in the volume, and that copy counts from then on
@@ -96,15 +101,33 @@ ENV PURRBOT_CHARTER=/app/charter
 EXPOSE 4747
 ENTRYPOINT ["purrclaws-entrypoint"]
 
-# ── the Bun server ──────────────────────────────────────────────────────────────────────────────────────────────────
-# its packages without the optional ones: those are Claude Code's own program (280 MB), which purrclaws never runs
-FROM bun AS bun-packages
+# ── the server ──────────────────────────────────────────────────────────────────────────────────────────────────────
+# the packages without the optional ones: those are Claude Code's own program (280 MB), which purrclaws never runs
+FROM bun AS packages
 WORKDIR /app
-COPY package.json bun.lock ./
+COPY package.json bun.lock tsconfig.json ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production --omit=optional
 
+# the command line, in one file: docker compose exec -u purr purrclaws purrbot help
+FROM packages AS cli
+COPY bin bin
+COPY sdk sdk
+COPY server server
+RUN bun build bin/purrbot.ts --target=bun --outfile=/out/purrbot
+
+FROM runtime AS server-rust
+COPY --from=rust /out/purrclaws /usr/local/bin/purrclaws
+COPY --from=cli --chmod=755 /out/purrbot bin/purrbot
+COPY package.json ./
+COPY plugins plugins
+RUN ln -s /app/bin/purrbot /usr/local/bin/purrbot && purrclaws --version && purrbot --version
+# what the entrypoint starts when it is given no other command
+ENV PURRCLAWS_SERVER=purrclaws
+
+# ── the old server, on Bun ──────────────────────────────────────────────────────────────────────────────────────────
+# The Rust one was written after it. To compare the two: docker compose build --build-arg SERVER=bun
 FROM runtime AS server-bun
-COPY --from=bun-packages /app/node_modules node_modules
+COPY --from=packages /app/node_modules node_modules
 COPY package.json tsconfig.json server.ts ./
 COPY bin bin
 COPY mcp mcp
@@ -113,11 +136,8 @@ COPY sdk sdk
 COPY server server
 COPY scripts/prove-engine.ts scripts/
 COPY web/src web/src
-# its command line: docker compose exec -u purr purrclaws purrbot help
 RUN ln -s /app/bin/purrbot.ts /usr/local/bin/purrbot
-# what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER="bun /app/server.ts"
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────────────────────────────
-# Another server is one more stage above (server-rust: its program and its own PURRCLAWS_SERVER) and SERVER=rust at the top.
 FROM server-${SERVER}

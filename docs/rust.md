@@ -92,6 +92,22 @@ its id. An engine plugin may not be named like an engine that is built in, so `p
 needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
 needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
 
+## herdr
+
+herdr (the terminal manager) is optional. Where it is missing, every route about it answers with empty lists and a `note` that
+says so. `herdr/panes.rs` says which talk is live in which pane, `herdr/map.rs` (`everyone`) every agent and space of this
+machine, thClaws too, which herdr itself does not know.
+
+- **Its program is started in two places only**: `Home::ensure` (a session whose server is down) and `herdr/machines.rs` (other
+  machines, over ssh; never one that is switched off in `herdr machine list`). Everything else goes over its socket.
+- **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. The
+  pane's shell reads the model key from its file (`ZAI_API_KEY="$(cat …)"`), so the key is in no command line and no log.
+- **One at a time**: whatever opens or closes a member's pane holds its folder (`team_control::Hands`), and its talk is claimed
+  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered
+  (`panes::is_restored`), so it is never taken for one that herdr brought back without its key.
+- **Processes** (`herdr/procs.rs`) come from the crate `sysinfo`: no `ps`, no `lsof`.
+- To see it: `scripts/proof/make-herdr.sh` makes panes and a team inside the app's container.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
@@ -100,6 +116,10 @@ direnv, only when it is allowed), and apart from them the turn's own GLM key whe
 puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`). A model
 key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
+
+`ZAI_BASE_URL` in the server's own environment sends thClaws' calls, and the key with them, to another address: an `https://` one,
+or `http://` on this computer. Anything else is left out, with a line in the server's output. omp does not read it and always
+asks Z.ai, and the proof log says for each turn which of the two it was.
 
 ## The hub
 
@@ -129,11 +149,36 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
 server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
 written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
-too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
-that `User` and look again, so a reset in the meantime wins.
+too, and so does a sign-out or a new password — a `tokio::sync::watch` wakes every open stream of that cookie. A check that
+takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take that `User` and
+look again, so a reset in the meantime wins.
+
+- **Cookies**: the sign-in cookie and the cookie of a sign-in under way are `__Host-purrbot_user` / `__Host-purrbot_signin`
+  (Secure, Path=/, no Domain) over HTTPS, so another machine of the same tailnet or domain cannot plant one the server will
+  read. Over plain loopback they keep the plain names, where Safari drops a Secure cookie. `purrbot_pair` is one name
+  everywhere. The hash of the credential is kept on `Who.key`, so what stays open ends with it.
+- **The browser** (`http/browser.rs`): a state-changing call must come from our own page (Origin + `Sec-Fetch-*`); a form
+  content type (`multipart`, `x-www-form-urlencoded`, `text/plain`) cannot stand in for a JSON call (415); every page carries
+  a CSP with `frame-ancestors 'none'`, the sign-in pages with a per-request nonce. So a cross-site fetch, a form in
+  a message, a cross-origin WebSocket, framing and DNS rebinding are all refused.
+- **Limits** (`http/crowd.rs`): a body is read only to a cap by role (413), a body with too many JSON values is refused before
+  it is expanded (413), a person's daily uploads are capped (429), and the audit lines that can be made without end are
+  capped per name and overall (`http/audit.rs`).
+
+The whole picture — what the server trusts, what each role may do, and what is **not** protected — is in `docs/security.md`,
+with the attack table in `docs/proof/13-attack-web/`.
+
+**In the container** (`Settings::container`: the image sets `PURRCLAWS_CONTAINER=1`; an address of `0.0.0.0` alone does not
+count) no browser is "this computer": the browser at the published port arrives from the gateway and pairs with the link
+that the start prints. What only the computer itself may do elsewhere (a new pairing token, the address for phones) it may
+do too, when it is an admin's and came by a loopback name without a proxy (`pair::is_at_the_computer`). Such a browser also
+gets its cookies without `Secure`, or Safari would drop them. The server cannot see the computer's `tailscale`, so somebody
+gives the address on **Pair a phone** (`pair-base` in the data folder) or in `PURRBOT_PAIR_BASE`. `tests/container.rs`
+holds what the compose install relies on.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
-per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled),
+`tests/attacks.rs` (attacks from outside over real HTTP; `scripts/proof/attacks.mjs` does them again in a browser).
 
 ## Programs that embed thClaws
 
@@ -188,10 +233,53 @@ A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, 
 the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
 this folder?" in a terminal, so the button never types into a pane.
 
+Reading a charter again (`imports.rs`; `charter/README.md` has the rules for people): a team is known by its file, else by its
+name, else by who is in it, and its workspace keeps its id. Ask `store::charter_team`, not the team's name: the file may have
+another one since. Members are matched by their name in the charter, then by folder, then by id. Ids are ASCII and unique, so two
+members with Thai names are `gang` and `gang-2`: never make one from a name again. `store::is_home` says that a folder is
+somebody's own; a new chat in it is not lifted to a git repository's root.
+
+A home that cannot be written does not stop an import: it is a line in `changes`. A change of one bot answers 400 with "saved,
+but ...": the change is kept.
+
 The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
-and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+and moves up when it is whole, so a server stopped half way finishes on its next start. Two servers that start at once wait for
+each other at the folder `charter.lock` in the data folder (the Bun server takes the same one). Whatever somebody else wrote (a team
 file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
 holds `Teams::one_writer`.
+
+## Linux and macOS
+
+Everything is meant to run on both; `cfg!(target_os = "macos")` is for the few places where the system differs:
+
+| | Linux | macOS |
+|---|---|---|
+| thClaws' shell | Landlock, through `__confine` | Seatbelt, `/usr/bin/sandbox-exec`; `thclaws-sdk/src/shell.rs` adds that a closed file, or a folder above it, is not moved or cloned, and that `open` and Apple events start nothing outside the sandbox |
+| what other programs were started with | `/proc` is closed to commands | open: Seatbelt has no rule for it. The key is never in our environment |
+| `ps` in a command | starts, but has no `/proc` to read | is setuid, does not start |
+| tailscaled's local API | its socket | the socket, or the app from tailscale.com on its port (`http/tailnet.rs`). The App Store's app keeps its password to itself: set `PURRBOT_TAILNET_USERS` and `PURRBOT_PAIR_BASE` |
+| transcripts | inotify | FSEvents |
+| open files | 1024 at the start, or more | 256; `files::enough_open_files` asks for 10240 on both |
+| file names | as written | `AGENTS.md` = `agents.md` = `agentſ.md`: compare names as `chat/fence.rs` does |
+| a socket's path | 107 bytes | 103, and `$TMPDIR` alone takes about 57: tests use `tempdir::Dir`, which goes to `/tmp` then |
+
+CI runs the tests on Linux only. So after a change to one of these, or now and then, run them on a Mac, with Rust, bun and
+the command line tools of Xcode:
+
+```bash
+cargo test --workspace
+cargo test -p purrclaws --test sandbox        # what a command of the model can reach, asked through the server
+```
+
+What only fails to compile on a Mac is found on Linux, in CI's job `macos-compiles` and by hand:
+
+```bash
+rustup target add aarch64-apple-darwin
+export CC_aarch64_apple_darwin=true CXX_aarch64_apple_darwin=true AR_aarch64_apple_darwin=true
+cargo clippy --workspace --all-targets --target aarch64-apple-darwin -- -D warnings
+```
+
+Checking makes no program, so the C in some crates (`ring`) needs no compiler for a Mac: `true` stands in for it.
 
 ## Working on it
 
@@ -200,3 +288,5 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747, a scripted engine
 ```
+
+The page comes from `dist/` (`bun install && bun --bun vite build`); the README's "Without a container" has the rest.

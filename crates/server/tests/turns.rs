@@ -221,10 +221,16 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        key: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
 fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrclaws::http::Fail> {
+    // a turn ends with its person's rights, so they have to be here
+    purrclaws::http::users::update(app, |all| {
+        all.extend(who.user.clone().filter(|u| all.iter().all(|x| x.id != u.id)));
+        Ok(())
+    })?;
     let mut input = purrclaws::http::input::Input { body, ..Default::default() };
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())
@@ -522,6 +528,28 @@ async fn a_new_session_runs_at_the_repository_root() {
     // it goes on there, from wherever it is asked
     r.turn(json!({ "prompt": "x", "cwd": r.app().settings.home, "sessionId": id })).await;
     assert_eq!((e.last().cwd, e.last().append_system), (r.dir.clone(), None));
+}
+
+/// A home folder in git (dotfiles) is a root above every member's home. The member's chat stays where its AGENTS.md is.
+#[tokio::test]
+async fn a_members_new_chat_stays_in_its_own_folder() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let home = r.app().settings.home.clone();
+    std::fs::create_dir_all(home.join(".git")).unwrap();
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    // named by its team, with no folder; by its folder alone, with a slash too many
+    let id = session(&r.turn(json!({ "prompt": "x", "cwd": null, "workspace": "demo", "bot": "alpha" })).await);
+    assert_eq!((e.last().cwd, e.last().append_system.is_none_or(|s| !s.contains("inside this repo"))), (cwd.clone(), true));
+    r.turn(json!({ "prompt": "x", "cwd": format!("{}/", cwd.display()) })).await;
+    assert_eq!(e.last().cwd.components().collect::<PathBuf>(), cwd);
+    // it goes on there
+    r.turn(json!({ "prompt": "x", "cwd": cwd, "sessionId": id })).await;
+    assert_eq!(e.last().cwd, cwd);
+    // any other folder in there starts at the repository's root
+    r.turn(json!({ "prompt": "x", "cwd": home.join("notes") })).await;
+    assert_eq!(e.last().cwd, home);
 }
 
 /// Which key and which variables a turn gets: the folder's .envrc through a stand-in for direnv, a provider's key through one
@@ -872,7 +900,8 @@ async fn an_error_never_shows_the_key() {
         futures::stream::iter([begin(&t), Event::Done(Outcome::failed("401: made-up-server-key is not valid"))]).boxed()
     }));
     let ev = r.turn(json!({ "prompt": "x" })).await;
-    assert_eq!(of(&ev, "error")[0]["message"], "401: <key> is not valid");
+    let why = of(&ev, "error")[0]["message"].as_str().unwrap().to_string();
+    assert!(why.starts_with("401: <key> is not valid\n\nTo mend it, "), "{why}");
     let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
     assert!(!all.contains("made-up"));
 }
@@ -888,8 +917,8 @@ async fn only_staged_files_reach_a_turn() {
     assert_eq!((png["name"].as_str(), png["mediaType"].as_str(), png["size"].as_u64()), (Some("my_shot.png"), Some("image/png"), Some(3)));
     let txt: Value = up("?name=../../notes.txt&type=text/plain", b"hello".to_vec()).await.unwrap().json().await.unwrap();
     assert_eq!(Path::new(txt["path"].as_str().unwrap()).parent().unwrap(), r.app().settings.uploads);
-    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (500, "empty upload".into()));
-    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (500, "file over 20 MB".into()));
+    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (400, "empty upload".into()));
+    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (413, "file over 20 MB".into()));
     assert_eq!(up("?name=x", vec![0; 20 * 1024 * 1024]).await.unwrap().status(), 200);
 
     let secret = r.app().settings.home.join("secret");
@@ -1081,6 +1110,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     assert_eq!((e.last().fence.unwrap().root, e.last().cwd), (own.clone(), own.clone()));
 
     // over the limit of their folder, and of their time
+    std::fs::write(own.join("notes.txt"), "a line of notes\n".repeat(200)).unwrap();
     app.chat.limits.write().unwrap().disk_mb = 0.001;
     let f = as_person(app, &mai, hi.clone()).await.unwrap_err();
     assert!(f.status == 429 && f.message.contains("over the 0.001 MB limit: ask an admin to clear it"), "{f}");
@@ -1150,7 +1180,13 @@ async fn people_who_signed_in_stay_in_their_walls() {
         let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
         let a = r.s.ask(Method::POST, "/api/auth/invite", &[common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
         assert_eq!(a.status(), 200);
-        let c = a.headers().get_all("set-cookie").iter().filter_map(|c| c.to_str().ok()).find(|c| c.starts_with("purrbot_user=")).unwrap();
+        let c = a
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|c| c.to_str().ok())
+            .find(|c| c.starts_with("__Host-purrbot_user="))
+            .unwrap();
         cookies.push(c.split(';').next().unwrap().to_string());
     }
     let call = async |who: usize, m: Method, path: &str, body: Value| {
@@ -1227,4 +1263,33 @@ async fn an_engine_that_lost_a_talk_is_told_it() {
     // a new chat has nothing before it
     r.turn(json!({ "prompt": "hi" })).await;
     assert!(e.last().before.is_empty());
+}
+
+#[tokio::test]
+async fn the_list_is_up_to_date_when_a_turns_result_is_told() {
+    let r = Rig::start().await;
+    r.add(Script::says("fake"));
+    let old = session(&r.turn(json!({ "prompt": "first" })).await);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session(&r.turn(json!({ "prompt": "second" })).await);
+    // the list is read now, and kept: nothing watches the files of a test
+    r.json("/api/sessions?all=1").await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    r.turn(json!({ "prompt": "again", "sessionId": old })).await;
+    assert_eq!(r.json("/api/sessions?all=1").await[0]["sessionId"], old.as_str());
+}
+
+#[tokio::test]
+async fn a_members_model_counts_in_its_folder_too() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot {
+        id: "alpha".into(),
+        name: "Alpha".into(),
+        engine: Some("fake".into()),
+        model: Some("zai/glm-4.7".into()),
+        ..Default::default()
+    });
+    r.turn(json!({ "prompt": "hi", "cwd": cwd })).await;
+    assert_eq!(e.last().model.as_deref(), Some("zai/glm-4.7"));
 }

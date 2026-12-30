@@ -133,7 +133,7 @@ impl Ready {
             Some(_) => match self.inner.store.open(&root, &self.id, fenced) {
                 // the server has the talk and thClaws has not: it goes on from the server's words
                 Err(EngineError::NoSession(_)) if !turn.before.is_empty() => {
-                    self.inner.store.adopt(&root, &self.id, &self.model, &turn.before)?
+                    self.inner.store.retell(&root, &self.id, &self.model, &turn.before)?
                 }
                 there => there?,
             },

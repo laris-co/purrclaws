@@ -1,0 +1,23 @@
+{
+  "case": "charter/add-a-member-where-somebody-lives",
+  "note": "refused before anything is committed",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "psi",
+      "body": "{home}/Code/notes/",
+      "machine": "testbox"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "day already has a member in <home>/Code/notes: omega"
+    }
+  }
+}

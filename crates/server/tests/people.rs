@@ -50,7 +50,7 @@ impl Got {
     }
     /// a phone with the sign-in cookie of this answer
     fn signed_in(&self) -> Headers {
-        let c = self.cookies.iter().find(|c| c.starts_with("purrbot_user=")).expect("a sign-in cookie");
+        let c = self.cookies.iter().find(|c| c.starts_with("__Host-purrbot_user=")).expect("a sign-in cookie");
         with(phone(), &[("cookie", c.split(';').next().unwrap())])
     }
 }
@@ -139,6 +139,46 @@ impl Outside for OnlyTailnet {
     ) -> Result<Value, purrclaws::http::Fail> {
         unreachable!()
     }
+}
+
+/// A person with role user looks at the team: who is in it, and neither its souls nor the names of its keys.
+#[tokio::test]
+async fn a_person_looks_at_the_team() {
+    let p = Purr::start().await;
+    let h = &p.0.app.settings.home;
+    let charter = h.join("shipped");
+    for (f, text) in [
+        ("teams/cats.yaml", "name: New\nbodies: ~/team/{name}\nmembers:\n  - name: ada\n    role: Leads\n    machine: testbox\n"),
+        ("oracles/ada/config.yaml", "engine: omp\nclaude_token: t3\ntoken_ref: pass discord/ada\nstate_dir: ~/state\nsoul: You are Ada.\n"),
+    ] {
+        std::fs::create_dir_all(charter.join(f).parent().unwrap()).unwrap();
+        std::fs::write(charter.join(f), text).unwrap();
+    }
+    let app = p.0.app.clone();
+    tokio::task::spawn_blocking(move || purrclaws::workspaces::charter_start::start(&app, charter.to_str(), None)).await.unwrap();
+    let mai = p.person("mai", "user").await;
+    let rows = p.get("/api/workspaces", &mai).await;
+    assert_eq!((rows.status, &rows.body[1]["id"], &rows.body[1]["name"]), (200, &json!("new"), &json!("New")), "{}", rows.text);
+    // a team called New has the address of the route that makes one
+    let one = p.get("/api/workspaces/new", &mai).await;
+    let ada = &one.body["bots"][0];
+    assert_eq!((one.status, &ada["name"], &ada["title"]), (200, &json!("ada"), &json!("Leads")), "{}", one.text);
+    for (what, text) in [("the list", &rows.text), ("the team", &one.text)] {
+        for secret in ["t3", "discord/ada", "You are Ada"] {
+            assert!(!text.contains(secret), "{what} says {secret}: {text}");
+        }
+    }
+    for (m, path, body) in [
+        ("GET", "/api/workspaces/new/charter", Value::Null),
+        ("GET", "/api/teams", Value::Null),
+        ("POST", "/api/workspaces/import", json!({ "type": "charter", "path": "~/charter", "workspace": "new", "save": true })),
+        ("POST", "/api/workspaces/new/charter/members", json!({ "name": "mee" })),
+        ("PUT", "/api/workspaces/new/bots/new-ada", json!({ "soul": "x" })),
+        ("DELETE", "/api/workspaces/new", Value::Null),
+    ] {
+        assert_eq!(p.call(m, path, body, &mai).await.status, 403, "{m} {path}");
+    }
+    assert_eq!(p.get("/api/workspaces/new", &vec![]).await.body["bots"][0]["token"], "t3", "an admin sees all of it");
 }
 
 // ── who gets in ──
@@ -332,7 +372,7 @@ async fn a_wrong_name_and_a_wrong_password_answer_the_same() {
     let r = p.login("  MAI ", PASSWORD, &phone()).await;
     assert_eq!((r.status, r.body["login"].as_str(), r.body["how"].as_str()), (200, Some("mai"), Some("session")));
     let c = &r.cookies[0];
-    assert!(c.starts_with("purrbot_user=") && c.ends_with("; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"), "{c}");
+    assert!(c.starts_with("__Host-purrbot_user=") && c.ends_with("; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"), "{c}");
 }
 
 // the server hashes for a name it does not know too, so the clock does not say who is here
@@ -427,7 +467,7 @@ async fn nothing_is_kept_in_clear() {
     let mai = p.person("mai", "user").await;
     let key = p.token(&mai).await[0].1[7..].to_string();
     let link = p.invite(json!({ "login": "fay" })).await;
-    let sid = mai[1].1.trim_start_matches("purrbot_user=").to_string();
+    let sid = mai[1].1.trim_start_matches("__Host-purrbot_user=").to_string();
     p.login("mai", "a wrong but telling password", &phone()).await;
     let all = [p.file("users.json"), p.file("user-sessions.json"), p.file("audit.jsonl")].concat();
     for secret in [PASSWORD, &key, &link, &sid, "telling"] {
@@ -806,9 +846,11 @@ async fn very_long_input_is_refused_and_nothing_breaks() {
     ] {
         assert_eq!(p.call("POST", path, body, &phone()).await.status, 422, "{path}");
     }
-    let deep = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
-    let r = p.0.ask(Method::POST, "/api/auth/login", &[("x-forwarded-for", "203.0.113.9")], Some(&deep)).await;
-    assert_eq!(r.status(), 400);
+    for (levels, status) in [(4_000, 400), (20_000, 413)] {
+        let deep = format!("{}1{}", "[".repeat(levels), "]".repeat(levels));
+        let r = p.0.ask(Method::POST, "/api/auth/login", &[("x-forwarded-for", "203.0.113.9")], Some(&deep)).await;
+        assert_eq!(r.status(), status);
+    }
     let sid = "s".repeat(20_000);
     for h in [
         ("cookie", format!("purrbot_user={sid}")),
@@ -951,8 +993,10 @@ async fn an_invite_link_leads_to_this_server() {
         let v: Value = r.json().await.unwrap();
         v["link"].as_str().unwrap().split("/?invite=").next().unwrap().to_string()
     };
+    assert_eq!(ask(&s.base).await, s.app.own_url());
     for other in ["http://localhost:5173", "http://127.0.0.1:9999", "http://localhost"] {
-        assert_eq!(ask(other).await, s.app.own_url(), "{other} is another program of this computer");
+        let r = s.ask(Method::POST, "/api/users/invite", &[("origin", other)], Some(r#"{"login":"mai"}"#)).await;
+        assert_eq!(error(r).await, (403, "origin not allowed".into()), "{other} is another program of this computer");
     }
 }
 

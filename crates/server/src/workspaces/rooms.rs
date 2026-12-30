@@ -47,7 +47,7 @@ pub struct RoomMsg {
     /// the machine whose bot wrote it
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
-    /// the engine it answered on
+    /// the engine it answered on: the page shows it beside the name
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
 }
@@ -323,15 +323,26 @@ pub fn post(app: &Arc<App>, id: &str, from: Option<&str>, text: &str) -> Result<
         }
     } else if !next.is_empty() {
         chains.insert(id.into(), Chain { queue: next.into(), handoffs: 0 });
-        tokio::spawn(run_chain(app.clone(), id.to_string()));
+        // what the first bot is asked is taken now, as the old server did: taken by the task, a second message could get
+        // in first on a busy machine, and both would be answered as one
+        // nobody to ask (they left the team): begin has put the chain away, and no task may look for it, or it would find
+        // the next message's chain and run it beside that one's own task
+        if let Some(first) = begin(app, &mut chains, id) {
+            tokio::spawn(run_chain(app.clone(), id.to_string(), first));
+        }
     }
     Ok(msg)
 }
 
-async fn run_chain(app: Arc<App>, room: String) {
+async fn run_chain(app: Arc<App>, room: String, first: Turn) {
+    let mut first = Some(first);
     loop {
         let id = room.clone();
-        let turn = match off(&app, move |app| Ok(begin(app, &id))).await {
+        let next = match first.take() {
+            Some(t) => Ok(Some(t)),
+            None => off(&app, move |app| Ok(begin(app, &mut app.rooms.lock(), &id))).await,
+        };
+        let turn = match next {
             Ok(Some(t)) => t,
             Ok(None) => return,
             Err(e) => {
@@ -358,8 +369,7 @@ struct Turn {
 }
 
 /// The next bot of the chain, marked as answering. `None`: nobody is left, and the chain is over.
-fn begin(app: &App, id: &str) -> Option<Turn> {
-    let mut chains = app.rooms.lock();
+fn begin(app: &App, chains: &mut HashMap<String, Chain>, id: &str) -> Option<Turn> {
     loop {
         let Some(who) = chains.get_mut(id).and_then(|c| c.queue.pop_front()) else {
             chains.remove(id);
@@ -456,6 +466,7 @@ fn prompt(r: &Room, bot: &WsBot, bots: &[WsBot], here: &str) -> String {
         intro = format!(
             "You are {name} in the purrbot room \"{room}\". People in the room: you ({name}), the human (named \"you\"){others}.\n\
              Answer as {name}, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. \
+             Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. \
              To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {{\"workspace\":\"{ws}\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"{name}\",\"run\":true}}. \
              Bot ids: {ids}.\n\n",
             name = bot.name,
@@ -505,7 +516,7 @@ mod tests {
         // as after an answer that could not be written
         save(&app, &Room { id: "r1".into(), busy: Some("a".into()), ..Default::default() }).unwrap();
         app.rooms.lock().insert("r1".into(), Chain::default());
-        assert!(begin(&app, "r1").is_none());
+        assert!(begin(&app, &mut app.rooms.lock(), "r1").is_none());
         assert_eq!(get(&app, "r1").unwrap().busy, None);
         assert!(app.rooms.lock().is_empty());
     }

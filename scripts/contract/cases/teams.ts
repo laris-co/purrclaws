@@ -122,4 +122,9 @@ export const charter = new Group("charter", "Teams that come from a charter repo
   .post("add-a-member-unknown-team", w("nobody", "/charter/members"), { name: "omega" })
   .post("add-a-member-wrong-type", w("day", "/charter/members"), { name: 1 })
   .post("new-bot-goes-into-the-charter", "/api/bots", { name: "Kappa", workspace: "day", title: "New here" }, { pick: (b, _a: Answer) => ({ ...b, charter: commit(b.charter) }) })
-  .get("the-team-after", w("day"), { pick: (b) => b.bots.map((x: { id: string; name: string; cwd: string }) => ({ id: x.id, name: x.name, cwd: x.cwd })) });
+  .get("the-team-after", w("day"), { pick: (b) => b.bots.map((x: { id: string; name: string; cwd: string }) => ({ id: x.id, name: x.name, cwd: x.cwd })) })
+  .post("add-a-member-where-somebody-lives", w("day", "/charter/members"), { name: "psi", body: `${NOTES}/`, machine: "testbox" }, { note: "refused before anything is committed" })
+  .post("add-a-member-half-a-path", w("day", "/charter/members"), { name: "psi", body: "some/where" })
+  .post("import-again", "/api/workspaces/import", { type: "charter", path: CHARTER, workspace: "day", save: true }, { note: "the page's Read it again: the same workspace; who was added in the app stays", pick: (b) => ({ id: b.id, name: b.name, changes: b.changes, bots: b.bots.map((x: { id: string }) => x.id) }) })
+  .post("import-again-another-source", "/api/workspaces/import", { type: "charter", path: CHARTER, workspace: "demo-team", save: true })
+  .post("import-again-unknown", "/api/workspaces/import", { type: "charter", path: CHARTER, workspace: "nobody", save: true });

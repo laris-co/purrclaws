@@ -11,10 +11,10 @@ use purr_engine::{Engine, Model, Status};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::App;
 use crate::host::manager;
 use crate::http::Fail;
 use crate::workspaces::config;
+use crate::{App, Settings};
 
 /// The engine of a turn that names none, unless Settings or `PURRBOT_ENGINE` say otherwise.
 pub const FIRST: &str = "thclaws";
@@ -58,6 +58,26 @@ pub fn install(app: &App) {
     if app.settings.fake_engine {
         app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
     }
+}
+
+/// How the GLM key gets here, for a server that has none or a wrong one. In a container only the computer around it can
+/// change the file, and `compose.yaml` says where it is there.
+pub fn key_hint(s: &Settings) -> String {
+    match &s.glm_key_on_host {
+        Some(there) => format!(
+            "put the Z.ai (GLM) key in its file. On the computer that runs purrclaws, in its folder:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
+        ),
+        None => format!(
+            "put the Z.ai (GLM) key in its file, and the next message works:\n\n    (umask 077; cat > '{}')    # paste the key, press Enter, then Ctrl-D",
+            s.glm_key_file.display()
+        ),
+    }
+}
+
+/// Why a turn failed, in the engine's words, and with them what to do when Z.ai refused this server's key.
+pub fn with_key_hint(s: &Settings, why: String) -> String {
+    let refused = why.contains("refused the key") || why.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "401");
+    if refused { format!("{why}\n\nTo mend it, {}", key_hint(s)) } else { why }
 }
 
 /// One row of GET /api/engines.
@@ -128,8 +148,10 @@ pub async fn views(app: &App) -> Vec<EngineView> {
     out
 }
 
-/// How long an engine may take to list its models.
+/// How long an engine plugin may take to list its models.
 const MODELS_WAIT: Duration = Duration::from_secs(15);
+/// Our own engines know it themselves. The first question starts omp's host, which has a minute for that.
+const OWN_MODELS_WAIT: Duration = Duration::from_secs(90);
 
 /// The models an engine offers. An engine plugin is in the list of engines while it is on: one
 /// that is off is a 409, any other name a 404, in the words the page knows.
@@ -139,14 +161,15 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
         let none = || Fail::not_found(format!("no plugin \"{id}\""));
         return manager::call(app, id, "engine/models", json!({}), None, MODELS_WAIT).await.and(Err(none()));
     };
-    match tokio::time::timeout(MODELS_WAIT, e.models()).await {
+    let wait = if is_built_in(id) { OWN_MODELS_WAIT } else { MODELS_WAIT };
+    match tokio::time::timeout(wait, e.models()).await {
         Ok(Ok(m)) => Ok(m),
         Ok(Err(why)) => {
             let key = app.glm_key();
             let key = key.as_ref().map(|k| k.expose()).unwrap_or_default();
             Err(Fail::new(502, purr_engine::without_secrets(&why.to_string(), &[key])))
         }
-        Err(_) => Err(Fail::new(504, format!("{} did not answer in {} s", e.label(), MODELS_WAIT.as_secs()))),
+        Err(_) => Err(Fail::new(504, format!("{} did not answer in {} s", e.label(), wait.as_secs()))),
     }
 }
 
@@ -173,5 +196,7 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
         return Ok(e);
     }
     let see = if is_built_in(name) { "" } else { ": see Settings → Plugins" };
-    Err(Fail::conflict(format!("engine {} is not ready ({}){see}", e.label(), s.text)))
+    // commands to copy stand on lines of their own: no bracket behind the last one
+    let why = if s.text.contains('\n') { format!(": {}", s.text) } else { format!(" ({}){see}", s.text) };
+    Err(Fail::conflict(format!("engine {} is not ready{why}", e.label())))
 }

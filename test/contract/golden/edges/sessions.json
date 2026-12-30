@@ -1,0 +1,242 @@
+{
+  "case": "edges/sessions",
+  "answer": {
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/rename": {
+      "status": 400,
+      "body": {
+        "error": "empty title"
+      }
+    },
+    "[mai] POST /api/sessions/a1000000-0000-4000-8000-000000000003/rename": {
+      "status": 500,
+      "body": {
+        "error": "Session a1000000-0000-4000-8000-000000000003 not found (no projects directory)"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000004/fork": {
+      "status": 409,
+      "body": [
+        "error"
+      ]
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000005/fork": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here."
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000003/fork-herdr": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here."
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000005/fork-herdr": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here."
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork-herdr {\"target\":\"testbox:default\"}": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here."
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork-herdr {\"hsession\":\"nosuch\"}": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: Fork and Run in herdr copy Claude Code transcripts only. Keep chatting here."
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000003/summon": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: only Claude Code sessions run in herdr"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000005/summon": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: only Claude Code sessions run in herdr"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/summon": {
+      "status": 422,
+      "body": {
+        "error": "body.quietMin: must be number",
+        "on": "body",
+        "property": "quietMin"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000003/keep": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: only Claude Code sessions run in herdr"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000005/keep": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: only Claude Code sessions run in herdr"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000002/keep undefined": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": null,
+        "fallback": "adhoc",
+        "keep": null,
+        "team": null,
+        "live": null
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000002/keep {\"sleep\":\"adhoc\",\"cwd\":null,\"quietMin\":null}": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": "adhoc",
+        "fallback": "adhoc",
+        "keep": {
+          "sleep": "adhoc",
+          "since": "<now, ISO>",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+        },
+        "team": null,
+        "live": null
+      }
+    },
+    "POST /api/sessions/e5000000-0000-4000-8000-00000000dead/keep {\"sleep\":\"short\"}": {
+      "status": 200,
+      "body": {
+        "sleep": "short",
+        "chosen": "short",
+        "fallback": "adhoc",
+        "keep": {
+          "sleep": "short",
+          "since": "<now, ISO>"
+        },
+        "team": null,
+        "live": null
+      }
+    },
+    "GET /api/sessions/e5000000-0000-4000-8000-00000000dead/keep": {
+      "status": 200,
+      "body": {
+        "sleep": "short",
+        "chosen": "short",
+        "fallback": "adhoc",
+        "keep": {
+          "sleep": "short",
+          "since": "<now, ISO>"
+        },
+        "team": null,
+        "live": null
+      }
+    },
+    "POST /api/sessions/e5000000-0000-4000-8000-00000000dead/keep {\"sleep\":null}": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": null,
+        "fallback": "adhoc",
+        "keep": null,
+        "team": null,
+        "live": null
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000004/file {\"workspace\":\"local\"}": {
+      "status": 200,
+      "body": {
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "name": "Alpha"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000004/file {}": {
+      "status": 200,
+      "body": {
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "name": "Alpha"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000003/file": {
+      "status": 200,
+      "body": {
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "name": "Alpha"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/file": {
+      "status": 200,
+      "body": {
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "name": "Alpha"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/ask {\"cancel\":true}": {
+      "status": 409,
+      "body": {
+        "error": "the pane is not waiting at a menu (anymore)"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/ask {}": {
+      "status": 409,
+      "body": {
+        "error": "the pane is not waiting at a menu (anymore)"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/send": {
+      "status": 400,
+      "body": {
+        "error": "empty"
+      }
+    },
+    "POST /api/sessions/e5000000-0000-4000-8000-00000000dead/open-herdr": {
+      "status": 409,
+      "body": {
+        "error": "this session is not running in herdr (use Fork → run in herdr)"
+      }
+    },
+    "POST /api/sessions/e5000000-0000-4000-8000-00000000dead/send": {
+      "status": 409,
+      "body": {
+        "error": "not live"
+      }
+    },
+    "GET /api/sessions/A1000000-0000-4000-8000-000000000001": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "GET /api/sessions/a1000000": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/nothing": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health?lines=-1": {
+      "status": 422,
+      "body": {
+        "error": "query.lines: must be >= 0",
+        "on": "query",
+        "property": "lines"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health?lines=1.5": {
+      "status": 200,
+      "body": "ok"
+    }
+  }
+}

@@ -39,8 +39,19 @@ pub struct Settings {
     pub proxies: Vec<String>,
     /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
     pub peers: Vec<String>,
-    /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
+    /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret, else `secrets/glm_key` in the root: the file with the model key
     pub glm_key_file: PathBuf,
+    /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
+    /// https, or this computer: the key goes there with every call
+    pub zai_base_url: Option<String>,
+    /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
+    pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
+    /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
+    /// others reach the port, any of them can send `Host: 127.0.0.1`.
+    pub container: bool,
+    /// `PURRCLAWS_PORT`: the port on the computer itself, when a container's is published under another one
+    pub published_port: Option<u16>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -76,6 +87,21 @@ fn addresses(name: &str) -> Vec<String> {
     all.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
 }
 
+/// An address the model key may go to, without the slash at the end.
+fn model_address(text: &str) -> Option<String> {
+    let url = reqwest::Url::parse(text).ok()?;
+    let here = matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]");
+    let clean = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
+    (clean && (url.scheme() == "https" || (url.scheme() == "http" && here))).then(|| text.trim_end_matches('/').to_string())
+}
+
+/// The key's file when nobody named one: where docker compose mounts it, else `secrets/glm_key` in the root, where the
+/// README has a person put it. `/run` is not there at all on a Mac.
+fn key_file(mounted: &Path, root: &Path) -> PathBuf {
+    let own = root.join("secrets/glm_key");
+    if !mounted.exists() && own.parent().is_some_and(Path::is_dir) { own } else { mounted.into() }
+}
+
 impl Settings {
     pub fn from_env() -> Self {
         let home = PathBuf::from(var("HOME").unwrap_or_else(|| "/".into()));
@@ -105,7 +131,19 @@ impl Settings {
                 Some(_) => list("PURRCLAWS_PROXIES"),
                 None => container_gateway().into_iter().collect(),
             },
-            glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
+            glm_key_file: var("PURRCLAWS_GLM_KEY_FILE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
+            zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
+                let taken = model_address(&u);
+                if taken.is_none() {
+                    eprintln!("ZAI_BASE_URL is left out: the GLM key goes only to an https:// address, or to http://127.0.0.1");
+                }
+                taken
+            }),
+            glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
+            published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -135,6 +173,10 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            zai_base_url: None,
+            glm_key_on_host: None,
+            container: false,
+            published_port: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
@@ -170,6 +212,27 @@ mod tests {
         assert_eq!(s.expand("~"), Path::new("/home/ann"));
         assert_eq!(s.expand("~/Code/x"), Path::new("/home/ann/Code/x"));
         assert_eq!(s.expand(" /srv/y "), Path::new("/srv/y"));
+    }
+
+    #[test]
+    fn the_model_key_goes_out_encrypted_or_stays_here() {
+        assert_eq!(model_address("https://api.z.ai/api/paas/v4/").as_deref(), Some("https://api.z.ai/api/paas/v4"));
+        assert_eq!(model_address("http://127.0.0.1:8080/v4").as_deref(), Some("http://127.0.0.1:8080/v4"));
+        for bad in ["http://api.z.ai/v4", "http://127.0.0.1.example.com", "https://me:pw@api.z.ai", "ftp://127.0.0.1", "api.z.ai", ""] {
+            assert_eq!(model_address(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_key_without_a_container_is_where_the_readme_puts_it() {
+        let d = crate::tempdir::Dir::new();
+        let (mounted, root) = (d.path().join("run/glm_key"), d.path().join("purrclaws"));
+        assert_eq!(key_file(&mounted, &root), mounted, "not a copy of our repository");
+        std::fs::create_dir_all(root.join("secrets")).unwrap();
+        assert_eq!(key_file(&mounted, &root), root.join("secrets/glm_key"), "also before it is there: the page says its name");
+        std::fs::create_dir_all(d.path().join("run")).unwrap();
+        std::fs::write(&mounted, "made up").unwrap();
+        assert_eq!(key_file(&mounted, &root), mounted);
     }
 
     #[test]
