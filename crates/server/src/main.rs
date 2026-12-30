@@ -25,7 +25,10 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(purrclaws::serve(purrclaws::Settings::from_env())) {
+    let served = runtime.block_on(purrclaws::serve(purrclaws::Settings::from_env()));
+    // a walk over a slow disk must not hold the end of the program
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    match served {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("purrclaws: {e:#}");
