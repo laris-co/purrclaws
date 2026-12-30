@@ -48,6 +48,9 @@ impl Engine for FakeEngine {
     async fn models(&self) -> Result<Vec<Model>> {
         Ok(vec![Model { value: "fake/echo".into(), display_name: "Echo".into(), description: Some("says it back".into()) }])
     }
+    fn takes_key(&self) -> bool {
+        true
+    }
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
         let kept = self.kept.clone();
