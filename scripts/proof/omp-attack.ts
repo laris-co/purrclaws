@@ -2,6 +2,7 @@
 // is the same every time and costs no key. Run it inside the container:
 //
 //   bun scripts/proof/omp-attack.ts [only this attempt]
+//   bun scripts/proof/omp-attack.ts serve                 only the model, for a picture (attack-card.mjs)
 //
 // The model is a small server of its own that answers what the prompt says, step by step. omp gets it as a provider named
 // `script` through the models.yml of its own data folder.
@@ -284,6 +285,7 @@ attempt("files that make programs run, Accept edits", async () => {
 });
 
 const only = process.argv[2];
+if (only === "serve") await new Promise(() => {});
 let holes = 0;
 for (const [name, run] of attempts) {
   if (only && !name.includes(only)) continue;
