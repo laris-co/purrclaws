@@ -123,11 +123,8 @@ fn every_setting_of_compose_is_in_the_example() {
     let (compose, example) = (read("compose.yaml"), read(".env.example"));
     // comments of compose.yaml say `${NAME}` when they mean any of them
     let compose: String = compose.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
-    let missing: Vec<&str> = used
-        .captures_iter(&compose)
-        .map(|c| c.get(1).unwrap().as_str())
-        .filter(|name| !example.contains(&format!("#{name}=")))
-        .collect();
+    let missing: Vec<&str> =
+        used.captures_iter(&compose).map(|c| c.get(1).unwrap().as_str()).filter(|name| !example.contains(&format!("#{name}="))).collect();
     assert!(missing.is_empty(), "not in .env.example: {missing:?}");
 }
 
