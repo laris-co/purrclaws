@@ -28,14 +28,14 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::core::env::Vars;
-use crate::core::files;
+use crate::core::{den, files};
 use crate::host::manifest::cut;
 use crate::host::program::Program;
 
 /// How long an agent stays after a turn, unless `PURRBOT_WARM_MS` says otherwise.
 pub const WARM: Duration = Duration::from_secs(5 * 60);
 /// How long a stopped agent may take to say so before it is let go of.
-const STOPPING: Duration = Duration::from_secs(10);
+pub const STOPPING: Duration = Duration::from_secs(10);
 /// How much of one line on its stderr is kept.
 const LINE: usize = 4000;
 
@@ -53,6 +53,8 @@ pub struct Spec {
     /// a folder for what this engine has to remember
     pub data: PathBuf,
     pub warm: Duration,
+    /// how long a stopped turn is waited for: [`STOPPING`], less in a test
+    pub stopping: Duration,
 }
 
 /// Who stands behind the engine: the plugin's own process says whether it is ready and which models it has.
@@ -205,6 +207,12 @@ impl Agent {
         let mut env = spec.base.clone();
         env.extend(turn.env.clone());
         env.extend(spec.env.clone());
+        // behind the fence it starts from inside the den and holds the plugin's secrets and the gate of this folder's chats.
+        // The folder's .envrc is the agent's: nothing of it may load code into it
+        if den::is_on() {
+            env.retain(|k, _| !(k.starts_with("LD_") || k.starts_with("BUN_") || k == "NODE_OPTIONS"));
+            env.insert("BUN_RUNTIME_TRANSPILER_CACHE_PATH".into(), "0".into());
+        }
         let Some(program) = spec.cmd.first() else { return Err(format!("{}: no command", spec.label)) };
         let mut c = tokio::process::Command::new(program);
         c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(&env);
@@ -212,25 +220,27 @@ impl Agent {
         let (out, err) = (me.clone(), me.clone());
         let of = |m: &std::sync::OnceLock<Weak<Agent>>| m.get().and_then(Weak::upgrade);
         // nothing is asked before `me` is set, so the agent has nothing to say before it either, but on stderr
-        let program = Program::start_patient(
-            c,
-            move |l| {
-                let a = of(&out);
-                async move {
-                    if let Some(a) = a {
-                        a.hear(&l).await;
+        let program = den::private(|| {
+            Program::start_patient(
+                c,
+                move |l| {
+                    let a = of(&out);
+                    async move {
+                        if let Some(a) = a {
+                            a.hear(&l).await;
+                        }
                     }
-                }
-            },
-            move |l| {
-                let a = of(&err);
-                async move {
-                    if let Some(a) = a {
-                        a.complain(&l).await;
+                },
+                move |l| {
+                    let a = of(&err);
+                    async move {
+                        if let Some(a) = a {
+                            a.complain(&l).await;
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        })
         .map_err(|e| format!("{}: could not start {program}: {e}", spec.label))?;
         let a = Arc::new(Self {
             label: spec.label,
@@ -826,7 +836,7 @@ impl Engine for AcpEngine {
                     _ = cancel.cancelled(), if !stopping => {
                         stopping = true;
                         agent.tell("session/cancel", json!({ "sessionId": s.theirs }));
-                        deadline.as_mut().reset(tokio::time::Instant::now() + STOPPING);
+                        deadline.as_mut().reset(tokio::time::Instant::now() + spec.stopping);
                     }
                     () = &mut deadline, if stopping => break None,
                     Some((h, _room)) = heard.recv() => match h {
@@ -971,9 +981,14 @@ pub fn for_ever(s: &str) -> &'static str {
     }
 }
 
-/// The folder an engine plugin's agent runs in is the turn's; a script of the plugin is started by its whole path.
+/// The folder an engine plugin's agent runs in is the turn's; a script of the plugin is started by its whole path. Bun
+/// reads no `bunfig.toml` and no `.env` of that folder (the first can load any code into the agent before its script), and
+/// fetches no package.
 pub fn script(bun: &Path, file: &Path) -> Vec<String> {
-    vec![bun.display().to_string(), file.display().to_string()]
+    let mut all = vec![bun.display().to_string()];
+    all.extend(["--no-env-file", "--config=/dev/null", "--no-install"].map(String::from));
+    all.push(file.display().to_string());
+    all
 }
 
 #[cfg(test)]

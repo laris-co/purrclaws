@@ -15,6 +15,12 @@ const say = (sessionId: string, text: string) => update(sessionId, { sessionUpda
 const answers = new Map<number, (m: any) => void>();
 const stopped = new Set<string>();
 let asked = 1000;
+/** Ask the client and wait for its answer. */
+const ask = (method: string, params: object) => {
+  const id = ++asked;
+  send({ id, method, params });
+  return new Promise<any>((r) => answers.set(id, r));
+};
 let model = "test/one";
 const opened = way === "shy" ? {} : { modes: { currentModeId: "default", availableModes: (process.env.AGENT_MODES?.split(",") ?? ["default", "acceptEdits", "bypassPermissions", "plan"]).map((id) => ({ id, name: id })) }, models: { currentModelId: model } };
 
@@ -32,11 +38,9 @@ async function prompt(s: string, blocks: any[]) {
     update(s, { sessionUpdate: "tool_call", toolCallId: "t2", title: "Leave open", kind: "read" });
   }
   if (text.includes("ask")) {
-    const id = ++asked;
     const kind = "execute";
     const options = [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, ...(way === "shy" ? [] : [{ optionId: "no", kind: "reject_once" }])];
-    send({ id, method: "session/request_permission", params: { sessionId: s, toolCall: { toolCallId: "p1", kind, rawInput: { command: "ls" } }, options } });
-    const a = await new Promise<any>((r) => answers.set(id, r));
+    const a = await ask("session/request_permission", { sessionId: s, toolCall: { toolCallId: "p1", kind, rawInput: { command: "ls" } }, options });
     say(s, `outcome ${a.result.outcome.optionId ?? a.result.outcome.outcome}`);
   }
   if (text.includes("leak")) {
@@ -59,11 +63,12 @@ async function prompt(s: string, blocks: any[]) {
   // until its reader is gone: without that check it stays behind after the tests and keeps two cores busy
   if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), (e) => (e ? process.exit(1) : r(null))));
   if (text.includes("slow")) {
-    for (let n = 0; n < 400 && !stopped.has(s); n++) say(s, `${n} `), await Bun.sleep(25);
+    for (let n = 0; n < 4000 && !stopped.has(s); n++) say(s, `${n} `), await Bun.sleep(25);
     if (stopped.delete(s)) return { stopReason: "cancelled" };
   }
   console.error("a word on stderr");
-  await Bun.sleep(40); // another pipe: it may come after what stdout says
+  // another pipe: what stdout says must not overtake it. Whoever answers a question that came after it has read it
+  await ask("fs/read_text_file", { path: "/etc/hostname" });
   say(s, `pid ${process.pid} model ${model}`);
   return { stopReason: "end_turn", usage: { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 5 } };
 }
@@ -78,11 +83,7 @@ async function handle(m: any) {
   const all: Record<string, () => unknown> = {
     initialize: () => ({ protocolVersion: 1, agentCapabilities: { loadSession: way === "named", promptCapabilities: { image: true } } }),
     "session/new": async () => {
-      if (way === "nosy") {
-        const id = ++asked;
-        send({ id, method: "fs/read_text_file", params: { path: "/etc/hostname" } });
-        await new Promise((r) => answers.set(id, r));
-      }
+      if (way === "nosy") await ask("fs/read_text_file", { path: "/etc/hostname" });
       return newSession();
     },
     ...(way === "named" ? { "session/load": () => (say(p.sessionId, "an old answer"), opened) } : { "session/resume": () => opened }),

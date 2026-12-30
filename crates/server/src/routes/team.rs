@@ -1,6 +1,5 @@
 //! Workspaces and teams: the list, new, import, check, a workspace's bots and its charter, new bots and their pictures, the
-//! charter's teams. Waking and sleeping members (`/api/workspaces/:ws/:what`, `/bots/:bot/:act`, `/api/local/*`) and the
-//! live agents of `GET /api/teams?live=1` are issue #11; the keeper's list is issue #9.
+//! charter's teams. Waking and sleeping members is `team_control`'s; the keeper's list is issue #9.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,14 +17,16 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::App;
+use crate::core::den::Place;
 use crate::core::files::read_small;
+use crate::herdr::team_control;
 use crate::http::{B, Fail, P, Q};
 use crate::sessions::bot_memory;
 use crate::workspaces::charter_write::{self, NewMember};
 use crate::workspaces::icons::{self, Identity};
 use crate::workspaces::member::engine_problem;
 use crate::workspaces::store::{self, AddFolder, Import, NewBot, Patch, Workspace, WsBot};
-use crate::workspaces::teams::{self, Charter};
+use crate::workspaces::teams;
 use crate::workspaces::{git, team_check};
 
 type Ctx = State<Arc<App>>;
@@ -111,9 +112,11 @@ struct ImportBody {
     #[serde(default)]
     save: bool,
     team: Option<String>,
+    workspace: Option<String>,
 }
 async fn import(State(app): Ctx, B(b): B<ImportBody>) -> Answer<Value> {
-    let req = Import { kind: b.kind.unwrap_or_else(|| "fleet".into()), path: b.path, name: b.name, save: b.save, team: b.team };
+    let kind = b.kind.unwrap_or_else(|| "fleet".into());
+    let req = Import { kind, path: b.path, name: b.name, save: b.save, team: b.team, workspace: b.workspace };
     let done = asked(app, move |app| store::import(app, &req)).await?;
     let mut v = store::view(&done.ws);
     if let Some(c) = done.changes {
@@ -201,12 +204,10 @@ async fn charter(State(app): Ctx, P(p): P<Ws>) -> Answer<Value> {
             return Ok(json!({ "repo": f, "head": "team file", "files": [file] }));
         }
         let dir = ws.source.path.as_str();
-        let name = ws.teams.first().map(|t| t.name.as_str());
-        let Some(team) = teams::read(app, dir).teams.into_iter().find(|t| Some(t.name.as_str()) == name) else {
+        let Some(team) = store::charter_team(app, &ws) else {
             // the team's file is gone, or its YAML is broken: what the checker says about it is the answer
-            let lines = team_check::check(app, dir, name).lines;
-            let said: Vec<String> = lines.iter().map(|l| format!("{}: {}", l.at, l.text)).collect();
-            return Err(Fail::not_found(if said.is_empty() { "team not found in the charter".into() } else { said.join("; ") }));
+            let said = team_check::check(app, dir, ws.teams.first().map(|t| t.name.as_str())).words();
+            return Err(Fail::not_found(said.unwrap_or_else(|| "team not found in the charter".into())));
         };
         let mut rel = vec![format!("teams/{}", team.file)];
         rel.extend(team.members.iter().map(|m| format!("oracles/{}/config.yaml", m.name)));
@@ -215,7 +216,9 @@ async fn charter(State(app): Ctx, P(p): P<Ws>) -> Answer<Value> {
         let files: Vec<Value> =
             rel.iter().filter(small).filter_map(|r| Some(json!({ "path": r, "text": text_of(&root.join(r)).ok()? }))).collect();
         let check = team_check::check(app, dir, Some(&team.name)).lines;
-        Ok(json!({ "repo": dir, "head": git::head_line(root).unwrap_or_default(), "files": files, "check": check }))
+        // no commit yet, or no repository: said where the commit would be
+        let head = git::head_line(root).unwrap_or_else(|e| e.message);
+        Ok(json!({ "repo": dir, "head": head, "files": files, "check": check }))
     })
     .await
     .map(Json)
@@ -275,17 +278,15 @@ async fn add_member(State(app): Ctx, P(p): P<Ws>, B(b): B<MemberBody>) -> Answer
         if ws.source.kind != "charter" {
             return Err(Fail::bad("not a charter workspace"));
         }
-        let name = ws.teams.first().map(|t| t.name.clone()).unwrap_or_default();
-        let team = teams::read(app, &ws.source.path).teams.into_iter().find(|t| t.name == name);
-        let team = team.ok_or_else(|| Fail::bad(format!("team {name} not in {}", ws.source.path)))?;
+        let team = store::charter_team(app, &ws).ok_or_else(|| {
+            let name = ws.teams.first().map(|t| t.name.as_str()).unwrap_or_default();
+            Fail::bad(format!("team {name} not in {}", ws.source.path))
+        })?;
         if let Some(why) = engine_problem(app, &json!(m.engine)) {
             return Err(Fail::bad(why));
         }
-        // what would keep it out of the team is said before anything is written: a commit beside a "no" is a surprise. (A name
-        // the charter has already is the charter's to refuse)
-        if !team.members.iter().any(|x| x.name == m.name) {
-            store::can_join(app, &ws.id, &team, &m)?;
-        }
+        // what would keep it out of the team is said before anything is written: a commit beside a "no" is a surprise
+        store::can_join(app, &ws.id, &team, &m)?;
         let done =
             charter_write::add_member(Path::new(&ws.source.path), &team.file, &m, &format!("purrclaws on {}", app.settings.machine))?;
         let joined = store::join_member(app, &ws.id, &team, &m)?;
@@ -298,17 +299,23 @@ async fn add_member(State(app): Ctx, P(p): P<Ws>, B(b): B<MemberBody>) -> Answer
     .map(Json)
 }
 
-/// The teams and members of a charter. `live` (each member's agent, matched on its machine) lights up with issue #11: until
-/// then a member has none, as on a machine without herdr.
-async fn charter_teams(State(app): Ctx, Q(q): Q<FilePath>) -> Answer<Charter> {
-    work(app, move |app| {
+#[derive(Deserialize)]
+struct Teams {
+    path: Option<String>,
+    /// any value: with each member's agent that runs now
+    live: Option<String>,
+}
+/// The teams and members of a charter.
+async fn charter_teams(State(app): Ctx, Q(q): Q<Teams>) -> Answer<Value> {
+    let read = work(app.clone(), move |app| {
         Ok(match q.path.filter(|p| !p.is_empty()) {
             Some(p) => teams::read(app, &teams::tilde(app, &p)),
             None => teams::read_in_use(app),
         })
-    })
-    .await
-    .map(Json)
+    });
+    let charter = read.await?;
+    let live = q.live.is_some_and(|l| !l.is_empty());
+    Ok(Json(if live { team_control::with_live(&app, &charter).await } else { json!(charter) }))
 }
 
 // ── bots ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -320,8 +327,7 @@ async fn new_bot(State(app): Ctx, B(b): B<NewBot>) -> Answer<Value> {
         app.log.add("app.bot.created", None, json!({ "id": r.bot.id, "workspace": r.workspace, "folder": r.folder }));
         let mut v = json!(r);
         if let Some(ws) = store::get(app, &r.workspace).filter(|w| w.source.kind == "charter")
-            && let Some(name) = ws.teams.first().map(|t| &t.name)
-            && let Some(team) = teams::read(app, &ws.source.path).teams.iter().find(|t| t.name == *name)
+            && let Some(team) = store::charter_team(app, &ws)
         {
             let m = NewMember {
                 name: r.folder.rsplit('/').next().unwrap_or(&r.bot.id).into(),
@@ -378,7 +384,7 @@ impl IconQuery {
 async fn icon(State(app): Ctx, Q(q): Q<IconQuery>) -> Result<Response, Fail> {
     let found = work(app, move |app| {
         let Some(p) = icons::path(app, &q.key, &folder(app, &q.folder)) else { return Ok(None) };
-        Ok(Some((icons::content_type(&p), read_small(&p, icons::SHOWN_MAX)?)))
+        Ok(Some((icons::content_type(p.path()), read_small(&p, icons::SHOWN_MAX)?)))
     })
     .await?;
     let Some((kind, data)) = found else {

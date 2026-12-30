@@ -7,6 +7,16 @@ use herdr_sdk::fake::{self, FakeHerdr};
 use herdr_sdk::*;
 use serde_json::json;
 
+/// So long may take what only has to happen: a busy machine stands still for seconds.
+const LONG: Duration = Duration::from_secs(30);
+async fn until_so(what: &str, mut so: impl FnMut() -> bool) {
+    let t = std::time::Instant::now();
+    while !so() {
+        assert!(t.elapsed() < LONG, "it never came: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 fn demo() -> (tempfile::TempDir, FakeHerdr, Herdr) {
     let d = tempfile::tempdir().unwrap();
     let fake = FakeHerdr::start(d.path(), "demo");
@@ -22,7 +32,10 @@ async fn sessions_run_or_not() {
     std::fs::write(d.path().join("sessions/file"), "").unwrap();
     // a server that died leaves its socket: nobody listens there
     std::fs::create_dir_all(d.path().join("sessions/crashed")).unwrap();
-    drop(std::os::unix::net::UnixListener::bind(d.path().join("sessions/crashed/herdr.sock")).unwrap());
+    let socket = d.path().join("sessions/crashed/herdr.sock");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    // a program that another test starts at this moment has a copy of the listener until it runs
+    until_so("nobody listens there", || std::os::unix::net::UnixStream::connect(&socket).is_err()).await;
     let home = Home::at(d.path());
     let seen: Vec<_> = home.sessions().await.into_iter().map(|s| (s.name, s.running)).collect();
     assert_eq!(seen, [("default".into(), false), ("asleep".into(), false), ("crashed".into(), false), ("demo".into(), true)]);
@@ -177,8 +190,13 @@ async fn a_herdr_that_hangs_or_goes() {
     let e = quick.agents().await.unwrap_err();
     assert_eq!(e.to_string(), "herdr session \"demo\" did not answer agent.list within 80 ms");
     // others are answered meanwhile
-    let (slow, fast) = tokio::join!(quick.agents(), quick.workspaces());
-    assert!(slow.is_err() && fast.is_ok());
+    let slow = tokio::spawn({
+        let h = h.clone().with_timeout(LONG * 10);
+        async move { h.agents().await }
+    });
+    until_so("it is asked", || fake.asked("agent.list").len() == 2).await;
+    assert!(h.workspaces().await.is_ok() && !slow.is_finished());
+    slow.abort();
     drop(fake);
     assert!(h.workspaces().await.unwrap_err().is_not_running());
 }
@@ -226,7 +244,7 @@ async fn starting_a_session() {
     let e = home.ensure("demo", std::path::Path::new("/nowhere/herdr"), env).await.unwrap_err();
     assert!(e.to_string().starts_with("herdr session \"demo\" did not start: /nowhere/herdr"), "{e}");
     // a program that ends at once
-    let e = home.ensure("demo", std::path::Path::new("/bin/false"), env).await.unwrap_err();
+    let e = home.ensure("demo", std::path::Path::new("/usr/bin/false"), env).await.unwrap_err();
     assert!(e.to_string().contains("ended (exit status: 1)"), "{e}");
     // one that runs is not started again
     let _fake = FakeHerdr::start(d.path(), "demo");

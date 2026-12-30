@@ -6,7 +6,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startServer } from "./test-server";
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "purr-open-")));

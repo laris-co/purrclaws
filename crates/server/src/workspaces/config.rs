@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::App;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -74,7 +75,7 @@ pub struct Config {
     pub user_permission: Option<String>,
 }
 
-pub fn file(app: &App) -> std::path::PathBuf {
+pub fn file(app: &App) -> DenPath {
     app.settings.data("config.json")
 }
 

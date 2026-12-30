@@ -11,7 +11,6 @@
 //! "read the file" and "write the file", and none slips past a chain that is just ending.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use indexmap::IndexMap;
@@ -24,6 +23,7 @@ use crate::App;
 use crate::chat::turn::Said;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -47,6 +47,9 @@ pub struct RoomMsg {
     /// the machine whose bot wrote it
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
+    /// the engine it answered on: the page shows it beside the name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -173,10 +176,10 @@ fn tail(s: &str, n: usize) -> &str {
     start.map_or(s, |(i, c)| &s[i + c.len_utf8()..])
 }
 
-pub(super) fn dir(app: &App) -> PathBuf {
+pub(super) fn dir(app: &App) -> DenPath {
     app.settings.data("rooms")
 }
-pub(super) fn file(app: &App, id: &str) -> Option<PathBuf> {
+pub(super) fn file(app: &App, id: &str) -> Option<DenPath> {
     is_id(id).then(|| dir(app).join(format!("{id}.json")))
 }
 
@@ -189,7 +192,7 @@ pub(super) fn save(app: &App, r: &Room) -> Result<(), Fail> {
 }
 
 pub fn get(app: &App, id: &str) -> Option<Room> {
-    serde_json::from_slice(&std::fs::read(file(app, id)?).ok()?).ok()
+    serde_json::from_slice(&files::read(&file(app, id)?).ok()?).ok()
 }
 fn must(app: &App, id: &str) -> Result<Room, Fail> {
     get(app, id).ok_or_else(|| Fail::bad("no such room"))
@@ -198,7 +201,7 @@ fn must(app: &App, id: &str) -> Result<Room, Fail> {
 /// The rows of [`all`]. Every open page asks for them again after each word in a room, so a file is read only when it is
 /// another one than last time.
 pub fn list(app: &App, ws: Option<&str>) -> Vec<Arc<RoomSummary>> {
-    let names = std::fs::read_dir(dir(app)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    let names = dir(app).list().into_iter().filter_map(|p| p.file_name()?.to_str().map(String::from));
     let mut names: Vec<_> = names.filter(|n| n.ends_with(".json")).collect();
     names.sort();
     let had = app.rooms.rows.lock().unwrap_or_else(|p| p.into_inner()).clone();
@@ -226,8 +229,7 @@ pub fn list(app: &App, ws: Option<&str>) -> Vec<Arc<RoomSummary>> {
 
 /// Every room (or one workspace's), the newest activity first. A file that is not a room is left out.
 pub fn all(app: &App, ws: Option<&str>) -> Vec<Room> {
-    let mut names: Vec<_> =
-        std::fs::read_dir(dir(app)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    let mut names: Vec<_> = dir(app).list().iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
     names.sort();
     let mut rooms: Vec<Room> = names.iter().filter_map(|n| get(app, n.strip_suffix(".json")?)).collect();
     rooms.retain(|r| ws.is_none_or(|w| r.workspace == w));
@@ -351,15 +353,26 @@ pub fn post(app: &Arc<App>, id: &str, from: Option<&str>, text: &str) -> Result<
         }
     } else if !next.is_empty() {
         chains.insert(id.into(), Chain { queue: next.into(), handoffs: 0 });
-        tokio::spawn(run_chain(app.clone(), id.to_string()));
+        // what the first bot is asked is taken now, as the old server did: taken by the task, a second message could get
+        // in first on a busy machine, and both would be answered as one
+        // nobody to ask (they left the team): begin has put the chain away, and no task may look for it, or it would find
+        // the next message's chain and run it beside that one's own task
+        if let Some(first) = begin(app, &mut chains, id) {
+            tokio::spawn(run_chain(app.clone(), id.to_string(), first));
+        }
     }
     Ok(msg)
 }
 
-async fn run_chain(app: Arc<App>, room: String) {
+async fn run_chain(app: Arc<App>, room: String, first: Turn) {
+    let mut first = Some(first);
     loop {
         let id = room.clone();
-        let turn = match off(&app, move |app| Ok(begin(app, &id))).await {
+        let next = match first.take() {
+            Some(t) => Ok(Some(t)),
+            None => off(&app, move |app| Ok(begin(app, &mut app.rooms.lock(), &id))).await,
+        };
+        let turn = match next {
             Ok(Some(t)) => t,
             Ok(None) => return,
             Err(e) => {
@@ -386,8 +399,7 @@ struct Turn {
 }
 
 /// The next bot of the chain, marked as answering. `None`: nobody is left, and the chain is over.
-fn begin(app: &App, id: &str) -> Option<Turn> {
-    let mut chains = app.rooms.lock();
+fn begin(app: &App, chains: &mut HashMap<String, Chain>, id: &str) -> Option<Turn> {
     loop {
         let Some(who) = chains.get_mut(id).and_then(|c| c.queue.pop_front()) else {
             chains.remove(id);
@@ -430,6 +442,7 @@ fn finish(app: &App, id: &str, t: &Turn, said: Result<Said, Fail>) -> Result<(),
         Ok(s) => {
             reply.text = if s.text.is_empty() { "(no answer)".into() } else { s.text };
             reply.on = Some(app.settings.machine.clone());
+            reply.engine = s.engine;
             if let Some(s) = s.session {
                 r.sessions.insert(who.clone(), s);
             }
@@ -483,6 +496,7 @@ fn prompt(r: &Room, bot: &WsBot, bots: &[WsBot], here: &str) -> String {
         intro = format!(
             "You are {name} in the purrbot room \"{room}\". People in the room: you ({name}), the human (named \"you\"){others}.\n\
              Answer as {name}, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. \
+             Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. \
              To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {{\"workspace\":\"{ws}\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"{name}\",\"run\":true}}. \
              Bot ids: {ids}.\n\n",
             name = bot.name,
@@ -541,8 +555,8 @@ mod tests {
         // the same size, a moment later
         save(&app, &room("a", "one", vec![msg(3, "ha")])).unwrap();
         assert_eq!(told(Some("one")), [row("a", "ha"), row("b", "ho")]);
-        std::fs::write(file(&app, "b").unwrap(), "{ broken").unwrap();
-        std::fs::remove_file(file(&app, "c").unwrap()).unwrap();
+        files::write(&file(&app, "b").unwrap(), b"{ broken", false).unwrap();
+        files::remove(&file(&app, "c").unwrap()).unwrap();
         assert_eq!(told(None), [row("a", "ha")]);
     }
 
@@ -552,7 +566,7 @@ mod tests {
         // as after an answer that could not be written
         save(&app, &Room { id: "r1".into(), busy: Some("a".into()), ..Default::default() }).unwrap();
         app.rooms.lock().insert("r1".into(), Chain::default());
-        assert!(begin(&app, "r1").is_none());
+        assert!(begin(&app, &mut app.rooms.lock(), "r1").is_none());
         assert_eq!(get(&app, "r1").unwrap().busy, None);
         assert!(app.rooms.lock().is_empty());
     }

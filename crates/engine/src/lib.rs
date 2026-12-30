@@ -86,6 +86,9 @@ pub struct Turn {
     pub attachments: Vec<Attachment>,
     /// continue this session of the engine; `None` starts a new one
     pub resume: Option<String>,
+    /// what was said in `resume` so far, words only: for an engine that has no record of it any more (its file is gone, or
+    /// another server ran that chat). It begins one with these. Empty when it has its own
+    pub before: Vec<Message>,
     /// `provider/id`, with `:thinking` behind it when one was chosen; `None` is the engine's default
     pub model: Option<String>,
     pub mode: Mode,
@@ -380,6 +383,10 @@ pub trait Engine: Send + Sync {
     fn takes_key(&self) -> bool {
         false
     }
+    /// Not ready, and a key is all that is missing: a turn that brings its own ([`Turn::key`]) can run.
+    async fn lacks_only_a_key(&self) -> bool {
+        false
+    }
     /// What it keeps warm now.
     async fn warm(&self) -> Vec<Warm> {
         Vec::new()
@@ -396,6 +403,11 @@ pub trait Engine: Send + Sync {
     /// A session's messages; `None` when it is not one of its own.
     async fn history(&self, _session: &str) -> Option<Vec<Message>> {
         None
+    }
+    /// Does it still have this session, of which it ran turns? Asked before every turn that goes on; a no brings
+    /// [`Turn::before`]. An engine that cannot look (an agent of a plugin) is taken at its word.
+    async fn knows(&self, _session: &str) -> bool {
+        true
     }
     /// Copy a session to a new id, so both can go on from here.
     async fn fork(&self, _session: &str) -> Result<String> {
@@ -458,6 +470,50 @@ impl Cutter {
     }
 }
 
+/// An error of Z.ai in words a person can act on, without a key in it. `raw` is what an engine got: the status and the
+/// service's JSON (`401 {"error":{"message":…}}`), or what the network said.
+pub fn service_error(raw: &str, model: &str, secrets: &[&str]) -> String {
+    let raw = without_secrets(raw, secrets);
+    let raw = raw.trim_start_matches("provider error: ").trim();
+    let number = raw.strip_prefix("http ").unwrap_or(raw).split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+    let status = Some(number).filter(|n| n.len() == 3).and_then(|n| n.parse::<u16>().ok()).filter(|n| (400..600).contains(n));
+    // what the service itself says: its JSON's message, else the text behind the status
+    let said = raw
+        .find('{')
+        .and_then(|at| serde_json::Deserializer::from_str(&raw[at..]).into_iter::<Value>().next()?.ok())
+        .and_then(|v| ["/error/message", "/message", "/msg"].iter().find_map(|p| v.pointer(p)?.as_str().map(str::to_string)))
+        .map(|m| format!(" It says: {}", m.trim()))
+        .unwrap_or_default();
+    match status {
+        Some(s @ (401 | 403)) => format!("Z.ai refused the key ({s}): check it, or make a new one at z.ai.{said}"),
+        Some(402) => format!("The key has no credit left (402).{said}"),
+        Some(429) => format!("The key has no quota left right now (429): try again later, or with a smaller model.{said}"),
+        Some(404) => format!("Z.ai does not know {model} (404): pick another model.{said}"),
+        Some(s @ 500..) => format!("Z.ai has a problem of its own ({s}): try again in a moment.{said}"),
+        Some(s) => format!("Z.ai did not take the request ({s}).{said}"),
+        None if no_network(raw) => "Z.ai cannot be reached: this computer has no way to it right now. Check the network.".into(),
+        None if raw.contains("stream idle") => "The model stopped answering in the middle: try again.".into(),
+        None => raw.to_string(),
+    }
+}
+
+fn no_network(raw: &str) -> bool {
+    let low = raw.to_ascii_lowercase();
+    const SIGNS: [&str; 10] = [
+        "error sending request",
+        "dns error",
+        "connect error",
+        "connection error",
+        "connection refused",
+        "connection reset",
+        "network is unreachable",
+        "unable to connect",
+        "timed out",
+        "fetch failed",
+    ];
+    SIGNS.iter().any(|m| low.contains(m))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +549,32 @@ mod tests {
         let t = Turn { key: Some(Key::new("made-up-key-1")), ..Default::default() };
         assert!(!format!("{t:?}").contains("made-up"));
         assert_eq!(t.key.unwrap().expose(), "made-up-key-1");
+    }
+
+    #[test]
+    fn errors_say_what_to_do_and_never_the_key() {
+        let key = "made-up-key-123456";
+        let w = |raw: &str| service_error(raw, "zai/glm-5.4", &[key]);
+        // as thClaws gives it, and as omp does
+        for raw in [
+            r#"provider error: http 401 Unauthorized: {"error":{"code":"401","message":"token expired or incorrect made-up-key-123456"}}"#,
+            r#"401 {"error":{"message":"token expired or incorrect made-up-key-123456","type":"1000"}}"#,
+            r#"401 {"message":"token expired or incorrect made-up-key-123456"}"#,
+        ] {
+            assert_eq!(
+                w(raw),
+                "Z.ai refused the key (401): check it, or make a new one at z.ai. It says: token expired or incorrect <key>"
+            );
+        }
+        let limit =
+            r#"429 {"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-12-31 01:00:00"}}"#;
+        assert!(w(limit).contains("reset at") && w(limit).contains("no quota left"));
+        assert!(w("provider error: http: error sending request for url (https://api.z.ai/x)").contains("cannot be reached"));
+        assert!(w("Unable to connect. Is the computer able to access the url?").contains("cannot be reached"));
+        assert!(w("provider error: http 503 Service Unavailable: busy").contains("problem of its own"));
+        for other in ["something else", "500000 tokens are too many", "4 of 5 steps"] {
+            assert_eq!(w(other), other);
+        }
     }
 
     #[test]

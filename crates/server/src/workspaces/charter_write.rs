@@ -97,7 +97,13 @@ pub fn add_member_text(text: &str, m: &NewMember) -> Result<String, Fail> {
     let mut add = vec![shift(&format!("  - name: {}", scalar(&m.name)))];
     add.extend(role.as_deref().map(shift));
     lines.splice(end + 1..end + 1, add.iter().map(String::as_str));
-    Ok(lines.join("\n"))
+    let text = lines.join("\n");
+    // never commit a file nobody can read: a list this simple edit does not understand is left to the person
+    let there = |v: &serde_json::Value| v["members"].as_array().is_some_and(|l| l.iter().any(|x| x["name"] == m.name.as_str()));
+    if !yaml::parse(&text).is_ok_and(|v| there(&v)) {
+        return Err(Fail::bad(format!("could not add {} to members: in the team file: write it in by hand", m.name)));
+    }
+    Ok(text)
 }
 
 /// Commit a new member to the charter. `by` says who did it, in the file and the message.
@@ -113,10 +119,15 @@ pub fn add_member(charter: &Path, team_file: &str, m: &NewMember, by: &str) -> R
     let rel = real.strip_prefix(&repo).unwrap_or(&real).to_string_lossy().into_owned();
     let date = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let branch = format!("purrbot/add-{}-{date}", m.name);
+    let at = repo.display();
+    if !git::has_commit(&repo) {
+        return Err(Fail::bad(format!(
+            "{at} has no commit yet, so there is nothing to start a branch from: git -C {at} add -A && git -C {at} commit -m \"The team charter\""
+        )));
+    }
     let Some(text) = git::file_at_head(&repo, &rel)? else {
         return Err(Fail::bad(format!(
-            "{rel} is not committed yet: git -C {0} add {rel} && git -C {0} commit -m \"the team\"",
-            repo.display()
+            "{rel} is not in the last commit of {at}, where a new member starts from: git -C {at} add -A && git -C {at} commit -m \"Our team\""
         )));
     };
     let mut files = vec![(rel, add_member_text(&text, m)?)];

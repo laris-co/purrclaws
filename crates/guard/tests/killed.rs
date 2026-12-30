@@ -41,6 +41,7 @@ mod unix {
     ];
 
     /// `serve`: start everything, say `<name of the kind>: <pids>`, then wait; a line on stdin ends it in order.
+    #[allow(clippy::zombie_processes)] // one is left alive on purpose: the test looks whether it is still there
     pub fn serve() {
         purr_guard::start();
         let setsid = if cfg!(target_os = "linux") { "setsid" } else { "" };

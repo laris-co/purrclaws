@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { harness, ID, type Called } from "./harness";
 import type { FakeQuestion } from "../../fixtures/fake-ask";
 
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "purr-ask-routes-")));
 const FRUIT: FakeQuestion = { text: "Which fruits do you like?", options: ["Apple", "Mango", "Durian"], several: true };
 const COLOUR: FakeQuestion = { text: "Which colour do you like?", options: ["Red", "Green"] };

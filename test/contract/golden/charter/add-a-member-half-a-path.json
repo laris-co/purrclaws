@@ -1,0 +1,21 @@
+{
+  "case": "charter/add-a-member-half-a-path",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "psi",
+      "body": "some/where"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "the folder must be an absolute path (/... or ~/...): some/where"
+    }
+  }
+}

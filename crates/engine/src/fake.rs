@@ -198,6 +198,7 @@ mod tests {
         assert!(!dir.join("a.txt").exists());
         all(&e, "write a.txt", &dir, Arc::new(AllowAll), CancellationToken::new()).await;
         assert!(dir.join("a.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[tokio::test]

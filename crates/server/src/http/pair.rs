@@ -13,6 +13,7 @@ use qrcode::{Color, EcLevel, QrCode};
 use rand::RngCore;
 use subtle::ConstantTimeEq;
 
+use super::Fail;
 use crate::App;
 use crate::core::files;
 
@@ -30,7 +31,7 @@ pub fn random(n: usize) -> String {
 /// The pairing token; made at its first use, or anew with `renew`.
 pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let file = app.settings.data("pair-token");
-    let read = || match std::fs::read_to_string(&file) {
+    let read = || match files::read_text(&file) {
         Ok(t) if !t.trim().is_empty() => {
             app.log.hide(t.trim());
             Ok(Some(t.trim().to_string()))
@@ -50,7 +51,49 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let t = random(24);
     app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
+    app.people.say_changed();
     Ok(t)
+}
+
+/// The owner's token: behind the fence it stands for "this computer". `docker compose exec purrclaws purrbot …` begins as
+/// root, reads it and sends it along (`crate::owner`); nobody else inside can open the file. Made at the first start.
+pub fn owner_token(app: &App) -> std::io::Result<String> {
+    let file = app.settings.data(OWNER_TOKEN);
+    match files::read_text(&file) {
+        Ok(t) if !t.trim().is_empty() => return Ok(t.trim().into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let t = format!("pbo_{}", random(32));
+    files::write(&file, format!("{t}\n").as_bytes(), true)?;
+    Ok(t)
+}
+pub const OWNER_TOKEN: &str = "owner-token";
+/// Is this the owner's token? Without a file there is none.
+pub(super) fn is_owner(app: &App, key: &str) -> bool {
+    files::read_text(&app.settings.data(OWNER_TOKEN)).is_ok_and(|t| same(key, t.trim()))
+}
+
+/// The address other devices use, as somebody gave it on the page: `pair-base` of the data folder. For a server that cannot
+/// see the `tailscale` of its computer.
+pub fn saved_base(app: &App) -> Option<String> {
+    files::read_text(&app.settings.data("pair-base")).ok().map(|b| b.trim().to_string()).filter(|b| !b.is_empty())
+}
+pub fn save_base(app: &App, base: &str) -> Result<(), Fail> {
+    if app.settings.pair_base.is_some() {
+        return Err(Fail::conflict("PURRBOT_PAIR_BASE says the address already: change it in .env, then docker compose up -d"));
+    }
+    let base = as_base(base).ok_or_else(|| Fail::bad("that is no address: it looks like https://<machine>.<tailnet>.ts.net"))?;
+    Ok(files::write(&app.settings.data("pair-base"), format!("{base}\n").as_bytes(), true)?)
+}
+/// An https address as people copy it, without its path. A phone needs https: without it the cookie is not kept.
+fn as_base(typed: &str) -> Option<String> {
+    let t = typed.trim();
+    let u = url::Url::parse(&if t.contains("://") { t.to_string() } else { format!("https://{t}") }).ok()?;
+    let plain = u.scheme() == "https" && u.username().is_empty() && u.password().is_none();
+    // no longer than DNS allows: a longer one fits in no QR code, and the page would have nothing to show
+    let named = u.host_str().is_some_and(|h| h.len() <= 253 && (h.contains('.') || h.contains(':')));
+    (plain && named).then(|| u.origin().ascii_serialization())
 }
 
 /// The link a phone opens to pair; `None`: this server has no address for other devices yet.
@@ -96,13 +139,44 @@ fn is_loopback(ip: &str) -> bool {
     matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
 }
 
-/// Did this request come from anywhere but this computer itself? A header counts by being there: one that holds no
-/// readable text was still set by somebody.
+const PROXY: [&str; 4] = ["x-forwarded-for", "forwarded", "x-real-ip", "via"];
+
+/// Any sign of a proxy. A header counts by being there: one that holds no readable text was still set by somebody.
+fn proxied(h: &HeaderMap) -> bool {
+    via_cloudflare(h) || PROXY.iter().any(|k| h.contains_key(*k)) || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
+}
+
+/// The headers that tell how a request came here: for one this server makes on behalf of another (`/mcp`), so the second is
+/// from where the first was.
+pub fn way_here(h: &HeaderMap) -> HeaderMap {
+    let tells = |k: &str| {
+        PROXY.contains(&k)
+            || ["host", "x-forwarded-host", "cf-ray", "cf-connecting-ip", "cdn-loop"].contains(&k)
+            || k.starts_with("tailscale-")
+    };
+    h.iter().filter(|(k, _)| tells(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+/// Did this request come from anywhere but this computer itself?
 pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
-    via_cloudflare(h)
-        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
-        || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
-        || !is_loopback(ip)
+    proxied(h) || !is_loopback(ip)
+}
+
+/// May this admin's request do what only the computer itself may (a new pairing token, the address for phones)? In a
+/// container that is the browser at the published port, which is on 127.0.0.1 of the computer.
+pub fn is_at_the_computer(app: &App, h: &HeaderMap, ip: &str) -> bool {
+    is_own_name(h) && !is_remote(h, ip) || app.settings.container && plain_loopback(h)
+}
+
+/// A browser that opened http://127.0.0.1:<port> itself: this computer, although through a container's published port its
+/// connection comes from another address (`is_remote` says true, so it pairs). Worth nothing as a proof of who asks.
+pub fn plain_loopback(h: &HeaderMap) -> bool {
+    !proxied(h) && h.contains_key("host") && is_own_name(h)
+}
+/// A cookie of ours. Secure, but not over plain http from this computer itself: Safari keeps none there (Chrome and Firefox
+/// do), so its pairing link ended at the sign-in page. That cookie never touches a network.
+pub fn set_cookie(name: &str, value: &str, seconds: u64, h: &HeaderMap) -> String {
+    let secure = if plain_loopback(h) { "" } else { " Secure;" };
+    format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly;{secure} SameSite=Lax")
 }
 
 /// Was this server asked by a name of this computer? A page on another site can point its own name at 127.0.0.1 (DNS
@@ -118,9 +192,10 @@ pub fn is_own_name(h: &HeaderMap) -> bool {
 }
 
 /// Does this connection come from where our own proxies are (`tailscale serve`, cloudflared)? On a computer that is the
-/// computer itself. Anybody else who can reach the port (a container's published one) could write any header.
+/// computer itself. Anybody else who can reach the port (a container's published one) could write any header, and behind the
+/// fence so could every command of an agent: there loopback counts only when `PURRCLAWS_PROXIES` names it.
 pub(super) fn from_our_proxy(app: &App, ip: &str) -> bool {
-    is_loopback(ip) || app.settings.proxies.iter().any(|p| p == ip)
+    is_loopback(ip) && !app.settings.fenced || app.settings.proxies.iter().any(|p| p == ip)
 }
 
 /// The address that asked, for limits: from a hop the client cannot write. A Cloudflare tunnel's `Cf-Connecting-Ip`;

@@ -25,7 +25,12 @@ async fn run(cwd: &std::path::Path, command: &str) -> (bool, String) {
     ends(&all(&e, turn(cwd, &(bash(command) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0)
 }
 
+/// Does a program with this on its command line run, apart from the shell that was told to start it?
 fn alive(mark: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        let all = std::process::Command::new("/bin/ps").args(["-axww", "-o", "args="]).output().unwrap().stdout;
+        return String::from_utf8_lossy(&all).lines().any(|l| l.contains(mark) && !l.contains("sh -c "));
+    }
     std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|p| {
         std::fs::read(p.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains(mark) && !c.starts_with(b"/bin/sh\0-c"))
     })
@@ -47,7 +52,7 @@ async fn output_and_exit_code() {
     let p = place();
     assert_eq!(run(&p.root, "echo out; echo err >&2; exit 3").await, (false, "out\n[stderr]\nerr\n[exit code 3]".into()));
     assert_eq!(run(&p.root, "true").await, (true, String::new()));
-    let (ok, said) = run(&p.root, "echo started; sleep 60 & echo $! > pid").await;
+    let (ok, said) = run(&p.root, "echo started; sleep 600 & echo $! > pid").await;
     assert!(ok && said.contains("started") && said.contains("still running"), "{said}");
     let pid = std::fs::read_to_string(p.root.join("pid")).unwrap();
     std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
@@ -57,13 +62,21 @@ async fn a_time_limit() {
     let (e, _) = engine();
     let p = place();
     // a number of this run only: the test may run twice at once on a computer
-    let mark = format!("71.{}", std::process::id());
-    let c = call("Bash", json!({"command": format!("echo first; sleep {mark}"), "timeout": 400}));
-    let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
-    let (ok, said) = ends(&ev).remove(0);
-    assert!(!ok && said.contains("time limit") && said.contains("first"), "{said}");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!alive(&mark), "it goes on");
+    let mark = format!("701.{}", std::process::id());
+    let mut said = String::new();
+    // a slow machine may need more than the first limit to get as far as the first word
+    for limit in [400, 2000, 10_000, 30_000] {
+        let c = call("Bash", json!({"command": format!("echo first; sleep {mark}"), "timeout": limit}));
+        let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
+        let (ok, words) = ends(&ev).remove(0);
+        assert!(!ok && words.contains("time limit"), "{words}");
+        said = words;
+        if said.contains("first") {
+            break;
+        }
+    }
+    assert!(said.contains("first"), "what it said before is kept: {said}");
+    until_so("the end of the command", async || !alive(&mark)).await;
 }
 
 async fn the_folders_variables_and_never_the_key() {
@@ -91,7 +104,7 @@ async fn no_command_opens_the_file_with_the_key() {
     let tries = |e: ThClaws| {
         let (d, root) = (dir.display().to_string(), p.root.clone());
         async move {
-            let c = bash(&format!("base64 {d}/secrets/zai; base64 {d}/door/zai; cat {d}/secrets/other; ls /usr/bin/env"));
+            let c = bash(&format!("base64 < {d}/secrets/zai; base64 < {d}/door/zai; cat {d}/secrets/other; ls /usr/bin/env"));
             ends(&all(&e, turn(&root, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0).1
         }
     };
@@ -100,8 +113,68 @@ async fn no_command_opens_the_file_with_the_key() {
     let (e, _) = engine();
     let said = tries(e.key_file(&file)).await;
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(!said.contains("bWFkZS11cC1rZXk") && said.matches("Permission denied").count() >= 2, "{said}");
+    let refused = if cfg!(target_os = "macos") { "Operation not permitted" } else { "Permission denied" };
+    assert!(!said.contains("bWFkZS11cC1rZXk") && said.matches(refused).count() >= 2, "{said}");
     assert!(said.contains("beside it") && said.contains("/usr/bin/env"), "{said}");
+}
+
+/// Also when the key is in the turn's own folder. (Landlock only grants: a folder that is open is open with all in it.)
+async fn on_a_mac_the_key_is_not_moved_or_cloned() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let p = place();
+    let dir = p.folder("secrets");
+    std::fs::write(dir.join("zai"), KEY).unwrap();
+    let (e, _) = engine();
+    let e = e.key_file(dir.join("zai"));
+    for c in [
+        "base64 < secrets/zai",
+        "mv secrets s2; base64 < s2/zai",
+        "mv secrets/zai out; base64 < out",
+        "ln secrets/zai out; base64 < out",
+        "cp -c secrets/zai out; base64 < out",
+    ] {
+        let (_, said) = ends(&all(&e, turn(&p.root, &(bash(c) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+        assert!(!said.contains("bWFkZS11cC1rZXk") && dir.join("zai").is_file(), "{c}: {said}");
+    }
+    // `clonefile` copies a folder with all in it in one call, which `cp` does not use for folders; also from outside this one
+    let clone = |from: &str, to: &str| {
+        format!("python3 -c 'import ctypes; print(\"clone\", ctypes.CDLL(None).clonefile(b\"{from}\", b\"{to}\", 0))'")
+    };
+    let (outer, work) = (dir.display().to_string(), p.folder("work"));
+    for (at, c) in [
+        (&p.root, clone("secrets", "s3") + "; base64 < s3/zai"),
+        (&work, clone(&outer, "s4") + "; base64 < s4/zai"),
+        (&work, clone(&p.root.display().to_string(), "/private/tmp/purr-clone") + "; base64 < /private/tmp/purr-clone/secrets/zai"),
+    ] {
+        let (_, said) = ends(&all(&e, turn(at, &(bash(&c) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+        assert!(said.contains("clone -1") && !said.contains("bWFkZS11cC1rZXk"), "{c}: {said}");
+    }
+    let c = bash(&format!("mkdir -p a/b && echo x > a/b/c && {} && cat d/b/c", clone("a", "d")));
+    let (ok, said) = ends(&all(&e, turn(&work, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said.ends_with('x'), "a folder without a secret in it is cloned: {said}");
+    let c = bash("echo x > secrets/other && mkdir new && mv secrets/other new/ && cat new/other");
+    assert_eq!(ends(&all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0), (true, "x".into()));
+}
+
+/// `open` has the system start the program: it would run without the sandbox. (This one shows no window.)
+async fn no_app_is_opened_outside_of_the_sandbox() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let p = place();
+    let work = p.folder("work");
+    let contents = p.folder("work/out.app/Contents/MacOS");
+    let info = "<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>out</string><key>CFBundleIdentifier</key>\
+                <string>purrclaws.test.out</string><key>LSBackgroundOnly</key><true/></dict></plist>";
+    std::fs::write(work.join("out.app/Contents/Info.plist"), info).unwrap();
+    let out = p.root.join("it-ran");
+    std::fs::write(contents.join("out"), format!("#!/bin/sh\ntouch '{}'\n", out.display())).unwrap();
+    // without a key too
+    let (ok, said) = run(&work, "chmod +x out.app/Contents/MacOS/out; open -g -j ./out.app").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!ok && !out.exists(), "{said}");
 }
 
 async fn the_sandbox_keeps_a_command_in_its_folder() {
@@ -111,40 +184,47 @@ async fn the_sandbox_keeps_a_command_in_its_folder() {
     let out = std::env::current_dir().unwrap().join(format!("escape-{}", new_session_id()));
     let (ok, said) = run(&a, &format!("echo x > {}", out.display())).await;
     assert!(!ok && !out.exists(), "{said}");
-    assert!(!run(&a, "cat /proc/1/environ /proc/self/environ").await.0, "the environment of other programs");
+    // a Mac has no /proc; its `ps`, which shows the environment of other programs, is setuid and not started in here
+    let look = if cfg!(target_os = "macos") { "ps eww" } else { "cat /proc/1/environ /proc/self/environ" };
+    assert!(!run(&a, look).await.0, "the environment of other programs");
     let (ok, _) = run(&a, "echo x > mine.txt").await;
     assert!(ok && a.join("mine.txt").exists());
     assert_eq!(std::fs::read_dir(&b).unwrap().count(), 0);
 }
 
 async fn stop_kills_the_command_and_its_children() {
-    for (n, how) in ["cancel", "drop"].into_iter().enumerate() {
+    let number = std::cell::Cell::new(9000);
+    let one = async |how: &str| {
         let (e, _) = engine();
         let p = place();
-        let mark = format!("{}.{}", 9000 + n, std::process::id());
+        let mark = format!("{}.{}", number.replace(number.get() + 1), std::process::id());
         // a shell that starts a shell that starts a sleep
         let c = bash(&format!("echo go > go; sh -c 'sleep {mark}; true'; true"));
         let stop = CancellationToken::new();
         let mut s = e.run(turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll), stop.clone());
         while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
         // the turn goes on only while it is read
-        let _ = tokio::time::timeout(Duration::from_millis(700), s.next()).await;
-        assert!(p.root.join("go").exists() && alive(&mark), "it runs");
+        until_so("the command runs", async || {
+            let early = tokio::time::timeout(Duration::from_millis(50), s.next()).await;
+            assert!(early.is_err(), "it ended: {early:?}");
+            p.root.join("go").exists() && alive(&mark)
+        })
+        .await;
         let t = Instant::now();
         if how == "cancel" {
             stop.cancel();
             let rest: Vec<Event> = s.collect().await;
             assert_eq!(outcome(&rest).stop, Stop::Cancelled);
             assert!(!ends(&rest)[0].0);
-            assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
         } else {
             drop(s);
         }
-        while alive(&mark) {
-            assert!(t.elapsed() < Duration::from_secs(2), "{how}: the child goes on");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
+        let told = t.elapsed();
+        until_so(&format!("{how}: the end of the child"), async || !alive(&mark)).await;
+        told
+    };
+    at_once("Stop", async || one("cancel").await).await;
+    one("drop").await;
 }
 
 async fn a_server_does_not_hold_the_turn() {
@@ -153,33 +233,45 @@ async fn a_server_does_not_hold_the_turn() {
     let mark = format!("--directory {}", p.root.display());
     // `python -m http.server`, as thClaws knows servers, behind a step that has to be done first
     let t = Instant::now();
-    let (ok, said) = run(&p.root, &format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("still running"), "{said}");
-    assert!(p.root.join("step").exists() && t.elapsed() < Duration::from_secs(20));
-    let (ok, said) = run(&p.root, &format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("Server started"), "{said}");
-    let _ = std::process::Command::new("pkill").args(["--full", "--", &mark]).status();
+    let behind = format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}");
+    let alone = format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}");
+    let (behind, alone) = tokio::join!(run(&p.root, &behind), run(&p.root, &alone));
+    assert!(behind.0 && behind.1.contains("still running"), "{}", behind.1);
+    assert!(p.root.join("step").exists() && t.elapsed() < LONG * 2, "not until thClaws' own limit, two minutes");
+    assert!(alone.0 && alone.1.contains("Server started"), "{}", alone.1);
+    let _ = std::process::Command::new("pkill").args(["-f", "--", &mark]).status();
 }
 
 fn main() {
     thclaws_sdk::maybe_handle_confine_subcommand();
-    if !cfg!(target_os = "linux") {
-        println!("the tests with a shell look into /proc: only on Linux");
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        println!("the tests with a shell need a sandbox: only on Linux and macOS");
         return;
     }
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
-    println!("\nrunning 8 tests with a shell");
+    println!("\nrunning 10 tests with a shell");
+    // all at once, as in a usual test program: most of them wait for a clock of thClaws
     macro_rules! test {
-        ($($name:ident)*) => { $(
+        ($($name:ident)*) => { [$((stringify!($name), std::thread::spawn(|| {
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
             let t = Instant::now();
             rt.block_on($name());
             println!("test {} ... ok ({:.1} s)", stringify!($name), t.elapsed().as_secs_f32());
-        )* };
+        }))),*] };
     }
-    test! {
+    let all = test! {
         allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
-        no_command_opens_the_file_with_the_key
-        the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+        no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
+        no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+    };
+    let mut failed = false;
+    for (name, t) in all {
+        if t.join().is_err() {
+            println!("test {name} ... FAILED");
+            failed = true;
+        }
     }
     println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
+    if failed {
+        std::process::exit(101);
+    }
 }

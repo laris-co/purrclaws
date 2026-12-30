@@ -45,6 +45,50 @@ async fn a_turn_thinks_acts_and_answers() {
     assert!(o.cost_usd > 0.0 && o.api_ms.is_some());
 }
 
+/// thClaws holds the last words of a message back until it is over; they still come before the calls of that message.
+#[tokio::test]
+async fn words_come_before_the_calls_they_announce() {
+    let (e, _) = engine();
+    let p = place();
+    std::fs::write(p.root.join("me.txt"), "I am the file").unwrap();
+    let said = "think first I look at the file, then I write another one ;; say I read it and then I write. Both of them now. ;; ";
+    let script = [
+        said.to_string() + &call("Read", json!({"path": "me.txt"})) + " ;; " + &call("Write", json!({"path": "b.txt", "content": "x"})),
+        "say done".into(),
+    ];
+    // whoever is asked has heard of the call already
+    struct Waits(Arc<std::sync::Mutex<Vec<String>>>);
+    #[async_trait::async_trait]
+    impl Approver for Waits {
+        async fn ask(&self, call: Ask) -> Answer {
+            let t = std::time::Instant::now();
+            while t.elapsed() < common::LONG {
+                if self.0.lock().unwrap().contains(call.tool_use_id.as_ref().unwrap()) {
+                    return Answer::Allow;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Answer::Deny("the page never heard of this call".into())
+        }
+    }
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut run = e.run(turn(&p.root, &script.join("\n")), Arc::new(Waits(heard.clone())), CancellationToken::new());
+    let mut ev = Vec::new();
+    while let Some(e) = run.next().await {
+        if let Event::ToolStart { id, .. } = &e {
+            heard.lock().unwrap().push(id.clone());
+        }
+        ev.push(e);
+    }
+    check(&ev);
+    let first = ev.iter().position(|e| matches!(e, Event::ToolStart { .. })).unwrap();
+    assert_eq!(text(&ev[..first]), "I read it and then I write. Both of them now.");
+    let thought: String = ev[..first].iter().filter_map(|e| if let Event::Thinking(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(thought, "first I look at the file, then I write another one");
+    assert!(ends(&ev).iter().all(|e| e.0), "{ev:?}");
+    assert_eq!(text(&ev[first..]), "done");
+}
+
 #[tokio::test]
 async fn a_no_reaches_the_model_with_its_reason() {
     let (e, _) = engine();
@@ -212,6 +256,44 @@ async fn the_next_turn_remembers_and_a_terminal_could_too() {
     assert_eq!((e.history(&fork).await.unwrap().len(), e.history(&id).await.unwrap().len()), (6, 4));
 }
 
+/// A talk the server has and thClaws has no file of goes on from the server's words, and from then on from its own file.
+#[tokio::test]
+async fn a_talk_it_lost_goes_on_from_what_was_said() {
+    let (e, script) = engine();
+    let p = place();
+    let id = new_session_id();
+    let m = |role, t: &str| Message { id: String::new(), role, model: None, at: None, parts: vec![Part::Text(t.into())] };
+    let before = vec![
+        m(Role::Assistant, "an answer whose question was too long ago"),
+        m(Role::User, "The password is marmalade."),
+        m(Role::Assistant, "Kept."),
+        m(Role::Assistant, "Anything else?"),
+        m(Role::User, "No."),
+    ];
+    let t = Turn { resume: Some(id.clone()), before, ..turn(&p.root, "say yes") };
+    let ev = all(&e, t, Arc::new(DenyAll)).await;
+    assert_eq!((session(&ev), text(&ev), outcome(&ev).stop), (id.clone(), "yes".into(), Stop::End));
+    let words = |n: usize| -> Vec<(R, String)> {
+        let seen = script.seen.lock().unwrap();
+        let of = |m: &thclaws_core::types::Message| {
+            m.content
+                .iter()
+                .filter_map(|b| if let ContentBlock::Text { text } = b { Some(text.as_str()) } else { None })
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        seen[n].messages.iter().map(|m| (m.role, of(m))).collect()
+    };
+    let told = words(0);
+    assert_eq!(told[..2], [(R::User, "The password is marmalade.".into()), (R::Assistant, "Kept.|Anything else?".into())]);
+    assert!(told.last().unwrap().1.ends_with("say yes"), "{told:?}");
+    // the next one: its own file has it all
+    let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say again") }, Arc::new(DenyAll)).await;
+    assert_eq!(text(&ev), "again");
+    assert!(words(1).iter().any(|(_, t)| t.contains("marmalade")) && words(1).iter().any(|(_, t)| t == "yes"));
+    assert!(e.knows(&id).await && !e.knows(&new_session_id()).await);
+}
+
 #[tokio::test]
 async fn a_session_that_is_not_there_is_not_made_up() {
     let (e, _) = engine();
@@ -244,25 +326,26 @@ async fn one_turn_at_a_time_writes_a_session() {
 
 #[tokio::test]
 async fn stop_is_at_once_and_keeps_what_was_said() {
-    let (e, _) = engine();
-    let p = place();
-    let stop = CancellationToken::new();
-    let mut s = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), stop.clone());
-    let mut ev = Vec::new();
-    while let Some(x) = s.next().await {
-        if ev.len() == 12 {
-            stop.cancel();
-            let t = Instant::now();
-            ev.extend(s.by_ref().collect::<Vec<_>>().await);
-            assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
-            break;
+    at_once("Stop", async || {
+        let (e, _) = engine();
+        let p = place();
+        let stop = CancellationToken::new();
+        let mut s = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), stop.clone());
+        let mut ev = Vec::new();
+        while ev.len() < 13 {
+            ev.push(s.next().await.expect("it is not over yet"));
         }
-        ev.push(x);
-    }
-    check(&ev);
-    assert_eq!(outcome(&ev).stop, Stop::Cancelled);
-    let h = e.history(&session(&ev)).await.unwrap();
-    assert!(matches!(&h[1].parts[0], Part::Text(t) if t.starts_with("word word")), "{h:?}");
+        stop.cancel();
+        let t = Instant::now();
+        ev.extend(s.collect::<Vec<_>>().await);
+        let took = t.elapsed();
+        check(&ev);
+        assert_eq!(outcome(&ev).stop, Stop::Cancelled);
+        let h = e.history(&session(&ev)).await.unwrap();
+        assert!(matches!(&h[1].parts[0], Part::Text(t) if t.starts_with("word word")), "{h:?}");
+        took
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -273,11 +356,7 @@ async fn nobody_listens_any_more_so_it_stops() {
     let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
     while !matches!(s.next().await, Some(Event::Text(_))) {}
     drop(s);
-    let t = Instant::now();
-    while e.history(&id).await.is_none_or(|h| h.len() < 2) {
-        assert!(t.elapsed() < Duration::from_secs(5), "it goes on");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_so("the end of the turn", async || e.history(&id).await.is_some_and(|h| h.len() >= 2)).await;
     assert_eq!(script.seen.lock().unwrap().len(), 1);
 }
 
@@ -302,9 +381,7 @@ async fn a_stopped_call_leaves_a_talk_that_goes_on() {
     let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
     while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
     drop(s);
-    while e.history(&id).await.is_none_or(|h| h.len() < 3) {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_so("the call has its result", async || e.history(&id).await.is_some_and(|h| h.len() >= 3)).await;
     // the file is whole a moment before the session is free: nobody listened, so nobody was told
     let ev = loop {
         let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") }, Arc::new(DenyAll)).await;
@@ -516,7 +593,9 @@ async fn attached_files_can_be_opened() {
         file(cwd.join("here.txt"), "text/plain"),
         file(uploads.join("red.png"), "image/png"),
     ];
-    let ev = all(&e, Turn { attachments: files.clone(), ..turn(&cwd, "say ok") }, Arc::new(DenyAll)).await;
+    // glm-4.7 takes no picture: it is told there is one
+    let blind = Turn { attachments: files.clone(), model: Some("zai/glm-4.7".into()), ..turn(&cwd, "say ok") };
+    let ev = all(&e, blind, Arc::new(DenyAll)).await;
     let sent = script.seen.lock().unwrap()[0].messages[0].content.clone();
     let ContentBlock::Text { text: note } = &sent[1] else { panic!("{sent:?}") };
     assert!(note.contains("- here.txt (text/plain)") && note.contains("does not see pictures"), "{note}");
