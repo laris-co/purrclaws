@@ -68,11 +68,25 @@ fn changed(app: &App, session: Option<&String>) {
     app.bus.emit(BusEvent::Approvals { ids: session.cloned().into_iter().collect() });
 }
 
+/// A card that is on show. It goes when this is dropped, also when nobody waits for the answer any more.
+struct OnShow<'a> {
+    app: &'a App,
+    id: String,
+    session: Option<String>,
+}
+impl Drop for OnShow<'_> {
+    fn drop(&mut self) {
+        lock(&self.app.chat.approvals.open).remove(&self.id);
+        changed(self.app, self.session.as_ref());
+    }
+}
+
 /// Show a card and wait for its answer. `shown` gets the card once it can be answered (the turn's stream tells the page).
 pub async fn ask(app: &App, card: Card, stop: &CancellationToken, shown: impl FnOnce(&Card)) -> Answer {
     let (tx, rx) = oneshot::channel();
     let (id, session) = (card.id.clone(), card.session.clone());
     lock(&app.chat.approvals.open).insert(id.clone(), Open { card: card.clone(), answer: tx });
+    let on_show = OnShow { app, id: id.clone(), session: session.clone() };
     app.log.add("approval.ask", session.as_deref(), json!({ "approval": id, "tool": card.tool }));
     changed(app, session.as_ref());
     shown(&card);
@@ -81,12 +95,11 @@ pub async fn ask(app: &App, card: Card, stop: &CancellationToken, shown: impl Fn
         _ = tokio::time::sleep(PATIENCE) => Answer::Deny("No answer in 15 minutes.".into()),
         _ = stop.cancelled() => Answer::Deny("The turn was stopped.".into()),
     };
-    lock(&app.chat.approvals.open).remove(&id);
     if let (Answer::AllowAlways, Some(s)) = (&answer, &session) {
         app.chat.approvals.allow_always(s, &card.tool);
     }
     app.log.add("approval.answer", session.as_deref(), json!({ "approval": id, "tool": card.tool, "allow": answer.allowed() }));
-    changed(app, session.as_ref());
+    drop(on_show);
     answer
 }
 
