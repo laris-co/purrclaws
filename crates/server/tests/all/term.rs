@@ -114,7 +114,8 @@ async fn one_writer_both_ways() {
     assert!(!s.app.terminals.is_running(S1));
     s.app.chat.set_busy(S1, false);
     let mut w = Ws::open(&s, &q, &[]).await.unwrap();
-    w.shows("ready").await;
+    // the whole line: what is typed is echoed at once, and would land between the word and its end
+    w.shows("ready\r\n").await;
     // what a chat turn asks first
     assert_eq!(writer::of(&s.app, S1).await.unwrap().by, "terminal");
     // a message from the chat page is typed there; one with several lines as one piece
@@ -247,7 +248,8 @@ async fn twenty_at_once_and_the_server_stops() {
         let (s, id) = (&s, format!("{n}111111-2222-3333-4444-555555555555"));
         async move {
             let mut w = Ws::open(s, &format!("session={id}"), &[]).await.unwrap();
-            w.shows(&format!("mine:{id}")).await;
+            // the whole line: what is typed is echoed at once, and would land between the id and the end of its line
+            w.shows(&format!("mine:{id}\r\n")).await;
             w.type_in(&format!("typed-{n}\r")).await;
             w.shows(&format!("typed-{n}\r\ntyped-{n}")).await;
             w
