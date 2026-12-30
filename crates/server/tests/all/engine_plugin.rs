@@ -3,17 +3,15 @@
 //! another name here. Ported from test/server/http/engine-plugin-e2e.test.ts; what the turn loop, the session list and
 //! the history add to it is tested where they are.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
-use common::Server;
+use crate::common::Server;
 use futures::StreamExt;
 use purr_engine::{CancellationToken, DenyAll, Event, Mode, Stop, Turn};
 use purrclaws::engines;
 use purrclaws::host::manager;
+use purrclaws::testing::until;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -55,19 +53,14 @@ async fn off_on_a_turn_and_off_again() {
     let why = async || engines::pick(&s.app, "cats").await.err().map(|e| (e.status.as_u16(), e.message));
     let off = Some((409, "engine Cats is off: turn its plugin on in Settings → Plugins, or pick another engine".to_string()));
     assert_eq!(why().await, off);
-    let models = async |id: &str| common::error(s.get(&format!("/api/engines/{id}/models")).await).await;
+    let models = async |id: &str| crate::common::error(s.get(&format!("/api/engines/{id}/models")).await).await;
     assert_eq!(models("cats").await, (409, format!("{} is off", m["name"].as_str().unwrap())));
     assert_eq!(models("nope").await, (404, "no plugin \"nope\"".into()));
 
     let switch =
         async |on: bool| s.ask(Method::PUT, "/api/plugin-library/cats", &[], Some(&json!({ "on": on }).to_string())).await.status();
     assert_eq!(switch(true).await, 200);
-    for _ in 0..200 {
-        if list().await[1]["ready"] == true {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    until("the plugin is ready", async || (list().await[1]["ready"] == true).then_some(())).await;
     assert!(list().await[1]["status"].as_str().unwrap().contains("thclaws 0.0.0-fake"));
     let engine = engines::pick(&s.app, "cats").await.unwrap();
     // no catalogue in this home: an empty list, not an error

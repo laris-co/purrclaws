@@ -1,19 +1,16 @@
 //! The sessions a person sees, over real HTTP: the list, the table, one session's messages, what can be done to one, and
 //! the stream of events.
 
-mod common;
-
 use std::path::PathBuf;
-use std::time::Duration;
 
-use common::{Server, error};
+use crate::common::{Server, error};
 use futures::StreamExt;
 use purr_engine::{DenyAll, Turn};
 use purrclaws::core::bus::BusEvent;
 use purrclaws::sessions::{home, origin};
+use purrclaws::testing::{ends, until_so};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::time::timeout;
 
 const A: &str = "11111111-2222-3333-4444-555555555555";
 const B: &str = "aaaaaaaa-2222-3333-4444-555555555555";
@@ -144,24 +141,23 @@ async fn events_reach_many_and_a_slow_one_holds_nobody_up() {
         tokio::task::yield_now().await;
     }
     s.app.bus.emit(BusEvent::Tasks);
-    for b in &mut many {
-        let mut text = String::new();
-        while !text.contains("tasks.changed") {
-            text = String::from_utf8(timeout(Duration::from_secs(20), b.next()).await.unwrap().unwrap().unwrap().to_vec()).unwrap();
+    // all of them at once, as twenty pages do: read one after the other, the last one waits so long with a full socket
+    // that the connection is given up (seen beside busy loops: "Connection timed out")
+    futures::future::join_all(many.iter_mut().map(|b| async move {
+        let mut text = Vec::new();
+        while !String::from_utf8_lossy(&text).contains("tasks.changed") {
+            // the end of the piece before: the word may lie across two
+            text.drain(..text.len().saturating_sub(20));
+            text.extend(ends("the wait for an event", b.next()).await.unwrap().unwrap());
         }
-    }
+    }))
+    .await;
     // when the server stops, the streams end (all but those nobody reads: their connection is cut later)
     s.app.closing.cancel();
     for mut b in many {
-        timeout(Duration::from_secs(5), async { while b.next().await.is_some() {} }).await.unwrap();
+        ends("an event stream", async { while b.next().await.is_some() {} }).await;
     }
-    timeout(Duration::from_secs(5), async {
-        while s.app.bus.listening() > 2 {
-            tokio::time::sleep(Duration::from_millis(20)).await
-        }
-    })
-    .await
-    .unwrap();
+    until_so("only the two that nobody reads are left", || s.app.bus.listening() <= 2).await;
 }
 
 /// The page hears the bus over a WebSocket, which does not count among the six connections a browser opens to one server.
@@ -172,7 +168,7 @@ async fn events_over_a_websocket_too() {
     let s = Server::start().await;
     let at = format!("{}/api/events", s.base.replacen("http", "ws", 1));
     let (mut ws, _) = tokio_tungstenite::connect_async(&at).await.unwrap();
-    let mut next = async || timeout(Duration::from_secs(5), ws.next()).await.unwrap().map(Result::unwrap);
+    let mut next = async || ends("the wait for a frame", ws.next()).await.map(Result::unwrap);
     assert_eq!(next().await, Some(Message::text(r#"{"type":"hello"}"#)));
     s.app.bus.emit(BusEvent::Sessions { ids: vec![A.into()] });
     assert_eq!(next().await, Some(Message::text(format!(r#"{{"type":"sessions.changed","ids":["{A}"]}}"#))));
@@ -186,11 +182,5 @@ async fn events_over_a_websocket_too() {
     // the server goes down: the socket is closed properly, and nobody listens on the bus any more
     s.app.closing.cancel();
     assert!(matches!(next().await, Some(Message::Close(_))));
-    timeout(Duration::from_secs(5), async {
-        while s.app.bus.listening() > 0 {
-            tokio::time::sleep(Duration::from_millis(20)).await
-        }
-    })
-    .await
-    .unwrap();
+    until_so("nobody listens any more", || s.app.bus.listening() == 0).await;
 }

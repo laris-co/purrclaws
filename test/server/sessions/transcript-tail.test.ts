@@ -8,7 +8,7 @@ import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { lastLine } from "../../../server/sessions/last-line";
 import { sessionMessages, tailEntries } from "../../../server/sessions/transcript-tail";
 
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 const dir = mkdtempSync(join(tmpdir(), "purr-tail-"));
 const file = (name: string, text: string) => (writeFileSync(join(dir, name), text), join(dir, name));
 const has = (word: string) => (l: string) => (l.includes(word) ? l : null);

@@ -1,13 +1,11 @@
 //! A chat turn over real HTTP: its stream, its cards, Stop, one writer, what is kept of it, and the walls around a person.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use crate::common::{Server, error};
 use async_trait::async_trait;
-use common::{Server, error};
 use futures::StreamExt;
 use purr_engine::{
     Answer, Approver, Ask, Attachment, CancellationToken, Engine, Event, Events, Image, Message, Mode, Outcome, Part, Role as Speaks,
@@ -19,6 +17,7 @@ use purrclaws::chat::{Claim, approvals};
 use purrclaws::http::users::User;
 use purrclaws::http::{How, Role, Who};
 use purrclaws::sessions::{origin, transcripts};
+use purrclaws::testing::{self, until, until_so};
 use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -150,23 +149,10 @@ impl Rig {
         self.s.get(path).await.json().await.unwrap()
     }
     async fn card(&self) -> Value {
-        for _ in 0..500 {
-            let c = self.json("/api/approvals").await;
-            if !c[0].is_null() {
-                return c[0].clone();
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no card came");
+        until("a card", async || self.json("/api/approvals").await.get(0).cloned()).await
     }
     async fn idle(&self) {
-        for _ in 0..500 {
-            if self.app().chat.busy().is_empty() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("still busy: {:?}", self.app().chat.busy());
+        until_so("no turn runs", || self.app().chat.busy().is_empty()).await;
     }
     fn lines(&self, session: &str) -> Vec<Value> {
         let e = transcripts::find(self.app(), session).expect("a transcript");
@@ -560,14 +546,12 @@ async fn a_members_new_chat_stays_in_its_own_folder() {
 /// for pass. Every key in it is made up.
 #[tokio::test]
 async fn the_key_and_the_variables_of_a_turn() {
-    use std::os::unix::fs::PermissionsExt;
     let r = Rig::start().await;
     let app = r.app();
     let bin = app.settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for (name, script) in [("direnv", "echo \"direnv: loading $PWD/.envrc\" >&2\n. ./.envrc"), ("pass", "echo made-up-provider-key")] {
-        std::fs::write(bin.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        testing::program(&bin.join(name), &format!("#!/bin/sh\n{script}\n"));
     }
     app.env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(&app.settings.glm_key_file, "made-up-server-key\n").unwrap();
@@ -853,41 +837,48 @@ async fn one_writer_per_session() {
     r.turn(json!({ "prompt": "x", "sessionId": id })).await;
 }
 
-/// A direnv that takes its time: the turn is still being prepared.
-fn slow_direnv(r: &Rig, seconds: &str) {
-    use std::os::unix::fs::PermissionsExt;
+/// A direnv that ends when the test says so: until then the turn is still being prepared.
+struct SlowDirenv {
+    asked: PathBuf,
+    go: PathBuf,
+}
+fn slow_direnv(r: &Rig) -> SlowDirenv {
     let bin = r.app().settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("direnv"), format!("#!/bin/sh\nsleep {seconds}\necho '{{}}'\n")).unwrap();
-    std::fs::set_permissions(bin.join("direnv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let d = SlowDirenv { asked: bin.join("asked"), go: bin.join("go") };
+    // it also ends when the test's folder is gone, so that a test that fails leaves nothing that runs
+    let (asked, go) = (d.asked.display(), d.go.display());
+    let wait = format!("touch {asked}\nwhile [ -e {asked} ] && [ ! -e {go} ]; do sleep 0.02; done");
+    testing::program(&bin.join("direnv"), &format!("#!/bin/sh\n{wait}\necho '{{}}'\n"));
     r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(r.dir.join(".envrc"), "").unwrap();
+    d
 }
 
 #[tokio::test]
 async fn a_tab_closed_before_the_turn_begins_loses_nothing() {
     let r = Rig::start().await;
-    slow_direnv(&r, "0.5");
+    let d = slow_direnv(&r);
     let body = json!({ "prompt": "hello", "auth": "folder" });
-    let left = tokio::time::timeout(Duration::from_millis(150), r.open(body)).await;
-    assert!(left.is_err(), "it left before there was an answer");
-    for _ in 0..500 {
-        if r.json("/api/timings").await[0]["ok"] == true {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    tokio::select! {
+        _ = r.open(body) => panic!("it left before there was an answer"),
+        () = until_so("the turn is prepared", || d.asked.exists()) => {}
     }
-    panic!("the message was lost");
+    // the server has time to notice that nobody is there any more
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(&d.go, "").unwrap();
+    until("the message is answered, not lost", async || (r.json("/api/timings").await[0]["ok"] == true).then_some(())).await;
 }
 
 #[tokio::test]
 async fn stop_finds_a_turn_that_has_not_begun() {
     let r = Rig::start().await;
-    slow_direnv(&r, "0.5");
+    let d = slow_direnv(&r);
     let body = json!({ "prompt": "write a.txt", "auth": "folder", "turnId": "t1", "permissionMode": "bypassPermissions" });
     let (resp, ()) = tokio::join!(r.open(body), async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        until_so("the turn is prepared", || d.asked.exists()).await;
         assert_eq!(r.post("/api/turn/stop", json!({ "turnId": "t1" })).await.json::<Value>().await.unwrap(), json!({ "stopped": true }));
+        std::fs::write(&d.go, "").unwrap();
     });
     let ev = read(resp).await;
     assert!(!r.dir.join("a.txt").exists());
@@ -899,17 +890,16 @@ async fn stop_finds_a_turn_that_has_not_begun() {
 #[tokio::test]
 async fn a_folder_with_a_key_needs_none_of_the_server() {
     let r = Rig::start().await;
-    slow_direnv(&r, "0");
-    let says = |s: &str| std::fs::write(r.app().settings.home.join("bin/direnv"), format!("#!/bin/sh\necho '{s}'\n")).unwrap();
+    let bin = r.app().settings.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
+    std::fs::write(r.dir.join(".envrc"), "").unwrap();
+    let says = |s: &str| testing::program(&bin.join("direnv"), &format!("#!/bin/sh\necho '{s}'\n"));
     says(r#"{"ZAI_API_KEY":"made-up-folder-key"}"#);
     let e = r.add(Script { takes_key: true, ..Script::says("keyless") });
     let ask = async |auth: &str| r.open(json!({ "prompt": "x", "engine": "keyless", "auth": auth })).await;
     assert!(ask("folder").await.status().is_success());
-    let t = Instant::now();
-    while e.turns.lock().unwrap().is_empty() {
-        assert!(t.elapsed() < Duration::from_secs(5));
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    until_so("the turn reaches its engine", || !e.turns.lock().unwrap().is_empty()).await;
     assert_eq!(e.last().key.map(|k| k.expose().to_string()).as_deref(), Some("made-up-folder-key"));
     // the server has none, and the folder brings none after all
     assert_eq!(ask("server").await.status(), 409);
@@ -1204,7 +1194,8 @@ async fn people_who_signed_in_stay_in_their_walls() {
         let v: Value = r.post("/api/users/invite", json!({ "login": login, "name": login, "role": "user" })).await.json().await.unwrap();
         let token = v["link"].as_str().unwrap().split("?invite=").nth(1).unwrap().to_string();
         let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
-        let a = r.s.ask(Method::POST, "/api/auth/invite", &[common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
+        let a =
+            r.s.ask(Method::POST, "/api/auth/invite", &[crate::common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
         assert_eq!(a.status(), 200);
         let c = a
             .headers()
@@ -1216,7 +1207,7 @@ async fn people_who_signed_in_stay_in_their_walls() {
         cookies.push(c.split(';').next().unwrap().to_string());
     }
     let call = async |who: usize, m: Method, path: &str, body: Value| {
-        let h = [common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
+        let h = [crate::common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
         let body = (!body.is_null()).then(|| body.to_string());
         r.s.ask(m, path, &h, body.as_deref()).await
     };

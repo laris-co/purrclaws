@@ -1,13 +1,11 @@
 //! Sign-in plugins over real HTTP, with a stand-in for the plugin (as signin-e2e.test.ts had one): the browser goes out with
 //! a state, comes back with it, and the server alone decides who that is. And the tailnet: a stand-in for tailscaled.
 
-mod common;
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::Server;
+use crate::common::Server;
 use purrclaws::App;
 use purrclaws::host::manager::SigninButton;
 use purrclaws::http::Fail;

@@ -1,7 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LONG, until as wait } from "../../wait";
+
+setDefaultTimeout(60_000);
 
 // Its own data folder (config.json, plugin-data) and plugin folder, never this machine's. datadir.ts reads
 // PURRBOT_DATA_DIR at each use, so this holds even when an earlier test file loaded config.ts.
@@ -88,9 +91,7 @@ const { writeConfig, readConfig } = await import("../../../server/workspaces/con
 await pm.startPlugins({ port: 4791, machine: "testbox" });
 
 const one = () => pm.pluginViews().find((v) => v.id === "fake")!;
-const until = async (ok: () => boolean) => {
-  for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(30);
-};
+const until = (ok: () => boolean) => wait("the plugin gets there", ok);
 
 afterAll(async () => {
   await pm.stopPlugins();
@@ -242,9 +243,8 @@ describe("the plugin library", () => {
 
   test("a plugin goes when purrbot goes: its stdin closes and it exits", async () => {
     const p = Bun.spawn([process.execPath, join(lib, "fake", "index.ts")], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, PURRBOT_PLUGIN_SETTINGS: "{}" } });
-    await Bun.sleep(300);
+    await p.stdout.getReader().read(); // it runs: its first status
     (p.stdin as import("bun").FileSink).end();
-    const code = await Promise.race([p.exited, Bun.sleep(3000).then(() => "still running")]);
-    expect(code).toBe(0);
+    expect(await Promise.race([p.exited, Bun.sleep(LONG).then(() => "still running")])).toBe(0);
   });
 });

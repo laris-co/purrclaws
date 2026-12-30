@@ -130,7 +130,8 @@ pub async fn list(app: &Arc<App>) -> Spaces {
     // from here on it is reading the disk and the list of processes
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let work = tokio::task::spawn_blocking(move || put_together(&read, &procs::all(), &flag));
+    let count_for = app.settings.limit(COUNT_FOR);
+    let work = tokio::task::spawn_blocking(move || put_together(&read, &procs::all(), &flag, count_for));
     let _ended = StopOnDrop(stop);
     let (spaces, closed, outside, top) = work.await.unwrap_or_default();
     Spaces { at: now_ms(), spaces, closed, outside, top, total_mb: procs::total_mb(), note }
@@ -146,7 +147,7 @@ impl Drop for StopOnDrop {
 
 type Found = (Vec<Space>, Vec<Closed>, Vec<Outside>, Vec<Group>);
 
-fn put_together(read: &[Read], procs: &[Proc], stop: &Arc<AtomicBool>) -> Found {
+fn put_together(read: &[Read], procs: &[Proc], stop: &Arc<AtomicBool>, count_for: Duration) -> Found {
     let mut held: HashMap<u32, String> = HashMap::new();
     let mut spaces = vec![];
     let mut repos: BTreeMap<PathBuf, (String, Checkout)> = BTreeMap::new();
@@ -181,7 +182,7 @@ fn put_together(read: &[Read], procs: &[Proc], stop: &Arc<AtomicBool>) -> Found 
             spaces.push(s);
         }
     }
-    count_changes(&mut spaces, stop);
+    count_changes(&mut spaces, stop, count_for);
     spaces.sort_by(|a, b| a.hsession.cmp(&b.hsession).then(a.number.cmp(&b.number)));
 
     let open: HashSet<PathBuf> = spaces.iter().map(|s| real(Path::new(&s.checkout))).collect();
@@ -255,7 +256,7 @@ pub fn worktrees(c: &Checkout) -> Vec<(PathBuf, String)> {
 }
 
 /// The uncommitted files of every checkout, some at once; one that takes too long says none.
-fn count_changes(spaces: &mut [Space], stop: &Arc<AtomicBool>) {
+fn count_changes(spaces: &mut [Space], stop: &Arc<AtomicBool>, at_most: Duration) {
     let dirs: HashSet<String> = spaces.iter().filter(|s| !s.repo.is_empty()).map(|s| s.checkout.clone()).collect();
     let (tell, told) = std::sync::mpsc::channel();
     let todo = Arc::new(std::sync::Mutex::new(dirs.into_iter().collect::<Vec<_>>()));
@@ -270,7 +271,7 @@ fn count_changes(spaces: &mut [Space], stop: &Arc<AtomicBool>) {
         });
     }
     drop(tell);
-    let until = std::time::Instant::now() + COUNT_FOR;
+    let until = std::time::Instant::now() + at_most;
     while let Ok((dir, n)) = told.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
         for s in spaces.iter_mut().filter(|s| s.checkout == dir) {
             s.dirty = n.unwrap_or(0);
