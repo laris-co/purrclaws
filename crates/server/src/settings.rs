@@ -33,10 +33,12 @@ pub struct Settings {
     /// `PURRBOT_SIGNIN`: the sign-in mode, fixed where the server starts (`http::signin`)
     pub signin: Option<String>,
     /// `PURRCLAWS_PROXIES`: addresses besides loopback a proxy of ours connects from, so its headers say who asks. Unsaid,
-    /// in a container: the gateway, which is where the host's own `tailscale serve` comes from (`http::pair`)
+    /// in a container: the gateway, which is where the host's own `tailscale serve` comes from; `none` trusts nobody else
     pub proxies: Vec<String>,
     /// `TS_SOCKET`, else where tailscaled has it: its local API
     pub tailscale_socket: PathBuf,
+    /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
+    pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
@@ -68,6 +70,12 @@ fn gateway_of(table: &str) -> Option<String> {
     Some(std::net::Ipv4Addr::from(n.swap_bytes()).to_string())
 }
 
+/// A comma list of addresses, without the slash at the end.
+fn addresses(name: &str) -> Vec<String> {
+    let all = std::env::var(name).unwrap_or_default();
+    all.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
+}
+
 impl Settings {
     pub fn from_env() -> Self {
         let home = PathBuf::from(var("HOME").unwrap_or_else(|| "/".into()));
@@ -83,12 +91,8 @@ impl Settings {
             transcripts: var("PURRBOT_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".purrbot")),
             uploads: var("PURRBOT_UPLOADS").map(PathBuf::from).unwrap_or_else(|| home.join(".cache/purrbot/uploads")),
             dist: var("PURRCLAWS_DIST").map(PathBuf::from).or(beside).unwrap_or_else(|| root.join("dist")),
-            sites: std::env::var("PURRBOT_SITES")
-                .unwrap_or_default()
-                .split(',')
-                .map(|s| s.trim().trim_end_matches('/').to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            sites: addresses("PURRBOT_SITES"),
+            peers: addresses("PURRBOT_PEERS"),
             pair_base: var("PURRBOT_PAIR_BASE").map(|b| b.trim_end_matches('/').to_string()).filter(|b| !b.is_empty()),
             tailnet_users: list("PURRBOT_TAILNET_USERS"),
             signin: var("PURRBOT_SIGNIN"),
@@ -128,6 +132,7 @@ impl Settings {
             signin: None,
             proxies: vec![],
             tailscale_socket: dir.join("tailscaled.sock"),
+            peers: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,
             real_engines: false,
