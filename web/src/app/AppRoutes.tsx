@@ -221,7 +221,8 @@ export function AppRoutes(p: Props) {
               {/* on a phone the row scrolls sideways instead of running off the screen */}
               <div className="flex max-w-full items-center gap-2 overflow-x-auto rounded-full border border-line bg-bg py-1 pr-1 pl-3.5 text-[12.5px] text-soft shadow-[0_6px_20px_-10px_rgb(0_0_0/0.25)] [scrollbar-width:none]">
                 <Lock size={12} className="shrink-0 text-faint" />
-                <span className="truncate">
+                {/* a phone has no room for these words beside the buttons; the message box says the same */}
+                <span className={`truncate ${liveWriter && !remoteTurn ? "max-sm:hidden" : ""}`}>
                   {remoteTurn
                     ? t("A turn is still writing this session")
                     : t("@where is writing this session", { "@where": liveWriter?.by === "herdr" ? t("herdr pane @pane", { "@pane": liveWriter.pane ?? "" }) : t("The Terminal view") })}

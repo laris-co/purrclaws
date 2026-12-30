@@ -28,7 +28,7 @@ export const WORD: Record<Tone, string> = { need: "text-[#b7791f] dark:text-[#f0
 export const WORD_DOT: Record<Tone, string> = { need: "bg-[#b7791f] dark:bg-[#f0b35a]", work: "bg-[#2f8a4c] dark:bg-[#5fc48a]", idle: "bg-faint", rest: "bg-hint" };
 // the card's reading line is set in the Claude look's serif, like the designs' last message
 export const SERIF = LOOK === "claude" ? { fontFamily: '"Source Serif 4 Variable", "Sukhumvit Set", Georgia, serif' } : undefined;
-// a pane's terminal title starts with Claude Code's spinner glyph; what follows is the session's topic
-export const topicOf = (title: string) => title.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+// a pane's terminal title starts with the program's own marks (omp's "π !", a spinner); what follows is the session's topic
+export const topicOf = (title: string) => title.replace(/^π(?=\s)/u, "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
 export type Live = { s: Sess; w: Space; a: Agent; bot?: WsBot };
