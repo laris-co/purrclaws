@@ -11,7 +11,7 @@ SERVER=${2:-}
 BID=co.laris.purrclaws
 case $SERVER in ""|https://*) ;; *) print -u2 "the address starts with https:// (tailscale serve gives one)"; exit 64 ;; esac
 on() { if [ -n "$VIA" ]; then ssh "$VIA" "$@"; else eval "$@"; fi }
-UDID=$(on "xcrun devicectl device info details --device $DEV 2>/dev/null" | awk '/[• ]udid:/ {print $NF; exit}')
+UDID=$(on "xcrun devicectl device info details --device $DEV 2>/dev/null" | awk 'tolower($0) ~ /[• ]udid:/ {print $NF; exit}')
 [ -n "$UDID" ] || { print -u2 "no answer from $DEV: is it on, unlocked and in the same Wi-Fi? xcrun devicectl list devices"; exit 65; }
 echo "== xcodegen"; xcodegen generate -q || exit 10
 BUILD=(xcodebuild -project Purrclaws.xcodeproj -scheme Purrclaws -configuration Release -destination 'generic/platform=iOS'
