@@ -1193,7 +1193,8 @@ async fn people_who_signed_in_stay_in_their_walls() {
         let v: Value = r.post("/api/users/invite", json!({ "login": login, "name": login, "role": "user" })).await.json().await.unwrap();
         let token = v["link"].as_str().unwrap().split("?invite=").nth(1).unwrap().to_string();
         let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
-        let a = r.s.ask(Method::POST, "/api/auth/invite", &[common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
+        let a =
+            r.s.ask(Method::POST, "/api/auth/invite", &[crate::common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
         assert_eq!(a.status(), 200);
         let c = a
             .headers()
@@ -1205,7 +1206,7 @@ async fn people_who_signed_in_stay_in_their_walls() {
         cookies.push(c.split(';').next().unwrap().to_string());
     }
     let call = async |who: usize, m: Method, path: &str, body: Value| {
-        let h = [common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
+        let h = [crate::common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
         let body = (!body.is_null()).then(|| body.to_string());
         r.s.ask(m, path, &h, body.as_deref()).await
     };

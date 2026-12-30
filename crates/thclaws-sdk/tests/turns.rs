@@ -61,7 +61,8 @@ async fn words_come_before_the_calls_they_announce() {
     #[async_trait::async_trait]
     impl Approver for Waits {
         async fn ask(&self, call: Ask) -> Answer {
-            for _ in 0..100 {
+            let t = std::time::Instant::now();
+            while t.elapsed() < common::LONG {
                 if self.0.lock().unwrap().contains(call.tool_use_id.as_ref().unwrap()) {
                     return Answer::Allow;
                 }
