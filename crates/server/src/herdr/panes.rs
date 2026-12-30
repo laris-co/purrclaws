@@ -505,6 +505,9 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
 pub async fn close(app: &App, hsession: &str, pane: &str) -> Result<(), Fail> {
     let done = client(app, hsession)?.close_pane(pane).await;
     invalidate(app);
+    if done.is_ok() {
+        app.tickets.pane_closed(app, hsession, pane);
+    }
     Ok(done?)
 }
 

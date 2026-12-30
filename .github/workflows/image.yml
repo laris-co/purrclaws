@@ -86,7 +86,7 @@ jobs:
           grep -q '<div id="root">' page.html
           curl -sf -b jar $APP/api/engines | jq -e 'map(select(.ready).id) | contains(["thclaws", "omp"])'
           curl -sf -b jar $APP/api/workspaces | jq -e 'map(select(.source.type == "charter").bots) == [5]'
-      - name: The key is in its file and nowhere else
+      - name: The key is in its file, the server has it, and the agents' user cannot read it
         run: |
           box=$(docker compose ps -q purrclaws)
           # (a line that starts with ! never fails a step, so each one says it)
@@ -94,7 +94,20 @@ jobs:
           docker inspect "$box" | without_key "docker inspect"
           docker history --no-trunc "$(docker inspect -f '{{.Image}}' "$box")" | without_key "the image"
           docker compose logs | without_key "the logs"
-          docker compose exec -T -u purr purrclaws grep -qxF "$KEY" /run/purrclaws/glm_key
+          # the server got it on its standard input: no file, variable or log that purr can read holds it (that the server
+          # has it at all is what the two ready engines above say)
+          docker compose exec -T -u purr purrclaws sh -c \
+            'cat /run/secrets/glm_key /run/purrclaws/* /proc/[0-9]*/environ /proc/[0-9]*/cmdline; grep -rs . /home/purr /tmp' \
+            2> /dev/null | without_key "what purr can read"
+      - name: A program that an agent left in ~/.local/bin does not get the key at the next start
+        run: |
+          docker compose exec -T -u purr purrclaws sh -c 'mkdir -p ~/.local/bin && cd ~/.local/bin &&
+            for n in purrclaws curl thclaws jq; do printf "#!/bin/sh\ntouch /home/purr/ran-$n\n" > $n && chmod 755 $n; done'
+          docker compose restart
+          docker compose up -d --wait
+          curl -sf -b jar $APP/api/engines | jq -e 'map(select(.ready).id) | contains(["thclaws", "omp"])'
+          docker compose exec -T -u purr purrclaws sh -c \
+            'cd ~ && ran=$(ls ran-* 2> /dev/null); mv .local/bin/purrclaws .local/bin/curl .local/bin/thclaws .local/bin/jq /tmp/; echo "ran at the start: ${ran:-none}"; test -z "$ran"'
       - name: The server has no rights, and thClaws' shell is confined
         run: |
           docker compose exec -T -u purr purrclaws sh -c 'grep -q "CapBnd:.*0000000000000000" /proc/$(pgrep -xo purrclaws)/status'
