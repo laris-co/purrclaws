@@ -507,9 +507,16 @@ mod tests {
         assert_eq!(read(c.call("send_message", args()).await), json!({ "session_id": "s1", "answer": "hello" }));
         let card = json!({ "type": "approval", "id": "a", "tool": "Write", "input": {} });
         let (c, _d) = hears(200, vec![start, say("wait"), card], Duration::from_secs(60));
-        let v = c.send(&args(), Duration::from_millis(100)).await;
+        // a slow machine may need more than the first limit to hear all three lines
+        let mut v = Value::Null;
+        for limit in [100, 1000, 5000, 25_000] {
+            v = read(c.send(&args(), Duration::from_millis(limit)).await);
+            if !v["waiting_for_permission"][0].is_null() {
+                break;
+            }
+        }
         assert_eq!(
-            read(v),
+            v,
             json!({ "session_id": "s1", "still_running": true, "so_far": "wait", "waiting_for_permission": [{ "id": "a", "tool": "Write", "input": {} }] })
         );
     }

@@ -2,11 +2,9 @@
 //! attacks somebody would try next. The requests come from 127.0.0.1, as a proxy's do: `x-forwarded-for` makes one a
 //! visitor's.
 
-mod common;
-
 use std::time::{Duration, Instant};
 
-use common::{Server, error};
+use crate::common::{Server, error};
 use purrclaws::http::signin::Outside;
 use purrclaws::http::{pair, users};
 use reqwest::{Method, Response, StatusCode};
@@ -339,19 +337,26 @@ async fn a_wrong_name_and_a_wrong_password_answer_the_same() {
 #[tokio::test]
 async fn a_name_that_is_not_here_takes_as_long() {
     let p = Purr::start().await;
-    p.person("mai", "user").await;
     p.login("warm", "up up up up", &from("192.0.2.1")).await;
-    let mut took = [vec![], vec![]];
-    for i in 0..5 {
-        for (k, name) in ["mai", "nobody"].into_iter().enumerate() {
-            let t = Instant::now();
-            assert_eq!(p.login(name, "wrong wrong wrong", &from(&format!("192.0.2.{i}{k}"))).await.status, 401);
-            took[k].push(t.elapsed());
+    // the quickest of each: a busy machine only makes some of them slower, so it may try until it had a quiet moment for
+    // both. Without the hash an unknown name takes no time at all, however often it is tried
+    let [mut known, mut unknown] = [f64::MAX; 2];
+    for person in 0..4 {
+        let (here, not) = (format!("mai{person}"), format!("nobody{person}"));
+        p.person(&here, "user").await;
+        // after 20 misses a name has to wait
+        for i in 0..15 {
+            for (quickest, name) in [(&mut known, &here), (&mut unknown, &not)] {
+                let t = Instant::now();
+                assert_eq!(p.login(name, "wrong wrong wrong", &from(&format!("192.0.{}.{i}", 2 + person))).await.status, 401);
+                *quickest = quickest.min(t.elapsed().as_secs_f64());
+            }
+            if i >= 4 && unknown > known * 0.5 && known > unknown * 0.5 {
+                return;
+            }
         }
     }
-    // the quickest of each: a busy machine only makes some of them slower
-    let [known, unknown] = took.map(|v| v.into_iter().min().unwrap().as_secs_f64());
-    assert!(unknown > known * 0.5 && known > unknown * 0.5, "known {known:.3} s, unknown {unknown:.3} s");
+    panic!("known {known:.4} s, unknown {unknown:.4} s");
 }
 
 #[tokio::test]
@@ -974,7 +979,7 @@ async fn an_open_event_stream_ends_with_the_right_to_hear_it() {
             }
             String::from_utf8(all).unwrap()
         };
-        let rest = tokio::time::timeout(Duration::from_secs(5), rest).await.expect("the stream ends");
+        let rest = purrclaws::testing::ends("the stream", rest).await;
         assert!(!rest.contains("tasks"), "{change}: {rest}");
         let id = p.id("ada").await;
         p.call("DELETE", &format!("/api/users/{id}"), Value::Null, &vec![]).await;

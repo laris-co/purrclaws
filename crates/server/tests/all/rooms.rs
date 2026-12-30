@@ -1,16 +1,14 @@
 //! Rooms, tasks and "your data" over real HTTP. A bot's turn is played by [`Script`]; the last tests run the real one.
 
-mod common;
-
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+use crate::common::{Server, error};
 use async_trait::async_trait;
-use common::{Server, error};
 use purrclaws::App;
 use purrclaws::chat::turn::Said;
 use purrclaws::core::bus::BusEvent;
 use purrclaws::http::Fail;
+use purrclaws::testing;
 use purrclaws::workspaces::bot_turn::{BotTurn, HereOrPeer};
 use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use purrclaws::workspaces::{rooms, tasks};
@@ -95,14 +93,7 @@ async fn room(s: &Server, members: &[&str]) -> String {
 }
 /// Look until it is so.
 async fn until(s: &Server, path: &str, so: impl Fn(&Value) -> bool) -> Value {
-    for _ in 0..400 {
-        let v = get(s, path).await;
-        if so(&v) {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("{path} never got there: {:#}", get(s, path).await);
+    testing::until(path, async || Some(get(s, path).await).filter(&so)).await
 }
 async fn quiet(s: &Server, id: &str, messages: usize) -> Value {
     until(s, &format!("/api/rooms/{id}"), |r| r["busy"].is_null() && r["messages"].as_array().unwrap().len() >= messages).await
@@ -178,12 +169,15 @@ async fn everybody_answers_in_order_and_each_is_sent_what_is_new() {
 
 #[tokio::test]
 async fn a_bot_hands_the_word_on_but_not_for_ever() {
-    let d = desk(99, |who, _| Ok(if who == "alpha" { "@Beta you".into() } else { "no, @Alpha you".into() })).await;
-    let id = room(&d.s, &["alpha", "beta"]).await;
+    let words = |who: &str| ["@Beta you", "no, @Alpha you", "fine"][["alpha", "beta", "gamma"].iter().position(|b| *b == who).unwrap()];
+    let d = desk(99, move |who, _| Ok(words(who).into())).await;
+    let id = room(&d.s, &["alpha", "beta", "gamma"]).await;
     post(&d.s, &format!("/api/rooms/{id}/messages"), json!({ "text": "@alpha start" })).await;
     quiet(&d.s, &id, 8).await;
-    tokio::time::sleep(Duration::from_millis(80)).await;
-    assert_eq!(d.script.who(), ["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha"], "one turn and six hand-offs");
+    // one bot answers at a time: a hand-off too many would come before gamma
+    post(&d.s, &format!("/api/rooms/{id}/messages"), json!({ "text": "@gamma and you?" })).await;
+    until(&d.s, &format!("/api/rooms/{id}"), |r| texts(r).last().unwrap().starts_with("gamma")).await;
+    assert_eq!(d.script.who(), ["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "gamma"], "one turn and six hand-offs");
 }
 
 #[tokio::test]
@@ -253,11 +247,9 @@ async fn a_bot_that_posts_itself_is_answered_only_by_whom_it_names() {
     let say = format!("/api/rooms/{id}/messages");
     let m = post(&d.s, &say, json!({ "text": "I am done, says @alpha", "from": "Alpha" })).await;
     assert_eq!((&m["from"], &m["name"]), (&json!("alpha"), &json!("Alpha")));
-    tokio::time::sleep(Duration::from_millis(60)).await;
-    assert!(d.script.who().is_empty());
     post(&d.s, &say, json!({ "text": "@beta your turn", "from": "alpha" })).await;
-    quiet(&d.s, &id, 3).await;
-    assert_eq!(d.script.who(), ["beta"]);
+    until(&d.s, &format!("/api/rooms/{id}"), |r| texts(r).last().unwrap().starts_with("beta")).await;
+    assert_eq!(d.script.who(), ["beta"], "one bot answers at a time: whoever the first message called would be before beta");
     assert_eq!(post(&d.s, &say, json!({ "text": "@beta hi", "from": "a stranger" })).await["from"], "you");
 }
 

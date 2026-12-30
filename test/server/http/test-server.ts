@@ -6,7 +6,7 @@
 //   const r = await s.call("GET", "/api/me", undefined, { cookie: "purrbot_user=..." });
 //   await s.stop();
 //
-// A file that starts one calls setDefaultTimeout(20_000) at its top level. When a test runs past its time, bun kills
+// A file that starts one calls setDefaultTimeout(60_000) at its top level. When a test runs past its time, bun kills
 // the processes the file started ("killed 1 dangling process"), this server among them, and every test after it in
 // the file fails at once (m5 under a load of 25 to 37, 2026-12-12: one turn past bun's 5 s took 36 and 39 tests with
 // it). Bun 1.4.5 reads the default when a test is registered: set in test/preload.ts it reached one test file of a
@@ -14,6 +14,7 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { freePort, until } from "../../wait";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 export const FAKE_CLAUDE = join(ROOT, "test/fixtures/fake-claude.ts");
@@ -22,7 +23,7 @@ export type Answer = { status: number; body: any; headers: Headers; text: string
 
 export async function startServer(env: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "purr-roles-"));
-  const port = 4900 + Math.floor(Math.random() * 900);
+  const port = freePort();
   for (const d of ["home", "config", "claude", "purrbot-home", "uploads", "bots"]) mkdirSync(join(dir, d), { recursive: true });
   const proc = Bun.spawn(["bun", join(ROOT, "server.ts")], {
     cwd: ROOT,
@@ -59,11 +60,10 @@ export async function startServer(env: Record<string, string> = {}) {
     for await (const c of proc.stderr) (log += dec.decode(c)), tee(c);
   })();
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 150; i++) {
-    if (log.includes("purrbot on http")) break;
+  await until("the test server listens", () => {
     if (proc.exitCode !== null) throw new Error(`test server ended: ${log}`);
-    await Bun.sleep(100);
-  }
+    return log.includes("purrbot on http");
+  });
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> => {
     const init: RequestInit = { method, headers: { ...headers }, redirect: "manual", timeout: false } as RequestInit;
     if (body !== undefined) {

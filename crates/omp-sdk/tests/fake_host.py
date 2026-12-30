@@ -2,6 +2,7 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -10,10 +11,17 @@ out_lock = threading.Lock()
 state = {"keys": {}, "keys_told": 0, "models": 0, "cancelled": [], "asks": {}, "stop": {}, "seq": 0}
 
 
+def write(text):
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError:
+        os._exit(1)  # nobody reads any more: python itself would wait for its own buffer
+
+
 def say(o):
     with out_lock:
-        sys.stdout.write(json.dumps(o) + "\n")
-        sys.stdout.flush()
+        write(json.dumps(o) + "\n")
 
 
 def ev(turn, e, **more):
@@ -64,7 +72,10 @@ def play(o):
         ev(t, "text", text="on ")
     elif word == "stuck":  # the whole process stands still
         ev(t, "text", text="soon ")
-        os.kill(os.getpid(), signal.SIGSTOP)
+        # nothing wakes it when the test is gone before it killed it: somebody else has to look
+        me = os.getpid()
+        subprocess.Popen(["sh", "-c", f"while kill -0 {parent} && kill -0 {me}; do sleep 1; done 2>/dev/null; kill -9 {me} 2>/dev/null"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        os.kill(me, signal.SIGSTOP)
     elif word == "die":
         ev(t, "tool", id="c", name="bash", input={})
         ev(t, "text", text="and then ")
@@ -78,7 +89,7 @@ def play(o):
     elif word == "endless":  # one line that never ends
         with out_lock:
             while True:
-                sys.stdout.write("x" * 1_000_000)
+                write("x" * 1_000_000)
     elif word == "garbage":
         with out_lock:
             sys.stdout.write("Welcome to omp!\n\n{\"t\":\"tomorrow\"}\n{broken\n")
@@ -103,8 +114,6 @@ def play(o):
         ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:]}))
         done(t)
     elif word == "command":  # a command of the agent, in its own process group
-        import subprocess
-
         c = subprocess.Popen(["sleep", "300"], start_new_session=True)
         say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})
         ev(t, "text", text=str(c.pid))
@@ -112,6 +121,7 @@ def play(o):
         os.kill(os.getpid(), signal.SIGKILL)
 
 
+parent = os.getppid()
 mode = sys.argv[1] if len(sys.argv) > 1 else ""
 if mode == "never":
     print("no SDK here", file=sys.stderr, flush=True)
@@ -129,8 +139,11 @@ for line in sys.stdin:
         if mode == "broken":
             say({"t": "broken", "error": f"omp's SDK did not load: bad key {o['keys']['zai']}"})
             sys.exit(3)
-        if mode == "slow":
-            time.sleep(1)
+        if mode == "slow":  # until the test lets it, or is gone
+            while not os.path.exists("../load"):
+                if os.getppid() != parent:
+                    sys.exit(1)
+                time.sleep(0.02)
         say({"t": "ready", "version": "0.0.1", "ms": 1})
     elif t == "keys":
         state["keys"] = o["keys"]
@@ -148,6 +161,8 @@ for line in sys.stdin:
             w[1] = o
             w[0].set()
     elif t == "ping":
+        with open("../pings", "a") as f:
+            f.write("x")
         say({"t": "reply", "id": o["id"], "ok": True})
     elif t == "models":
         state["models"] += 1

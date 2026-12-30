@@ -4,8 +4,9 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
+import { until } from "../../wait";
 // 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 
 let s: Awaited<ReturnType<typeof startServer>>;
 let mai: Record<string, string>; // a user, by sign-in cookie, from a phone
@@ -302,27 +303,18 @@ describe("a user's sessions", () => {
   test("commands, writes and fetches of a user's turn are an admin's to allow (review #1)", async () => {
     const tid = "ask-turn-1";
     const running = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:Bash", turnId: tid });
-    let card: { id: string; session: string; tool: string } | undefined;
-    for (let i = 0; i < 50 && !card; i++) {
-      await Bun.sleep(100);
-      card = ((await s.call("GET", "/api/approvals")).body as { id: string; session: string; tool: string }[]).find((a) => a.tool === "Bash");
-    }
-    expect(card).toBeDefined();
+    const card = await until("the card", async () => ((await s.call("GET", "/api/approvals")).body as { id: string; session: string; tool: string }[]).find((a) => a.tool === "Bash"));
     // mai does not see it in her list and cannot answer it; ben cannot stop her turn by its id
-    expect(JSON.stringify((await s.call("GET", "/api/approvals", undefined, mai)).body)).not.toContain(card!.id);
-    expect((await s.call("POST", `/api/approvals/${card!.id}`, { allow: true }, mai)).status).toBe(403);
+    expect(JSON.stringify((await s.call("GET", "/api/approvals", undefined, mai)).body)).not.toContain(card.id);
+    expect((await s.call("POST", `/api/approvals/${card.id}`, { allow: true }, mai)).status).toBe(403);
     expect((await s.call("POST", "/api/turn/stop", { turnId: tid }, ben)).body).toEqual({ stopped: false });
     // the admin answers
-    expect((await s.call("POST", `/api/approvals/${card!.id}`, { allow: false })).status).toBe(200);
+    expect((await s.call("POST", `/api/approvals/${card.id}`, { allow: false })).status).toBe(200);
     expect((await running).body).toContain("ASKED Bash deny");
     // reading outside their folder is an admin's too; planning is the user's own to allow
     const r2 = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:TodoWrite" });
-    let c2: { id: string } | undefined;
-    for (let i = 0; i < 50 && !c2; i++) {
-      await Bun.sleep(100);
-      c2 = ((await s.call("GET", "/api/approvals", undefined, mai)).body as { id: string; tool: string }[]).find((a) => a.tool === "TodoWrite");
-    }
-    expect((await s.call("POST", `/api/approvals/${c2!.id}`, { allow: true }, mai)).status).toBe(200);
+    const c2 = await until("the second card", async () => ((await s.call("GET", "/api/approvals", undefined, mai)).body as { id: string; tool: string }[]).find((a) => a.tool === "TodoWrite"));
+    expect((await s.call("POST", `/api/approvals/${c2.id}`, { allow: true }, mai)).status).toBe(200);
     expect((await r2).body).toContain("ASKED TodoWrite allow");
     const { adminAnswers } = await import("../../../server/engines/user-sandbox");
     for (const tool of ["Read", "Grep", "Glob", "WebSearch", "WebFetch", "Bash", "Write", "Edit", "mcp__x__y"]) expect(adminAnswers(tool)).toBe(true);
@@ -766,12 +758,7 @@ describe("security review 4", () => {
   });
   test("#2 one chat at a time per person, and a folder over its cap refuses", async () => {
     const running = turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "ASK:Bash", turnId: "slot-1" });
-    let busy = 0;
-    for (let i = 0; i < 30 && busy !== 429; i++) {
-      await Bun.sleep(100);
-      busy = (await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "second" })).status;
-    }
-    expect(busy).toBe(429);
+    await until("the second chat is refused", async () => (await turn(mai, { workspace: BOT_WS, bot: "alpha", prompt: "second" })).status === 429);
     // ben is someone else: not held up
     expect((await turn(ben, { workspace: BOT_WS, bot: "alpha" })).status).toBe(200);
     await s.call("POST", "/api/turn/stop", { turnId: "slot-1" }, mai);
@@ -789,16 +776,16 @@ describe("security review 4", () => {
       delete process.env.PURRBOT_USER_DISK_MB;
     }
     expect(overDisk(big)).toBeNull();
-  }, 30_000);
+  });
   test("#2 the sweep kills what a turn left running with the person's TMPDIR", async () => {
     const { sweepFenced } = await import("../../../server/engines/user-limits");
     const dir = join(s.dir, "sweep-me");
     mkdirSync(join(dir, ".tmp"), { recursive: true });
     // left in the folder, and one that moved away but names it
-    const p = Bun.spawn(["/bin/sh", "-c", "trap '' HUP; sleep 120"], { cwd: dir, env: { PATH: process.env.PATH! }, stdout: "ignore" });
-    const q = Bun.spawn(["/bin/sh", "-c", `trap '' HUP; sleep 121; echo ${dir}`], { cwd: "/", env: { PATH: process.env.PATH! }, stdout: "ignore" });
+    const p = Bun.spawn(["/bin/sh", "-c", "trap '' HUP; echo up; sleep 120"], { cwd: dir, env: { PATH: process.env.PATH! }, stdout: "pipe" });
+    const q = Bun.spawn(["/bin/sh", "-c", `trap '' HUP; echo up; sleep 121; echo ${dir}`], { cwd: "/", env: { PATH: process.env.PATH! }, stdout: "pipe" });
     const other = Bun.spawn(["sleep", "120"], { stdout: "ignore" });
-    await Bun.sleep(300);
+    for (const x of [p, q]) await x.stdout.getReader().read(); // it runs
     sweepFenced(dir);
     expect(await p.exited).not.toBe(0);
     expect(await q.exited).not.toBe(0);

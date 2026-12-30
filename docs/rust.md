@@ -23,6 +23,24 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Tests
+
+`cargo test --workspace`. Everybody runs it all day, several at once, on machines that stand still for seconds. So:
+
+- **Wait for the thing, not for a time.** `purrclaws::testing` has `until`, `until_so` and `ends`; the sdk crates have the
+  same few lines in their tests, `test/wait.ts` is for bun. They give up after 30 s, when something is broken. Sleeping and
+  then looking is fine only to say that something did *not* happen.
+- A limit that is tested itself: make it an argument (`Patience`, `Spec::warm`) and put a wide gap between "in time" and "too
+  late". "At once" is the quickest of some tries: a busy machine only makes some of them slower.
+- **A port is 0, a folder is a `tempdir`, variables go into `app.env`**, and what a test starts, it ends. A fixture ends by
+  itself when nobody reads it any more.
+- After you wrote a test, break the code it is about and see it fail.
+- The server's tests over HTTP are parts of one program, `crates/server/tests/all/` (a program each took longer to link than
+  to run): `cargo test -p purrclaws --test all rooms::`. A new file goes in there with a line in `main.rs`. Only one that
+  needs the process for itself is a file beside the folder (`turn_memory.rs`).
+- `bun scripts/steady.ts` runs all of it 20 times beside busy loops and lists what failed, what is slow and what was left
+  running. Run it after a change to anything that waits.
+
 ## The debug log and its call tree
 
 `app.log.add("kind", session, json!({…}))` writes a line the page's bug button shows, at once. The kind's first word is its

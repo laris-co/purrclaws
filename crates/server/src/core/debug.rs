@@ -520,14 +520,16 @@ mod tests {
         assert!(data(&l)[1].to_string().len() < 100);
         l.add("picture", None, json!({ "type": "image", "data": "a".repeat(5_000_000) }));
         assert_eq!(data(&l)[2]["type"], "image");
-        for _ in 0..1000 {
-            l.add("x", None, many(200));
+        // twice as much as it keeps, made once
+        let some = many(200);
+        for _ in 0..650 {
+            l.add("x", None, some.clone());
         }
         let all = l.since(0, None);
         let bytes: usize = all.iter().map(|e| e.data.to_string().len()).sum();
         assert!(bytes <= ALL && all.len() > 200, "{bytes} bytes in {} events", all.len());
-        assert_eq!(all.last().unwrap().seq, 1003);
-        assert_eq!(l.since(1002, None).len(), 1, "the numbers still fit");
+        assert_eq!(all.last().unwrap().seq, 653);
+        assert_eq!(l.since(652, None).len(), 1, "the numbers still fit");
     }
 
     #[test]

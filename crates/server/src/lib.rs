@@ -20,6 +20,8 @@ pub mod hub;
 pub mod routes;
 pub mod sessions;
 pub mod settings;
+#[doc(hidden)]
+pub mod testing;
 pub mod workspaces;
 
 use std::net::SocketAddr;

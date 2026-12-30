@@ -35,7 +35,7 @@ use crate::host::program::Program;
 /// How long an agent stays after a turn, unless `PURRBOT_WARM_MS` says otherwise.
 pub const WARM: Duration = Duration::from_secs(5 * 60);
 /// How long a stopped agent may take to say so before it is let go of.
-const STOPPING: Duration = Duration::from_secs(10);
+pub const STOPPING: Duration = Duration::from_secs(10);
 /// How much of one line on its stderr is kept.
 const LINE: usize = 4000;
 
@@ -53,6 +53,8 @@ pub struct Spec {
     /// a folder for what this engine has to remember
     pub data: PathBuf,
     pub warm: Duration,
+    /// how long a stopped turn is waited for: [`STOPPING`], less in a test
+    pub stopping: Duration,
 }
 
 /// Who stands behind the engine: the plugin's own process says whether it is ready and which models it has.
@@ -750,7 +752,7 @@ impl Engine for AcpEngine {
                     _ = cancel.cancelled(), if !stopping => {
                         stopping = true;
                         agent.tell("session/cancel", json!({ "sessionId": s.theirs }));
-                        deadline.as_mut().reset(tokio::time::Instant::now() + STOPPING);
+                        deadline.as_mut().reset(tokio::time::Instant::now() + spec.stopping);
                     }
                     () = &mut deadline, if stopping => break None,
                     Some(h) = heard.recv() => match h {

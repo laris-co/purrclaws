@@ -1,19 +1,16 @@
 //! The sessions a person sees, over real HTTP: the list, the table, one session's messages, what can be done to one, and
 //! the stream of events.
 
-mod common;
-
 use std::path::PathBuf;
-use std::time::Duration;
 
-use common::{Server, error};
+use crate::common::{Server, error};
 use futures::StreamExt;
 use purr_engine::{DenyAll, Turn};
 use purrclaws::core::bus::BusEvent;
 use purrclaws::sessions::{home, origin};
+use purrclaws::testing::{ends, until_so};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::time::timeout;
 
 const A: &str = "11111111-2222-3333-4444-555555555555";
 const B: &str = "aaaaaaaa-2222-3333-4444-555555555555";
@@ -145,21 +142,17 @@ async fn events_reach_many_and_a_slow_one_holds_nobody_up() {
     }
     s.app.bus.emit(BusEvent::Tasks);
     for b in &mut many {
-        let mut text = String::new();
-        while !text.contains("tasks.changed") {
-            text = String::from_utf8(timeout(Duration::from_secs(20), b.next()).await.unwrap().unwrap().unwrap().to_vec()).unwrap();
+        let mut text = Vec::new();
+        while !String::from_utf8_lossy(&text).contains("tasks.changed") {
+            // the end of the piece before: the word may lie across two
+            text.drain(..text.len().saturating_sub(20));
+            text.extend(ends("the wait for an event", b.next()).await.unwrap().unwrap());
         }
     }
     // when the server stops, the streams end (all but those nobody reads: their connection is cut later)
     s.app.closing.cancel();
     for mut b in many {
-        timeout(Duration::from_secs(5), async { while b.next().await.is_some() {} }).await.unwrap();
+        ends("an event stream", async { while b.next().await.is_some() {} }).await;
     }
-    timeout(Duration::from_secs(5), async {
-        while s.app.bus.listening() > 2 {
-            tokio::time::sleep(Duration::from_millis(20)).await
-        }
-    })
-    .await
-    .unwrap();
+    until_so("only the two that nobody reads are left", || s.app.bus.listening() <= 2).await;
 }

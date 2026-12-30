@@ -54,6 +54,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 opt-level = 1
+# made to be slow, and without the optimizer ten times as slow: the tests sign in some hundred times
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 [profile.release]
 lto = "thin"
 strip = "symbols"

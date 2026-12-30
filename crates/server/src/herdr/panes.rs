@@ -674,7 +674,8 @@ mod tests {
         let all = futures::future::join_all((0..6).map(one)).await;
         assert!(all.iter().all(Vec::is_empty));
         assert_eq!(herdr.asked("agent.list").len(), 1, "who waited takes the answer of the one look");
-        assert!(began.elapsed() < LOOK_FOR + Duration::from_secs(1), "{:?}", began.elapsed());
+        // six looks one after the other would take six times as long
+        assert!(began.elapsed() < LOOK_FOR * 5, "{:?}", began.elapsed());
         let (said, _) = app.log.follow(None);
         assert!(said.iter().any(|e| e.kind == "herdr.read.failed" && e.data["error"] == "no answer within 4 s"));
     }

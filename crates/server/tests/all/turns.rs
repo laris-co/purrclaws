@@ -1,13 +1,11 @@
 //! A chat turn over real HTTP: its stream, its cards, Stop, one writer, what is kept of it, and the walls around a person.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::common::{Server, error};
 use async_trait::async_trait;
-use common::{Server, error};
 use futures::StreamExt;
 use purr_engine::{
     Answer, Approver, Ask, Attachment, CancellationToken, Engine, Event, Events, Image, Message, Mode, Outcome, Part, Role as Speaks,
@@ -19,6 +17,7 @@ use purrclaws::chat::{Claim, approvals};
 use purrclaws::http::users::User;
 use purrclaws::http::{How, Role, Who};
 use purrclaws::sessions::{origin, transcripts};
+use purrclaws::testing::{until, until_so};
 use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -142,23 +141,10 @@ impl Rig {
         self.s.get(path).await.json().await.unwrap()
     }
     async fn card(&self) -> Value {
-        for _ in 0..500 {
-            let c = self.json("/api/approvals").await;
-            if !c[0].is_null() {
-                return c[0].clone();
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no card came");
+        until("a card", async || self.json("/api/approvals").await.get(0).cloned()).await
     }
     async fn idle(&self) {
-        for _ in 0..500 {
-            if self.app().chat.busy().is_empty() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("still busy: {:?}", self.app().chat.busy());
+        until_so("no turn runs", || self.app().chat.busy().is_empty()).await;
     }
     fn lines(&self, session: &str) -> Vec<Value> {
         let e = transcripts::find(self.app(), session).expect("a transcript");
@@ -816,41 +802,48 @@ async fn one_writer_per_session() {
     r.turn(json!({ "prompt": "x", "sessionId": id })).await;
 }
 
-/// A direnv that takes its time: the turn is still being prepared.
-fn slow_direnv(r: &Rig, seconds: &str) {
+/// A direnv that ends when the test says so: until then the turn is still being prepared.
+struct SlowDirenv {
+    asked: PathBuf,
+    go: PathBuf,
+}
+fn slow_direnv(r: &Rig) -> SlowDirenv {
     use std::os::unix::fs::PermissionsExt;
     let bin = r.app().settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::write(bin.join("direnv"), format!("#!/bin/sh\nsleep {seconds}\necho '{{}}'\n")).unwrap();
+    let d = SlowDirenv { asked: bin.join("asked"), go: bin.join("go") };
+    let wait = format!("touch {}\nwhile [ ! -e {} ]; do sleep 0.02; done", d.asked.display(), d.go.display());
+    std::fs::write(bin.join("direnv"), format!("#!/bin/sh\n{wait}\necho '{{}}'\n")).unwrap();
     std::fs::set_permissions(bin.join("direnv"), std::fs::Permissions::from_mode(0o755)).unwrap();
     r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(r.dir.join(".envrc"), "").unwrap();
+    d
 }
 
 #[tokio::test]
 async fn a_tab_closed_before_the_turn_begins_loses_nothing() {
     let r = Rig::start().await;
-    slow_direnv(&r, "0.5");
+    let d = slow_direnv(&r);
     let body = json!({ "prompt": "hello", "auth": "folder" });
-    let left = tokio::time::timeout(Duration::from_millis(150), r.open(body)).await;
-    assert!(left.is_err(), "it left before there was an answer");
-    for _ in 0..500 {
-        if r.json("/api/timings").await[0]["ok"] == true {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    tokio::select! {
+        _ = r.open(body) => panic!("it left before there was an answer"),
+        () = until_so("the turn is prepared", || d.asked.exists()) => {}
     }
-    panic!("the message was lost");
+    // the server has time to notice that nobody is there any more
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    std::fs::write(&d.go, "").unwrap();
+    until("the message is answered, not lost", async || (r.json("/api/timings").await[0]["ok"] == true).then_some(())).await;
 }
 
 #[tokio::test]
 async fn stop_finds_a_turn_that_has_not_begun() {
     let r = Rig::start().await;
-    slow_direnv(&r, "0.5");
+    let d = slow_direnv(&r);
     let body = json!({ "prompt": "write a.txt", "auth": "folder", "turnId": "t1", "permissionMode": "bypassPermissions" });
     let (resp, ()) = tokio::join!(r.open(body), async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        until_so("the turn is prepared", || d.asked.exists()).await;
         assert_eq!(r.post("/api/turn/stop", json!({ "turnId": "t1" })).await.json::<Value>().await.unwrap(), json!({ "stopped": true }));
+        std::fs::write(&d.go, "").unwrap();
     });
     let ev = read(resp).await;
     assert!(!r.dir.join("a.txt").exists());

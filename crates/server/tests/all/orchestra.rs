@@ -1,8 +1,7 @@
 //! /api/orchestra behind the real shell: what is refused and in which words (test/server/routes/orchestra.test.ts).
 
-mod common;
-
-use common::{Server, error};
+use crate::common::{Server, error};
+use purrclaws::testing::until;
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -76,14 +75,8 @@ async fn replies_syncs_and_reports() {
     let (code, v) = post(&s, "/api/orchestra/sync", json!({ "ws": "demo-team", "bot": "alpha" })).await;
     assert_eq!((code, &v["reports"], &v["mainCwd"]), (200, &json!([]), &json!(home)));
     let path = format!("/api/orchestra/sync/{}", v["id"].as_str().unwrap());
-    for _ in 0..100 {
-        let v: Value = s.get(&path).await.json().await.unwrap();
-        if !v["delivered"].is_null() {
-            return assert_eq!(v["delivered"], json!({ "error": "this bot has no main session yet" }));
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("the sync never ended");
+    let v = wait_for(&s, &path, |v| !v["delivered"].is_null()).await;
+    assert_eq!(v["delivered"], json!({ "error": "this bot has no main session yet" }));
 }
 
 /// One turn in a folder on the scripted engine; its session.
@@ -96,15 +89,7 @@ async fn talk(s: &Server, cwd: &str, words: &str) -> String {
     init["sessionId"].as_str().unwrap().into()
 }
 async fn wait_for(s: &Server, path: &str, ok: impl Fn(&Value) -> bool) -> Value {
-    let mut v = Value::Null;
-    for _ in 0..200 {
-        v = s.get(path).await.json().await.unwrap();
-        if ok(&v) {
-            return v;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!("{path} stayed {v:#}")
+    until(path, async || Some(s.get(path).await.json().await.unwrap()).filter(&ok)).await
 }
 
 #[tokio::test]

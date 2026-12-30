@@ -1,14 +1,12 @@
 //! How a session lives between its messages, over real HTTP, against a herdr that is played at a real socket.
 
-mod common;
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::common::{Server, error};
 use async_trait::async_trait;
-use common::{Server, error};
 use herdr_sdk::fake::{self, FakeHerdr};
 use purr_engine::{
     Approver, CancellationToken, Engine, Events, Kept, Message, Model, Part, Result as EngineResult, Role, Status, TerminalCommand, Turn,
@@ -17,6 +15,7 @@ use purrclaws::chat::Claim;
 use purrclaws::core::bus::BusEvent;
 use purrclaws::sessions::keep::{self, Keep, Sleep};
 use purrclaws::sessions::{home, live};
+use purrclaws::testing::{ends, until_so};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -248,7 +247,7 @@ async fn awake_asleep_and_who_writes() {
     );
     assert!(!line.contains("made-up-key"));
     let pipe = line.split(' ').find(|w| w.contains("/handover/")).unwrap();
-    let read = tokio::time::timeout(Duration::from_secs(5), tokio::fs::read_to_string(pipe.to_string())).await.unwrap().unwrap();
+    let read = ends("the reading of the pipe", tokio::fs::read_to_string(pipe.to_string())).await.unwrap();
     assert_eq!(read, "export ZAI_API_KEY=made-up-key-123\n");
     assert_eq!(s.herdr.asked("workspace.create"), [json!({ "cwd": s.cwd, "label": "shop", "focus": false })]);
 
@@ -385,8 +384,8 @@ async fn no_key_hides_in_a_message() {
     assert_eq!(s.panes.typed("w1:p1"), ["a b[A⏎", "\u{1b}[200~c\nreboot\u{1b}[201~", "[\"Enter\"]"]);
     assert_eq!(error(post(&s, A, "send", json!({ "text": "\u{3}\u{4}" })).await).await, (400, "empty".into()));
     s.panes.screen("w1:p1", "[agent asks]: Which?\n  ⠙ AskUserQuestion  5s\n");
-    let answer = tokio::time::timeout(Duration::from_secs(9), post(&s, A, "ask", json!({ "choose": 1, "text": "x\u{3}y" }))).await;
-    assert_eq!(answer.unwrap().status(), 409, "the played pane goes on asking");
+    let answer = ends("the wait for the pane", post(&s, A, "ask", json!({ "choose": 1, "text": "x\u{3}y" }))).await;
+    assert_eq!(answer.status(), 409, "the played pane goes on asking");
     assert_eq!(s.panes.typed("w1:p1").last().unwrap(), "xy⏎");
     // its program ended a moment ago: a message would be a command
     let gone = live::agent(&s.app, A, false).await.unwrap();
@@ -427,17 +426,15 @@ async fn a_question_is_shown_and_answered_once() {
     assert_eq!(states, json!([{ "session": A, "state": "need", "bot": "shop", "cwd": s.cwd, "pane": "w1:p1", "hsession": "demo" }]));
 
     // two people press at once: one answer goes in, and who only looks sees what comes after it
-    let panes = s.panes.clone();
-    tokio::spawn(async move {
-        while !panes.typed("w1:p1").iter().any(|t| t == "y⏎") {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        panes.screen("w1:p1", &format!("{ASKS}y\n  ✓ Bash (ls)  6s\nDone.\n❯"));
-    });
     let (one, two) = tokio::join!(post(&s, A, "ask", json!({ "choose": 1 })), async {
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        tokio::join!(post(&s, A, "ask", json!({ "choose": 1 })), get(&s, A, "ask"))
+        // the first is under way, and the pane takes its time: until the second is refused
+        until_so("the first answer is typed", || s.panes.typed("w1:p1").iter().any(|t| t == "y⏎")).await;
+        let refused = async {
+            let r = post(&s, A, "ask", json!({ "choose": 1 })).await;
+            s.panes.screen("w1:p1", &format!("{ASKS}y\n  ✓ Bash (ls)  6s\nDone.\n❯"));
+            r
+        };
+        tokio::join!(refused, get(&s, A, "ask"))
     });
     assert_eq!(one.json::<Value>().await.unwrap(), json!({ "did": "choose 1", "label": "Yes", "pane": "w1:p1" }));
     assert_eq!(error(two.0).await, (409, "another answer to this menu is on its way".into()));
@@ -541,6 +538,6 @@ async fn a_person_sees_only_what_is_theirs() {
     assert_eq!((e.status.as_u16(), e.message.starts_with("this is ann's chat folder")), (403, true));
     keep::set(&s.app, A, Some(Keep { sleep: Sleep::Longrun, ..Default::default() })).unwrap();
     for path in ["/api/keep", "/api/session-states"] {
-        assert_eq!(s.ask(Method::GET, path, &[common::REMOTE], None).await.status(), 401, "{path}");
+        assert_eq!(s.ask(Method::GET, path, &[crate::common::REMOTE], None).await.status(), 401, "{path}");
     }
 }

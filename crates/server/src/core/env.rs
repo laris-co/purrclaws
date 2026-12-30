@@ -531,6 +531,7 @@ pub async fn options(app: &App, cwd: Option<PathBuf>) -> AuthOptions {
 mod tests {
     use super::*;
     use crate::tempdir;
+    use crate::testing::{LONG, until_so};
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
 
@@ -640,17 +641,25 @@ mod tests {
         let d = tempdir::Dir::new();
         let env = Vars::from([("PATH".into(), "/usr/bin:/bin".into())]);
         let sh = async |script: &str, ms: u64| run(&["sh", "-c", script], Some(d.path()), &env, Duration::from_millis(ms)).await;
-        // the inner one would write its file after the time is over
-        let late = d.path().join("late");
-        assert!(matches!(sh("(sleep 1; touch late) & sleep 30", 300).await, Ran::TooLong));
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert!(!late.exists(), "nothing of it is left");
+        let alive = |pid: &str| {
+            rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).filter(|p| rustix::process::test_kill_process(*p).is_ok())
+        };
+        // a slow machine may need more than the first limit to get as far as the inner one
+        let mut inner = String::new();
+        for limit in [200, 1000, 5000, 25_000] {
+            assert!(matches!(sh("sleep 600 & echo $! > pid; sleep 600", limit).await, Ran::TooLong));
+            inner = std::fs::read_to_string(d.path().join("pid")).unwrap_or_default();
+            if inner.ends_with('\n') {
+                break;
+            }
+        }
+        until_so("nothing of it is left", || alive(&inner).is_none()).await;
         // one that is left behind on purpose holds the pipe, and nobody waits for it
-        let t0 = std::time::Instant::now();
-        assert!(matches!(sh("sleep 5 & echo said", 20_000).await, Ran::Done { ok: true, out, .. } if out == "said\n"));
-        assert!(t0.elapsed() < Duration::from_secs(3));
+        let long = LONG.as_millis() as u64;
+        let Ran::Done { ok: true, out, .. } = sh("sleep 600 & echo $!", long).await else { panic!("it was waited for") };
+        rustix::process::kill_process(alive(&out).expect("it runs on"), rustix::process::Signal::KILL).unwrap();
         // much output is read to its end and not kept
-        let Ran::Done { ok: true, err, .. } = sh("head -c 20000000 /dev/zero >&2", 20_000).await else { panic!("it ended well") };
+        let Ran::Done { ok: true, err, .. } = sh("head -c 20000000 /dev/zero >&2", long).await else { panic!("it ended well") };
         assert_eq!(err.len(), KEEP_OUT);
     }
 

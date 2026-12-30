@@ -1,33 +1,37 @@
 //! What happens behind the page: the log as a stream, the page's telemetry, times, spans, OpenTelemetry.
 
-mod common;
-
-use std::time::Duration;
-
-use common::{REMOTE, Server, error};
+use crate::common::{REMOTE, Server, error};
+use axum::body::Bytes;
 use futures::StreamExt;
+use futures::stream::BoxStream;
+use purrclaws::testing::ends;
 use reqwest::{Method, Response};
 use serde_json::{Value, json};
 
-/// The events of a stream until one matches, or 3 s are over.
-async fn events(r: Response, mut last: impl FnMut(&Value) -> bool) -> Vec<Value> {
-    let (mut body, mut text, mut out) = (r.bytes_stream(), String::new(), Vec::new());
-    let read = async {
-        while let Some(Ok(c)) = body.next().await {
-            text.push_str(std::str::from_utf8(&c).unwrap());
-            while let Some(end) = text.find("\n\n") {
-                let frame: String = text.drain(..end + 2).collect();
+/// The events of a stream, all that were read so far.
+struct Reader {
+    body: BoxStream<'static, reqwest::Result<Bytes>>,
+    text: String,
+    seen: Vec<Value>,
+}
+impl Reader {
+    fn new(r: Response) -> Self {
+        Self { body: r.bytes_stream().boxed(), text: String::new(), seen: vec![] }
+    }
+    /// Read on until one matches.
+    async fn until(&mut self, last: impl Fn(&Value) -> bool) {
+        let mut found = false;
+        while !found {
+            let c = ends("the wait for an event", self.body.next()).await.expect("the stream goes on").unwrap();
+            self.text.push_str(std::str::from_utf8(&c).unwrap());
+            while let Some(end) = self.text.find("\n\n") {
+                let frame: String = self.text.drain(..end + 2).collect();
                 let e: Value = serde_json::from_str(frame.trim().strip_prefix("data: ").unwrap()).unwrap();
-                let done = last(&e);
-                out.push(e);
-                if done {
-                    return;
-                }
+                found |= last(&e);
+                self.seen.push(e);
             }
         }
-    };
-    let _ = tokio::time::timeout(Duration::from_secs(3), read).await;
-    out
+    }
 }
 
 #[tokio::test]
@@ -41,15 +45,18 @@ async fn the_kept_lines_first_then_the_live_ones() {
         (r.headers()["content-type"].to_str().unwrap(), r.headers()["cache-control"].to_str().unwrap()),
         ("text/event-stream", "no-store")
     );
-    let (app, all) = (s.app.clone(), s.get("/api/debug").await);
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(80)).await;
-        app.log.add("turn.end", Some("two"), json!({}));
-        app.log.add("turn.end", Some("one"), json!({}));
-    });
-    let mine = events(r, |e| e["kind"] == "turn.end").await;
+    let (mut mine, mut all) = (Reader::new(r), Reader::new(s.get("/api/debug").await));
+    // both have the kept lines, then something happens
+    for r in [&mut mine, &mut all] {
+        r.until(|e| e["kind"] == "app.x").await;
+    }
+    s.app.log.add("turn.end", Some("two"), json!({}));
+    s.app.log.add("turn.end", Some("one"), json!({}));
+    mine.until(|e| e["kind"] == "turn.end").await;
+    let mine = mine.seen;
     assert_eq!(mine.iter().map(|e| e["session"].as_str().unwrap_or("-")).collect::<Vec<_>>(), ["one", "-", "one"]);
-    let all = events(all, |e| e["kind"] == "turn.end" && e["session"] == "one").await;
+    all.until(|e| e["kind"] == "turn.end" && e["session"] == "one").await;
+    let all = all.seen;
     let numbers: Vec<u64> = all.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
     assert_eq!(numbers, (1..=numbers.len() as u64).collect::<Vec<_>>(), "every event once, in order");
     assert_eq!(all[0].as_object().unwrap().keys().collect::<Vec<_>>(), ["seq", "t", "session", "kind", "data"]);
@@ -60,7 +67,7 @@ async fn an_open_stream_ends_when_the_server_stops() {
     let s = Server::start().await;
     let r = s.get("/api/debug").await;
     s.app.closing.cancel();
-    tokio::time::timeout(Duration::from_secs(2), r.bytes()).await.expect("the stream ends").unwrap();
+    ends("the stream", r.bytes()).await.unwrap();
 }
 
 #[tokio::test]
