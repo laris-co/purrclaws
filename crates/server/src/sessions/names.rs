@@ -52,6 +52,17 @@ fn tag_line(tag: &str) -> Value {
     json!({ "type": "tag", "tag": tag, "at": now_ms() })
 }
 
+/// File a talk that its engine has only just begun, for a terminal: the list does not have it yet, so `set_tag` would
+/// say there is no such session.
+pub fn file_new(app: &App, id: &str, tag: &str) -> std::io::Result<()> {
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    let mut a = all(app);
+    a.entry(id.into()).or_default().tag = Some(tag.into());
+    files::write_private_json(&app.settings.data("session-names.json"), &a)?;
+    index::renamed(app);
+    Ok(())
+}
+
 /// Give a session a title, or a tag, or both. It has to exist.
 pub async fn give(app: &Arc<App>, id: &str, name: Name) -> Result<(), Fail> {
     if index::get(app, id).await.is_none() {

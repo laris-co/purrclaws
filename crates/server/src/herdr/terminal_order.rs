@@ -9,7 +9,7 @@
 //! per user (its worker daemon), which has the environment of the omp that started it and stays until no omp needs it. A
 //! herdr pane that is attached gets no ticket from here.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use purr_engine::{EngineError, Mode};
@@ -22,7 +22,8 @@ use crate::chat::fence;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines::{self, tickets};
 use crate::http::{Fail, pass};
-use crate::sessions::{index, live, writer};
+use crate::sessions::{index, live, names, origin, writer};
+use crate::workspaces::store::WsBot;
 use crate::workspaces::{prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
@@ -173,6 +174,9 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, 
     let Some(run) = begun.or_else(|| e.terminal(&cwd, session, model)) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session continues in chat only", e.label())));
     };
+    if let Some(id) = its.as_deref().filter(|_| session.is_none()) {
+        begun_here(app, id, &cwd, q.get("workspace"), bot.as_ref()).await;
+    }
     let mut env = turn.whole(app);
     env.extend(run.env);
     // for the folder's or the provider's key, else the server's
@@ -198,6 +202,23 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, 
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
     Ok(Order { key, lane, session: its, cwd, argv, env, ticket, pass, label, cols, rows, full_screen: false })
+}
+
+/// What a chat turn notes of a new talk, for one begun in a terminal (#59): a person's own, and the member's whose bot or
+/// folder it is, so that the History lists it under "Yours".
+async fn begun_here(app: &Arc<App>, id: &str, cwd: &Path, workspace: Option<&str>, bot: Option<&WsBot>) {
+    let tag = match workspace.zip(bot) {
+        Some((w, b)) => Some(store::session_tag(w, &b.id)),
+        None => store::lives_in(app, &cwd.to_string_lossy(), workspace).map(|m| store::session_tag(&m.workspace, &m.bot.id)),
+    };
+    let (at, sid) = (app.clone(), id.to_string());
+    let noted = tokio::task::spawn_blocking(move || {
+        origin::note(&at, &sid, true, Some("terminal"), None);
+        tag.map_or(Ok(()), |tag| names::file_new(&at, &sid, &tag))
+    });
+    if let Ok(Err(e)) = noted.await {
+        app.log.add("term.tag-failed", Some(id), json!(e.to_string()));
+    }
 }
 
 /// The folder's permission as the program's own flag; one the person typed counts more.
