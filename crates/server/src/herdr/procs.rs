@@ -128,11 +128,13 @@ pub fn engines(procs: &[Proc], but: &HashSet<u32>) -> Vec<Running> {
     found
 }
 
-/// The pids of the engines that run in this folder, in herdr or not: the guard against a second copy of a member.
-pub fn engines_in(cwd: &str) -> Vec<u32> {
-    let want = home::real(Path::new(cwd));
-    let here = |r: &Running| !r.cwd.is_empty() && home::real(Path::new(&r.cwd)) == want;
-    engines(&all(), &HashSet::new()).into_iter().filter(here).map(|r| r.pid).collect()
+/// The pids of the engines that run in each of these folders, in herdr or not: the guard against a second copy of a member.
+/// The processes are looked at once for all of them.
+pub fn engines_in(folders: &[String]) -> Vec<Vec<u32>> {
+    let running: Vec<_> = engines(&all(), &HashSet::new()).into_iter().filter(|r| !r.cwd.is_empty()).collect();
+    let real = |p: &str| home::real(Path::new(p));
+    let at: Vec<_> = running.iter().map(|r| (real(&r.cwd), r.pid)).collect();
+    folders.iter().map(|f| at.iter().filter(|(cwd, _)| *cwd == real(f)).map(|(_, pid)| *pid).collect()).collect()
 }
 
 // ── memory ───────────────────────────────────────────────────────────────────────────────────────────────────────────

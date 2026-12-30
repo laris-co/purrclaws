@@ -252,8 +252,8 @@ impl Crew {
         } else {
             shell = self.own_shell(&hs, b).await;
         }
-        let cwd = b.cwd.clone();
-        let pids = tokio::task::spawn_blocking(move || procs::engines_in(&cwd)).await.unwrap_or_default();
+        let folder = [b.cwd.clone()];
+        let pids = tokio::task::spawn_blocking(move || procs::engines_in(&folder).concat()).await.unwrap_or_default();
         if !pids.is_empty() {
             return Ok(Opened { awake: true, pane: None, hsession: None, did: format!("already {}: not started again", outside(&pids)) });
         }
@@ -678,18 +678,15 @@ pub async fn status_here(app: &App, members: Vec<Named>) -> Vec<Here> {
             }
         })
         .collect();
-    let folders: Vec<String> = members.into_iter().map(|m| m.cwd).collect();
-    let asleep: Vec<bool> = out.iter().map(|h| !h.awake).collect();
-    if !asleep.contains(&true) {
+    if out.iter().all(|h| h.awake) {
         return out;
     }
-    let look = move || folders.iter().zip(asleep).map(|(f, look)| if look { procs::engines_in(f) } else { vec![] }).collect::<Vec<_>>();
-    for (h, pids) in out.iter_mut().zip(tokio::task::spawn_blocking(look).await.unwrap_or_default()) {
-        if !h.awake {
-            h.awake = !pids.is_empty();
-            h.status = h.awake.then(|| outside(&pids));
-            h.pids = Some(pids);
-        }
+    let folders: Vec<String> = members.into_iter().map(|m| m.cwd).collect();
+    let found = tokio::task::spawn_blocking(move || procs::engines_in(&folders)).await.unwrap_or_default();
+    for (h, pids) in out.iter_mut().zip(found).filter(|(h, _)| !h.awake) {
+        h.awake = !pids.is_empty();
+        h.status = h.awake.then(|| outside(&pids));
+        h.pids = Some(pids);
     }
     out
 }
