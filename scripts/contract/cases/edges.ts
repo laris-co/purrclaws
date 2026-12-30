@@ -156,6 +156,16 @@ export const chains = new Group("chains", "One word that starts several turns: a
     await x.post("/api/approvals/{asks-card}", {});
     return { ...out, "an answer without allow is a no": (await t.rest()).filter((e) => (e as { type: string }).type === "approval_done") };
   })
+  .script("a-members-model", ["POST /api/turn", "PUT /api/workspaces/:ws/bots/:bot"], async (x) => {
+    x.must(await x.put("/api/workspaces/night-notes/bots/notes", { engine: "omp", model: "zai/glm-4.7" }));
+    const on = async (o: object) => {
+      const t = await x.stream("POST", "/api/turn", { prompt: "Which one are you?", workspace: "night-notes", bot: "notes", cwd: NOTES, ...o });
+      const { engine, model } = await t.need("init");
+      await t.rest();
+      return { engine, model };
+    };
+    return { "on its own engine": await on({}), "on another one": await on({ engine: "thclaws" }), "and when the turn names one": await on({ engine: "thclaws", model: "zai/glm-4.6" }) };
+  }, "a model belongs to an engine: a turn on another one does not get it")
   .script("a-line-to-all-worktrees", ["POST /api/orchestra/send"], async (x) => {
     const r = x.must(await x.post("/api/orchestra/send", { ws: "demo-team", bot: "alpha", to: "all", text: "What is left?" }));
     await x.wait<string[]>("/api/working", (v) => !v.length);

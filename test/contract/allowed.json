@@ -177,6 +177,7 @@
     {"case": "edges/plugins-and-panes#GET /api/herdr/targets", "instead": {"status": 200, "body": {"board": false, "machine": "testbox", "sessions": [], "suggested": null, "cachedAt": "<now>", "stale": false}}, "why": "no herdr on this machine means no panes, as GET /api/herdr says; the old code answered 500 with the runtime's own words"},
     {"case": "edges/plugins-and-panes#GET /api/herdr/layout?session=e5000000-0000-4000-8000-00000000dead", "instead": {"status": 200, "body": {"sessions": [], "cachedAt": "<now>", "stale": false}}, "why": "no herdr on this machine means no panes, as GET /api/herdr says; the old code answered 500 with the runtime's own words"},
     {"case": "engine-plugin/kept", "at": "*.model", "instead": "Cats", "why": "an engine that names no model goes by its own name"},
-    {"case": "edges/teams#POST /api/workspaces/check {\"path\":\"{home}/Code/github.com/demo-org/demo-charter\"}", "at": "body.lines", "instead": 1, "why": "a long run is not only for Claude Code here: an engine may have a terminal of its own (thClaws and omp have), and one without is still warned of (#27)"}
+    {"case": "edges/teams#POST /api/workspaces/check {\"path\":\"{home}/Code/github.com/demo-org/demo-charter\"}", "at": "body.lines", "instead": 1, "why": "a long run is not only for Claude Code here: an engine may have a terminal of its own (thClaws and omp have), and one without is still warned of (#27)"},
+    {"case": "chains/a-members-model", "at": "[\"on its own engine\"].model", "instead": "zai/glm-4.7", "why": "the model that answers, and not the engine's name"}
   ]
 }

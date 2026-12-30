@@ -155,9 +155,9 @@ Every route has a case. These have only their refusals, or not their best answer
 | `debug` | What happens behind the page | #12 | 7 |
 | `data` | Your data: where it is, taking it out, bringing it back | #12 | 7 |
 | `edges` | What the first cases left out: limits, long names, a person's own view, wrong MCP | #5, #58 | 225 |
-| `chains` | One word that starts several turns: a room's hand-over, MCP, a whole team | #5, #58 | 6 |
+| `chains` | One word that starts several turns: a room's hand-over, MCP, a whole team | #5, #58 | 7 |
 | `engine-plugin` | An engine that a plugin brings: off, on, a chat on it, and off again | #12, #58 | 19 |
-| | **all 28 groups** | | **1439** |
+| | **all 28 groups** | | **1440** |
 
 <!-- end -->
 
@@ -294,7 +294,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/teams` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 4, edges 3 |
 | GET | `/api/term` | admin | [routes/term.ts](../../server/routes/term.ts) | term 9 |
 | GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, edges 4, turns 1 |
-| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, engine-plugin 6, edges 4, plugins 1 |
+| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, engine-plugin 6, edges 4, plugins 1, chains 1 |
 | POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, edges 2, tasks 1, engine-plugin 1 |
 | POST | `/api/upload` | user | [routes/chat.ts](../../server/routes/chat.ts) | files 6, edges 3, settings 1 |
 | GET | `/api/users` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
@@ -312,7 +312,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/workspaces/:ws` | user | [routes/team.ts](../../server/routes/team.ts) | teams 6, edges 3, charter 1 |
 | any | `/api/workspaces/:ws/:what` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 9, edges 1 |
 | POST | `/api/workspaces/:ws/add` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 7, edges 3 |
-| PUT | `/api/workspaces/:ws/bots/:bot` | admin | [routes/team.ts](../../server/routes/team.ts) | edges 8, teams 7 |
+| PUT | `/api/workspaces/:ws/bots/:bot` | admin | [routes/team.ts](../../server/routes/team.ts) | edges 8, teams 7, chains 1 |
 | any | `/api/workspaces/:ws/bots/:bot/:act` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 4, edges 2 |
 | POST | `/api/workspaces/:ws/bots/:bot/trust` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
 | GET | `/api/workspaces/:ws/charter` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 3, charter 1 |

@@ -413,7 +413,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
     let kept = prefs::models_of(app, engine.id(), &cwd_text);
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
-    let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
+    let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
+    let bots = || bot.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
     // (an engine plugin has models of its own, which Settings' default is none of)
     let settings = || {
         let ours = session.is_none() && engines::is_built_in(engine.id());
