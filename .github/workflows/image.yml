@@ -40,9 +40,11 @@ jobs:
       - name: The key is in its file and nowhere else
         run: |
           box=$(docker compose ps -q purrclaws)
-          ! docker inspect "$box" | grep -F "$KEY"
-          ! docker history --no-trunc "$(docker inspect -f '{{.Image}}' "$box")" | grep -F "$KEY"
-          ! docker compose logs | grep -F "$KEY"
+          # (a line that starts with ! never fails a step, so each one says it)
+          without_key() { if grep -qF "$KEY"; then echo "the key is in: $1"; exit 1; fi; }
+          docker inspect "$box" | without_key "docker inspect"
+          docker history --no-trunc "$(docker inspect -f '{{.Image}}' "$box")" | without_key "the image"
+          docker compose logs | without_key "the logs"
           docker compose exec -T -u purr purrclaws grep -qF "$KEY" /run/purrclaws/glm_key
       - name: The server has no rights, and thClaws' shell is confined
         run: |
