@@ -158,7 +158,7 @@
           {
             "level": "error",
             "where": "broken.yaml",
-            "text": "YAML does not parse: YAML Parse error: Unexpected token"
+            "text": "YAML does not parse: <what the parser says>"
           }
         ],
         "ok": false

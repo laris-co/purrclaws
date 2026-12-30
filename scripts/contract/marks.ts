@@ -79,7 +79,8 @@ export class Marks {
       .replace(/\b\d+[mhd] ago\b/g, "<ago>")
       // the system's words for a file that is not there, as Bun and as Rust pass them on
       .replace(/^(ENOENT: no such file or directory, \w+ '[^']*'|.*No such file or directory \(os error 2\).*)$/, "<no such file>")
-      // the words of a JSON parser are its own: Bun's, or serde's
+      // the words of a parser are its own: Bun's, serde's, a YAML library's
+      .replace(/\b(YAML|JSON) does not parse: [^\n]*/g, "$1 does not parse: <what the parser says>")
       .replace(/^(JSON Parse error: .*|Unexpected end of JSON input|[^{]*\bat line \d+ column \d+)$/s, "<what the JSON parser says>");
   }
 

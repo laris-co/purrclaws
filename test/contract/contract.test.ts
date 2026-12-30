@@ -53,9 +53,10 @@ describe("marks", () => {
     x.name("deadbeef", "room");
     expect(x.json({ id: "deadbeef", link: "/rooms/deadbeef" })).toEqual({ id: "<room>", link: "/rooms/<room>" });
   });
-  test("a JSON parser's words are its own, whoever wrote it", () => {
+  test("a parser's words are its own, whoever wrote it", () => {
     const say = "<what the JSON parser says>";
     for (const s of ['JSON Parse error: Expected "}"', "Unexpected end of JSON input", "expected value at line 1 column 1"]) expect(m().text(s)).toBe(say);
+    expect(m().text("YAML does not parse: did not find expected key at line 2 column 1")).toBe("YAML does not parse: <what the parser says>");
     expect(m().text("no such room")).toBe("no such room");
   });
   test("headers: one spelling of a type, a cookie's shape and not its value", () => {

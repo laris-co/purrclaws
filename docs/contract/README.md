@@ -83,7 +83,8 @@ changes from run to run is written as a mark:
 | `<version>` | the release a server is from |
 | `<uuid new-chat.1>`, `<id …>`, `<etag …>` | an id: the first unknown one in the answer of case `new-chat`. It keeps its mark for the rest of the group |
 | `<room>`, `<chat>` | an id a case gave a name, to use it later: `{room}` in a request |
-| `<what the JSON parser says>`, `<no such file>` | words that are a runtime's, not ours |
+| `<what the JSON parser says>`, `<what the parser says>`, `<no such file>` | words that are a runtime's, not ours |
+| `<bytes: a number>` | a value that a machine or a moment decides, and what kind it is |
 
 A password hash or a key of the test home in any answer is a fault, whatever was recorded.
 
