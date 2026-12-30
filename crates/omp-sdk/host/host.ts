@@ -347,8 +347,7 @@ async function run(m: Run, live: Live): Promise<void> {
       const { text, dump } = refusal(last.errorMessage || "the model stopped without an answer");
       if (dump && path.basename(path.dirname(dump)) === "http-400-requests") await rm(dump, { force: true }).catch(aside);
       end({ stop: "failed", error: clean(text) });
-    }
-    else if (last?.stopReason === "length") end({ stop: "limit" });
+    } else if (last?.stopReason === "length") end({ stop: "limit" });
     else if (!last) end({ stop: "failed", error: "the model gave no answer" });
     else end({ stop: "end" });
   } catch (e) {

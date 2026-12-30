@@ -45,6 +45,8 @@ export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? readJson
 const needed = new Set<Allowed>();
 /** the rows that allowed nothing in a run over everything: the difference is gone, or the row never fitted */
 export const idle = (): Allowed[] => allowed().filter((a) => !needed.has(a));
+/** the rows this run needed, in the order of the file */
+export const used = (): Allowed[] => allowed().filter((a) => needed.has(a));
 const wild = (pattern: string) => pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
 export const fits = (pattern: string, id: string) => new RegExp(`^${wild(pattern)}(#.*)?$`).test(id);
 

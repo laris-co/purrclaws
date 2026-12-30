@@ -16,8 +16,8 @@ bun scripts/contract check --group rooms,tasks ./target/debug/purrclaws   # only
 bun scripts/contract record                                               # write down what the Bun backend answers now
 ```
 
-On a machine that is not busy all of it takes 2 to 5 seconds, one group about 1. `check` needs bun and git, and neither `bun install`
-nor a built web page: run it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
+On a machine that is not busy all of it takes about 15 seconds, one group 1 to 10. `check` needs bun 1.4.5, git and the real omp (it says
+how to get it when it is not there), and neither `bun install` nor a built web page: run it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
 
 `check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
 404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. A server that ends or hangs in the
@@ -61,16 +61,18 @@ beside its home. `CONTRACT_TMP` names another folder, which a home folder that i
 of the test home that is in no repository would work in that one. More variables for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
 stopped before anything else is asked.
 
-**The engines are stand-ins**, so no model is asked and every answer is the same each time. A server with an engine built in
-needs one that says the same words:
+**No model is asked, and every answer is the same each time.** The Bun server starts its engines as programs, and here those are
+stand-ins ([`fake-thclaws.ts`](../../test/fixtures/fake-thclaws.ts), [`omp.ts`](../../test/contract/bin/omp.ts)). A server with its engines inside runs the real
+ones, and they ask a model that follows a script ([`model.ts`](../../scripts/contract/model.ts)), which says what the stand-ins say:
 
-- thClaws ([`fake-thclaws.ts`](../../test/fixtures/fake-thclaws.ts)): one tool call `Ls {"path": <the folder>}` with an empty
-  result, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again: <prompt>` in a continued one; 1200 tokens in (1000
-  cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped. There is nothing in it that a model could not
-  say, so a server with thClaws inside can answer the same with a scripted model API behind it (thClaws reads its address from
-  `ZAI_BASE_URL`; give it with `--env`).
-- omp ([`omp.ts`](../../test/contract/bin/omp.ts), ACP on stdio, sessions in omp's own files): `You said: <prompt>`; `write <name>` and
-  `run <word>` ask first, `think` thinks, `fail` fails, `slow` counts until it is stopped.
+- thClaws, over OpenAI's API: one tool call `Ls {"path": <the folder>}`, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again: <prompt>`
+  in a continued one; 1200 tokens in (1000 cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped.
+- omp, over Anthropic's: `You said: <prompt>`; `write <name>` and `run <word>` ask first, `think` thinks, `fail` fails, `slow` counts
+  until it is stopped.
+
+`check` and `serve` start that model by themselves and name it in `ZAI_BASE_URL`, the variable a server reads for Z.ai's address (`--env
+ZAI_BASE_URL=...` names another one; `CONTRACT_MODEL_LOG=<file>` keeps what it was asked). Such a server also finds in its home what
+only it needs ([`engines.ts`](../../scripts/contract/engines.ts)): thClaws' own session files of the seed's talks, and omp's package.
 
 ## How answers are compared
 
@@ -94,7 +96,8 @@ A password hash or a key of the test home in any answer is a fault, whatever was
 Routes that differ in one and the same way are told once, with all their names: it is one cause, most of the time.
 
 **Wanted differences** go into [`allowed.json`](../../test/contract/allowed.json) with their reason, best with `instead`: what is
-right there. Most bugs found in the old backend are in it already.
+right there. A place may have a `*` (`*.apiMs`: every one). A script that must stop earlier here has `{"failed": <why>}`. Most bugs found
+in the old backend are in it already, and [`parity.md`](parity.md) lists them all; a full check names the rows that nothing needs any more.
 
 ## Changing it
 
@@ -153,7 +156,8 @@ Every route has a case. These have only their refusals, or not their best answer
 | `data` | Your data: where it is, taking it out, bringing it back | #12 | 7 |
 | `edges` | What the first cases left out: limits, long names, a person's own view, wrong MCP | #5, #58 | 225 |
 | `chains` | One word that starts several turns: a room's hand-over, MCP, a whole team | #5, #58 | 6 |
-| | **all 27 groups** | | **1420** |
+| `engine-plugin` | An engine that a plugin brings: off, on, a chat on it, and off again | #12, #58 | 19 |
+| | **all 28 groups** | | **1439** |
 
 <!-- end -->
 
@@ -167,7 +171,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | any | `/api/*` | user | [routes/static.ts](../../server/routes/static.ts) | shell 9, edges 1 |
 | GET | `/api/agents` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2, edges 1 |
 | GET | `/api/approvals` | user | [routes/chat.ts](../../server/routes/chat.ts) | omp 3, edges 2, turns 1, chains 1 |
-| POST | `/api/approvals/:id` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 3 |
+| POST | `/api/approvals/:id` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 3, engine-plugin 1 |
 | POST | `/api/approvals/ask` | admin | [routes/chat.ts](../../server/routes/chat.ts) | turns 2 |
 | GET | `/api/audit` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3 |
 | GET | `/api/auth` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7 |
@@ -201,8 +205,8 @@ Every route has a case. These have only their refusals, or not their best answer
 | POST | `/api/debug/client` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 3, edges 1 |
 | GET | `/api/debug/handlers` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1 |
 | GET | `/api/debug/routes` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1 |
-| GET | `/api/engines` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 2, plugins 1 |
-| GET | `/api/engines/:id/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3, edges 1 |
+| GET | `/api/engines` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 2, engine-plugin 2, plugins 1 |
+| GET | `/api/engines/:id/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3, engine-plugin 2, edges 1 |
 | GET | `/api/events` | user | [routes/events.ts](../../server/routes/events.ts) | events 3 |
 | GET | `/api/file` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 7, edges 3 |
 | POST | `/api/github` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 4, edges 2 |
@@ -240,12 +244,12 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/peer` | admin | [routes/system.ts](../../server/routes/system.ts) | shell 4, system 3, edges 1 |
 | GET | `/api/peers` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1 |
 | GET | `/api/plugin-library` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 3 |
-| PUT | `/api/plugin-library/:id` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 10, edges 3, signin 1 |
+| PUT | `/api/plugin-library/:id` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 10, edges 3, engine-plugin 2, signin 1 |
 | POST | `/api/plugin-library/:id/action/:action` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 5, edges 1 |
 | GET | `/api/plugins` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 1 |
 | POST | `/api/plugins/:name` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 6, edges 2 |
 | GET | `/api/pool` | admin | [routes/system.ts](../../server/routes/system.ts) | settings 1, system 1 |
-| GET | `/api/pool/omp` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1, omp 1 |
+| GET | `/api/pool/omp` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1, omp 1, engine-plugin 1 |
 | POST | `/api/pool/release` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3, edges 1 |
 | GET | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3 |
 | PUT | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 4, edges 3, shell 1, omp 1 |
@@ -261,12 +265,12 @@ Every route has a case. These have only their refusals, or not their best answer
 | PUT | `/api/rooms/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4, edges 2 |
 | POST | `/api/rooms/:id/messages` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 5, chains 2 |
 | GET | `/api/session-states` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1, edges 1 |
-| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 8, sessions 7, claude-code 2, shell 1, turns 1 |
-| GET | `/api/sessions/:id` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, edges 5, claude-code 4, turns 2, shell 1, omp 1 |
+| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 8, sessions 7, claude-code 2, shell 1, turns 1, engine-plugin 1 |
+| GET | `/api/sessions/:id` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, edges 5, claude-code 4, turns 2, engine-plugin 2, shell 1, omp 1 |
 | GET | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 1 |
 | POST | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2 |
 | POST | `/api/sessions/:id/file` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, edges 4, claude-code 1 |
-| POST | `/api/sessions/:id/fork` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, edges 2, claude-code 1 |
+| POST | `/api/sessions/:id/fork` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, edges 2, claude-code 1, engine-plugin 1 |
 | POST | `/api/sessions/:id/fork-herdr` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 4, sessions 3 |
 | GET | `/api/sessions/:id/health` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, edges 4, claude-code 2 |
 | GET | `/api/sessions/:id/keep` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 1 |
@@ -276,8 +280,8 @@ Every route has a case. These have only their refusals, or not their best answer
 | POST | `/api/sessions/:id/release` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 2 |
 | POST | `/api/sessions/:id/rename` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, edges 3, claude-code 1 |
 | POST | `/api/sessions/:id/send` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2 |
-| GET | `/api/sessions/:id/status` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 9, proof 2, edges 2, turns 1, claude-code 1 |
-| POST | `/api/sessions/:id/summon` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 3 |
+| GET | `/api/sessions/:id/status` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 9, proof 2, edges 2, turns 1, claude-code 1, engine-plugin 1 |
+| POST | `/api/sessions/:id/summon` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 3, engine-plugin 1 |
 | GET | `/api/sessions/:id/writer` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2, turns 1, omp 1 |
 | GET | `/api/sessions/table` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 3, turns 1, claude-code 1 |
 | GET | `/api/spaces` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
@@ -290,8 +294,8 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/teams` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 4, edges 3 |
 | GET | `/api/term` | admin | [routes/term.ts](../../server/routes/term.ts) | term 9 |
 | GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, edges 4, turns 1 |
-| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, edges 4, plugins 1 |
-| POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, edges 2, tasks 1 |
+| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, engine-plugin 6, edges 4, plugins 1 |
+| POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, edges 2, tasks 1, engine-plugin 1 |
 | POST | `/api/upload` | user | [routes/chat.ts](../../server/routes/chat.ts) | files 6, edges 3, settings 1 |
 | GET | `/api/users` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
 | DELETE | `/api/users/:id` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2, edges 1 |

@@ -1,0 +1,23 @@
+{
+  "case": "engine-plugin/on",
+  "routes": [
+    "PUT /api/plugin-library/:id",
+    "GET /api/engines"
+  ],
+  "asked": [
+    "PUT /api/plugin-library/cats {\"on\":true}",
+    "GET /api/engines"
+  ],
+  "answer": [
+    {
+      "id": "cats",
+      "label": "Cats",
+      "kind": "plugin",
+      "ready": true,
+      "ownModel": true,
+      "note": "says back what it was told",
+      "on": true,
+      "status": "nine lives"
+    }
+  ]
+}

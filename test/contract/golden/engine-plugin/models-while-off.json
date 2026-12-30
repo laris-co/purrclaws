@@ -1,0 +1,17 @@
+{
+  "case": "engine-plugin/models-while-off",
+  "route": "GET /api/engines/:id/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines/cats/models"
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Cats engine is off"
+    }
+  }
+}

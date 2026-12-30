@@ -414,7 +414,11 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     let kept = prefs::models_of(app, engine.id(), &cwd_text);
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
     let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
-    let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
+    // (an engine plugin has models of its own, which Settings' default is none of)
+    let settings = || {
+        let ours = session.is_none() && engines::is_built_in(engine.id());
+        config::read(app).default_model.filter(|m| ours && !is_claudes(m))
+    };
     let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
         (m, _) => m.or_else(settings),

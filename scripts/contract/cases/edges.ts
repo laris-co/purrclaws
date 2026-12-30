@@ -162,3 +162,46 @@ export const chains = new Group("chains", "One word that starts several turns: a
     const sent = (r.json as { sent: { cwd?: string }[] }).sent;
     return { status: r.status, sent: x.marks.json(sent.filter((v) => !v.cwd?.includes("/.purrbot-users/"))) };
   }, "every worktree is asked, main is not: each is told how to send its answer to main");
+
+const events = async (x: Ctx, body: Record<string, unknown>, keep?: string) => {
+  const t = await x.stream("POST", "/api/turn", { cwd: NOTES, ...body });
+  if (keep) x.keep(keep, (await t.need("init")).sessionId);
+  return t;
+};
+const cat = (what = "") => `/api/sessions/{cat-chat}${what}`;
+const only = { pick: (all: { id: string }[]) => all.filter((e) => e.id === "cats") };
+/** an engine that a plugin brings (the layer seed/cats): off, on, a chat on it, off again */
+export const plugin = new Group("engine-plugin", "An engine that a plugin brings: off, on, a chat on it, and off again", [12, 58], "cats")
+  .get("off", "/api/engines", only)
+  .get("models-while-off", "/api/engines/cats/models")
+  .post("a-turn-while-off", "/api/turn", { prompt: "hi", cwd: NOTES, engine: "cats" }, { note: "a folder set to an engine that is off never quietly answers on another one" })
+  .script("on", ["PUT /api/plugin-library/:id", "GET /api/engines"], async (x) => {
+    await x.put("/api/plugin-library/cats", { on: true });
+    const all = await x.wait<{ id: string; ready: boolean }[]>("/api/engines", (l) => Boolean(l.find((e) => e.id === "cats")?.ready));
+    return all.filter((e) => e.id === "cats");
+  })
+  .get("models", "/api/engines/cats/models")
+  .script("a-chat", ["POST /api/turn"], async (x) => (await events(x, { prompt: "Hello", engine: "cats" }, "cat-chat")).rest())
+  .script("next-message", ["POST /api/turn"], async (x) => (await events(x, { prompt: "Again", sessionId: "{cat-chat}", model: "cats/tabby" })).rest())
+  .get("kept", cat())
+  .get("in-the-list", "/api/sessions", { query: { dir: NOTES } })
+  .get("status", cat("/status"))
+  .get("warm", "/api/pool/omp", { mask: { "[].key": "which process" } })
+  .script("a-card", ["POST /api/turn", "POST /api/approvals/:id"], async (x) => {
+    const t = await events(x, { prompt: "ask me", sessionId: "{cat-chat}", permissionMode: "default" });
+    x.keep("cat-card", (await t.need("approval")).id);
+    await x.post("/api/approvals/{cat-card}", { allow: true });
+    return t.rest();
+  })
+  .script("a-turn-that-fails", ["POST /api/turn"], async (x) => (await events(x, { prompt: "fail", engine: "cats" })).rest())
+  .script("stop", ["POST /api/turn/stop"], async (x) => {
+    const t = await events(x, { prompt: "slow", engine: "cats", turnId: "cat-slow" }, "cat-slow-chat");
+    await t.until((e) => e.type === "delta");
+    const stop = x.brief(await x.post("/api/turn/stop", { turnId: "cat-slow" }));
+    return { stop, "how it ended": ((await t.rest()) as { type: string }[]).at(-1) };
+  })
+  .post("fork", cat("/fork"), {})
+  .post("summon", cat("/summon"), {})
+  .put("off-again", "/api/plugin-library/cats", { on: false }, { pick: (p) => ({ on: p.on, state: p.status?.state }) })
+  .post("its-chat-while-off", "/api/turn", { prompt: "still there?", cwd: NOTES, sessionId: "{cat-chat}" })
+  .get("still-to-read", cat(), { pick: (m) => m.length });
