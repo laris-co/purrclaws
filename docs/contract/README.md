@@ -21,7 +21,8 @@ it where the server was compiled. `record`, and `check bun`, run the Bun backend
 
 `check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
 404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. An agent reads `--brief` (only
-what is not the same) or `--json`; `--report out.md` writes it for a pull request.
+what is not the same) or `--json`; `--report out.md` writes it for a pull request. Options may stand before or after the server's
+command; after `--` everything belongs to the command.
 
 To look around by hand, or to check the same server many times:
 

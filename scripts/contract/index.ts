@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { groups as all } from "./cases/index";
 import { writeTables } from "./docs";
 import { dropOthers, results, writeCase, type Result } from "./golden";
-import { ROOT, ROUTES } from "./paths";
+import { ROOT, ROUTES, WORLDS } from "./paths";
 import { groupText, json, markdown, paint, same, summary, type GroupResult } from "./report";
 import { fromServer, routeOf, routes } from "./routes";
 import { runGroup, type Group, type Ran } from "./runner";
@@ -31,15 +31,15 @@ The questions write, delete and reset: a server on any other home is refused, an
   --all                 name every route           --json             one JSON object
   --report out.md       write the result as Markdown
   --env NAME=value      more environment for the server (repeat it for more)
-  --jobs 4              servers at once            --keep             leave the homes and logs there`;
+  --jobs 4              servers at once            --keep             leave the homes and logs there
+  --                    all that follows is the server's command, also an option named like one of these`;
 
 type Args = { command: string[]; group: string[]; only: string | null; env: Record<string, string>; jobs: number; report: string | null } & Record<"json" | "brief" | "full" | "all" | "keep", boolean>;
 function read(argv: string[]): Args {
   const a: Args = { command: [], group: [], only: null, env: {}, jobs: Math.max(2, Math.floor(availableParallelism() / 2)), report: null, json: false, brief: false, full: false, all: false, keep: false };
   const value = (i: number, name: string) => argv[i] ?? fail(`${name} needs a value`);
-  let i = 0;
-  // our own options come before or after an address, and before a command: the command keeps its own
-  for (; i < argv.length; i++) {
+  // our own options may stand before or after the command, which keeps every other one; after -- all of it is the command's
+  for (let i = 0; i < argv.length; i++) {
     const [name, inline] = argv[i].startsWith("--") ? argv[i].split(/=(.*)/s) : [argv[i], undefined];
     const take = () => inline ?? value(++i, name);
     if (argv[i] === "--") { a.command.push(...argv.slice(i + 1)); break; }
@@ -49,9 +49,8 @@ function read(argv: string[]): Args {
     else if (name === "--jobs") a.jobs = Number(take()) || 1;
     else if (name === "--env") { const [k, v = ""] = (inline ?? value(++i, name)).split(/=(.*)/s); a.env[k] = v; }
     else if (/^--(json|brief|full|all|keep)$/.test(name)) a[name.slice(2) as "json"] = true;
-    else if (name.startsWith("--")) fail(`no option ${name}\n${HELP}`);
-    else if (/^https?:/.test(name) || name === BUN_SERVER) a.command.push(name);
-    else { a.command.push(...argv.slice(i)); break; }
+    else if (name.startsWith("--") && !a.command.length) fail(`no option ${name}\n${HELP}`);
+    else a.command.push(argv[i]);
   }
   return a;
 }
@@ -100,11 +99,13 @@ async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, d
     return;
   }
   const queue = [...groups];
+  let started = 0;
   await Promise.all(Array.from({ length: Math.min(a.jobs, queue.length) }, async () => {
     for (let g = queue.shift(); g; g = queue.shift()) {
       const t0 = performance.now();
       try {
         const s = await start(a.command, { name: g.name, layer: g.layer, env: a.env, keep: a.keep });
+        started++;
         try {
           await run(g, s);
         } finally {
@@ -114,6 +115,8 @@ async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, d
         done(g, performance.now() - t0);
       } catch (e) {
         done(g, performance.now() - t0, (e as Error).message);
+        // a server that has never started will not do it for the next group either
+        if (!started) for (const left of queue.splice(0)) done(left, 0, (e as Error).message);
       }
     }
   }));
@@ -124,11 +127,16 @@ async function check(a: Args): Promise<number> {
   const groups = pick(a), t0 = performance.now();
   const got = new Map<string, GroupResult>(groups.map((g) => [g.name, { name: g.name, title: g.title, ms: 0, results: [] as Result[] }]));
   let next = 0;
-  const finished = new Set<string>();
+  const finished = new Set<string>(), whys = new Set<string>();
   // the groups run at the same time and are told in their own order
   const tell = () => {
     for (; next < groups.length && finished.has(groups[next].name); next++) {
-      const text = a.json ? "" : groupText(got.get(groups[next].name)!, a);
+      const g = got.get(groups[next].name)!, why = g.failed?.replace(/\d+/g, "").replaceAll(WORLDS, "");
+      // the same reason, group after group: once is enough, the table at the end names them all
+      const again = why !== undefined && whys.has(why);
+      if (why) whys.add(why);
+      if (again && !g.results.length) continue;
+      const text = a.json ? "" : groupText(g, a);
       if (text) console.log(text);
     }
   };

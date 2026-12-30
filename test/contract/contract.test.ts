@@ -170,6 +170,17 @@ describe("the command line", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  test("our options may stand behind the command, which keeps its own; a server that does not start is told once", async () => {
+    const dies = [process.execPath, "-e", "console.error('no such luck'); process.exit(3)"];
+    const some = await run("check", ...dies, "--smol", "--group", "rooms", "--json");
+    const said = JSON.parse(some.out) as { target: string; same: boolean; groups: { name: string; failed: string }[] };
+    expect([some.code, said.same, said.groups.map((g) => g.name), said.target.endsWith("process.exit(3) --smol")]).toEqual([1, false, ["rooms"], true]);
+    expect(said.groups[0].failed).toContain("ended with 3 before it answered:\nno such luck");
+    const all = await run("check", ...dies);
+    expect([all.code, all.out.split("no such luck\n").length - 1, all.out.includes(`${groups.length} groups did not run`)]).toEqual([1, 1, true]);
+    const own = JSON.parse((await run("check", "--group", "rooms", "--json", "--", ...dies, "--brief")).out) as typeof said;
+    expect(own.target.endsWith("--brief")).toBe(true);
+  });
   test("a name that fits nothing is an error, not a check that passed", async () => {
     for (const args of [["--only", "rooms/no-such-case"], ["--only", "no-such-case"], ["--group", "no-such-group"], ["--group", "rooms,no-such-group"]]) {
       const r = await run("check", "bun", ...args);
