@@ -80,15 +80,15 @@ const whereCache = new Map<string, { at: number; v: { git: boolean; branch: stri
 function gitWhere(cwd: string) {
   const c = whereCache.get(cwd);
   if (c && Date.now() - c.at < 30_000) return c.v;
-  const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", "--git-dir", "--git-common-dir", "--show-toplevel"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
-  const [head, gitDir, common, top] = r.stdout.toString().trim().split("\n");
-  const v = r.exitCode !== 0 || !top
+  const r = Bun.which("git") ? Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", "--git-dir", "--git-common-dir", "--show-toplevel"], { stdout: "pipe", stderr: "pipe", timeout: 3000 }) : null;
+  const [head, gitDir, common, top] = (r?.stdout.toString() ?? "").trim().split("\n");
+  const v = r?.exitCode !== 0 || !top
     ? { git: false, branch: null, worktree: null }
     : { git: true, branch: head === "HEAD" ? "detached" : head, worktree: gitDir !== common ? top.split("/").pop() ?? null : null };
   whereCache.set(cwd, { at: Date.now(), v });
   return v;
 }
-import { botForPath, getWorkspace, longRunMembers, memberAt, memberIn, sessionTag } from "./workspaces/workspaces";
+import { botForPath, getWorkspace, isHome, longRunMembers, memberAt, memberIn, sessionTag } from "./workspaces/workspaces";
 import { startCharter } from "./workspaces/charter-start";
 import { readPrefs } from "./workspaces/prefs";
 import { lastLine } from "./sessions/last-line";
@@ -392,8 +392,10 @@ async function turn(req: Request, body: TurnRequest) {
   const fence = userTurn ? userSandbox() : null;
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
-  // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root
-  const home = userTurn ? { cwd: asked, sub: "" } : turnHome(asked, body.sessionId ?? undefined);
+  // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root. A member's new
+  // chat stays in its own folder too: who it is stands there (AGENTS.md), and a home folder that is a git repository
+  // (dotfiles) is a root above every member's home
+  const home = userTurn || (!body.sessionId && isHome(asked)) ? { cwd: asked, sub: "" } : turnHome(asked, body.sessionId ?? undefined);
   const cwd = home.cwd;
   if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
@@ -751,6 +753,10 @@ async function turn(req: Request, body: TurnRequest) {
               dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
             }
             const usage = tokensOf((m as { usage?: unknown }).usage);
+            // thClaws and omp say why a turn failed (no key, no network, a model nobody has) in the result alone: without
+            // this line the page, a room and the CLI had a failed turn and not a word about it. Stop needs no reason.
+            const why = (engine === "omp" || enginePlugin) && (m as { is_error?: boolean }).is_error && !abort.signal.aborted ? (m as { result?: unknown }).result : null;
+            if (typeof why === "string" && why) send({ type: "error", message: why });
             send({
               type: "result",
               subtype: m.subtype,
@@ -1132,8 +1138,9 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
         else if (e.type === "result") ((sid = e.sessionId ?? sid), (failed = Boolean(e.isError) || (e.subtype && e.subtype !== "success")));
         else if (e.type === "delta") words += e.text;
         else if (e.type === "user") words = ""; // only the words after the last tool call
-        else if (e.type === "assistant" && !words) for (const b of e.blocks ?? []) if (b.type === "text" && b.text) whole = b.text;
+        // (above "assistant": an else behind that line belongs to its inner if, and so no reason ever reached a room)
         else if (e.type === "error") err = e.message;
+        else if (e.type === "assistant" && !words) for (const b of e.blocks ?? []) if (b.type === "text" && b.text) whole = b.text;
       } catch {}
     }
   }
