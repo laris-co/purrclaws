@@ -134,6 +134,18 @@ describe("an engine plugin", () => {
     expect(runs().at(-1)!.args).toEqual(expect.arrayContaining(["-m", "zai/glm-test"]));
   }, 30_000);
 
+  test("a turn that failed says why when the chat is opened again, too", async () => {
+    const r = await s.call("POST", "/api/turn", { prompt: "FAIL like a missing key", cwd, engine: "thclaws" });
+    const ev = events(r.text);
+    const why = ev.at(-2)!.message as string;
+    expect(why).toContain("no API key found for provider 'zai'");
+    const failed = ev.at(-1)!.sessionId;
+    expect((await s.call("GET", `/api/sessions/${failed}`)).body.map((m: Ev) => [m.role, m.blocks[0].text])).toEqual([["user", "FAIL like a missing key"], ["assistant", why]]);
+    // and it is in the list, under what was asked
+    const list = await s.call("GET", `/api/sessions?dir=${encodeURIComponent(cwd)}`);
+    expect(list.body.find((x: { sessionId: string }) => x.sessionId === failed)?.summary).toBe("FAIL like a missing key");
+  }, 30_000);
+
   test("Claude-only places refuse it: fork, herdr", async () => {
     const f = await s.call("POST", `/api/sessions/${session}/fork`, {});
     expect(f.status).toBe(409);

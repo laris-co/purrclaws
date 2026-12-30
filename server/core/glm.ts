@@ -32,8 +32,16 @@ export function withGlm(env: Record<string, string>): Record<string, string> {
 }
 
 /**
- * Why a turn on thClaws or omp failed, in the engine's words. Without a key those lead astray ("set ANTHROPIC_API_KEY",
- * "Use /login"): then what purrclaws misses is said too.
+ * Why a turn on thClaws or omp failed, in the engine's words. When it is the key those lead astray ("set
+ * ANTHROPIC_API_KEY", "Use /login"): then it says too what is wrong with purrclaws' own, none or refused, and what to do.
  */
-export const failure = (why: string, env: Record<string, string>): string =>
-  !env.ZAI_API_KEY && /api key|no model/i.test(why) ? `${why.trim()}\npurrclaws has no GLM key: ${glmKeyFile()} is missing or empty. With the key in that file the next message works.` : why.trim();
+export function failure(why: string, env: Record<string, string>): string {
+  const said = why.trim();
+  const none = !env.ZAI_API_KEY && /api key|no model/i.test(said);
+  const refused = Boolean(env.ZAI_API_KEY) && env.ZAI_API_KEY === glmKey() && /\b401\b/.test(said);
+  if (!none && !refused) return said;
+  // in a container only the computer around it can change the file: compose.yaml says where it is there
+  const there = process.env.PURRCLAWS_GLM_KEY_ON_HOST;
+  if (!there) return none ? `${said}\npurrclaws has no GLM key: ${glmKeyFile()} is missing or empty. With the key in that file the next message works.` : `${said}\nZ.ai refused the GLM key in ${glmKeyFile()}. With the right one in that file the next message works.`;
+  return `${said}\n\n${none ? "purrclaws has no GLM key yet." : "Z.ai refused purrclaws' GLM key."} On the computer that runs it, in purrclaws' folder:\n\n    (umask 077; cat > ${there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart`;
+}

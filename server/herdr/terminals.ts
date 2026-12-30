@@ -92,7 +92,19 @@ export const termHandlers = {
       t = undefined;
     }
     const fresh = !t;
-    if (!t) t = start(ws.data);
+    if (!t)
+      try {
+        t = start(ws.data);
+      } catch (e) {
+        // the program is not on this machine: told in the terminal itself. Thrown here, it ended the whole server, and
+        // every turn that was running with it (a Terminal opened where there is no claude, 2026-12-30)
+        const why = `could not start ${ws.data.argv[0]}: ${(e as Error).message}`;
+        dlog("term.failed", null, { argv: ws.data.argv, cwd: ws.data.cwd, why });
+        ws.send(JSON.stringify({ type: "attached", fresh: true, pid: null, command: ws.data.label }));
+        ws.sendBinary(new TextEncoder().encode(`${why}\r\n`));
+        ws.send(JSON.stringify({ type: "exit", code: 127 }));
+        return;
+      }
     dlog("term.attach", (t.key.includes(":") ? null : t.key), { fresh, pid: t.proc.pid, cols: ws.data.cols, rows: ws.data.rows, keptBytes: t.size, tookOverFromAnotherView: Boolean(t.owner && t.owner !== ws) });
     if (t.owner && t.owner !== ws) {
       t.owner.send(JSON.stringify({ type: "takenover" }));

@@ -14,7 +14,7 @@
 // The owner's doors are not here. The tailnet owner (and PURRBOT_TAILNET_USERS) is admin in every sign-in mode, with
 // the tailnet plugin on or off (pair.ts tailnetTrusted, identity.ts step 4): turning the plugin off never locks the
 // owner out.
-import { viaCloudflare } from "./pair";
+import { fromServe } from "./pair";
 import { tailnetUser, type User, type Who } from "./users";
 import { type Way, WAY_WORDS, wayOf } from "./signin";
 
@@ -32,14 +32,14 @@ export interface ProxySignin {
   user(login: string): User | null;
 }
 
-// tailscale serve adds Tailscale-User-Login for a request from a tailnet user and strips any value a client sends; the
-// server listens on 127.0.0.1 only, so serve is the only way in. A Cloudflare tunnel passes any header a visitor
-// sends: never through it.
+// tailscale serve adds Tailscale-User-Login for a request from a tailnet user and strips any value a client sends. A
+// Cloudflare tunnel, or a page that reaches the port under a name of its own, passes any header: never through those
+// (pair.ts fromServe).
 export const tailnetSignin: ProxySignin = {
   provider: "tailnet",
   way: "tailnet",
   how: "tailnet",
-  login: (req) => (viaCloudflare(req) ? null : (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase() || null),
+  login: (req) => (fromServe(req) ? (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase() || null : null),
   user: tailnetUser,
 };
 

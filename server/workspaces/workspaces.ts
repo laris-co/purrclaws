@@ -9,7 +9,8 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { locate, type LocateOptions } from "maw-cli/sdk";
 import { dataDir } from "../core/datadir";
-import { engineProblem, onClaudeCode } from "../engines/registry";
+import { hasScreen } from "../engines/engine-screen";
+import { defaultEngine, engineProblem, onClaudeCode } from "../engines/registry";
 import { checkTeamFile } from "../herdr/team-check";
 import { memberKey, quietOf, sleepOf, type Sleep, type TeamMember } from "../sessions/keep";
 import { agentsMd, writeBotJson, writeFace, writeSoul } from "./homes";
@@ -491,18 +492,21 @@ export const isHome = (cwd: string) => memberWhere(cwd, () => true) !== null;
 export const memberIn = (cwd: string) => memberWhere(cwd, (b) => Boolean(b.sleep));
 export const memberAt = (cwd: string) => memberWhere(cwd, (b) => Boolean(b.engine || b.sleep));
 
-// the long-run members on this machine (no machine pinned, or this one), for the keeper (keep.ts). Only Claude Code lives
-// in a herdr pane: a member on another engine wakes for each message, whatever its sleep: says
+// the long-run members on this machine (no machine pinned, or this one), for the keeper (keep.ts): on Claude Code, or on
+// an engine that has a screen of its own to sit in a herdr pane with (thClaws, omp). Any other wakes for each message,
+// whatever its sleep: says
 export function longRunMembers(host: string): TeamMember[] {
   const out: TeamMember[] = [];
   const seen = new Set<string>();
   for (const w of listWorkspaces()) {
     const ws = getWorkspace(w.id);
     for (const b of ws?.bots ?? []) {
-      if (b.sleep !== "longrun" || (b.engine && !onClaudeCode(b.engine)) || (b.machine && b.machine.toLowerCase() !== host.toLowerCase())) continue;
+      if (b.sleep !== "longrun" || (b.machine && b.machine.toLowerCase() !== host.toLowerCase())) continue;
+      const engine = b.engine ?? defaultEngine(), own = !onClaudeCode(engine);
+      if (own && !hasScreen(engine)) continue;
       if (seen.has(b.cwd)) continue; // one body, one keeper entry, even when two workspaces list it
       seen.add(b.cwd);
-      out.push({ key: memberKey(ws!.id, b.id), ws: ws!.id, bot: b.id, name: b.name, cwd: b.cwd, hsession: b.session ?? "default", quietMin: b.quietMin });
+      out.push({ key: memberKey(ws!.id, b.id), ws: ws!.id, bot: b.id, name: b.name, cwd: b.cwd, hsession: b.session ?? (own ? ws!.id : "default"), quietMin: b.quietMin });
     }
   }
   return out;

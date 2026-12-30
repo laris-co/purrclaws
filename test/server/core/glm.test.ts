@@ -50,3 +50,17 @@ test("a turn that failed for want of a key says which one, whatever the engine a
   expect(failure("connection refused", {})).toBe("connection refused");
   expect(failure("no API key", { ZAI_API_KEY: "made-up-key" })).toBe("no API key");
 });
+
+test("in the container it says what to type on the computer around it, for no key and for a refused one", () => {
+  const type = "On the computer that runs it, in purrclaws' folder:\n\n    (umask 077; cat > secrets/glm_key)    # paste the key, press Enter, then Ctrl-D\n    docker compose restart";
+  const refused = 'provider error: http 401 Unauthorized: {"error":{"code":"401"}}';
+  writeFileSync(file, "made-up-key\n");
+  process.env.PURRCLAWS_GLM_KEY_ON_HOST = "secrets/glm_key";
+  expect(failure("No model selected.", {})).toBe(`No model selected.\n\npurrclaws has no GLM key yet. ${type}`);
+  expect(failure(refused, withGlm({}))).toBe(`${refused}\n\nZ.ai refused purrclaws' GLM key. ${type}`);
+  delete process.env.PURRCLAWS_GLM_KEY_ON_HOST;
+  expect(failure(refused, withGlm({}))).toBe(`${refused}\nZ.ai refused the GLM key in ${file}. With the right one in that file the next message works.`);
+  // another key was refused, or something else went wrong: purrclaws' file is not it
+  expect(failure(refused, { ZAI_API_KEY: "the-folders-own" })).toBe(refused);
+  expect(failure("http 429 insufficient balance", withGlm({}))).toBe("http 429 insufficient balance");
+});
