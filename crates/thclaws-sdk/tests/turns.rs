@@ -61,7 +61,8 @@ async fn words_come_before_the_calls_they_announce() {
     #[async_trait::async_trait]
     impl Approver for Waits {
         async fn ask(&self, call: Ask) -> Answer {
-            for _ in 0..100 {
+            let t = std::time::Instant::now();
+            while t.elapsed() < common::LONG {
                 if self.0.lock().unwrap().contains(call.tool_use_id.as_ref().unwrap()) {
                     return Answer::Allow;
                 }
@@ -325,25 +326,26 @@ async fn one_turn_at_a_time_writes_a_session() {
 
 #[tokio::test]
 async fn stop_is_at_once_and_keeps_what_was_said() {
-    let (e, _) = engine();
-    let p = place();
-    let stop = CancellationToken::new();
-    let mut s = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), stop.clone());
-    let mut ev = Vec::new();
-    while let Some(x) = s.next().await {
-        if ev.len() == 12 {
-            stop.cancel();
-            let t = Instant::now();
-            ev.extend(s.by_ref().collect::<Vec<_>>().await);
-            assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
-            break;
+    at_once("Stop", async || {
+        let (e, _) = engine();
+        let p = place();
+        let stop = CancellationToken::new();
+        let mut s = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), stop.clone());
+        let mut ev = Vec::new();
+        while ev.len() < 13 {
+            ev.push(s.next().await.expect("it is not over yet"));
         }
-        ev.push(x);
-    }
-    check(&ev);
-    assert_eq!(outcome(&ev).stop, Stop::Cancelled);
-    let h = e.history(&session(&ev)).await.unwrap();
-    assert!(matches!(&h[1].parts[0], Part::Text(t) if t.starts_with("word word")), "{h:?}");
+        stop.cancel();
+        let t = Instant::now();
+        ev.extend(s.collect::<Vec<_>>().await);
+        let took = t.elapsed();
+        check(&ev);
+        assert_eq!(outcome(&ev).stop, Stop::Cancelled);
+        let h = e.history(&session(&ev)).await.unwrap();
+        assert!(matches!(&h[1].parts[0], Part::Text(t) if t.starts_with("word word")), "{h:?}");
+        took
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -354,11 +356,7 @@ async fn nobody_listens_any_more_so_it_stops() {
     let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
     while !matches!(s.next().await, Some(Event::Text(_))) {}
     drop(s);
-    let t = Instant::now();
-    while e.history(&id).await.is_none_or(|h| h.len() < 2) {
-        assert!(t.elapsed() < Duration::from_secs(5), "it goes on");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_so("the end of the turn", async || e.history(&id).await.is_some_and(|h| h.len() >= 2)).await;
     assert_eq!(script.seen.lock().unwrap().len(), 1);
 }
 
@@ -383,9 +381,7 @@ async fn a_stopped_call_leaves_a_talk_that_goes_on() {
     let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
     while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
     drop(s);
-    while e.history(&id).await.is_none_or(|h| h.len() < 3) {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    until_so("the call has its result", async || e.history(&id).await.is_some_and(|h| h.len() >= 3)).await;
     // the file is whole a moment before the session is free: nobody listened, so nobody was told
     let ev = loop {
         let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") }, Arc::new(DenyAll)).await;

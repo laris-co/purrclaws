@@ -2,7 +2,7 @@
 // providers on one door can be told apart (issue #50), and no key value can reach that record or proof-log.jsonl.
 // pass and direnv are fake scripts in a temp folder, and the PATH holds those and the system tools and nothing else:
 // this file cannot reach this machine's real pass store, or its direnv.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,9 @@ import { configFile, writeConfig } from "../../../server/workspaces/config";
 import { dataDir } from "../../../server/core/datadir";
 import { envFor, parseAuth } from "../../../server/core/env";
 import { logProof, readProofs, turnProof } from "../../../server/sessions/proof";
+
+// each test runs some programs: more than bun's 5 s on a machine that builds other things
+setDefaultTimeout(60_000);
 
 // two providers on one door, as in the issue: the same door, another key
 const DOOR = "https://api.z.ai/api/anthropic";

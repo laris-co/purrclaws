@@ -5,8 +5,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cookieOf, REMOTE, startServer } from "./test-server";
+import { until } from "../../wait";
 // 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 
 const SDK = join(import.meta.dir, "..", "..", "..", "plugins", "sdk.ts");
 const lib = mkdtempSync(join(tmpdir(), "purr-signin-lib-"));
@@ -44,8 +45,8 @@ const sessionOf = (h: Headers) => (h.getSetCookie?.() ?? []).map((c) => c.split(
 beforeAll(async () => {
   s = await startServer({ PURRBOT_PLUGIN_DIRS: lib });
   expect((await s.call("PUT", "/api/plugin-library/fake-signin", { on: true })).status).toBe(200);
-  for (let i = 0; i < 50 && !(await s.call("GET", "/api/users/signin")).body.plugins[0]?.ready; i++) await Bun.sleep(100);
-}, 30_000);
+  await until("the plugin is ready", async () => (await s.call("GET", "/api/users/signin")).body.plugins[0]?.ready);
+}, 60_000);
 afterAll(async () => {
   await s?.stop();
 });

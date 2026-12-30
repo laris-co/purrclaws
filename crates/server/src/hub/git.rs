@@ -14,7 +14,8 @@ use serde::Serialize;
 
 use crate::core::debug::now_ms;
 
-const PATIENCE: Duration = Duration::from_secs(5);
+// a count that takes longer is left out; in the unit tests a machine may stand still for seconds
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct State {

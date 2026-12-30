@@ -1,9 +1,7 @@
 //! The team routes over HTTP: making, importing and changing a team, its charter, new bots and their pictures, what a
 //! person with role user is told.
 
-mod common;
-
-use common::{Server, error};
+use crate::common::{Server, error};
 use reqwest::Method;
 use serde_json::{Value, json};
 

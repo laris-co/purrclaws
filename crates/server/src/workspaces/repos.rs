@@ -254,12 +254,6 @@ mod tests {
         // an old list is answered at once, and a new one follows
         app.repos.kept.lock().unwrap().as_mut().unwrap().0 = Instant::now().checked_sub(FRESH * 2).unwrap();
         assert!(Arc::ptr_eq(&a, &list(&app).await));
-        for _ in 0..200 {
-            if list(&app).await.repos.len() == 2 {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("the walk behind the answer never came");
+        crate::testing::until("the walk behind the answer", async || (list(&app).await.repos.len() == 2).then_some(())).await;
     }
 }

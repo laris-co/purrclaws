@@ -12,8 +12,9 @@ use purr_engine::{
     is_session_id,
 };
 use purrclaws::core::env::{Vars, which};
-use purrclaws::engines::acp::{AcpEngine, Behind, Spec, script};
+use purrclaws::engines::acp::{AcpEngine, Behind, STOPPING, Spec, script};
 use purrclaws::tempdir;
+use purrclaws::testing::{ends, until, until_so};
 use serde_json::{Value, json};
 
 struct Nobody;
@@ -38,14 +39,26 @@ fn ours() -> Vars {
 }
 
 fn here(way: &str, more: &[(&str, &str)], warm: Duration) -> Here {
+    here_with(way, more, warm, STOPPING)
+}
+fn here_with(way: &str, more: &[(&str, &str)], warm: Duration, stopping: Duration) -> Here {
     let dir = tempdir::Dir::new();
     let bun = which("bun", &ours()).expect("these tests need bun on the PATH: curl -fsSL https://bun.sh/install | bash");
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent.ts");
     let mut env: BTreeMap<String, String> = more.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     env.insert("AGENT_WAY".into(), way.into());
     env.insert("AGENT_LOG".into(), dir.path().join("agent.log").display().to_string());
-    let spec =
-        Spec { id: "agent", label: "Agent", note: "", cmd: script(&bun, &agent), base: ours(), env, data: dir.path().join("data"), warm };
+    let spec = Spec {
+        id: "agent",
+        label: "Agent",
+        note: "",
+        cmd: script(&bun, &agent),
+        base: ours(),
+        env,
+        data: dir.path().join("data"),
+        warm,
+        stopping,
+    };
     Here { engine: AcpEngine::new(spec, Arc::new(Nobody)), dir }
 }
 
@@ -55,7 +68,7 @@ impl Here {
     }
     async fn run(&self, turn: Turn, a: Arc<dyn Approver>) -> Vec<Event> {
         let all = self.engine.run(turn, a, CancellationToken::new()).collect();
-        tokio::time::timeout(Duration::from_secs(20), all).await.expect("a turn ends")
+        ends("a turn", all).await
     }
     /// what the agent got, by method
     fn got(&self, method: &str) -> Vec<Value> {
@@ -63,13 +76,7 @@ impl Here {
         log.lines().map(|l| serde_json::from_str(l).unwrap()).filter(|m: &Value| m["method"] == method).collect()
     }
     async fn idle(&self) {
-        for _ in 0..100 {
-            if self.engine.warm().await.is_empty() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        panic!("an agent stays: {:?}", self.engine.warm().await);
+        until("no agent stays", async || self.engine.warm().await.is_empty().then_some(())).await;
     }
 }
 
@@ -222,12 +229,12 @@ async fn an_agent_that_prints_its_variables_does_not_tell_the_secret() {
 
 #[tokio::test]
 async fn stop_works_on_an_agent_that_never_stops_talking() {
-    let h = here("uuid", &[], WARM);
+    let h = here_with("uuid", &[], WARM, Duration::from_millis(200));
     let stop = CancellationToken::new();
     let mut s = h.engine.run(h.turn("flood"), Arc::new(DenyAll), stop.clone());
     while !matches!(s.next().await, Some(Event::Text(_))) {}
     stop.cancel();
-    let rest = tokio::time::timeout(Duration::from_secs(15), s.collect::<Vec<_>>()).await.expect("the turn ends");
+    let rest = ends("the turn", s.collect::<Vec<_>>()).await;
     assert_eq!(done(&rest).stop, Stop::Cancelled);
     h.idle().await;
 }
@@ -258,13 +265,7 @@ async fn a_turn_nobody_reads_takes_its_agent_with_it() {
     while !matches!(s.next().await, Some(Event::Text(_))) {}
     drop(s);
     h.idle().await;
-    for _ in 0..100 {
-        if !h.got("session/cancel").is_empty() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the agent was not told");
+    until_so("the agent is told", || !h.got("session/cancel").is_empty()).await;
 }
 
 #[tokio::test]
@@ -289,6 +290,7 @@ async fn what_goes_wrong_is_said() {
         env: BTreeMap::new(),
         data: h.dir.path().into(),
         warm: WARM,
+        stopping: STOPPING,
     };
     let ev: Vec<Event> =
         AcpEngine::new(spec, Arc::new(Nobody)).run(h.turn("one"), Arc::new(DenyAll), CancellationToken::new()).collect().await;
@@ -318,10 +320,14 @@ async fn pictures_go_in_the_prompt_and_what_it_is_told_goes_once() {
 
 #[tokio::test]
 async fn warm_for_a_while_then_gone() {
-    let h = here("uuid", &[], Duration::from_millis(300));
+    // a minute has not passed, a twentieth of a second has
+    let h = here("uuid", &[], WARM);
     let (id, _) = session(&h.run(h.turn("one"), Arc::new(DenyAll)).await);
     let w = h.engine.warm().await;
     assert_eq!((w.len(), w[0].busy, w[0].sessions.clone()), (1, false, vec![id.clone()]));
+    h.engine.close().await;
+    let h = here("uuid", &[], Duration::from_millis(50));
+    let (id, _) = session(&h.run(h.turn("one"), Arc::new(DenyAll)).await);
     h.idle().await;
     h.run(Turn { resume: Some(id.clone()), ..h.turn("two") }, Arc::new(DenyAll)).await;
     assert_eq!((h.got("initialize").len(), h.got("session/resume").len()), (2, 1));

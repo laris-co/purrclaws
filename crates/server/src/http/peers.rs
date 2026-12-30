@@ -146,12 +146,10 @@ fn judge(status: u16, allow_origin: Option<&str>, origin: Option<&str>, body: &V
     Some(Found { machine: body["machine"].as_str().map(String::from), state, port: Some(port) })
 }
 
-async fn ask(url: &str, origin: Option<&str>) -> Option<Found> {
+async fn ask(url: &str, origin: Option<&str>, wait: Duration) -> Option<Found> {
     static HTTP: OnceLock<Option<reqwest::Client>> = OnceLock::new();
-    let http = HTTP
-        .get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(ASK_WAIT).build().ok())
-        .as_ref()?;
-    let mut r = http.get(format!("{url}/api/info"));
+    let http = HTTP.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().ok()).as_ref()?;
+    let mut r = http.get(format!("{url}/api/info")).timeout(wait);
     if let Some(o) = origin {
         r = r.header("origin", o);
     }
@@ -201,7 +199,7 @@ pub async fn tailnet(app: &App, origin: Option<&str>) -> Option<Tailnet> {
     }
     let (online, own, all) = addresses(&status, app.port(), &listed(app));
     let answers = join_all(all.into_iter().map(async |a| {
-        let f = ask(&a.url, origin).await;
+        let f = ask(&a.url, origin, app.settings.limit(ASK_WAIT)).await;
         (a, f)
     }))
     .await;

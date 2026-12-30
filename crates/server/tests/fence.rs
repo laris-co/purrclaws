@@ -5,12 +5,12 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::{Server, error};
 use futures::StreamExt;
 use purr_engine::{Approver, CancellationToken, Engine, Event, Events, Outcome, Status, TerminalCommand, Turn, Usage, new_session_id};
 use purrclaws::http::{pair, pass};
+use purrclaws::testing::{until, until_so};
 use purrclaws::workspaces::store::{Workspace, WsBot, save};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -230,13 +230,7 @@ impl Rig {
         self.s.app.settings.home.join(bot).to_string_lossy().into_owned()
     }
     async fn over(&self, pass: &str) {
-        for _ in 0..200 {
-            if self.s.app.passes.find(pass).is_none() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("the pass outlived its turn");
+        until_so("the pass ends with its turn", || self.s.app.passes.find(pass).is_none()).await;
     }
 }
 
@@ -302,15 +296,7 @@ async fn in_the_hub_it_speaks_as_itself() {
         let seen = r.engine.seen.lock().unwrap();
         seen.iter().filter(|t| t.prompt.contains("⌘J from")).nth(n).map(|t| t.prompt.clone())
     };
-    let wait = |n: usize| async move {
-        for _ in 0..200 {
-            if let Some(p) = heard(n) {
-                return p;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("nobody heard line {n}");
-    };
+    let wait = |n: usize| async move { until("the line is heard", async || heard(n)).await };
     let line = wait(0).await;
     assert!(line.contains(&format!("⌘J from MALI, session {} via purrbot", &session[..8])), "{line}");
     // and without an address it is still not the person's word

@@ -52,7 +52,7 @@ async fn output_and_exit_code() {
     let p = place();
     assert_eq!(run(&p.root, "echo out; echo err >&2; exit 3").await, (false, "out\n[stderr]\nerr\n[exit code 3]".into()));
     assert_eq!(run(&p.root, "true").await, (true, String::new()));
-    let (ok, said) = run(&p.root, "echo started; sleep 60 & echo $! > pid").await;
+    let (ok, said) = run(&p.root, "echo started; sleep 600 & echo $! > pid").await;
     assert!(ok && said.contains("started") && said.contains("still running"), "{said}");
     let pid = std::fs::read_to_string(p.root.join("pid")).unwrap();
     std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
@@ -62,13 +62,21 @@ async fn a_time_limit() {
     let (e, _) = engine();
     let p = place();
     // a number of this run only: the test may run twice at once on a computer
-    let mark = format!("71.{}", std::process::id());
-    let c = call("Bash", json!({"command": format!("echo first; sleep {mark}"), "timeout": 400}));
-    let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
-    let (ok, said) = ends(&ev).remove(0);
-    assert!(!ok && said.contains("time limit") && said.contains("first"), "{said}");
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!alive(&mark), "it goes on");
+    let mark = format!("701.{}", std::process::id());
+    let mut said = String::new();
+    // a slow machine may need more than the first limit to get as far as the first word
+    for limit in [400, 2000, 10_000, 30_000] {
+        let c = call("Bash", json!({"command": format!("echo first; sleep {mark}"), "timeout": limit}));
+        let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
+        let (ok, words) = ends(&ev).remove(0);
+        assert!(!ok && words.contains("time limit"), "{words}");
+        said = words;
+        if said.contains("first") {
+            break;
+        }
+    }
+    assert!(said.contains("first"), "what it said before is kept: {said}");
+    until_so("the end of the command", async || !alive(&mark)).await;
 }
 
 async fn the_folders_variables_and_never_the_key() {
@@ -185,33 +193,38 @@ async fn the_sandbox_keeps_a_command_in_its_folder() {
 }
 
 async fn stop_kills_the_command_and_its_children() {
-    for (n, how) in ["cancel", "drop"].into_iter().enumerate() {
+    let number = std::cell::Cell::new(9000);
+    let one = async |how: &str| {
         let (e, _) = engine();
         let p = place();
-        let mark = format!("{}.{}", 9000 + n, std::process::id());
+        let mark = format!("{}.{}", number.replace(number.get() + 1), std::process::id());
         // a shell that starts a shell that starts a sleep
         let c = bash(&format!("echo go > go; sh -c 'sleep {mark}; true'; true"));
         let stop = CancellationToken::new();
         let mut s = e.run(turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll), stop.clone());
         while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
         // the turn goes on only while it is read
-        let _ = tokio::time::timeout(Duration::from_millis(700), s.next()).await;
-        assert!(p.root.join("go").exists() && alive(&mark), "it runs");
+        until_so("the command runs", async || {
+            let early = tokio::time::timeout(Duration::from_millis(50), s.next()).await;
+            assert!(early.is_err(), "it ended: {early:?}");
+            p.root.join("go").exists() && alive(&mark)
+        })
+        .await;
         let t = Instant::now();
         if how == "cancel" {
             stop.cancel();
             let rest: Vec<Event> = s.collect().await;
             assert_eq!(outcome(&rest).stop, Stop::Cancelled);
             assert!(!ends(&rest)[0].0);
-            assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
         } else {
             drop(s);
         }
-        while alive(&mark) {
-            assert!(t.elapsed() < Duration::from_secs(2), "{how}: the child goes on");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }
+        let told = t.elapsed();
+        until_so(&format!("{how}: the end of the child"), async || !alive(&mark)).await;
+        told
+    };
+    at_once("Stop", async || one("cancel").await).await;
+    one("drop").await;
 }
 
 async fn a_server_does_not_hold_the_turn() {
@@ -220,11 +233,12 @@ async fn a_server_does_not_hold_the_turn() {
     let mark = format!("--directory {}", p.root.display());
     // `python -m http.server`, as thClaws knows servers, behind a step that has to be done first
     let t = Instant::now();
-    let (ok, said) = run(&p.root, &format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("still running"), "{said}");
-    assert!(p.root.join("step").exists() && t.elapsed() < Duration::from_secs(20));
-    let (ok, said) = run(&p.root, &format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("Server started"), "{said}");
+    let behind = format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}");
+    let alone = format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}");
+    let (behind, alone) = tokio::join!(run(&p.root, &behind), run(&p.root, &alone));
+    assert!(behind.0 && behind.1.contains("still running"), "{}", behind.1);
+    assert!(p.root.join("step").exists() && t.elapsed() < LONG * 2, "not until thClaws' own limit, two minutes");
+    assert!(alone.0 && alone.1.contains("Server started"), "{}", alone.1);
     let _ = std::process::Command::new("pkill").args(["-f", "--", &mark]).status();
 }
 
@@ -234,19 +248,30 @@ fn main() {
         println!("the tests with a shell need a sandbox: only on Linux and macOS");
         return;
     }
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
     println!("\nrunning 10 tests with a shell");
+    // all at once, as in a usual test program: most of them wait for a clock of thClaws
     macro_rules! test {
-        ($($name:ident)*) => { $(
+        ($($name:ident)*) => { [$((stringify!($name), std::thread::spawn(|| {
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
             let t = Instant::now();
             rt.block_on($name());
             println!("test {} ... ok ({:.1} s)", stringify!($name), t.elapsed().as_secs_f32());
-        )* };
+        }))),*] };
     }
-    test! {
+    let all = test! {
         allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
         no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
         no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+    };
+    let mut failed = false;
+    for (name, t) in all {
+        if t.join().is_err() {
+            println!("test {name} ... FAILED");
+            failed = true;
+        }
     }
     println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
+    if failed {
+        std::process::exit(101);
+    }
 }

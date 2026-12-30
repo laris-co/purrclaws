@@ -41,7 +41,7 @@ beforeAll(() => {
         case "/api/broken":
           return new Response("Bad Gateway", { status: 502 });
         case "/api/slow":
-          await Bun.sleep(400);
+          await Bun.sleep(20_000); // longer than any limit in here
           return json({ late: true });
         case "/api/turn":
           return new Response(pieces(['{"type":"init","sessionId":"s1","model":"m","cwd":"/x","claudeCode":"1"}\n{"type":"del', 'ta","text":"hi"}\n\n', '{"type":"result","subtype":"success"}']), {

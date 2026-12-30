@@ -1,8 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostUrl, quickUrl, redact, Tunnel, type TunnelState } from "./tunnel";
+import { until as wait } from "../../test/wait";
+
+setDefaultTimeout(60_000);
 
 describe("reading cloudflared", () => {
   test("the quick tunnel's address out of its banner", () => {
@@ -33,7 +36,7 @@ const fake = (name: string, body: string) => {
   return p;
 };
 const until = async (t: Tunnel, state: TunnelState["state"]) => {
-  for (let i = 0; i < 60 && t.state().state !== state; i++) await Bun.sleep(50);
+  await wait(`the tunnel is ${state}`, () => t.state().state === state);
   return t.state();
 };
 
