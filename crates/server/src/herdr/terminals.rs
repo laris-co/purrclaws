@@ -581,8 +581,10 @@ type Sink = futures::stream::SplitSink<WebSocket, Message>;
 
 async fn send(mut sink: Sink, hello: Value, before: Vec<u8>, mut out: mpsc::Receiver<Out>, mut gone: mpsc::UnboundedReceiver<Gone>) {
     let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
-    let mut first: VecDeque<Message> = [text(hello)].into();
-    first.extend(before.chunks(MESSAGE).map(|b| Message::Binary(Bytes::copy_from_slice(b))));
+    if sink.send(text(hello)).await.is_err() {
+        return;
+    }
+    let mut first: VecDeque<Message> = before.chunks(MESSAGE).map(|b| Message::Binary(Bytes::copy_from_slice(b))).collect();
     'watched: loop {
         // whoever has to go goes now, not after what is still queued for them
         let why = 'gone: {

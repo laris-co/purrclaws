@@ -77,6 +77,7 @@ export function TerminalView({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const sock = useRef<WebSocket | null>(null);
+  const screenRef = useRef<Terminal | null>(null);
   const [status, setStatus] = useState<Status>({ s: "connecting" });
   const [ask, setAsk] = useState<Ask | null>(null);
   const answered = useRef(false);
@@ -99,6 +100,7 @@ export function TerminalView({
       fit = new FitAddon();
       term.loadAddon(fit);
       term.open(host.current);
+      screenRef.current = term;
       fit.fit();
       fit.observeResize();
       const q = new URLSearchParams({ cwd, cols: String(term.cols), rows: String(term.rows) });
@@ -167,6 +169,7 @@ export function TerminalView({
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" }));
       ws?.close();
       sock.current = null;
+      screenRef.current = null;
       fit?.dispose();
       term?.dispose();
     };
@@ -176,8 +179,9 @@ export function TerminalView({
     if (!inject) return;
     const ws = sock.current;
     if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "input", data: inject }));
-      // a separate Enter after a short pause, so the TUI treats the text as typed, not pasted
+      // pasted, not typed: a message with several lines arrives as one piece (thClaws would send each line by itself)
+      screenRef.current?.paste(inject);
+      // a separate Enter after a short pause, so the program takes it as a key and not as a part of the text
       setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "input", data: "\r" })), 60);
     }
     onInjected();

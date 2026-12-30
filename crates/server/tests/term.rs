@@ -103,8 +103,9 @@ impl Ws {
         }
         true
     }
+    /// the end of the output (after a flood, all of it takes too long to look through at every message)
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.seen).into_owned()
+        String::from_utf8_lossy(&self.seen[self.seen.len().saturating_sub(100_000)..]).into_owned()
     }
     async fn shows(&mut self, words: &str) {
         assert!(self.until(|w| w.text().contains(words)).await, "no {words:?} in {:?} {:?}", self.text(), self.told);
@@ -302,14 +303,12 @@ async fn a_flood_and_a_watcher_who_does_not_read() {
     }
     println!("dropped after {:?}, slowest other answer {longest:?}, memory {before} -> {} MB", t.elapsed(), memory());
     assert!(longest < Duration::from_secs(1), "{longest:?}");
+    // measured before the next watcher: what that one has read is in this process too
+    assert!(memory() < before + 40, "{before} -> {} MB", memory());
     let mut w = Ws::open(&s, &format!("session={S1}"), &[]).await.unwrap();
     w.shows("the-end").await;
-    assert!(memory() < before + 60, "{before} -> {} MB", memory());
     drop(slow);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_flood_and_a_watcher_who_reads_gets_all_of_it() {
+    // and one who reads gets all of it (in the same test: the memory above is the whole process')
     let s = server("yes 0123456789 | head -c 50000000; echo the-end").await;
     let mut w = Ws::open(&s, "", &[]).await.unwrap();
     let t = Instant::now();
