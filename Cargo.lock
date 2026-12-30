@@ -3682,6 +3682,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_segmenter",
+ "ignore",
  "indexmap",
  "mime_guess",
  "notify 8.2.2",
