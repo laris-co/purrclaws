@@ -257,9 +257,14 @@ fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
     let mut called: HashMap<String, String> = HashMap::new(); // two teams of one name (a copied file) would be read as one
     let mut broken: Vec<(String, String)> = Vec::new();
     let mut nobody: Vec<(String, &str)> = Vec::new(); // a file that is no team, or a team with nobody in it yet
-    for f in teams::files(root) {
+    let docs: Vec<(String, Doc)> = teams::files(root).into_iter().map(|f| (f.clone(), doc(root.join("teams").join(f)))).collect();
+    let titles: Vec<(String, &str)> =
+        docs.iter().filter_map(|(f, d)| if let Doc::Map(t) = d { Some((teams::title_of(t, f), f.as_str())) } else { None }).collect();
+    let asked = team.map(|n| teams::pick(titles.iter().map(|(name, f)| (name.as_str(), *f)), n));
+    drop(titles);
+    for (f, d) in docs {
         let file = format!("teams/{f}");
-        let t = match doc(root.join(&file)) {
+        let t = match d {
             Doc::Map(t) => t,
             Doc::Missing(why) => {
                 out.warn(file, why);
@@ -270,8 +275,7 @@ fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
                 continue;
             }
         };
-        let title = teams::name_of(&t);
-        if team.is_some_and(|n| !teams::is_team(&title, &f, n)) {
+        if asked.as_ref().is_some_and(|a| !a.contains(&f)) {
             continue;
         }
         let Some(list) = t["members"].as_array().filter(|l| !l.is_empty()) else {
@@ -280,7 +284,7 @@ fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
             continue;
         };
         out.teams += 1;
-        let title = if title.is_empty() { teams::stem(&f).to_string() } else { title };
+        let title = teams::title_of(&t, &f);
         match called.get(&title) {
             Some(first) => out.err(format!("{file} name"), format!("\"{title}\" is the name of {first} too: give one of them another")),
             None => drop(called.insert(title, file.clone())),

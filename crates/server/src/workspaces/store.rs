@@ -412,7 +412,8 @@ fn from_charter(app: &App, path: &str, team: Option<&str>) -> Result<Read, Fail>
         return Err(Fail::bad(e));
     }
     let mut out = Read::default();
-    for t in r.teams.iter().filter(|t| team.is_none_or(|n| teams::is_team(&t.name, &t.file, n))) {
+    let asked = team.map(|n| teams::pick(r.teams.iter().map(|t| (t.name.as_str(), t.file.as_str())), n));
+    for t in r.teams.iter().filter(|t| asked.as_ref().is_none_or(|a| a.contains(&t.file))) {
         if team.is_some() {
             out.file.get_or_insert_with(|| t.file.clone());
         }
@@ -473,6 +474,8 @@ fn is_here(app: &App, b: &WsBot) -> bool {
 enum Told {
     /// it cannot be written, and why. The others got theirs
     Failed(String),
+    /// it knows who it is, but its name and picture could not be put there, and why
+    NoFace(String),
     /// it has an AGENTS.md or CLAUDE.md of its own, which stays
     Own,
     /// it got another picture
@@ -499,7 +502,8 @@ fn write_homes(app: &App, ws: &Workspace, make: &Homes) -> HashMap<String, Told>
                 return Ok(Some(Told::Own));
             }
             let Some(icon) = home else { return Ok(None) };
-            Ok(homes::write_face(dir, &b.name, icon.as_deref())?.then_some(Told::Face))
+            Ok(homes::write_face(dir, &b.name, icon.as_deref())
+                .map_or_else(|e| Some(Told::NoFace(e.message)), |new| new.then_some(Told::Face)))
         };
         if let Some(t) = write().unwrap_or_else(|e| Some(Told::Failed(e.message))) {
             out.insert(b.id.clone(), t);
@@ -654,6 +658,9 @@ pub fn import(app: &App, req: &Import) -> Result<Imported, Fail> {
             let was = again.as_ref().and_then(|w| w.bots.iter().find(|x| x.id == b.id)).and_then(|x| x.soul.as_ref());
             changes.push(match written.get(&b.id) {
                 Some(Told::Failed(why)) => not_written(app, b, why),
+                Some(Told::NoFace(why)) => {
+                    format!("{}: its name and picture could not be put in its home {} ({why})", b.name, short(app, &b.cwd))
+                }
                 Some(Told::Face) => format!("{}: a new picture", b.name),
                 Some(Told::Own) if b.soul.is_some() && b.soul.as_ref() != was && read.homes.contains_key(&b.cwd) => format!(
                     "{}: the AGENTS.md (or CLAUDE.md) in {} is somebody's own text and stays, so this soul is not in it",

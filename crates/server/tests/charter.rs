@@ -834,6 +834,45 @@ fn reading_again_is_for_a_workspace_of_that_source() {
     assert!(c.reread(&c.mine(), "by-hand").unwrap_err().starts_with("By hand came from nowhere: it was made by hand, not from "));
 }
 
+#[test]
+fn a_new_team_called_as_another_teams_file_is_a_team_of_its_own() {
+    let c = Cats::new();
+    c.start();
+    // cats.yaml has another team name by now, and somebody makes a new team "cats" in another file
+    put(&c.file("cats"), &c.called("Tigers"));
+    let dogs = "name: cats\nmembers:\n  - name: rex\n    body: ~/rex\n";
+    put(&c.file("dogs"), dogs);
+    let said = c.start();
+    assert!(said[0].starts_with("Tigers: 2 members"), "{said:?}");
+    assert_eq!(said[1..], ["cats 2: 1 member, new here"]);
+    let of = |c: &Cats, team: &str| {
+        let done = c.import("charter", &c.mine().to_string_lossy(), None, Some(team), false)?;
+        Ok::<_, String>(done.ws.bots.into_iter().map(|b| b.name).collect::<Vec<_>>())
+    };
+    assert_eq!(of(&c, "cats").unwrap(), ["rex"]);
+    assert_eq!(of(&c, "Tigers").unwrap(), ["Ada", "bo"]);
+    assert_eq!(of(&c, "dogs").unwrap(), ["rex"], "by its file, when no team is called so");
+    // the one that is meant has nobody in it: said, and the other one does not take its place
+    put(&c.file("dogs"), "name: cats\nmembers: []\n");
+    assert_eq!(of(&c, "cats").unwrap_err(), "teams/dogs.yaml members: must be a list with somebody in it");
+    // a file without a name: is called as the file is
+    put(&c.file("cats"), &c.two("").replace("name: Cats\n", ""));
+    put(&c.file("dogs"), dogs);
+    assert_eq!(of(&c, "cats").unwrap_err(), "teams/dogs.yaml name: \"cats\" is the name of teams/cats.yaml too: give one of them another");
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_does_not_say_the_member_knows_nothing() {
+    let c = Cats::new();
+    // a picture larger than the page shows
+    std::fs::create_dir_all(c.charter.join("oracles/ada")).unwrap();
+    std::fs::File::create(c.charter.join("oracles/ada/icon.png")).unwrap().set_len(1 << 30).unwrap();
+    let done = c.import("charter", &c.dir(), None, Some("Cats"), true).unwrap();
+    let said = done.changes.unwrap();
+    assert!(said.len() == 1 && said[0].starts_with("Ada: its name and picture could not be put in its home ~/team/ada ("), "{said:?}");
+    assert!(c.agents("ada").contains("You never guess."));
+}
+
 // ── a new member ──
 
 #[test]

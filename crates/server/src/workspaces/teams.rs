@@ -7,6 +7,7 @@
 //! purrclaws ships one (`charter/`, with its README); the fleet's own has the same shape. A key is never read here, only
 //! the name `pass` knows it by.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -216,9 +217,18 @@ pub fn files(charter: &Path) -> Vec<String> {
 pub fn stem(file: &str) -> &str {
     file.strip_suffix(".yaml").unwrap_or(file)
 }
-/// Is the team of this name and file the one somebody asks for as `asked`: by its name, or its file's?
-pub fn is_team(name: &str, file: &str, asked: &str) -> bool {
-    name == asked || stem(file) == asked
+/// What the team in this file is called: its `name:`, else its file's.
+pub fn title_of(t: &Value, file: &str) -> String {
+    Some(name_of(t)).filter(|n| !n.is_empty()).unwrap_or_else(|| stem(file).into())
+}
+/// Which of these teams (name, file) somebody asks for as `asked`: the one of that name. A file's name does only when no
+/// team is called so: a new team "cats" beside a cats.yaml whose team has another name by now are two teams, not one.
+pub fn pick<'a>(teams: impl IntoIterator<Item = (&'a str, &'a str)> + Clone, asked: &str) -> HashSet<String> {
+    let files = |ok: &dyn Fn(&str, &str) -> bool| -> HashSet<String> {
+        teams.clone().into_iter().filter(|(name, file)| ok(name, file)).map(|(_, file)| file.to_string()).collect()
+    };
+    let named = files(&|name, _| name == asked);
+    if named.is_empty() { files(&|_, file| stem(file) == asked) } else { named }
 }
 
 fn load(path: &Path) -> Option<Value> {
@@ -238,7 +248,7 @@ pub fn read(app: &App, charter: &str) -> Charter {
         let Some(members) = t["members"].as_array() else { continue };
         let members = members.iter().filter(|m| !name_of(m).is_empty()).map(|m| member(app, dir, &t, m)).collect();
         out.teams.push(Team {
-            name: Some(name_of(&t)).filter(|n| !n.is_empty()).unwrap_or_else(|| stem(&file).into()),
+            name: title_of(&t, &file),
             purpose: word([&t["purpose"]]),
             repo: word([&t["repo"]]),
             lead: lead_of(&t),
