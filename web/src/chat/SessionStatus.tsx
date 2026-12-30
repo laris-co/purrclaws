@@ -52,7 +52,7 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
   const ctx = st.kind === "pane" ? f.ctxPct : undefined;
   const tone = st.kind === "pane" ? paneTone(st.status) : null;
   // the server names the credential a turn carried, never its value; none named: say nothing about a key
-  const creds = st.kind === "turn" ? (st.creds.includes("ZAI_API_KEY") ? t("GLM key") : st.creds.length ? t("API key") : null) : null;
+  const creds = st.kind === "turn" ? (st.creds.some((c) => /^(ZAI_API_KEY|glm_key)$/.test(c)) ? t("GLM key") : st.creds.length ? t("API key") : null) : null;
   const engine = st.kind === "turn" ? shortEngine(st.engine) : null;
   const dest = st.kind === "turn" ? goesTo(st.dest) : null;
   const raw =
