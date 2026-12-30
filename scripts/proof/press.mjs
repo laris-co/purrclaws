@@ -115,7 +115,14 @@ export default async ({ page, open, shot, api }) => {
   await api(`/api/workspaces/${ws.id}/bots/${lead.id}`, { method: "PUT", body: { title: lead.title } });
 
   // ── a chat: its menu, its state, the bell and the debug panel
-  const s = (await api("/api/sessions?limit=200")).find((x) => x.tag?.includes(lead.id)) ?? (await api("/api/sessions?limit=1"))[0];
+  // one that a turn was run on: a talk that only its engine keeps (begun in a terminal) has no state line to open
+  const all = await api("/api/sessions?limit=200");
+  let s = all[0];
+  for (const x of all.filter((x) => x.tag?.includes(lead.id)))
+    if ((await api(`/api/sessions/${x.sessionId}/status`)).engine) {
+      s = x;
+      break;
+    }
   await at("a chat opens", () => open(`/s/${s.sessionId}`, 1200), async () => (await page.locator("textarea").last().isVisible()));
   await at("its state under the box opens", () => page.getByRole("button", { name: /→|live, idle|GLM/ }).last().click(), async () => (await page.getByText(/Nothing stands in its way|Why does it not answer/).isVisible()));
   await shot("chat-state");
