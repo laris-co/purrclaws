@@ -242,7 +242,7 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
 
     // 6. nobody yet
     let words = if here {
-        "this server takes no command for its owner (docs/security.md). Inside a chat `purrbot send` and the hub work; for the rest: docker compose exec purrclaws purrbot"
+        "coming from inside makes nobody the owner here (docs/security.md). In a chat `purrbot send` and the hub work; for the rest, on the computer itself: docker compose exec purrclaws purrbot"
     } else {
         "not paired: run `purrbot pair` on the computer, or sign in"
     };
