@@ -41,8 +41,8 @@ async fn off_on_a_turn_and_off_again() {
     (m["id"], m["engine"]["label"], m["defaultOn"]) = (json!("cats"), json!("Cats"), json!(false));
     std::fs::write(dir.join("plugin.json"), m.to_string()).unwrap();
     let log = s.app.settings.home.join("thclaws.log");
-    s.app.plugins.set_env("THCLAWS_BIN", &repo("test/fixtures/fake-thclaws.ts").display().to_string());
-    s.app.plugins.set_env("FAKE_THCLAWS_LOG", &log.display().to_string());
+    s.app.env.set("THCLAWS_BIN", &repo("test/fixtures/fake-thclaws.ts").display().to_string());
+    s.app.env.set("FAKE_THCLAWS_LOG", &log.display().to_string());
 
     let list = async || s.get("/api/engines").await.json::<Vec<Value>>().await.unwrap();
     let all = list().await;
@@ -55,6 +55,9 @@ async fn off_on_a_turn_and_off_again() {
     let why = async || engines::pick(&s.app, "cats").await.err().map(|e| (e.status.as_u16(), e.message));
     let off = Some((409, "engine Cats is off: turn its plugin on in Settings → Plugins, or pick another engine".to_string()));
     assert_eq!(why().await, off);
+    let models = async |id: &str| common::error(s.get(&format!("/api/engines/{id}/models")).await).await;
+    assert_eq!(models("cats").await, (409, format!("{} is off", m["name"].as_str().unwrap())));
+    assert_eq!(models("nope").await, (404, "no plugin \"nope\"".into()));
 
     let switch =
         async |on: bool| s.ask(Method::PUT, "/api/plugin-library/cats", &[], Some(&json!({ "on": on }).to_string())).await.status();
@@ -68,8 +71,9 @@ async fn off_on_a_turn_and_off_again() {
     assert!(list().await[1]["status"].as_str().unwrap().contains("thclaws 0.0.0-fake"));
     let engine = engines::pick(&s.app, "cats").await.unwrap();
     // no catalogue in this home: an empty list, not an error
-    s.app.plugins.set_env("XDG_CONFIG_HOME", "/nowhere");
+    s.app.env.set("XDG_CONFIG_HOME", "/nowhere");
     assert!(engine.models().await.is_ok());
+    assert_eq!(s.get("/api/engines/cats/models").await.status(), 200);
 
     let cwd = s.app.settings.home.join("work");
     std::fs::create_dir_all(&cwd).unwrap();

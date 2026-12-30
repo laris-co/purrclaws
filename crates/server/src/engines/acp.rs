@@ -21,13 +21,13 @@ use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use purr_engine::{
     Answer, Approver, Ask, CancellationToken, Engine, Event, Events, Image, Mode, Model, Outcome, Result, Status, Stop, ToolKind, Turn,
-    Usage, is_session_id, new_session_id, without_secrets,
+    Usage, Warm, is_session_id, new_session_id, without_secrets,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::core::env::{Env, base_env};
+use crate::core::env::Vars;
 use crate::core::files;
 use crate::host::manifest::cut;
 use crate::host::program::Program;
@@ -46,8 +46,10 @@ pub struct Spec {
     pub label: &'static str,
     pub note: &'static str,
     pub cmd: Vec<String>,
+    /// the server's variables, without a model key
+    pub base: Vars,
     /// the plugin's own variables, on top of the turn's; what a `PURRBOT_SECRET_*` holds is cut out of everything it says
-    pub env: Env,
+    pub env: Vars,
     /// a folder for what this engine has to remember
     pub data: PathBuf,
     pub warm: Duration,
@@ -140,7 +142,7 @@ enum Heard {
 
 impl Agent {
     fn start(spec: &Spec, turn: &Turn) -> std::result::Result<Arc<Self>, String> {
-        let mut env = base_env();
+        let mut env = spec.base.clone();
         env.extend(turn.env.clone());
         env.extend(spec.env.clone());
         let Some(program) = spec.cmd.first() else { return Err(format!("{}: no command", spec.label)) };
@@ -646,12 +648,6 @@ impl AcpEngine {
             *busy
         });
     }
-
-    /// The agents that wait or work now: the folder, whether a turn runs, the sessions it has open.
-    pub fn warm(&self) -> Vec<(String, bool, Vec<String>)> {
-        let open = lock(&self.pool.open);
-        open.iter().map(|(k, (a, busy))| (k.clone(), *busy, lock(&a.sessions).keys().cloned().collect())).collect()
-    }
 }
 
 #[async_trait]
@@ -835,6 +831,20 @@ impl Engine for AcpEngine {
             });
         }
         .boxed()
+    }
+
+    /// By folder, with the sessions under the names they have here.
+    async fn warm(&self) -> Vec<Warm> {
+        let ours: HashMap<String, String> = files::read_json::<BTreeMap<String, String>>(&names_file(&self.spec))
+            .into_iter()
+            .map(|(ours, theirs)| (theirs, ours))
+            .collect();
+        let open = lock(&self.pool.open);
+        let of = |a: &Agent| lock(&a.sessions).keys().map(|s| ours.get(s).unwrap_or(s).clone()).collect();
+        open.iter()
+            .filter(|(_, (a, _))| a.program.is_running())
+            .map(|(k, (a, busy))| Warm { key: k.clone(), busy: *busy, sessions: of(a) })
+            .collect()
     }
 
     async fn release(&self, session: &str) {

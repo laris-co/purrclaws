@@ -85,7 +85,7 @@ fn with_pass(app: &App, dir: &Path) {
     purrclaws::core::files::write(&bin.join("pass"), script.as_bytes(), false).unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("pass"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    app.plugins.set_env("PATH", &format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
+    app.env.set("PATH", &format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
 }
 
 fn app() -> (Arc<App>, tempdir::Dir) {
@@ -200,7 +200,7 @@ async fn settings_are_checked_against_plugin_json() {
 #[tokio::test]
 async fn without_bun_it_says_so() {
     let (app, d) = app();
-    app.plugins.set_env("PATH", &d.path().join("bin").display().to_string());
+    app.env.set("PATH", &d.path().join("bin").display().to_string());
     set(&app, "fake", json!({ "on": true })).await.unwrap();
     let why = one(&app, "fake").await.status.error.unwrap();
     assert!(why.starts_with("bun is not on the PATH") && why.contains("curl -fsSL https://bun.sh/install"), "{why}");
@@ -347,7 +347,7 @@ async fn maw_plugins_only_the_allowed_ones() {
         (403, json!({ "ok": false, "code": 403, "output": "", "error": "plugin \"demo\" is not allowed (PURRBOT_PLUGINS)" }))
     );
 
-    s.app.plugins.set_env("PURRBOT_PLUGINS", "demo, gone");
+    s.app.env.set("PURRBOT_PLUGINS", "demo, gone");
     let dir = s.app.settings.home.join(".maw/plugins/demo");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

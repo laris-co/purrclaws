@@ -18,7 +18,7 @@ use super::manager::NO_BUN;
 use super::manifest::text;
 use super::program::code_of;
 use crate::App;
-use crate::core::env::which;
+use crate::core::env::{clean, which};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 /// What is kept of its output, and of its errors.
@@ -63,7 +63,7 @@ impl Ran {
 
 /// The plugins that may be called: `PURRBOT_PLUGINS`.
 pub fn allowed(app: &App) -> Vec<String> {
-    let list = app.plugins.env().remove("PURRBOT_PLUGINS").unwrap_or_default();
+    let list = app.env.var("PURRBOT_PLUGINS").unwrap_or_default();
     list.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
 }
 
@@ -121,7 +121,7 @@ pub async fn call(app: &App, name: &str, args: &[String]) -> Ran {
     let Some((dir, entry)) = look(app, vec![name.into()]).await.pop().and_then(|p| Some((p.dir?, p.entry?))) else {
         return Ran::no(404, format!("plugin \"{name}\" not found in node_modules or ~/.maw/plugins"));
     };
-    let env = app.plugins.env();
+    let env = clean(app);
     let Some(bun) = which("bun", &env) else { return Ran::no(127, NO_BUN.into()) };
     let mut c = tokio::process::Command::new(bun);
     c.args(["-e", HOST, "--"]).arg(entry).args(args).current_dir(dir).env_clear().envs(&env);

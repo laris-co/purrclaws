@@ -5,8 +5,9 @@ pub mod omp;
 pub mod thclaws;
 
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
-use purr_engine::{Engine, Status};
+use purr_engine::{Engine, Model, Status};
 use serde::Serialize;
 
 use crate::App;
@@ -124,6 +125,30 @@ pub async fn views(app: &App) -> Vec<EngineView> {
     }
     out.sort_by_key(|e| e.default.is_none());
     out
+}
+
+/// How long an engine may take to list its models.
+const MODELS_WAIT: Duration = Duration::from_secs(15);
+
+/// The models an engine offers. An engine plugin is in the list of engines while it is on: one
+/// that is off is a 409, any other name a 404, in the words the page knows.
+pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
+    let Some(e) = app.engines.get(id) else {
+        let off = manager::plugin(app, id).await.filter(|p| p.manifest.engine.is_some());
+        return Err(match off {
+            Some(p) => Fail::conflict(format!("{} is off", p.manifest.name)),
+            None => Fail::not_found(format!("no plugin \"{id}\"")),
+        });
+    };
+    match tokio::time::timeout(MODELS_WAIT, e.models()).await {
+        Ok(Ok(m)) => Ok(m),
+        Ok(Err(why)) => {
+            let key = app.glm_key();
+            let key = key.as_ref().map(|k| k.expose()).unwrap_or_default();
+            Err(Fail::new(502, purr_engine::without_secrets(&why.to_string(), &[key])))
+        }
+        Err(_) => Err(Fail::new(504, format!("{} did not answer in {} s", e.label(), MODELS_WAIT.as_secs()))),
+    }
 }
 
 /// The engine a turn runs on, from the name the turn, its session, its bot, its folder or Settings chose. One that is not

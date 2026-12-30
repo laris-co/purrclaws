@@ -31,6 +31,15 @@ An engine plugin brings an agent that speaks ACP: while the plugin runs, `engine
 its id. An engine plugin may not be named like an engine that is built in, so `plugins/thclaws`, which the Bun server
 needs, is no plugin here. The tests of the plugin host start real plugins, so they need bun too.
 
+## Which key a turn runs on
+
+`core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
+direnv, only when it is allowed), and apart from them the turn's own GLM key when there is one: `ZAI_API_KEY` in that
+`.envrc`, or a provider from Settings on Z.ai whose key is in `pass`. No key of its own means the server's. `TurnEnv::give`
+puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`). A model
+key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
+Claude logins from team files are not in it.
+
 ## Programs that embed thClaws
 
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as

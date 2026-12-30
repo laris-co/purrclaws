@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use purr_engine::{CancellationToken, EngineError, Model, without_secrets};
+use purr_engine::{EngineError, Model, without_secrets};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -33,7 +33,7 @@ use super::program::Program;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
-use crate::core::env::{Env, base_env, read_pass, which};
+use crate::core::env::{self, Vars, read_pass, which};
 use crate::core::files;
 use crate::engines::{self, acp};
 use crate::http::{Fail, Who};
@@ -131,8 +131,6 @@ struct Run {
 
 /// What a test sets differently.
 struct Knobs {
-    /// variables of the programs started here, over the server's own
-    env: Env,
     /// a plugin that ran this long before it ended starts again …
     steady: Duration,
     /// … after this pause
@@ -140,7 +138,7 @@ struct Knobs {
 }
 impl Default for Knobs {
     fn default() -> Self {
-        Self { env: Env::new(), steady: Duration::from_secs(60), pause: Duration::from_secs(3) }
+        Self { steady: Duration::from_secs(60), pause: Duration::from_secs(3) }
     }
 }
 
@@ -155,12 +153,8 @@ pub struct Plugins {
     proxies: RwLock<Vec<String>>,
     /// one pass at a time: a restart has stopped the old process before the new one starts
     pass: tokio::sync::Mutex<()>,
-    /// one writer of the switches
-    saving: Mutex<()>,
     warned: Arc<Mutex<HashSet<PathBuf>>>,
     seq: AtomicU64,
-    /// the server goes down: nothing starts any more
-    closing: CancellationToken,
     knobs: RwLock<Knobs>,
 }
 
@@ -193,17 +187,6 @@ impl Plugins {
         lock(&self.runs).get(id).cloned()
     }
 
-    /// The environment of what is started here.
-    pub fn env(&self) -> Env {
-        let mut e = base_env();
-        e.extend(self.knobs.read().unwrap_or_else(|p| p.into_inner()).env.clone());
-        e
-    }
-
-    /// For tests: another PATH (a stand-in for `pass`, no bun) without touching this process' environment.
-    pub fn set_env(&self, name: &str, value: &str) {
-        self.knobs.write().unwrap_or_else(|p| p.into_inner()).env.insert(name.into(), value.into());
-    }
     /// For tests: what counts as "ran for a while" before a crash, and the pause before the next start.
     pub fn set_pace(&self, steady: Duration, pause: Duration) {
         let mut k = self.knobs.write().unwrap_or_else(|p| p.into_inner());
@@ -323,7 +306,7 @@ async fn apply_now(app: &Arc<App>) {
     let me = &app.plugins;
     *me.proxies.write().unwrap_or_else(|p| p.into_inner()) = proxies_of(&found, &cfg);
     for p in &found {
-        if me.closing.is_cancelled() {
+        if app.closing.is_cancelled() {
             return;
         }
         let id = &p.manifest.id;
@@ -357,13 +340,14 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
         lock(&me.after).insert(m.id.clone(), (Status::error(why), vec![]));
         app.bus.emit(BusEvent::Plugins);
     };
-    let mut env = me.env();
+    // no model key: a plugin that needs one names it in a "pass" field
+    let mut env = env::clean(app);
     env.retain(|k, _| !k.starts_with("PURRBOT_SECRET_"));
     let data = app.settings.data("plugin-data").join(&m.id);
     // the plugin runs in its own folder: a path from here has to be a whole one
     let data = std::path::absolute(&data).unwrap_or(data);
     // its own three and its secrets: what an engine's agent gets on top of a turn's variables too
-    let mut own = Env::from([
+    let mut own = Vars::from([
         ("PURRBOT_PLUGIN_ID".into(), m.id.clone()),
         ("PURRBOT_PLUGIN_DATA".into(), data.display().to_string()),
         ("PURRBOT_PLUGIN_SETTINGS".into(), serde_json::to_string(&settings).unwrap_or_else(|_| "{}".into())),
@@ -373,15 +357,15 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
         let Some(name) = settings.get(&f.key) else { continue };
         // it may wait a minute for a passphrase: a server that is told to stop does not
         let value = tokio::select! {
-            v = read_pass(name, &env) => v,
-            () = me.closing.cancelled() => return,
+            v = read_pass(app, name) => v,
+            () = app.closing.cancelled() => return,
         };
         match value {
             Ok(v) => {
-                own.insert(format!("PURRBOT_SECRET_{}", f.key.to_uppercase()), v.clone());
-                secrets.push(v);
+                own.insert(format!("PURRBOT_SECRET_{}", f.key.to_uppercase()), v.expose().into());
+                secrets.push(v.expose().to_string());
             }
-            Err(e) => return refuse(format!("{}: {e}", f.label)),
+            Err(e) => return refuse(format!("{}: {}", f.label, e.message)),
         }
     }
     let Some(bun) = which("bun", &env) else { return refuse(NO_BUN.into()) };
@@ -439,16 +423,14 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
             (Some(s), _) => acp::script(&bun, &p.dir.join(s)),
             (_, c) => c.clone().unwrap_or_default(),
         };
-        let warm = env.get("PURRBOT_WARM_MS").and_then(|v| v.parse().ok()).filter(|n| *n > 0).map_or(acp::WARM, Duration::from_millis);
-        // a test's own PATH counts for the agent too
-        let mut agent_env = me.knobs.read().unwrap_or_else(|p| p.into_inner()).env.clone();
-        agent_env.extend(own);
+        let warm = app.env.var("PURRBOT_WARM_MS").and_then(|v| v.parse().ok()).filter(|n| *n > 0).map_or(acp::WARM, Duration::from_millis);
         let spec = acp::Spec {
             id: acp::for_ever(&m.id),
             label: acp::for_ever(&e.label),
             note: acp::for_ever(e.note.as_deref().unwrap_or_default()),
             cmd,
-            env: agent_env,
+            base: env::clean(app),
+            env: own,
             data,
             warm,
         };
@@ -540,7 +522,7 @@ async fn stop(app: &Arc<App>, run: &Arc<Run>) {
 
 /// The server goes down on purpose: let every plugin stop cleanly. Nothing starts after this.
 pub async fn stop_all(app: &Arc<App>) {
-    app.plugins.closing.cancel();
+    app.closing.cancel();
     let _one = app.plugins.pass.lock().await;
     let runs: Vec<Arc<Run>> = lock(&app.plugins.runs).values().cloned().collect();
     futures::future::join_all(runs.iter().map(|r| stop(app, r))).await;
@@ -686,10 +668,7 @@ pub async fn set(app: &Arc<App>, id: &str, body: &Value) -> Result<View, Fail> {
     let (found, cfg) = look(app).await;
     let save = async |patch: PluginConfig| {
         let (app, id) = (app.clone(), id.to_string());
-        let write = move || {
-            let _one = lock(&app.plugins.saving);
-            config::set_plugin(&app, &id, patch).map(|_| ())
-        };
+        let write = move || config::set_plugin(&app, &id, patch).map(|_| ());
         tokio::task::spawn_blocking(write).await.unwrap_or_else(|e| Err(anyhow::Error::from(e).into()))
     };
     let Some(p) = found.iter().find(|p| p.manifest.id == id) else {

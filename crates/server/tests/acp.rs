@@ -11,7 +11,7 @@ use purr_engine::{
     AllowAll, Answer, Approver, Ask, CancellationToken, DenyAll, Engine, Event, Fence, Mode, Model, Outcome, Status, Stop, ToolKind, Turn,
     is_session_id,
 };
-use purrclaws::core::env::{base_env, which};
+use purrclaws::core::env::{Vars, which};
 use purrclaws::engines::acp::{AcpEngine, Behind, Spec, script};
 use purrclaws::tempdir;
 use serde_json::{Value, json};
@@ -33,14 +33,19 @@ struct Here {
     dir: tempdir::Dir,
 }
 
+fn ours() -> Vars {
+    std::env::vars().collect()
+}
+
 fn here(way: &str, more: &[(&str, &str)], warm: Duration) -> Here {
     let dir = tempdir::Dir::new();
-    let bun = which("bun", &base_env()).expect("these tests need bun on the PATH: curl -fsSL https://bun.sh/install | bash");
+    let bun = which("bun", &ours()).expect("these tests need bun on the PATH: curl -fsSL https://bun.sh/install | bash");
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent.ts");
     let mut env: BTreeMap<String, String> = more.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     env.insert("AGENT_WAY".into(), way.into());
     env.insert("AGENT_LOG".into(), dir.path().join("agent.log").display().to_string());
-    let spec = Spec { id: "agent", label: "Agent", note: "", cmd: script(&bun, &agent), env, data: dir.path().join("data"), warm };
+    let spec =
+        Spec { id: "agent", label: "Agent", note: "", cmd: script(&bun, &agent), base: ours(), env, data: dir.path().join("data"), warm };
     Here { engine: AcpEngine::new(spec, Arc::new(Nobody)), dir }
 }
 
@@ -59,12 +64,12 @@ impl Here {
     }
     async fn idle(&self) {
         for _ in 0..100 {
-            if self.engine.warm().is_empty() {
+            if self.engine.warm().await.is_empty() {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        panic!("an agent stays: {:?}", self.engine.warm());
+        panic!("an agent stays: {:?}", self.engine.warm().await);
     }
 }
 
@@ -280,6 +285,7 @@ async fn what_goes_wrong_is_said() {
         label: "X",
         note: "",
         cmd: vec!["no-such-agent".into()],
+        base: ours(),
         env: BTreeMap::new(),
         data: h.dir.path().into(),
         warm: WARM,
@@ -314,10 +320,11 @@ async fn pictures_go_in_the_prompt_and_what_it_is_told_goes_once() {
 async fn warm_for_a_while_then_gone() {
     let h = here("uuid", &[], Duration::from_millis(300));
     let (id, _) = session(&h.run(h.turn("one"), Arc::new(DenyAll)).await);
-    assert!(!h.engine.warm()[0].1);
+    let w = h.engine.warm().await;
+    assert_eq!((w.len(), w[0].busy, w[0].sessions.clone()), (1, false, vec![id.clone()]));
     h.idle().await;
     h.run(Turn { resume: Some(id.clone()), ..h.turn("two") }, Arc::new(DenyAll)).await;
     assert_eq!((h.got("initialize").len(), h.got("session/resume").len()), (2, 1));
     h.engine.release(&id).await;
-    assert!(h.engine.warm().is_empty(), "let go of for another writer");
+    assert!(h.engine.warm().await.is_empty(), "let go of for another writer");
 }
