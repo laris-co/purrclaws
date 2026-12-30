@@ -9,9 +9,9 @@ export type Look = "classic" | "purple" | "claude" | "oracle";
 
 export const LOOKS: { id: Look; name: string; note: string; site?: string; swatch: [string, string, string] }[] = [
   { id: "classic", name: t("Classic"), note: t("warm paper and ginger"), site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
-  { id: "purple", name: t("Purple"), note: t("cc-chat-ui's Pop colours and Avenir Next"), site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
-  { id: "claude", name: t("Flame"), note: t("charcoal and coral, serif headings, dark"), site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
-  { id: "oracle", name: "Build with Oracle", note: t("buildwithoracle.com: night navy, oracle green"), swatch: ["#070a12", "#22c55e", "#60a5fa"] },
+  { id: "purple", name: t("Purple"), note: t("lilac paper, violet and lime"), site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
+  { id: "claude", name: t("Flame"), note: t("charcoal, coral and serifs"), site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
+  { id: "oracle", name: "Build with Oracle", note: t("night navy and green"), swatch: ["#070a12", "#22c55e", "#60a5fa"] },
 ];
 
 export const SITE_LOOK_DEFAULT: Look = SITE === "lilac" ? "purple" : SITE === "flame" ? "claude" : "classic";

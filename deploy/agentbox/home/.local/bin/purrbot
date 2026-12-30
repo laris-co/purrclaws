@@ -1,3 +1,0 @@
-#!/bin/sh
-# purrbot's CLI from the box's checkout (~/Code/purrbot)
-exec bun "$HOME/Code/purrbot/bin/purrbot.ts" "$@"

@@ -237,6 +237,17 @@ pub fn member_at(app: &App, cwd: &str) -> Option<Found> {
     member_where(app, cwd, |b| b.engine.is_some() || b.sleep.is_some())
 }
 
+/// Whose own folder this is: the one member that lives in it. A folder that several bots of a team share is nobody's own,
+/// so a chat there that names none of them stays without a tag. The preferred workspace is looked at first.
+pub fn lives_in(app: &App, cwd: &str, prefer: Option<&str>) -> Option<Found> {
+    let mut all = all(app);
+    all.sort_by_key(|w| Some(w.id.as_str()) != prefer);
+    all.into_iter().find_map(|w| {
+        let mut here = w.bots.iter().filter(|b| !b.cwd.is_empty() && slash(&b.cwd) == slash(cwd));
+        let b = here.next().filter(|_| here.next().is_none())?;
+        Some(Found { workspace: w.id.clone(), name: w.name.clone(), bot: b.clone() })
+    })
+}
 /// Is this folder somebody's own? A member's new chat stays in it: who it is stands there.
 pub fn is_home(app: &App, cwd: &str) -> bool {
     member_where(app, cwd, |_| true).is_some()

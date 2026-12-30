@@ -27,7 +27,7 @@ test("GET /api/info answers every Info field", async () => {
   expect(b).toMatchObject({ host: "127.0.0.1", port: 4799, machine: "alpha", version: "26.12.11", claude: "bundled", claudeVersion: null, terminals: [] });
   // where the GLM key would come from, never the key
   expect(Object.keys(b.glm as object).sort()).toEqual(["file", "from"]);
-  expect(Object.keys(b).sort()).toEqual(["charter", "claude", "claudeVersion", "configFile", "gateway", "glm", "host", "machine", "port", "sites", "terminals", "uploads", "version"]);
+  expect(Object.keys(b).sort()).toEqual(["charter", "claude", "claudeVersion", "configFile", "gateway", "glm", "home", "host", "machine", "port", "sites", "terminals", "uploads", "version"]);
 });
 
 test("GET /api/working answers the fake's ids", async () => {

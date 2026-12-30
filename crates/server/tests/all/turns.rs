@@ -434,9 +434,11 @@ async fn which_engine_and_a_session_stays_on_its_own() {
     assert_eq!(who(&r.turn(bot.clone()).await), "fourth", "the team member, before the folder");
     assert_eq!(engines[3].last().model.as_deref(), Some("zai/glm-5.4-air"));
     assert_eq!(who(&r.turn(json!({ "prompt": "x", "cwd": cwd })).await), "fourth", "the member that lives in this folder");
+    assert_eq!(engines[3].last().model.as_deref(), Some("zai/glm-5.4-air"), "with its model");
     let mut own = bot;
     own["engine"] = json!("omp");
     assert_eq!(who(&r.turn(own).await), "omp", "the turn's own");
+    assert_eq!(engines[1].last().model, None, "the member's model is one of its own engine");
 
     // the session began on thclaws: whatever is chosen now, it goes on there
     let id = session(&first);
@@ -1277,6 +1279,31 @@ async fn a_person_cannot_name_another_persons_session() {
     let c = Claim::take(app, &mais).unwrap();
     assert!(!app.chat.stop(Some("u:ben:t"), None));
     drop(c);
+}
+
+/// #59: a chat was in no team's list when nobody named the bot whose folder it ran in.
+#[tokio::test]
+async fn a_chat_in_a_members_own_folder_is_filed_under_that_member() {
+    let r = Rig::start().await;
+    r.add(Script::says("fake"));
+    let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    assert_eq!(r.json("/api/sessions").await, json!([]), "the list is read before, so it has to hear of the chat");
+    let ev = r.turn(json!({ "prompt": "hi", "cwd": format!("{}/", cwd.display()) })).await;
+    let id = session(&ev);
+    assert_eq!(r.lines(&id)[1]["tag"], "purrbot:demo:alpha");
+    let tag_of = |all: Value, id: &str| all.as_array().unwrap().iter().find(|s| s["sessionId"] == id).unwrap()["tag"].clone();
+    assert_eq!(tag_of(r.json("/api/sessions").await, &id), "purrbot:demo:alpha", "in the list as soon as the answer is there");
+    // a folder that is nobody's
+    let id = session(&r.turn(json!({ "prompt": "hi" })).await);
+    assert!(r.lines(&id).iter().all(|l| l.get("tag").is_none()));
+    // a folder two bots share is neither's own
+    let mut w = store::get(r.app(), "demo").unwrap();
+    w.bots.push(WsBot { id: "gamma".into(), name: "Gamma".into(), cwd: cwd.to_string_lossy().into(), ..Default::default() });
+    store::save(r.app(), &w).unwrap();
+    let id = session(&r.turn(json!({ "prompt": "hi", "cwd": cwd })).await);
+    assert!(r.lines(&id).iter().all(|l| l.get("tag").is_none()));
+    let id = session(&r.turn(json!({ "prompt": "hi", "cwd": cwd, "workspace": "demo", "bot": "gamma" })).await);
+    assert_eq!(r.lines(&id)[1]["tag"], "purrbot:demo:gamma", "but a bot that is named is");
 }
 
 /// The same walls for people who really signed in, each request over HTTP with their cookie.

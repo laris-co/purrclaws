@@ -1,5 +1,5 @@
 // One room drawn in the newer looks, with its day lines, times and @mention helpers.
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, ChevronLeft } from "lucide-react";
 import { type WsBot } from "../lib/api";
 import { hintsOf } from "../lib/call";
 import { ApprovalCard } from "../chat/TranscriptItems";
@@ -218,7 +218,7 @@ export function SiteRoomView({
       placeholder={
         group ? t("Message the room · @at to ask one bot", { "@at": `@${members[0].name}` }) : t("Message @bot", { "@bot": members[0]?.name ?? "" })
       }
-      className={`max-h-[200px] min-w-0 resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "text-[15px] leading-[22px]" : "flex-1 sp-py-5 text-[16px] leading-5"}`}
+      className={`max-h-[200px] min-w-0 flex-1 resize-none bg-transparent text-ink outline-none placeholder:text-faint [field-sizing:content] ${P ? "text-[15px] leading-[22px]" : "sp-py-5 text-[16px] leading-5"}`}
     />
   );
   const can = Boolean(text.trim());
@@ -227,8 +227,12 @@ export function SiteRoomView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line sp-px-22">
-        <p className="max-w-[45%] shrink-0 truncate text-[16px] leading-5 font-medium">{room.name}</p>
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line sp-px-22 max-sm:px-3">
+        {/* a phone shows one of the two: the list, or the room with the way back to it */}
+        <a href="#/rooms" aria-label={t("All rooms")} className="-mr-1 grid size-8 shrink-0 place-items-center rounded-lg text-soft sm:hidden">
+          <ChevronLeft size={20} />
+        </a>
+        <p className="max-w-[45%] shrink-0 truncate max-sm:max-w-none max-sm:min-w-0 max-sm:shrink text-[16px] leading-5 font-medium">{room.name}</p>
         <span className="flex shrink-0 items-center">
           {members.map((b) => (
             <span key={b.id} title={b.name} className="flex">
@@ -236,11 +240,11 @@ export function SiteRoomView({
             </span>
           ))}
         </span>
-        <span className="min-w-0 truncate text-[13px] leading-4 text-mute">{names}</span>
+        <span className="min-w-0 truncate text-[13px] leading-4 text-mute max-sm:hidden">{names}</span>
         <span className="grow" />
-        <span className="shrink-0 text-[12.5px] leading-4 text-faint">{how}</span>
+        <span className="shrink-0 text-[12.5px] leading-4 text-faint max-sm:hidden">{how}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 sp-pt-22">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 sp-pt-22 max-sm:px-4">
         <div className="mx-auto flex w-full max-w-[640px] flex-col sp-gap-22">
           {items}
           {hello}
@@ -252,7 +256,7 @@ export function SiteRoomView({
         {/* the space under the last message is part of what scrolls into view */}
         <div ref={end} className="h-6" />
       </div>
-      <div className="flex shrink-0 flex-col items-center gap-2.5 px-6 pt-2.5 pb-4">
+      <div className="flex shrink-0 flex-col items-center gap-2.5 px-6 pt-2.5 pb-4 max-sm:px-3">
         {error && <p className="w-full max-w-[640px] text-[13px] leading-[18px] text-danger">{error}</p>}
         <div className="flex w-full max-w-[640px] items-end gap-3 rounded-[18px] border border-select bg-raise sp-py-15 pr-3 sp-pl-18">
           {input}

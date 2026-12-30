@@ -25,6 +25,10 @@ struct Composer: View {
     return Say.placeholder(home, busy: false)
   }
   var body: some View {
+    // talking in the place of typing
+    if let v = VoiceDoor.shared.talk, v.chat == chat.id { VoiceBar(chat: chat, v: v) { withAnimation(.snappy(duration: 0.22)) { VoiceDoor.shared.close() } } } else { field }
+  }
+  @ViewBuilder private var field: some View {
     let names = nav.focus.mention == nil ? [] : nav.mentions, trouble = LineTrouble.now(nav.store)
     VStack(spacing: 0) {
       if !names.isEmpty { MentionList(nav: nav, names: names); Hair() }
@@ -52,6 +56,7 @@ struct Composer: View {
       ComposerField(text: $c.draft, focus: nav.focus, placeholder: hint, size: Role.chat.size, color: T.text, hint: T.text2, maxHeight: min(ComposerField.line(Role.chat.size) * 8, max(most, 90)), keys: nav.keys, onFiles: { nav.store.attach($0, to: c.id) })
         .padding(.vertical, max(0, (44 - ComposerField.line(Role.chat.size)) / 2)).padding(.horizontal, 4)
       if c.canSend, c.canStop { stop(main: false) }
+      if !c.canSend, !c.canStop { voice }
       if !c.canSend, c.canStop { stop(main: true) } else { send }
     }.padding(4)
     // the room beside the words is the field too
@@ -64,6 +69,10 @@ struct Composer: View {
         .background(on ? t.fill : T.ink(0.07), in: .circle).overlay { if waits { SpinArc(t.onFill, width: 2).padding(9) } }.touchable()
     }.buttonStyle(Press(shape: Circle(), fades: false)).disabled(!on).mark(.send)
       .accessibilityLabel(waits ? L("จะส่งเมื่อไฟล์พร้อม", "Goes out when the file is ready") : on && (c.isBusy || !chat.asks.isEmpty) ? L("ต่อคิวไว้ ส่งเองเมื่อว่าง", "Wait in line, goes out by itself") : L("ส่ง", "Send"))
+  }
+  private var voice: some View {
+    Button { nav.focus.drop(); withAnimation(.snappy(duration: 0.22)) { VoiceDoor.shared.open(nav, chat.id) } } label: { Image(systemName: "waveform").font(.system(size: 18, weight: .medium)).foregroundStyle(T.text).touchable() }
+      .buttonStyle(Press(shape: Circle())).accessibilityLabel(L("คุยด้วยเสียง", "Talk"))
   }
   private func stop(main: Bool) -> some View {
     let t = Tint.of(chat)

@@ -9,8 +9,9 @@ use crate::common::{REMOTE, Server, error};
 use futures::SinkExt;
 use purrclaws::http::who::Role as Rank;
 use purrclaws::http::{Who, roles};
-use purrclaws::sessions::{transcripts, writer};
+use purrclaws::sessions::{origin, transcripts, writer};
 use purrclaws::testing::{LONG, until_so};
+use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -148,6 +149,38 @@ async fn a_new_session_is_known_from_its_first_moment() {
     // asking why a terminal was refused begins no session
     assert_eq!(error(s.get(&format!("/api/term?cwd={}", s.app.settings.home.display())).await).await.0, 400);
     assert_eq!(info(&s).await.as_array().unwrap().len(), 1);
+}
+
+/// #59: a chat was in nobody's History when it was begun in the terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_talk_begun_there_is_a_persons_and_the_members_whose_folder_it_is() {
+    let s = server("echo \"it is $SESSION.\"; cat").await;
+    let home = s.app.settings.home.to_string_lossy().into_owned();
+    let w = Workspace {
+        id: "demo".into(),
+        name: "Demo".into(),
+        kind: "team".into(),
+        source: Source { kind: "manual".into(), path: String::new() },
+        bots: vec![WsBot { id: "alpha".into(), name: "Alpha".into(), cwd: home, ..Default::default() }],
+        ..Default::default()
+    };
+    store::save(&s.app, &w).unwrap();
+    let mut w = Ws::open(&s, "", &[]).await.unwrap();
+    w.shows(".").await;
+    let id = w.text().split("it is ").nth(1).unwrap()[..36].to_string();
+    let who = origin::all(&s.app).get(&id).map(|o| (o.origin.clone(), o.via.clone()));
+    assert_eq!(who, Some(("human".into(), Some("terminal".into()))));
+    let filed: Value = purrclaws::core::files::read_json(&s.app.settings.data("session-names.json"));
+    assert_eq!(filed[&id]["tag"], "purrbot:demo:alpha");
+    // its engine has it now: once the program ends it is listed, though the list was read a moment ago
+    let listed = |all: Value| all.as_array().unwrap().iter().find(|r| r["sessionId"] == id.as_str()).cloned();
+    assert_eq!(listed(s.get("/api/sessions").await.json().await.unwrap()), None);
+    std::fs::write(s.app.settings.home.join("kept"), &id).unwrap();
+    w.type_in("\x04").await;
+    w.ended().await;
+    until_so("free again", || !s.app.terminals.is_running(&id)).await;
+    let row = listed(s.get("/api/sessions").await.json().await.unwrap()).expect("not in the list");
+    assert_eq!((&row["tag"], &row["origin"]), (&json!("purrbot:demo:alpha"), &json!("human")), "{row}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

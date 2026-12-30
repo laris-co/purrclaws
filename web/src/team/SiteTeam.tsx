@@ -126,6 +126,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
                   <span className="size-[7px] shrink-0 rounded-full bg-[#2f8a4c] dark:bg-[#5fc48a]" />
                   <span className="shrink-0">
                     {t("@n awake", { "@n": awake })} · {t("@n asleep", { "@n": rows.length - awake })}
+                    {byEngine.length > 0 && " ·"}
                   </span>
                 </>
               )}

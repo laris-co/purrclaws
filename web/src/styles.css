@@ -68,7 +68,7 @@
   --card: #ffffff;
   --field: #ffffff;
   --mute: #5d6076;
-  --hint: #a6a8bb;
+  --hint: #74778c;
 }
 [data-skin="purple"][data-theme="dark"] {
   --bg: #171923;
@@ -133,7 +133,7 @@
   --card: #ffffff;
   --field: #ffffff;
   --mute: #6f6e69;
-  --hint: #9b9a94;
+  --hint: #7a7973;
 }
 [data-skin="claude"][data-theme="dark"] {
   --bg: #181818;
@@ -156,7 +156,7 @@
   --card: #1e1e1e;
   --field: #202020;
   --mute: #9a9a9a;
-  --hint: #6b6b6b;
+  --hint: #8c8c8c;
 }
 [data-skin="claude"] body {
   font-family: "Inter Variable", "Sukhumvit Set", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", system-ui, sans-serif;

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::{SinkExt, StreamExt};
-use purr_engine::{Approver, CancellationToken, Engine, Events, Message as Msg, Model, Part, Role, Status, TerminalCommand, Turn};
+use purr_engine::{Approver, CancellationToken, Engine, Events, Kept, Message as Msg, Model, Part, Role, Status, TerminalCommand, Turn};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -52,6 +52,12 @@ impl Engine for Shell {
     }
     async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> purr_engine::Result<TerminalCommand> {
         self.terminal(cwd, Some(session), model).ok_or(purr_engine::EngineError::Unsupported("thClaws"))
+    }
+    /// what it lists as kept: the one whose id a test wrote into `kept`, beside `said`
+    async fn sessions(&self, _: Option<&Path>, _: usize) -> Vec<Kept> {
+        let Ok(id) = std::fs::read_to_string(self.1.with_file_name("kept")) else { return vec![] };
+        let cwd = self.1.parent().map(PathBuf::from).unwrap_or_default();
+        vec![Kept { id, cwd, title: None, first_prompt: "hello".into(), created_at: 1, modified_at: 1 }]
     }
     async fn history(&self, s: &str) -> Option<Vec<Msg>> {
         if s == UNKNOWN {

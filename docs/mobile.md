@@ -7,9 +7,9 @@ in the home-screen web app and in a native app (`apps/ios`, below) that has its 
 
 ## Sizes
 
-| width | layout | devices (checked in the iOS 27.2 simulator) |
+| width | layout | devices (purrbot's pages, in the iOS 27.2 simulator) |
 |---|---|---|
-| < 640 px | **phone**: one column, a floating tab bar (Today · Chats · Live · Tasks · More), the sidebar as a drawer behind More | iPhone 18 Pro, iPhone Duo (open, it reports a phone width) |
+| < 640 px | **phone**: one column, a floating tab bar (Today · Chats · Live · Bots · More), the sidebar as a drawer behind More | iPhone 18 Pro, iPhone Duo (open, it reports a phone width) |
 | 640–1023 px | **split view**: the sidebar stays beside the page | iPad mini (744 px) |
 | ≥ 1024 px | desktop, unchanged | iPad Pro 13" |
 
@@ -38,17 +38,15 @@ wider screens, and the "is writing this session" pill scrolls sideways instead o
 
 ## Scan to pair
 
-A phone reaches purrbot over the tailnet (`tailscale serve`, HTTPS) and must be paired once (`server/http/pair.ts`).
+A phone reaches the server over the tailnet (`tailscale serve`, HTTPS) and is paired once (`crates/server/src/http/pair.rs`).
 
-- On the computer: sidebar → the phone icon, or Settings → Phone → **Pair a phone** (`#/pair`). The page shows a QR
-  code of the pairing link (`GET /api/pair`: link + SVG, made at run time; only this computer or a device already
-  paired gets it). **New code** (unpairs every device) works only on the computer itself.
-- On the phone: point the camera (or the purrclaws app's Pair a computer) at the code and tap the link.
-  The page puts the QR code beside the steps only when its card is wide enough (a container query), so an iPad mini
-  in portrait gets the code above the steps.
-- In a terminal: `purrbot pair` prints the same link and QR code (`qrencode` if installed, otherwise `uqr`).
-- `PURRBOT_PAIR_BASE=https://name:port` overrides the address when something else than `tailscale serve` is in front
-  of purrbot (also used for test servers, so screenshots show no real address).
+- **On the computer:** Settings → Pair a phone (`#/pair`): the way to do it, then a QR code of the pairing link (`GET /api/pair`:
+  link and SVG, made when it is asked for; only an admin gets it). **New code** makes a new link, and every device has to pair
+  again.
+- **On the phone:** point the camera (or the app's Pair a computer) at the code and tap the link. The page puts the code beside the
+  steps only when its card is wide enough (a container query), so an iPad mini held upright gets the code above the steps.
+- **In a terminal:** `purrbot pair` prints the same link and code.
+- `PURRBOT_PAIR_BASE=https://name:port` names the address when something else than `tailscale serve` stands in front.
 
 ## The app for iPhone and iPad
 
@@ -69,8 +67,13 @@ of it is in the repo. The device needs Developer Mode (Settings > Privacy & Secu
 `apps/ios/sign.py` signs with a permit that lies on the Mac already: the app's own, or the team's wildcard, and a certificate
 that is in it and not revoked. Where there is none, Xcode makes one. A new build over the old one keeps the servers in it.
 
+### Talking instead of typing
+
+The wave beside the send button starts it: you talk, it goes out when you pause, the answer is read aloud, and it listens again. A
+tap on the big button stops the reading, sends at once, or rests. The device's own recognizer makes the words, in the language of the
+app; where it has no model for that language Apple's server does, and the bar says so. The server gets words, never sound. A card
+that asks for permission is answered with a finger, never by voice. It ends when you open another chat or leave the app.
+
 ## Checking it
 
-Simulators named `purrbot iPhone-18-Pro`, `purrbot iPhone-Duo`, `purrbot iPad-mini-A17-Pro`,
-`purrbot iPad-Pro-13-inch-M5-12GB` (Safari on `http://127.0.0.1:5747`, the dev server). They are also reachable in a
-browser through tapflow (`tapflow start`, dashboard on port 4000 of this computer).
+`SIZE=390x844 scripts/proof/run.sh <container> scripts/proof/<scenario>.mjs <folder>` takes a picture at a phone's size.

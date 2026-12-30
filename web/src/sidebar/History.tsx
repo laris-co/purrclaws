@@ -15,6 +15,7 @@ const P = LOOK === "purple";
 
 export function History({
   sessions,
+  loose = [],
   error,
   activeId,
   prefs,
@@ -23,6 +24,7 @@ export function History({
   waiting = [],
 }: {
   sessions: SessionInfo[] | null;
+  loose?: SessionInfo[]; // in a team: the chats that belong to no team, under a line of their own (#59)
   error: string | null;
   activeId: string | null;
   prefs: Prefs;
@@ -40,15 +42,18 @@ export function History({
     setFilter(next);
     saveHistoryFilter(next);
   };
-  const history = useMemo(() => {
+  const pick = (from: SessionInfo[], most: number) => {
     const archived = new Set(prefs.archivedSessions ?? []);
     const opened = openedHere();
     const keep = (s: SessionInfo) => filter === "all" || isMine(s, opened) || waiting.includes(s.sessionId) || prefs.pinnedSessions.includes(s.sessionId);
-    const list = (sessions ?? []).filter((s) => !archived.has(s.sessionId) && keep(s));
+    const list = from.filter((s) => !archived.has(s.sessionId) && keep(s));
     const pinned = prefs.pinnedSessions.map((id) => list.find((s) => s.sessionId === id)).filter((s): s is SessionInfo => Boolean(s));
     const rest = list.filter((s) => !prefs.pinnedSessions.includes(s.sessionId)).sort((a, b) => b.lastModified - a.lastModified);
-    return [...pinned, ...rest].slice(0, filter === "all" ? 80 : 8);
-  }, [sessions, prefs.pinnedSessions, prefs.archivedSessions, filter, waiting]);
+    return [...pinned, ...rest].slice(0, filter === "all" ? 80 : most);
+  };
+  const deps = [prefs.pinnedSessions, prefs.archivedSessions, filter, waiting];
+  const history = useMemo(() => pick(sessions ?? [], 8), [sessions, ...deps]);
+  const others = useMemo(() => pick(loose, 5), [loose, ...deps]);
   const inHerdr = new Set(herdr.map((a) => a.sessionId));
 
   return (
@@ -67,29 +72,33 @@ export function History({
       </div>
       {error && <p className="px-2 py-1 text-[12.5px] text-danger">{t("Could not list sessions: @error", { "@error": error })}</p>}
       {!sessions && !error && <p className="px-2 py-1 text-[12.5px] text-faint">{t("Loading…")}</p>}
-      {sessions && !history.length && <p className="px-2 py-1 text-[12.5px] text-faint">{filter === "mine" ? t("None of yours yet.") : t("No sessions yet.")}</p>}
-      {history.map((s) => {
-        const id = s.sessionId;
-        const state = waiting.includes(id) ? "waiting" : working.includes(id) ? "working" : inHerdr.has(id) ? "live" : null;
-        return (
-          <a
-            key={id}
-            href={`#/s/${id}`}
-            onContextMenu={(e) => menu.open(e, actions.forSession(s))}
-            title={s.cwd ? `${titleOf(s)}\n${s.cwd}` : titleOf(s)}
-            aria-current={id === activeId ? "page" : undefined}
-            className={`flex shrink-0 items-center gap-2.5 rounded-[9px] px-2 row-side row-text-14 leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "hover:bg-raise"}`}
-          >
-            <BotAvatar of={s.cwd ?? ""} size={18} />
-            <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
-            {/* a guess for old sessions with no record (lib/mine.ts looksAgent): display only */}
-            {filter === "all" && looksAgent(s) && !state && <span className="shrink-0 text-[11.5px] leading-4 text-faint">{t("agent")}</span>}
-            {state === "live" && <span title={t("live in herdr")} className={`size-[7px] shrink-0 rounded-full ${DOT.idle}`} />}
-            {state === "working" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-ginger">{t("working")}</span>}
-            {state === "waiting" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-[#965010] dark:text-[#f0b35a]">{t("needs you")}</span>}
-          </a>
-        );
-      })}
+      {sessions && !history.length && !others.length && <p className="px-2 py-1 text-[12.5px] text-faint">{filter === "mine" ? t("None of yours yet.") : t("No sessions yet.")}</p>}
+      {history.map(row)}
+      {others.length > 0 && <p className={`shrink-0 pt-3 pb-1 text-[12px] leading-4 text-faint ${P ? "px-1.5" : "px-2"}`}>{t("Without a team")}</p>}
+      {others.map(row)}
     </>
   );
+
+  function row(s: SessionInfo) {
+    const id = s.sessionId;
+    const state = waiting.includes(id) ? "waiting" : working.includes(id) ? "working" : inHerdr.has(id) ? "live" : null;
+    return (
+      <a
+        key={id}
+        href={`#/s/${id}`}
+        onContextMenu={(e) => menu.open(e, actions.forSession(s))}
+        title={s.cwd ? `${titleOf(s)}\n${s.cwd}` : titleOf(s)}
+        aria-current={id === activeId ? "page" : undefined}
+        className={`flex shrink-0 items-center gap-2.5 rounded-[9px] px-2 row-side row-text-14 leading-[18px] ${id === activeId ? "site-active bg-select text-ink" : "hover:bg-raise"}`}
+      >
+        <BotAvatar of={s.cwd ?? ""} size={18} />
+        <span className="min-w-0 flex-1 truncate">{titleOf(s)}</span>
+        {/* a guess for old sessions with no record (lib/mine.ts looksAgent): display only */}
+        {filter === "all" && looksAgent(s) && !state && <span className="shrink-0 text-[11.5px] leading-4 text-faint">{t("agent")}</span>}
+        {state === "live" && <span title={t("live in herdr")} className={`size-[7px] shrink-0 rounded-full ${DOT.idle}`} />}
+        {state === "working" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-ginger">{t("working")}</span>}
+        {state === "waiting" && <span className="shrink-0 text-[12px] leading-4 font-semibold text-[#965010] dark:text-[#f0b35a]">{t("needs you")}</span>}
+      </a>
+    );
+  }
 }

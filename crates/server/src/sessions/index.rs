@@ -721,6 +721,14 @@ mod tests {
         assert_eq!(by_prefix(&app, &a[..36]).unwrap().session_id, a);
     }
 
+    /// The iOS app finds who answers in a room by these first words in `summary`, until the room has the session
+    /// (apps/ios `Loading.swift`, `speaker`). The page shortens them for a person, the server does not.
+    #[test]
+    fn a_rooms_session_keeps_the_first_words_of_its_brief() {
+        let brief = "You are Siam in the purrbot room \"Moving day\". People in the room: you (Siam), the human.\n";
+        assert!(summary(brief, "omp").starts_with("You are Siam in the purrbot room \"Moving day\""));
+    }
+
     #[tokio::test]
     async fn a_new_server_starts_with_the_saved_list() {
         let (app, d) = App::for_test();

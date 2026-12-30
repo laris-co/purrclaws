@@ -14,6 +14,8 @@ export function PageTabs({ segment }: { segment: string }) {
         return (
           <a
             key={x.id}
+            // on a phone the row is wider than the screen: the tab that is open is in sight
+            ref={on ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
             href={`#${NAV[x.id].route}`}
             aria-current={on ? "page" : undefined}
             className={`-mb-px shrink-0 border-b-2 px-3 py-2.5 text-[14px] leading-[18px] ${on ? "border-ginger font-medium text-ink" : "border-transparent text-mute hover:text-ink"}`}

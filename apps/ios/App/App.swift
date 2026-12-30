@@ -4,7 +4,7 @@ import SwiftUI
 
 @main struct PurrclawsApp: App {
   @UIApplicationDelegateAdaptor(KitDelegate.self) private var delegate
-  init() { Boot.begin("maus") }
+  init() { Boot.begin("maus").ownStep = { name, _ in if name == "talk", let n = Boot.shared?.nav, let c = n.chat { VoiceDoor.shared.open(n, c); return true }; return false } }
   var body: some Scene {
     WindowGroup {
       Doorway(.maus) { Root(nav: $0) }

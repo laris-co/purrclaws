@@ -4,7 +4,7 @@
 //   bun scripts/proof/make-sessions.ts show              a few talks a person could have had, with their folders and origins
 //   bun scripts/proof/make-sessions.ts many 5000         that many talks of 40 messages in 60 folders
 //   bun scripts/proof/make-sessions.ts huge 300          one talk of 300 MB
-import { appendFileSync, closeSync, mkdirSync, openSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, utimesSync, writeFileSync, writeSync, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -63,7 +63,10 @@ function show() {
   origins[sid] = { origin: "human", via: "web", by: "local", at: now, human: now - 12 * MIN };
   const data = process.env.PURRBOT_DATA_DIR || join(home, ".config/purrbot");
   mkdirSync(data, { recursive: true });
-  writeFileSync(join(data, "origins.json"), JSON.stringify(origins, null, 2));
+  // beside what the server has noted: written over, the chats made before lost whose they were and left the History
+  const file = join(data, "origins.json");
+  const had = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  writeFileSync(file, JSON.stringify({ ...had, ...origins }, null, 2));
 }
 
 const WORDS = "the page shows a button and a list that nobody asked for but everybody wanted to see once more ".repeat(6);

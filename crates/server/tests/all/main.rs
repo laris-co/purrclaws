@@ -12,6 +12,7 @@ mod acp;
 mod brain;
 mod charter;
 mod debug;
+mod docs;
 mod engine_plugin;
 mod herdr;
 mod live;

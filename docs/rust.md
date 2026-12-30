@@ -1,7 +1,8 @@
 # The Rust backend
 
 The server in `crates/server` answers the same routes as the Bun one in `server/`, with the same JSON, for the same web page
-and the same files on disk. The Bun code stays the specification until every route is ported.
+and the same files on disk. Since 30 December 2026 it is what the image runs. The Bun code stays the specification: what it
+answered is recorded, and [`contract/parity.md`](contract/parity.md) says how the two compare.
 
 ```
 crates/
@@ -317,8 +318,8 @@ ours only.
 - One writer: a chat turn refuses a session with a terminal and the other way round. When a terminal ends, what was said in
   it is written into our transcript (`sessions/catch_up.rs`, as for a pane), and until then the session still counts as written.
 - The program asks before it runs something, as the folder's permission says (`--permission-mode`, `--approval-mode`).
-- It needs the GLM key itself and gets it in its own environment. Why, and what that means, is at the top of
-  `terminal_order.rs`.
+- It gets a ticket, not the GLM key: it asks the model through this server ("The model key" below, and the top of
+  `terminal_order.rs`).
 
 ## Teams
 

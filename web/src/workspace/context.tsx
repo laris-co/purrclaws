@@ -1,6 +1,7 @@
 // The signed-in workspace as React context: which one is open, its bots, the list, switching. One owner for
 // the saved choice (localStorage) and the loaded workspace.
 import { createContext, useContext, useEffect, useState } from "react";
+import { t } from "../lib/i18n";
 import { getWorkspace, getWorkspaces, type SessionInfo, type Workspace, type WorkspaceItem } from "../lib/api";
 
 const KEY = "purrbot-workspace";
@@ -16,7 +17,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     getWorkspaces()
       .then((all) => {
-        setList(all);
+        // the server names this one in English
+        setList(all.map((w) => (w.kind === "local" ? { ...w, name: t("This computer") } : w)));
         // nobody chose a workspace in this browser yet: the team that came with the app (a charter) is the first page,
         // not an empty "This computer". Choosing one, This computer too, is kept from then on.
         const team = localStorage.getItem(KEY) ? undefined : all.find((w) => w.source?.type === "charter");
@@ -51,6 +53,16 @@ export const tagPrefix = (wsId: string) => `purrbot:${wsId}:`;
 export function sessionsOf(sessions: SessionInfo[] | null, wsId: string): SessionInfo[] | null {
   if (!sessions || wsId === "local") return sessions;
   return sessions.filter((s) => s.tag?.startsWith(tagPrefix(wsId)));
+}
+// ... and in a team, a person's chats that belong to no team at all (or to one that is gone): the History keeps them under a
+// line of their own (#59), so that a chat with nobody is not lost
+export function withoutTeam(sessions: SessionInfo[] | null, wsId: string, list: Pick<WorkspaceItem, "id">[]): SessionInfo[] {
+  if (!sessions || wsId === "local") return [];
+  const teams = new Set(list.map((w) => w.id));
+  return sessions.filter((s) => {
+    const team = s.tag?.match(/^purrbot:([^:]+):/)?.[1];
+    return !team || (teams.size > 0 && !teams.has(team));
+  });
 }
 export const botOfSession = (s: SessionInfo | undefined, ws: Workspace | null) =>
   ws && s?.tag?.startsWith(tagPrefix(ws.id)) ? ws.bots.find((b) => b.id === s.tag!.slice(tagPrefix(ws.id).length)) : undefined;

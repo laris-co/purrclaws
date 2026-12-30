@@ -40,7 +40,7 @@ export function WorkspacesPage() {
             ? (c.teamFilePath ?? "")
             : type === "charter"
               ? (c.charterPath ?? info?.charter ?? "")
-              : "~/Downloads/openbot-export-2026-11-27.zip",
+              : "",
         ),
       )
       .catch(() => {});
