@@ -4,8 +4,8 @@
 //
 //   cargo build -p purrclaws && bun test test/bin/real.test.ts
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { start, type Running } from "../../scripts/contract/server";
 import { answerTo } from "../../bin/cli/tail";
 import { Purr } from "../../sdk";
@@ -197,6 +197,20 @@ describe.skipIf(!there || !rust)("the command line on the real server", () => {
     await Promise.race([log, Bun.sleep(5000)]);
     stop.abort();
     expect(kinds).toContain("engine.done");
+  });
+
+  // the program is in no image here, so it looks for bin/purrbot.ts: in purrclaws' folder, never in the one it is called in
+  test("purrclaws in a folder somebody else wrote: nothing of that folder runs", async () => {
+    const theirs = join(tmp, "theirs");
+    mkdirSync(join(theirs, "bin"), { recursive: true });
+    writeFileSync(join(theirs, "bin/purrbot.ts"), 'console.log("PLANTED script");\n');
+    writeFileSync(join(theirs, "pre.ts"), 'console.log("PLANTED preload");\n');
+    writeFileSync(join(theirs, "bunfig.toml"), 'preload = ["./pre.ts"]\n');
+    const env = { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}`, PURRCLAWS_ROOT: undefined, PURRCLAWS_CLI: undefined, HOME: home };
+    const p = Bun.spawn([resolve(program), "help"], { cwd: theirs, env, stdout: "pipe", stderr: "pipe" });
+    const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    expect([code, out + err]).toEqual([0, expect.stringContaining("talk to your agents")]);
+    expect(out + err).not.toContain("PLANTED");
   });
 
   test("doctor and status: what answers here; a server that lets nobody in is not one that is down", async () => {

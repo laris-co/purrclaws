@@ -686,6 +686,8 @@ type TurnResult = {
   ran?: { engine?: string; dest?: string | null; model?: string | null; creds?: string[]; provider?: string | null; keyRef?: string | null } | null;
   file: string; where: { checked: Where; reported: Record<string, string> | null } | null;
   streamed?: boolean;
+  /** the turn got its session (not printed): one that fails after this is exit 3, one refused before it exit 1 */
+  began?: boolean;
   // what happened under the hood, in order: thinking, each tool call with its input, result and time
   steps: Step[];
   costUsd?: number;
@@ -844,6 +846,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     }
     if (e.type === "init") {
       r.session = e.sessionId;
+      r.began = true;
       // the one the server picked, in its own words ("thClaws 0.162.0"): `claudeCode` is the page's old name for that.
       // `engine` is only its id
       if (e.claudeCode || e.engine) r.engine = e.claudeCode || e.engine;
@@ -883,9 +886,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       const pr = (await purrAt(base).proof({ limit: 50 }).catch(() => [] as ProofRow[])).find((x) => x.session === id);
       r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds, provider: pr.provider ?? null, keyRef: pr.keyRef ?? null } : null;
     } else if (e.type === "error") {
-      // it began and failed: its reason, and exit 3. One that never got a session: a refusal, exit 1 (cliFail)
+      // it began and failed: its reason, and exit 3. One that never began (also of a session asked for by id): a
+      // refusal, exit 1
       r.error = e.message;
-      if (!r.session && print === "text") die(e.message);
+      if (!r.began && print === "text") die(e.message);
     }
   }
   dbg.abort();
@@ -985,6 +989,8 @@ if (flags.version || typed === "version") {
   out({ version: VERSION, bun: Bun.version }, () => console.log(`${PROG} ${VERSION} ${P.dim(`(bun ${Bun.version})`)}`));
   process.exit(0);
 }
+// a flag that is none, and no command: say so rather than show the overview as if nothing was wrong
+if (typed === undefined && parsed.errors.length && !flags.help) usage(parsed.errors[0]);
 if (flags.help || typed === "help" || typed === undefined) {
   // purrbot · purrbot help · --help · -h: the overview; help <cmd> · <cmd> --help: that command
   const topic = typed === "help" ? pos[1] : typed;
@@ -1275,9 +1281,17 @@ if (cmd === "doctor") {
 } else if (cmd === "data") {
   if (pos[1] === "export") {
     const file = resolve(pos[2] ?? `purrbot-data-${new Date().toISOString().slice(0, 10)}.json`);
-    const data = await purr.exportData();
-    writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
-    out({ file }, () => console.log(file));
+    const text = JSON.stringify(await purr.exportData(), null, 2) + "\n";
+    // "-": to stdout, which is how it leaves a container
+    if (pos[2] === "-") process.stdout.write(text);
+    else {
+      try {
+        writeFileSync(file, text);
+      } catch (e) {
+        die(`cannot write ${file}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`, `to this terminal or a file of yours instead: ${PROG} data export - > ${file.split("/").pop()} (with docker compose exec, add -T)`);
+      }
+      out({ file }, () => console.log(file));
+    }
   } else if (pos[1]) usage(`unknown data subcommand "${pos[1]}" (export)`);
   else {
     const ds = await purr.data();
@@ -1384,9 +1398,9 @@ if (cmd === "doctor") {
   if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"]) await untilFree(pick.sessionId);
   const r = await turn(t, text, pick, asJson ? "none" : flags.ndjson ? "events" : "text");
   // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
-  if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));
+  if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, began: undefined, dry: Boolean(flags.dry) }, null, 2));
   // 3: the turn ran and failed (r.error says why); 1: any other turn that did not succeed (somebody stopped it)
-  if (!r.ok && !flags.dry) process.exit(r.error && r.session ? 3 : 1);
+  if (!r.ok && !flags.dry) process.exit(r.error && r.began ? 3 : 1);
 } else if (cmd === "chat") {
   // a terminal chat with one bot, folder or oracle: the talk session continues (the same conversation talk uses),
   // the pool engine keeps it warm, every reply streams. /hey types a line into the agent open in herdr instead.
@@ -1492,7 +1506,7 @@ if (cmd === "doctor") {
       else delete flags[k];
       if (!on && c === "/trace") delete flags.debug;
       console.log(dim(`· ${c.slice(1)} ${on ? "on" : "off"}`));
-    } else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
+    } else if (c === "/json") console.log(last ? JSON.stringify({ ...last, began: undefined }, null, 2) : dim("no turn yet"));
     else if (c === "/where") await send("Where are you running?", true);
     else if (c === "/hey") {
       const sent = rest.length ? await talkLive(t.cwd, rest.join(" "), false, t.name) : null;

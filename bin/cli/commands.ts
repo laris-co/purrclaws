@@ -559,8 +559,8 @@ export const COMMANDS: Command[] = [
     name: "data",
     group: "Data",
     summary: "what purrbot keeps (where, how many files, how big), or export it",
-    usage: ["data", "data export [file]"],
-    notes: ["export writes workspaces, bots, rooms and tasks (not the transcripts) as one JSON file, by default ./purrbot-data-<date>.json."],
+    usage: ["data", "data export [file|-]"],
+    notes: ["export writes workspaces, bots, rooms and tasks (not the transcripts) as one JSON file, by default ./purrbot-data-<date>.json. \"-\" writes to stdout: that is how it leaves a container (docker compose exec -T purrclaws purrclaws data export - > backup.json)."],
     examples: ["purrbot data", "purrbot data export ~/purrbot-backup.json"],
   },
 

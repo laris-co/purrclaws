@@ -41,7 +41,7 @@ def main():
     newest = subprocess.run(["git", "-C", ROOT, "tag", "--list", "v*", "--sort=-creatordate"], capture_output=True, text=True).stdout.split()
     print(f"current  {cur['package.json']}  (package.json; plugin.json {cur['plugin.json']}, Cargo.toml {cur['Cargo.toml']})\nnewest tag  {newest[0] if newest else 'none'}\ntarget   v{new}  [stable, {now:%Y-%m-%d %H:%M} Bangkok]")
     if "--apply" not in args:
-        print(f"(check mode: nothing written; --apply writes {", ".join(FILES)})")
+        print(f"(check mode: nothing written; --apply writes {', '.join(FILES)})")
         return
     texts = {}
     for rel in FILES:   # check both before writing either

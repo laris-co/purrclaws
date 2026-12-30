@@ -121,6 +121,15 @@ describe("a turn that fails", () => {
     const busy = await run(["ask", real, "hi", "--no-wait", "--session", session], { on: (p) => (p === "/api/turn" ? Response.json({ error: "this session is being written by chat" }, { status: 409 }) : undefined) });
     expect([busy.code, busy.err.includes("being written by chat")]).toEqual([1, true]);
   });
+  test("a session asked for by id that never began is refused too: the reason, exit 1", async () => {
+    const refused = { turn: () => [{ type: "error", message: "no model key" }] };
+    for (const how of [[], ["--ndjson"]]) {
+      const r = await run(["ask", real, "hi", "--session", session, ...how], refused);
+      expect([r.code, r.err.includes("no model key")], how.join()).toEqual([1, true]);
+    }
+    const json = await run(["ask", real, "hi", "--session", session, "--json"], refused);
+    expect([json.code, JSON.parse(json.out)]).toEqual([1, expect.objectContaining({ ok: false, error: "no model key" })]);
+  });
   test("one that somebody stopped: exit 1", async () => {
     const r = await run(["ask", real, "hi", "--json"], { turn: () => [init, result({ subtype: "error_during_execution", isError: true })] });
     expect([r.code, JSON.parse(r.out).ok]).toEqual([1, false]);
@@ -169,5 +178,23 @@ describe("peek", () => {
   test("a session nobody knows: exit 1 with the next step", async () => {
     const r = await run(["peek", "99999999-2222-4333-8444-555555555555"]);
     expect([r.code, r.err.includes("no session 99999999"), r.err.includes("purrbot sessions lists")]).toEqual([1, true, true]);
+  });
+});
+
+describe("data and flags", () => {
+  const data = { on: (p: string) => (p === "/api/data/export" ? { workspaces: [] } : undefined) };
+  test("data export: a file, stdout with \"-\", and a folder that cannot be written says what to type instead", async () => {
+    const file = join(tmp, "backup.json");
+    expect((await run(["data", "export", file], data)).code).toBe(0);
+    const out = await run(["data", "export", "-"], data);
+    expect([out.code, JSON.parse(out.out)]).toEqual([0, { workspaces: [] }]);
+    const no = await run(["data", "export", join(tmp, "no-such-folder", "b.json")], data);
+    expect([no.code, no.err]).toEqual([1, expect.stringContaining("data export - > b.json")]);
+    expect(no.err).not.toContain("at /");
+  });
+  test("a flag that is none, without a command: exit 2, not the overview", async () => {
+    const r = await run(["--nope"]);
+    expect([r.code, r.err.includes("--nope")]).toEqual([2, true]);
+    expect((await run(["--help"])).code).toBe(0);
   });
 });

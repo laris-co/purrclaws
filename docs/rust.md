@@ -88,7 +88,8 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
 ## The command line
 
 `bin/purrbot.ts` is TypeScript and knows nothing but the HTTP API (through `sdk/`). `purrclaws <anything but serve>` becomes it
-(`command.rs`), so one name does both. Its tests run it as a child: against a stand-in (`test/bin/stand-in.ts`), and in
+(`command.rs`), so one name does both. It takes that file from the image's launcher, `PURRCLAWS_ROOT` or the
+checkout it was built in, never from the folder it is called in, and bun reads no `bunfig.toml` or `.env` there. Its tests run it as a child: against a stand-in (`test/bin/stand-in.ts`), and in
 `test/bin/real.test.ts` against the built server with the scripted engine: `cargo build -p purrclaws && bun test test/bin`.
 `PURR_SERVER=<program>` names another server.
 
