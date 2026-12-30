@@ -67,6 +67,13 @@ of it is in the repo. The device needs Developer Mode (Settings > Privacy & Secu
 `apps/ios/sign.py` signs with a permit that lies on the Mac already: the app's own, or the team's wildcard, and a certificate
 that is in it and not revoked. Where there is none, Xcode makes one. A new build over the old one keeps the servers in it.
 
+### Talking instead of typing
+
+The wave beside the send button starts it: you talk, it goes out when you pause, the answer is read aloud, and it listens again. A
+tap on the big button stops the reading, sends at once, or rests. The device's own recognizer makes the words, in the language of the
+app; where it has no model for that language Apple's server does, and the bar says so. The server gets words, never sound. A card
+that asks for permission is answered with a finger, never by voice. It ends when you open another chat or leave the app.
+
 ## Checking it
 
 `SIZE=390x844 scripts/proof/run.sh <container> scripts/proof/<scenario>.mjs <folder>` takes a picture at a phone's size.
