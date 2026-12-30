@@ -79,13 +79,31 @@ fn list<'a>(d: &'a Value, key: &str) -> &'a [Value] {
 pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
     let _one = app.rooms.lock();
     let mut out = Added::default();
+    // what the file has and we cannot take: the answer has no field for it, so the log says it
+    let mut unread: Vec<String> = Vec::new();
+    let mut skip = |what: &str, v: &Value, why: &str| {
+        if unread.len() < 50 {
+            unread.push(format!("{what} {}: {why}", rooms::cut(v["id"].as_str().unwrap_or("?"), 60)));
+        }
+    };
     // first, because it is the one that may refuse: a broken task file stops the import before anything is written
     let mut all_tasks = tasks::read_all(app)?;
 
-    for w in list(d, "workspaces").iter().filter(|w| w["bots"].is_array()) {
-        let Ok(w) = serde_json::from_value::<Workspace>(w.clone()) else { continue };
+    for raw in list(d, "workspaces") {
+        if !raw["bots"].is_array() {
+            skip("workspace", raw, "no bots");
+            continue;
+        }
+        let w = match serde_json::from_value::<Workspace>(raw.clone()) {
+            Ok(w) => w,
+            Err(e) => {
+                skip("workspace", raw, &e.to_string());
+                continue;
+            }
+        };
         // a bot's id is part of addresses and file names too
         if !is_id(&w.id) || !w.bots.iter().all(|b| is_id(&b.id)) {
+            skip("workspace", raw, "an id that is not a name");
             continue;
         }
         if store::file(app, &w.id).exists() {
@@ -97,8 +115,14 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
     }
 
     for r in list(d, "rooms") {
-        let (Some(id), Some(messages)) = (r["id"].as_str(), r["messages"].as_array()) else { continue };
-        let Some(file) = rooms::file(app, id) else { continue };
+        let (Some(id), Some(messages)) = (r["id"].as_str(), r["messages"].as_array()) else {
+            skip("room", r, "no id or no messages");
+            continue;
+        };
+        let Some(file) = rooms::file(app, id) else {
+            skip("room", r, "an id that is not a name");
+            continue;
+        };
         let mut had = HashSet::new();
         let messages: Vec<RoomMsg> = messages
             .iter()
@@ -122,7 +146,13 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
         // the bots' sessions live on the machine that made them: start fresh here, and each bot is sent the whole room on its
         // first turn
         (bare["sessions"], bare["seen"], bare["busy"]) = (json!({}), json!({}), Value::Null);
-        let Ok(room) = serde_json::from_value::<Room>(bare) else { continue };
+        let room = match serde_json::from_value::<Room>(bare) {
+            Ok(room) => room,
+            Err(e) => {
+                skip("room", r, &e.to_string());
+                continue;
+            }
+        };
         rooms::save(app, &Room { messages, ..room })?;
         out.rooms += 1;
     }
@@ -143,6 +173,9 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
     out.kept += list(d, "tasks").len() - out.tasks;
     if out.tasks > 0 {
         tasks::write(app, &all_tasks)?;
+    }
+    if !unread.is_empty() {
+        app.log.add("data.import", None, json!({ "leftOut": unread }));
     }
     Ok(out)
 }

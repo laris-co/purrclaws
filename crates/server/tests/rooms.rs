@@ -487,6 +487,9 @@ async fn a_hostile_file_writes_nothing_outside_the_data_folder() {
     let added = post(&d.s, "/api/data/import", json!({ "workspaces": ws, "rooms": rs, "tasks": ts })).await;
     assert_eq!(added, json!({ "workspaces": 0, "rooms": 0, "messages": 0, "tasks": 0, "kept": 3 }));
     assert_eq!(files(), before);
+    let (log, _) = d.s.app.log.follow(None);
+    let left = log.iter().find(|e| e.kind == "data.import").expect("the log says what was left out");
+    assert_eq!(left.data["leftOut"].as_array().unwrap().len(), 19, "{}", left.data);
     // of a room that is one, only messages that are some, each once
     let m = json!({ "id": "1", "at": 5, "from": "you", "name": "you", "text": "hi" });
     let room = json!({ "id": "mixed", "name": "n", "workspace": "demo-team", "members": ["alpha"], "busy": "alpha", "messages": [m, m, 7, { "id": "2" }, { "text": "no id" }] });
@@ -514,6 +517,9 @@ async fn a_bot_of_another_machine_answers_through_its_purrbot() {
         kept.lock().unwrap().push(b.clone());
         if b["prompt"] == "refuse" {
             return Err((axum::http::StatusCode::CONFLICT, r#"{"error":"busy"}"#));
+        }
+        if b["prompt"] == "sign in" {
+            return Ok(axum::body::Body::from("<html>\n<title>Sign in</title>\n</html>"));
         }
         // cut in the middle of a line and of a character, as a network does
         let all = "{\"type\":\"init\",\"sessionId\":\"far-1\"}\n{\"type\":\"delta\",\"text\":\"สวัสดี\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"sessionId\":\"far-1\"}".as_bytes();
@@ -543,6 +549,13 @@ async fn a_bot_of_another_machine_answers_through_its_purrbot() {
     assert_eq!(seen.lock().unwrap()[0], want);
     let e = t.turn(&app, "w", &bot, "refuse".into(), None).await.unwrap_err();
     assert_eq!(e.message, r#"turn failed: HTTP 409 {"error":"busy"}"#);
+    let e = t.turn(&app, "w", &bot, "sign in".into(), None).await.unwrap_err();
+    assert_eq!(e.message, "the purrbot on LOCALHOST sent no answer that can be read");
+    // nobody listens there: the error is kept in the room, so it says nothing of the address (a password may be in it)
+    let mut settings = first.settings.clone();
+    settings.peers = vec!["http://ann:SECRET@localhost:1".into()];
+    let e = t.turn(&App::new(settings), "w", &bot, "x".into(), None).await.unwrap_err();
+    assert!(e.message.starts_with("the purrbot on LOCALHOST did not answer: ") && !e.message.contains("SECRET"), "{}", e.message);
     let lost = WsBot { machine: Some("elsewhere".into()), ..bot };
     let e = t.turn(&app, "w", &lost, "x".into(), None).await.unwrap_err();
     assert_eq!(e.message, "Far lives on elsewhere, and no purrbot peer is set for it (PURRBOT_PEERS)");
