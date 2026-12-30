@@ -85,6 +85,19 @@ fn write_here(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
     done
 }
 
+/// A program on a Mac starts with 256 open files at most, and a server has one per page that listens, per session it
+/// writes, per program it runs. Asks the system for what other servers ask for; more than it allows it does not give.
+pub fn enough_open_files() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    /// the most a Mac gives a program
+    const ENOUGH: u64 = 10_240;
+    let now = getrlimit(Resource::Nofile);
+    let most = now.maximum.unwrap_or(ENOUGH).min(ENOUGH);
+    if now.current.is_some_and(|c| c < most) {
+        let _ = setrlimit(Resource::Nofile, Rlimit { current: Some(most), maximum: now.maximum });
+    }
+}
+
 /// Add one line to a log file (JSON lines), made readable by this user only.
 pub fn append_line(at: &(impl Place + ?Sized), value: &impl Serialize) -> std::io::Result<()> {
     let mut line = serde_json::to_vec(value).map_err(std::io::Error::other)?;

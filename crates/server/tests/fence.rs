@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use common::{Server, error};
 use futures::StreamExt;
-use purr_engine::{Approver, CancellationToken, Engine, Event, Events, Outcome, Status, Turn, Usage, new_session_id};
+use purr_engine::{Approver, CancellationToken, Engine, Event, Events, Outcome, Status, TerminalCommand, Turn, Usage, new_session_id};
 use purrclaws::http::{pair, pass};
 use purrclaws::workspaces::store::{Workspace, WsBot, save};
 use reqwest::Method;
@@ -168,6 +168,9 @@ impl Engine for Shell {
     }
     async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
         Ok(vec![])
+    }
+    fn terminal(&self, _: &std::path::Path, _: Option<&str>, _: Option<&str>) -> Option<TerminalCommand> {
+        Some(TerminalCommand { argv: ["sh", "-c", "echo pass=$PURRBOT_TOKEN=; read x"].map(String::from).into(), env: Default::default() })
     }
     fn run(&self, t: Turn, _a: Arc<dyn Approver>, _c: CancellationToken) -> Events {
         self.seen.lock().unwrap().push(t.clone());
@@ -358,6 +361,54 @@ async fn a_chat_in_no_team_has_no_hub() {
     let (status, v) = r.ask(Method::GET, "/api/orchestra/tree?ws=shop&bot=ben", &pass, Value::Null).await;
     assert_eq!((status, v["error"].as_str().unwrap().contains("in no team's folder")), (403, true), "{v}");
     r.engine.go.notify_waiters();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminals_pass_lives_as_long_as_its_program() {
+    use futures::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let r = Rig::new().await;
+    let query = format!("cwd={}&workspace=shop&bot=mali&engine=shell", r.home("mali"));
+    let address = format!("{}/api/term?{query}", r.s.base.replace("http", "ws"));
+    let mut ask = address.clone().into_client_request().unwrap();
+    ask.headers_mut().insert("authorization", bearer(&r.owner).1.parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(ask).await.unwrap();
+    let mut seen = String::new();
+    while seen.matches('=').count() < 2 {
+        // the program's output is binary, what the server says about it is text
+        if let Message::Binary(b) = ws.next().await.unwrap().unwrap() {
+            seen.push_str(&String::from_utf8_lossy(&b));
+        }
+    }
+    let pass = seen.split('=').nth(1).unwrap().to_string();
+    assert!(pass.starts_with(pass::PREFIX), "{seen}");
+    let (status, _) = r.ask(Method::GET, "/api/orchestra/tree?ws=shop&bot=mali", &pass, Value::Null).await;
+    assert_eq!(status, 200);
+    let (status, no) = r.ask(Method::GET, "/api/config", &pass, Value::Null).await;
+    assert_eq!((status, no["error"].as_str().unwrap().contains("a terminal inside")), (403, true), "{no}");
+    // a talk that has no id yet: no answer would find it
+    let line = |more: Value| {
+        let mut b = json!({ "ws": "shop", "bot": "ben", "text": "hi" });
+        b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        b
+    };
+    let (status, no) = r.ask(Method::POST, "/api/orchestra/send", &pass, line(json!({ "replyTo": {} }))).await;
+    assert_eq!((status, no["error"].as_str().unwrap().contains("--no-reply")), (400, true), "{no}");
+    assert_eq!(r.ask(Method::POST, "/api/orchestra/send", &pass, line(json!({}))).await.0, 200);
+    // the door of the terminal itself is shut for it, and for nobody
+    for (token, status) in [(pass.as_str(), 403), ("", 401)] {
+        let mut ask = address.clone().into_client_request().unwrap();
+        if !token.is_empty() {
+            ask.headers_mut().insert("authorization", bearer(token).1.parse().unwrap());
+        }
+        let no = tokio_tungstenite::connect_async(ask).await.unwrap_err();
+        assert!(matches!(&no, tokio_tungstenite::tungstenite::Error::Http(r) if r.status() == status), "{no}");
+    }
+    // Enter: the program ends, and the pass with it
+    ws.send(Message::Binary(b"\r".to_vec().into())).await.unwrap();
+    r.over(&pass).await;
 }
 
 #[tokio::test]

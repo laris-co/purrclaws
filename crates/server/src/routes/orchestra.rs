@@ -42,6 +42,7 @@ fn member(who: &Who, ws: &str) -> Result<Option<Bearer>, Fail> {
         )),
     }
 }
+const NO_ADDRESS: &str = "this talk is so new that no answer finds it: send it with --no-reply";
 /// Where the answers to a command inside go: to its own session, whatever it asked for.
 fn own_address(app: &App, b: &Bearer) -> Option<ReplyTo> {
     b.session.clone().or_else(|| app.chat.session_of_turn(b.turn.as_deref()?)).map(ReplyTo::Session)
@@ -104,7 +105,8 @@ async fn send(State(app): State<Arc<App>>, who: Who, B(b): B<SendOrder>) -> Resu
         // without a name the line would say that it comes from the person
         Some(me) => {
             let name = if me.name.is_empty() { "an agent".into() } else { me.name.clone() };
-            (b.reply_to.and_then(|_| own_address(&app, &me)), Some(name))
+            let back = b.reply_to.map(|_| own_address(&app, &me).ok_or_else(|| Fail::bad(NO_ADDRESS))).transpose()?;
+            (back, Some(name))
         }
         None => (b.reply_to.map(|r| address(&app, r)).transpose()?.flatten(), b.from),
     };

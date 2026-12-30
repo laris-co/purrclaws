@@ -70,6 +70,7 @@ pub struct App {
 
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
+        core::files::enough_open_files();
         let port = AtomicU16::new(settings.port);
         let chat = chat::Chat::new(settings.data("locks"));
         let panes = herdr::panes::Panes::new(&settings);
@@ -154,7 +155,12 @@ pub mod tempdir {
     }
     impl Dir {
         pub fn new() -> Self {
-            let p = std::env::temp_dir().join(format!("purrclaws-{}", uuid::Uuid::new_v4().simple()));
+            let base = std::env::temp_dir();
+            let base = std::fs::canonicalize(&base).unwrap_or(base);
+            // the path of a socket has room for 104 bytes on a Mac, and its own temporary folder takes 57 of them
+            let base = if base.as_os_str().len() > 45 { PathBuf::from("/tmp") } else { base };
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let p = base.join(format!("purr-{}", &id[..12]));
             std::fs::create_dir_all(&p).expect("a temporary folder");
             Self(std::fs::canonicalize(&p).unwrap_or(p))
         }
@@ -222,6 +228,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let ending = app.clone();
     let stop = async move {
         stopped().await;
+        ending.terminals.stop_all();
         ending.closing.cancel();
         // turns end cleanly: their transcripts are closed, and so are the streams somebody reads
         ending.chat.stop_all();
@@ -240,6 +247,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.chat.ended(std::time::Duration::from_secs(3)).await;
     // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
     let _ = plugins.await;
+    app.terminals.stopped().await;
     for e in app.engines.list() {
         e.close().await;
     }
