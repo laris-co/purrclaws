@@ -314,9 +314,11 @@ export function shell(o: ShellOptions) {
         // no Secure on a cookie for http://127.0.0.1 (pair.ts plainLoopback says why)
         if (plainLoopback(req)) {
           const own = res?.headers.getSetCookie() ?? [];
-          if (own.length) {
-            res!.headers.delete("set-cookie");
+          try {
+            if (own.length) res!.headers.delete("set-cookie");
             for (const c of own) res!.headers.append("set-cookie", withoutSecure(c));
+          } catch {
+            /* a proxied response keeps its headers immutable */
           }
           const plain = set.headers["set-cookie"];
           if (plain) set.headers["set-cookie"] = Array.isArray(plain) ? plain.map(withoutSecure) : withoutSecure(plain);
