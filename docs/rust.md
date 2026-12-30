@@ -72,6 +72,8 @@ takes its place in the tree along: `let here = debug::here();`, then `here.withi
   serde_json refuses the whole line then.
 - **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
   are in `session-names.json`.
+- **The end of a talk** (`sessions/tail.rs`, `GET /api/sessions/:id/tail`) has a time for every message and reads only the end
+  of the file: `purrclaws peek`, `active` and `talk --wait` live on it. While a pane works, it is the engine's own file.
 - To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
 
 ## A session between its messages
@@ -102,6 +104,14 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
   (`sessions/catch_up.rs`), so the chat page shows it.
 - **Health** (`sessions/health.rs`) says why a session does not answer, each check with the line it was decided on. Z.ai's
   error codes and what they mean here are in its tests.
+
+## The command line
+
+`bin/purrbot.ts` is TypeScript and knows nothing but the HTTP API (through `sdk/`). `purrclaws <anything but serve>` becomes it
+(`command.rs`), so one name does both. It takes that file from the image's launcher, `PURRCLAWS_ROOT` or the
+checkout it was built in, never from the folder it is called in, and bun reads no `bunfig.toml` or `.env` there. Its tests run it as a child: against a stand-in (`test/bin/stand-in.ts`), and in
+`test/bin/real.test.ts` against the built server with the scripted engine: `cargo build -p purrclaws && bun test test/bin`.
+`PURR_SERVER=<program>` names another server.
 
 ## Plugins
 

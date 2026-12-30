@@ -404,6 +404,12 @@ pub trait Engine: Send + Sync {
     async fn history(&self, _session: &str) -> Option<Vec<Message>> {
         None
     }
+    /// When a session was written last, in ms, whoever wrote it (a turn, or its own program in a terminal); `None` when that is
+    /// not known. It is asked every few seconds for each live session, so it reads no messages.
+    async fn changed_at(&self, _session: &str) -> Option<u64> {
+        None
+    }
+
     /// Does it still have this session, of which it ran turns? Asked before every turn that goes on; a no brings
     /// [`Turn::before`]. An engine that cannot look (an agent of a plugin) is taken at its word.
     async fn knows(&self, _session: &str) -> bool {
@@ -416,6 +422,11 @@ pub trait Engine: Send + Sync {
     /// The command that opens it in a terminal, when it has a terminal of its own.
     fn terminal(&self, _cwd: &Path, _session: Option<&str>, _model: Option<&str>) -> Option<TerminalCommand> {
         None
+    }
+    /// The command that opens a NEW session in a terminal, under an id we choose: so it is known from its first moment who
+    /// writes that session. An engine that gives only ids of its own says [`EngineError::Unsupported`].
+    async fn terminal_on_new(&self, _cwd: &Path, _session: &str, _model: Option<&str>) -> Result<TerminalCommand> {
+        Err(EngineError::Unsupported(self.label()))
     }
     /// Let go of anything kept warm for a session (another writer takes it over).
     async fn release(&self, _session: &str) {}

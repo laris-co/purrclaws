@@ -99,6 +99,11 @@ impl Store {
         self.files().into_iter().find(|f| f.file_name().is_some_and(|n| n.to_string_lossy().ends_with(&end)))
     }
 
+    /// When the file of a session was written last.
+    pub fn changed_at(&self, id: &str) -> Option<u64> {
+        std::fs::metadata(self.find(id)?).ok()?.modified().ok().map(ms)
+    }
+
     /// The model a session ran on last, `provider/id`. The outer `None`: there is no such session.
     pub fn last_model(&self, id: &str) -> Option<Option<String>> {
         let tail = read(&self.find(id)?, TAIL).unwrap_or_default();
@@ -324,6 +329,7 @@ mod tests {
         assert_eq!((all[0].id.as_str(), all[0].title.as_deref(), all[0].first_prompt.as_str()), (ID, Some("Counting"), "count to three"));
         assert_eq!(all[0].created_at, 1_798_631_133_354);
         assert_eq!(s.list(Some(Path::new("/home/ann/a")), 10).len(), 1);
+        assert_eq!((s.changed_at(ID), s.changed_at("x")), (Some(all[0].modified_at), None));
         assert!(s.list(Some(Path::new("/home/ann")), 10).is_empty() && s.list(None, 0).is_empty());
         std::fs::write(d.path().join("sessions/-a/other.jsonl"), "not json\n").unwrap();
         assert_eq!(s.list(None, 10).len(), 1, "a file that is no session is not listed");

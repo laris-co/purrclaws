@@ -64,8 +64,9 @@ struct TreeView {
 async fn tree(State(app): State<Arc<App>>, who: Who, Q(q): Q<OfBot>) -> Result<Json<TreeView>, Fail> {
     member(&who, &q.ws)?;
     let (w, bot) = hub::bot_of(&app, &q.ws, &q.bot)?;
-    let tree = Hub::of(&app).tree(&w, &bot).await;
-    Ok(Json(TreeView { report: hub::report(&tree), tree }))
+    let hub = Hub::of_person(&app, &who);
+    let tree = hub.tree(&w, &bot).await;
+    Ok(Json(TreeView { report: hub.report_of(&tree), tree }))
 }
 
 #[derive(Deserialize)]
@@ -79,7 +80,7 @@ struct SyncOrder {
 async fn start_sync(State(app): State<Arc<App>>, who: Who, B(b): B<SyncOrder>) -> Result<Json<Sync>, Fail> {
     member(&who, &b.ws)?;
     let (w, bot) = hub::bot_of(&app, &b.ws, &b.bot)?;
-    Ok(Json(Hub::of(&app).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
+    Ok(Json(Hub::of_person(&app, &who).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
 }
 
 #[derive(Default, Deserialize)]
@@ -115,7 +116,8 @@ async fn send(State(app): State<Arc<App>>, who: Who, B(b): B<SendOrder>) -> Resu
     if text.is_empty() {
         return Err(Fail::bad("empty"));
     }
-    let sent = Hub::of(&app).send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, from.as_deref()).await?;
+    let hub = Hub::of_person(&app, &who);
+    let sent = hub.send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, from.as_deref()).await?;
     Ok(Json(json!({ "sent": sent })))
 }
 
@@ -184,5 +186,5 @@ async fn report(State(app): State<Arc<App>>, who: Who, P(p): P<SyncId>, B(b): B<
             return Err(Fail::new(403, "that is another session's report: yours is asked for with your own session id"));
         }
     }
-    Hub::of(&app).report(&id, &b.session, &b.text).map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
+    Hub::of(&app).report(&id, &b.session, &b.text).await.map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
 }

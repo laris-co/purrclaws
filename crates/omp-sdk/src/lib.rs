@@ -313,6 +313,11 @@ impl Engine for Omp {
         tokio::task::spawn_blocking(move || store.history(&id)).await.ok()?
     }
 
+    async fn changed_at(&self, session: &str) -> Option<u64> {
+        let (store, id) = (self.inner.store.clone(), session.to_string());
+        tokio::task::spawn_blocking(move || store.changed_at(&id)).await.ok()?
+    }
+
     async fn knows(&self, session: &str) -> bool {
         let (store, id) = (self.inner.store.clone(), session.to_string());
         tokio::task::spawn_blocking(move || store.find(&id).is_some()).await.unwrap_or_default()
@@ -350,6 +355,15 @@ impl Engine for Omp {
             env.insert("ZAI_BASE_URL".into(), (d.address)());
         }
         Some(TerminalCommand { argv, env })
+    }
+
+    // omp starts a session under an id it is given; one that is there already it would open
+    async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> Result<TerminalCommand> {
+        // a new talk without a model would take omp's own choice, not the one a chat turn takes here
+        let model = model.filter(|m| m.contains('/')).unwrap_or(&self.inner.default_model);
+        let mut run = self.terminal(cwd, None, Some(model)).ok_or(EngineError::Unsupported("omp"))?;
+        run.argv.splice(1..1, ["--session-id".to_string(), session.into()]);
+        Ok(run)
     }
 
     // Nothing is kept warm for a session: a turn opens its file and closes it again, so a terminal can take over any time.

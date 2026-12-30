@@ -155,6 +155,9 @@ impl Engine for FakeEngine {
     async fn history(&self, session: &str) -> Option<Vec<Message>> {
         self.kept.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(_, m)| m.clone())
     }
+    async fn changed_at(&self, session: &str) -> Option<u64> {
+        self.kept.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(k, _)| k.modified_at)
+    }
     async fn fork(&self, session: &str) -> Result<String> {
         let mut all = self.kept.lock().unwrap_or_else(|p| p.into_inner());
         let (mut k, m) = all.get(session).cloned().ok_or_else(|| EngineError::NoSession(session.into()))?;

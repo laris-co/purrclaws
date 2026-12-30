@@ -4,6 +4,7 @@
 //! - [`routes`]: the routes, one file per group
 //! - [`chat`]: turns, permission cards, the fence around a person who is not an admin
 //! - [`engines`]: what runs a turn: thClaws inside this program, omp through its own SDK
+//! - [`command`]: `purrclaws ask …`, the command line in `bin/`
 //! - [`sessions`], [`workspaces`], [`herdr`], [`host`], [`brain`], [`hub`]: what the routes work on
 //! - [`core::den`], [`http::pass`], [`owner`]: the fence between this server and the commands of its agents
 //!
@@ -12,6 +13,7 @@
 
 pub mod brain;
 pub mod chat;
+pub mod command;
 pub mod core;
 pub mod engines;
 pub mod herdr;
@@ -262,6 +264,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     core::handover::start(&app);
     sessions::keeper::start(&app);
     sessions::catch_up::start(&app);
+    hub::start(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     // beside the requests: a plugin may ask this server something as it starts, and as it stops
     let running = app.clone();

@@ -253,6 +253,11 @@ impl Engine for ThClaws {
         blocking(move || i.store.history(&id)).await.ok().flatten()
     }
 
+    async fn changed_at(&self, session: &str) -> Option<u64> {
+        let (i, id) = (self.inner.clone(), session.to_string());
+        blocking(move || i.store.changed_at(&id)).await.ok().flatten()
+    }
+
     async fn knows(&self, session: &str) -> bool {
         let (i, id) = (self.inner.clone(), session.to_string());
         blocking(move || i.store.find(&id).is_some()).await.unwrap_or_default()
@@ -273,6 +278,13 @@ impl Engine for ThClaws {
         }
         let env: BTreeMap<_, _> = self.inner.screen_asks.iter().map(|a| ("ZAI_BASE_URL".to_string(), a())).collect();
         Some(TerminalCommand { argv, env })
+    }
+
+    async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> Result<TerminalCommand> {
+        let (i, dir, id) = (self.inner.clone(), cwd.to_path_buf(), session.to_string());
+        let (name, _) = model::choose(&self.inner, model);
+        blocking(move || i.store.begin(&dir, &id, &name)).await??;
+        self.terminal(cwd, Some(session), model).ok_or(EngineError::Unsupported("thClaws"))
     }
 
     async fn close(&self) {
