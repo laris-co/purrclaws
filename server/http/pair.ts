@@ -98,18 +98,14 @@ function tailnetOwner(): string | null {
   }
   return owner;
 }
-// Whose word is the login header? tailscale serve's, when the request came by this machine's tailnet name (or the name in
-// PURRBOT_PAIR_BASE). Under any other name it is the client's own: a web page whose name was made to point at this
-// computer (DNS rebinding) reaches the port as well, a container's published one too, and may send any header, but the
-// Host it comes with is its own.
+// Whose word is the login header? tailscale serve's, when the request came by this machine's tailnet name. Under any other
+// name it is the client's own: a web page whose name was made to point at this computer (DNS rebinding) reaches the port as
+// well, a container's published one too, and may send any header, but the Host it comes with is its own. The name in
+// PURRBOT_PAIR_BASE is no exception: when it is not a tailnet name, another proxy answers there (Caddy, nginx, ngrok),
+// and it passes on whatever login a visitor claims.
 export function fromServe(req: Request): boolean {
   if (viaCloudflare(req)) return false;
-  const host = (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
-  let own = "";
-  try {
-    own = new URL(process.env.PURRBOT_PAIR_BASE ?? "").hostname.toLowerCase();
-  } catch {}
-  return host.endsWith(".ts.net") || (own !== "" && host === own);
+  return (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "").endsWith(".ts.net");
 }
 export function tailnetTrusted(req: Request): string | null {
   const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();

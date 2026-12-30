@@ -527,7 +527,7 @@ describe("security review fixes", () => {
   });
   test("#7 passkeys are for this server's own address, never the Host a client sends", async () => {
     const r = await s.call("POST", "/api/auth/passkey/options", undefined, { ...REMOTE, host: "evil.example", "x-forwarded-host": "evil.example" });
-    expect(r.body.rpId).toBe("purrbot.test.example");
+    expect(r.body.rpId).toBe(REMOTE.host);
   });
   test("#7 at most 50 tailnet logins wait at once", async () => {
     for (let i = 0; i < 60; i++) await s.call("GET", "/api/me", undefined, { ...REMOTE, "tailscale-user-login": `crowd${i}@example.com` });

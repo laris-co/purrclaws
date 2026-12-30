@@ -24,10 +24,14 @@ describe("pairing gate", () => {
     const owner = (host: string) => run(req("/api/sessions", { host, "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" }));
     expect(owner("box.example.ts.net")).toBeNull();
     expect(owner("box.example.ts.net:4748")).toBeNull();
+  });
+
+  test("another proxy in front (its name in PURRBOT_PAIR_BASE) names nobody: it passes on what a visitor claims", () => {
     process.env.PURRBOT_PAIR_BASE = "https://purr.example.org";
-    expect(owner("purr.example.org")).toBeNull();
+    const r = req("/api/sessions", { host: "purr.example.org", "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" });
+    expect(run(r)?.status).toBe(401);
+    expect(gate.fromServe(r)).toBe(false);
     delete process.env.PURRBOT_PAIR_BASE;
-    expect(owner("purr.example.org")?.status).toBe(401);
   });
 
   test("the login header under any other name is not tailscale serve's word (DNS rebinding)", () => {
