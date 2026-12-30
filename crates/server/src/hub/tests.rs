@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::sessions::live;
 use crate::tempdir;
 use crate::workspaces::store::Source;
 
@@ -22,6 +23,8 @@ struct Stage {
     writers: Mutex<HashMap<String, Writer>>,
     /// refuses to be typed into
     deaf: Mutex<HashSet<String>>,
+    /// works in its pane, so many looks long
+    works: Mutex<usize>,
     /// a turn of somebody else's starts just before ours, this many times
     faster: Mutex<usize>,
     /// (where, folder, words) of everything that went in
@@ -45,6 +48,12 @@ impl Stage {
     }
     fn hear(&self, id: &str, cwd: &str, words: &str) {
         lock(&self.heard).push((id.into(), cwd.into(), words.into()));
+    }
+    fn free(&self) -> bool {
+        let mut n = lock(&self.works);
+        let free = *n == 0;
+        *n = n.saturating_sub(1);
+        free
     }
     fn heard(&self, id: &str) -> Vec<String> {
         lock(&self.heard).iter().filter(|h| h.0 == id).map(|h| h.2.clone()).collect()
@@ -79,10 +88,16 @@ impl Hands for Stage {
         if lock(&self.deaf).contains(id) {
             return Err("it waits at a question".into());
         }
+        if !self.free() {
+            return Err(live::WORKS.into());
+        }
         self.hear(id, "typed", text);
         Ok(())
     }
     async fn type_into_pane(&self, hsession: Option<&str>, pane: &str, text: &str) -> Result<(), String> {
+        if !self.free() {
+            return Err(live::WORKS.into());
+        }
         self.hear(&format!("{}/{pane}", hsession.unwrap_or("default")), "typed", text);
         Ok(())
     }
@@ -390,6 +405,21 @@ async fn a_busy_session_gets_its_lines_later_in_order_and_the_asker_an_answer() 
     r.send(FIX, "three", to_asker(), None).await.unwrap();
     assert_eq!(r.stage.wait(ASKER, 2).await[1], "[reply from Shop Oracle] failed: it was still answering something else after 15 minutes");
     assert_eq!(r.stage.heard(FIX).len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_that_works_in_its_pane_is_waited_for() {
+    let r = rig();
+    r.stage.set(FIX, Some("herdr"));
+    *lock(&r.stage.works) = 30;
+    let sent = r.send(FIX, "one", None, None).await.unwrap();
+    assert_eq!((sent[0].how, sent[0].note.as_deref()), ("queued", Some("answering now; goes in when it is done")));
+    assert!(r.stage.heard(FIX).is_empty());
+    assert!(r.stage.wait(FIX, 1).await[0].contains("] one\n"));
+    *lock(&r.stage.works) = 30;
+    let to = ReplyTo::Pane { hsession: Some("demo".into()), pane: "w1:p9".into() };
+    assert!(r.hub.reply(&to, "the answer").await);
+    assert_eq!(r.stage.heard("demo/w1:p9"), ["the answer"]);
 }
 
 #[tokio::test(start_paused = true)]

@@ -1,0 +1,31 @@
+
+                                            ████████████
+                                               ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                                               ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                                               ▒▒  ██                  █
+                                                   ██       v19.9.0
+
+                                    Tip: Try task isolation to create CoW worktrees
+
+
+ hi
+
+
+ The user just said "hi". No task yet. I should respond briefly, perhaps ready to help. The working directory is
+ /home/purr/demo/bad but there's no actual request. I shouldn't do exploratory work. Just a terse greeting inviting
+ the task.
+
+ Ready. What's the task?
+ ⏱ 2.5s · 89 tok · <$0.01 this turn
+
+
+ hello again
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ✘ 401 {"error":{"message":"身份验证失败。","type":"1000"}}
+ Dismissed when you send your next message.
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ π > ◉ GLM-5.4 > 📁 ~/demo/bad > $0.00 ▶─0.6%─────────────────────────────────────────────╎─┃───────────────────────1M─
+╰─

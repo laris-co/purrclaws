@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use super::{cut, on_one_line};
 use crate::App;
 use crate::chat::turn::{self, TurnRequest};
-use crate::herdr::panes;
+use crate::herdr::panes::{self, LiveAgent};
 use crate::http::{Fail, Who};
 use crate::sessions::writer::{self, Writer};
-use crate::sessions::{home, index};
+use crate::sessions::{home, index, live};
 use crate::workspaces::prefs;
 use crate::workspaces::store;
 
@@ -110,28 +110,24 @@ impl Hands for Real {
     async fn type_into_pane(&self, hsession: Option<&str>, pane: &str, text: &str) -> Result<(), String> {
         let app = &self.0;
         let at = hsession.unwrap_or(herdr_sdk::DEFAULT);
-        // herdr refuses a message for a pane it calls blocked, but it does not see every question: there the message would
-        // become the answer
-        if panes::pane_status(app, at, pane).await.map_err(|f| f.message)? == "blocked" {
-            return Err("it waits at a question in its pane: answer that first".into());
-        }
-        let herdr = panes::client(app, at).map_err(|f| f.message)?;
-        let done = match herdr.prompt(pane, text).await {
-            // herdr does not know thClaws. Only where one of our agents sits is it typed in: a shell would run it
-            Err(herdr_sdk::Error::NotFound { .. })
-                if panes::agents(app, false).await.iter().any(|a| a.pane == pane && a.hsession == at) =>
-            {
-                // no key but the ones a text has: an Enter in the middle would send half of it, a ctrl+c end the program
-                let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
-                text.retain(|c| !c.is_control() || c == '\n' || c == '\t');
-                // as pasted text, so its line ends do not send it in pieces
-                let text = if text.contains('\n') { format!("\x1b[200~{text}\x1b[201~") } else { text };
-                herdr.run(pane, &text).await
+        let here = |all: Vec<LiveAgent>| all.into_iter().find(|a| a.pane == pane && a.hsession == at);
+        let ours = match here(panes::agents(app, false).await) {
+            None => here(panes::waiting(app).await),
+            a => a,
+        };
+        let done = match ours {
+            Some(a) => live::type_into(app, &a, text).await.map_err(|f| f.message),
+            // another program's agent, which herdr knows. Never typed in by ourselves: a shell would run it
+            None => {
+                if panes::pane_status(app, at, pane).await.map_err(|f| f.message)? == "blocked" {
+                    return Err("it waits at a question in its pane: answer that first".into());
+                }
+                let herdr = panes::client(app, at).map_err(|f| f.message)?;
+                herdr.prompt(pane, &live::typeable(text)).await.map(drop).map_err(|e| e.to_string())
             }
-            other => other.map(drop),
         };
         app.log.add("herdr.prompt", None, json!({ "pane": pane, "hsession": hsession, "text": cut(text, 500), "ok": done.is_ok() }));
-        done.map_err(|e| e.to_string())
+        done
     }
     async fn turn(&self, id: &str, cwd: &str, prompt: String, bot: Option<(&str, &str)>) -> Result<String, Fail> {
         let app = &self.0;
@@ -237,13 +233,13 @@ mod tests {
         assert_eq!(typed("w2:p1", "one\ntwo").await, Ok(()));
         assert_eq!(herdr.asked("agent.prompt")[0]["text"], "one\ntwo");
         assert_eq!(typed("w1:p1", "one\r\x1b[201~t\x03wo").await, Ok(()));
-        assert_eq!(herdr.asked("pane.send_input")[0]["text"], "\x1b[200~one\n[201~two\x1b[201~", "one paste, and no way out of it");
+        assert_eq!(herdr.asked("pane.send_text")[0]["text"], "\x1b[200~one\n[201~two\x1b[201~", "one paste, and no way out of it");
         assert_eq!(typed("w1:p2", "rm notes").await, Err("agent target nobody not found".into()));
-        assert_eq!(herdr.asked("pane.send_input").len(), 1, "a shell would run it: nothing is typed");
+        assert_eq!(herdr.asked("pane.send_text").len(), 1, "a shell would run it: nothing is typed");
         assert!(hands.type_into_pane(None, "w1:p1", "x").await.unwrap_err().contains("is not running"));
 
         herdr.on("pane.read", |_| fake::result(json!({ "read": { "text": "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } })));
         assert_eq!(typed("w1:p1", "yes").await, Err("it waits at a question in its pane: answer that first".into()));
-        assert_eq!(herdr.asked("pane.send_input").len(), 1);
+        assert!(herdr.asked("pane.send_text").len() == 1 && herdr.asked("pane.send_input").is_empty());
     }
 }
