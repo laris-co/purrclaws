@@ -270,7 +270,7 @@ async fn pictures_go_in_the_prompt_and_what_it_is_told_goes_once() {
 async fn warm_for_a_while_then_gone() {
     let h = here("uuid", &[], Duration::from_millis(300));
     let (id, _) = session(&h.run(h.turn("one"), Arc::new(DenyAll)).await);
-    assert_eq!(h.engine.warm()[0].1, false);
+    assert!(!h.engine.warm()[0].1);
     h.idle().await;
     h.run(Turn { resume: Some(id.clone()), ..h.turn("two") }, Arc::new(DenyAll)).await;
     assert_eq!((h.got("initialize").len(), h.got("session/resume").len()), (2, 1));

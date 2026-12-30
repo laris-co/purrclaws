@@ -83,8 +83,8 @@ pub struct EngineSpec {
     pub own_model: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// a module for `purrbot ask --direct`; the server itself does not use it
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// a module for `purrbot ask --direct`: checked here, used and shown nowhere in the server
+    #[serde(skip)]
     pub direct: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
@@ -150,7 +150,7 @@ fn stays_inside(p: &str) -> bool {
     true
 }
 
-fn each<'a>(v: &'a Value) -> impl Iterator<Item = &'a Value> {
+fn each(v: &Value) -> impl Iterator<Item = &Value> {
     v.as_array().map(Vec::as_slice).unwrap_or_default().iter()
 }
 
