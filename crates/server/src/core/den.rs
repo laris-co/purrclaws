@@ -6,7 +6,8 @@
 //! - The entrypoint starts the server as root. [`enter`], the first thing `main` does, becomes the ordinary user for good
 //!   and keeps `den` as its *saved* group only. An exec copies the effective group over the saved one, so whatever this
 //!   server starts, by whatever library, has lost it, and there is no line of code that could forget to take it away.
-//! - [`inside`] takes the group for one closure on one thread: file work on the data folder ([`at`]) and nothing else. The
+//! - [`inside`] takes the group for one closure on one thread: file work on a path of the data folder ([`DenPath`], through
+//!   `core::files`) and nothing else. The
 //!   tools of thClaws run in this very process, on threads that never take it, so they are shut out too.
 //! - A program with the server's own rights (the same user) could still look into the server: [`enter`] closes that as well
 //!   (no `/proc/<pid>/mem`, `environ` or `fd`, no debugger).
@@ -30,9 +31,6 @@ const GROUP: &str = "den";
 
 #[cfg(target_os = "linux")]
 static DEN: OnceLock<Gid> = OnceLock::new();
-/// What is behind the fence: folders with all that is in them, and single files.
-static CLOSED: OnceLock<Vec<PathBuf>> = OnceLock::new();
-
 /// Is the fence on: does this process have what its children do not?
 pub fn is_on() -> bool {
     #[cfg(target_os = "linux")]
@@ -97,10 +95,9 @@ fn leave_capabilities() {
     }
 }
 
-/// The data folder is behind the fence from here on, and so are single files that only root and the den may read (the model
-/// key). First a look whether the folder's fence holds: it opens inside and stays shut outside, and nobody can put another
-/// one in its place. Does nothing without a fence.
-pub fn close(folder: &Path, files: &[&Path]) -> Result<(), String> {
+/// Does the fence hold around the data folder: does it open inside and stay shut outside, and can nobody put another one in
+/// its place? Without a fence there is nothing to look at.
+pub fn check(folder: &Path) -> Result<(), String> {
     if !is_on() {
         return Ok(());
     }
@@ -115,7 +112,6 @@ pub fn close(folder: &Path, files: &[&Path]) -> Result<(), String> {
             "{f} is open to every command of an agent. As root: chown root:root {up} && chmod 755 {up} && chown root:{GROUP} {f} && chmod 770 {f}"
         ));
     }
-    let _ = CLOSED.set(std::iter::once(folder).chain(files.iter().copied()).map(Path::to_path_buf).collect());
     Ok(())
 }
 
@@ -144,16 +140,79 @@ impl Drop for Back {
     }
 }
 
-/// Work on this path: [`inside`] when it is behind the fence, as anybody when it is not. A path with `..` in it is never
-/// taken for one of ours.
-pub fn at<T>(path: &Path, work: impl FnOnce() -> T) -> T {
-    if holds(path) { inside(work) } else { work() }
+/// A path in the data folder. `Settings::data` makes them and nobody else, so the type says what may be opened from inside: a
+/// path that came from a team file, a bot's folder or a request is a plain `Path`, and `core::files` opens it as anybody,
+/// also when it names a file in here. (A soul in a charter that says `/var/lib/purrclaws/data/owner-token` is refused, like
+/// the command that wrote it there.) `std::fs` does not take one, on purpose: in the container it could not open it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DenPath(PathBuf);
+
+impl DenPath {
+    /// The data folder itself.
+    pub(crate) fn folder(at: &Path) -> Self {
+        Self(at.to_path_buf())
+    }
+    /// Something in this folder. A name leads down and nowhere else: one with `..` or a slash in front names nothing.
+    pub fn join(&self, part: impl AsRef<Path>) -> Self {
+        let down = |p: &Path| p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        Self(self.0.join(Some(part.as_ref()).filter(|p| down(p)).unwrap_or(Path::new(".no-such-name"))))
+    }
+    pub fn with_file_name(&self, name: &str) -> Self {
+        Self(self.0.parent().unwrap_or(&self.0).to_path_buf()).join(name)
+    }
+    /// What is in this folder, in no order; nothing when there is no folder.
+    pub fn list(&self) -> Vec<Self> {
+        let names = |d: std::fs::ReadDir| d.flatten().map(|e| Self(e.path())).collect();
+        inside(|| std::fs::read_dir(&self.0).map(names).unwrap_or_default())
+    }
+}
+impl std::ops::Deref for DenPath {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+/// For the tests in this crate, which have no fence. Without it `std::fs` takes no path of the data folder, on purpose.
+#[cfg(test)]
+impl AsRef<Path> for DenPath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+impl serde::Serialize for DenPath {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
 }
 
-/// Is this path behind the fence?
-pub fn holds(path: &Path) -> bool {
-    let up = || path.components().any(|c| c == std::path::Component::ParentDir);
-    CLOSED.get().is_some_and(|all| all.iter().any(|f| path.starts_with(f))) && !up()
+/// Where a file is, and with which right it is opened.
+pub trait Place {
+    fn path(&self) -> &Path;
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T;
+}
+impl Place for DenPath {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T {
+        inside(work)
+    }
+}
+impl Place for Path {
+    fn path(&self) -> &Path {
+        self
+    }
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T {
+        work()
+    }
+}
+impl Place for PathBuf {
+    fn path(&self) -> &Path {
+        self
+    }
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T {
+        work()
+    }
 }
 
 #[cfg(test)]
@@ -163,9 +222,18 @@ mod tests {
     #[test]
     fn without_a_fence_it_only_runs_the_work() {
         assert!(!is_on());
-        assert!(close(Path::new("/nowhere"), &[]).is_ok());
-        assert_eq!(at(Path::new("/nowhere/x"), || inside(|| 7)), 7);
-        assert!(!holds(Path::new("/nowhere/x")), "nothing is closed");
+        assert!(check(Path::new("/nowhere")).is_ok());
+        assert_eq!(inside(|| inside(|| 7)), 7);
+    }
+
+    #[test]
+    fn a_name_leads_down_and_nowhere_else() {
+        let d = DenPath::folder(Path::new("/data"));
+        assert_eq!(d.join("rooms").join("a.json").path(), Path::new("/data/rooms/a.json"));
+        assert_eq!(d.join("backups/prefs").with_file_name("x").path(), Path::new("/data/backups/x"));
+        for no in ["..", "../users.json", "a/../../x", "/etc/passwd", "./x"] {
+            assert_eq!(d.join(no).path(), Path::new("/data/.no-such-name"), "{no}");
+        }
     }
 
     #[test]

@@ -11,7 +11,6 @@
 //! "read the file" and "write the file", and none slips past a chain that is just ending.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use indexmap::IndexMap;
@@ -24,6 +23,7 @@ use crate::App;
 use crate::chat::turn::Said;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -171,10 +171,10 @@ fn tail(s: &str, n: usize) -> &str {
     start.map_or(s, |(i, c)| &s[i + c.len_utf8()..])
 }
 
-pub(super) fn dir(app: &App) -> PathBuf {
+pub(super) fn dir(app: &App) -> DenPath {
     app.settings.data("rooms")
 }
-pub(super) fn file(app: &App, id: &str) -> Option<PathBuf> {
+pub(super) fn file(app: &App, id: &str) -> Option<DenPath> {
     is_id(id).then(|| dir(app).join(format!("{id}.json")))
 }
 
@@ -195,7 +195,7 @@ fn must(app: &App, id: &str) -> Result<Room, Fail> {
 
 /// Every room (or one workspace's), the newest activity first. A file that is not a room is left out.
 pub fn all(app: &App, ws: Option<&str>) -> Vec<Room> {
-    let mut names: Vec<_> = files::list(&dir(app)).iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
+    let mut names: Vec<_> = dir(app).list().iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
     names.sort();
     let mut rooms: Vec<Room> = names.iter().filter_map(|n| get(app, n.strip_suffix(".json")?)).collect();
     rooms.retain(|r| ws.is_none_or(|w| r.workspace == w));

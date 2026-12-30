@@ -33,7 +33,7 @@ fn main() -> std::process::ExitCode {
         }
     }
     let settings = purrclaws::Settings::from_env();
-    if let Err(e) = den::close(&settings.data, &[&settings.glm_key_file]) {
+    if let Err(e) = den::check(&settings.data) {
         return fail(&e);
     }
     // before anything reads the data, and before any command of an agent can run

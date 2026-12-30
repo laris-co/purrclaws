@@ -110,7 +110,7 @@ async fn the_owner_has_a_token_and_a_link() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(s.app.settings.data("owner-token")).unwrap().permissions().mode();
+        let mode = std::fs::metadata(s.app.settings.data.join("owner-token")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
     let auth = bearer(&owner);
@@ -142,7 +142,7 @@ async fn without_a_fence_this_computer_is_the_owner_as_ever() {
     assert_eq!(s.get("/api/config").await.status(), 200);
     // a file that lies there from another time opens nothing
     std::fs::create_dir_all(&s.app.settings.data).unwrap();
-    std::fs::write(s.app.settings.data("owner-token"), "pbo_old\n").unwrap();
+    std::fs::write(s.app.settings.data.join("owner-token"), "pbo_old\n").unwrap();
     assert_eq!(code(&s, Method::GET, "/api/config", "pbo_old", None).await, 401);
 }
 

@@ -25,7 +25,7 @@ pub fn move_in(old: &Path, data: &Path) -> Result<Option<String>> {
     if old == data || !old.is_dir() {
         return Ok(None);
     }
-    den::at(data, || take(old, data)).map_err(|e| Error::new(e.kind(), format!("could not take over {}: {e}", old.display())))
+    den::inside(|| take(old, data)).map_err(|e| Error::new(e.kind(), format!("could not take over {}: {e}", old.display())))
 }
 
 fn names(dir: &Path) -> Result<Vec<String>> {

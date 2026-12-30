@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 use super::homes;
 use super::prefs::{self, BotLook};
 use crate::App;
-use crate::core::{den, files};
+use crate::core::den::{DenPath, Place};
+use crate::core::files;
 use crate::http::Fail;
 
 pub const MAX: usize = 4 * 1024 * 1024;
@@ -51,24 +52,43 @@ fn local_look(app: &App, key: &str) -> Option<BotLook> {
 
 // a file that is really inside this folder, links followed: an icon may not name a way out
 fn inside(dir: &Path, file: &Path) -> Option<PathBuf> {
-    den::at(dir, || {
-        let real = std::fs::canonicalize(file).ok().filter(|p| p.is_file())?;
-        real.starts_with(std::fs::canonicalize(dir).ok()?).then_some(real)
-    })
+    let real = std::fs::canonicalize(file).ok().filter(|p| p.is_file())?;
+    real.starts_with(std::fs::canonicalize(dir).ok()?).then_some(real)
 }
 // a picture of ours: prefs.json has its whole path, and the data folder may have moved since
-fn ours(app: &App, icon: &str) -> Option<PathBuf> {
-    let dir = app.settings.data("icons");
-    inside(&dir, &dir.join(Path::new(icon).file_name()?))
+fn ours(app: &App, icon: &str) -> Option<DenPath> {
+    let p = app.settings.data("icons").join(Path::new(icon).file_name()?);
+    files::metadata(&p).is_ok_and(|m| m.is_file()).then_some(p)
+}
+
+/// A bot's picture: a file of its repository, or one that was chosen for this computer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Picture {
+    Theirs(PathBuf),
+    DenPath(DenPath),
+}
+impl Place for Picture {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Theirs(p) => p,
+            Self::DenPath(p) => p,
+        }
+    }
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T {
+        match self {
+            Self::Theirs(p) => p.work(work),
+            Self::DenPath(p) => p.work(work),
+        }
+    }
 }
 
 /// The picture of a bot, if it has one.
-pub fn path(app: &App, key: &str, folder: &str) -> Option<PathBuf> {
+pub fn path(app: &App, key: &str, folder: &str) -> Option<Picture> {
     let repo = repo_look(folder).and_then(|l| l.icon).filter(|i| !i.is_empty());
     if let Some(p) = repo.and_then(|i| inside(&repo_dir(folder), &repo_dir(folder).join(i))) {
-        return Some(p);
+        return Some(Picture::Theirs(p));
     }
-    ours(app, &local_look(app, key)?.icon?)
+    ours(app, &local_look(app, key)?.icon?).map(Picture::DenPath)
 }
 
 // encodeURIComponent
@@ -84,7 +104,7 @@ pub fn identity(app: &App, key: &str, folder: &str) -> Identity {
         _ => return Identity::default(),
     };
     // the picture's time is in its address, so the page may keep it for a year
-    let version = |p: PathBuf| {
+    let version = |p: Picture| {
         files::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default()
     };
     let icon_url = path(app, key, folder).map(|p| {
@@ -184,7 +204,7 @@ mod tests {
         // another type takes the place of the first
         set(&app, "oracle:a", &f, false, "image/webp", b"webp").unwrap();
         assert!(!folder.join(".purrbot/icon.png").exists());
-        assert_eq!(content_type(&path(&app, "x", &f).unwrap()), "image/webp");
+        assert_eq!(content_type(path(&app, "x", &f).unwrap().path()), "image/webp");
         assert_eq!(homes::bot_json(&folder)["own"], json!([1]), "what an agent wrote there stays");
         assert_eq!(clear(&app, "oracle:a", &f, false).unwrap().icon_url, None);
         assert!(!folder.join(".purrbot/icon.webp").exists());

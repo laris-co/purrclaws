@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use index::{Doc, Index};
 
@@ -325,7 +326,7 @@ impl Kept {
     fn day(&self) -> Option<String> {
         Some(chrono::DateTime::from_timestamp_millis(self.at()?)?.format("%Y-%m-%d").to_string())
     }
-    /// Ours say the note and its section; of an old brain it is what maw brain printed.
+    /// DenPath say the note and its section; of an old brain it is what maw brain printed.
     fn place(&self, brain: &str, room: Option<&str>, i: u32) -> String {
         match &self.2 {
             Some(p) if p.contains(['/', '.', '#']) => p.clone(),
@@ -556,7 +557,7 @@ pub struct Recalled {
     pub hits: Vec<Hit>,
 }
 
-fn recall_file(app: &App, session: &str) -> PathBuf {
+fn recall_file(app: &App, session: &str) -> DenPath {
     let id: String = session.chars().filter(|c| c.is_ascii_hexdigit() || *c == '-').collect();
     app.settings.data("recall").join(format!("{id}.jsonl"))
 }

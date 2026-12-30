@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::App;
+use crate::core::den::Place;
 use crate::core::files::read_small;
 use crate::http::{B, Fail, P, Q};
 use crate::sessions::bot_memory;
@@ -378,7 +379,7 @@ impl IconQuery {
 async fn icon(State(app): Ctx, Q(q): Q<IconQuery>) -> Result<Response, Fail> {
     let found = work(app, move |app| {
         let Some(p) = icons::path(app, &q.key, &folder(app, &q.folder)) else { return Ok(None) };
-        Ok(Some((icons::content_type(&p), read_small(&p, icons::SHOWN_MAX)?)))
+        Ok(Some((icons::content_type(p.path()), read_small(&p, icons::SHOWN_MAX)?)))
     })
     .await?;
     let Some((kind, data)) = found else {

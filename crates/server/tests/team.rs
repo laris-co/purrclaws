@@ -318,8 +318,8 @@ async fn what_a_bot_remembers() {
     let t = Team::new().await;
     let line =
         |n: u32| json!({ "at": n, "login": "mai", "name": "Mai", "role": "user", "session": "s", "gist": format!("g{n}") }).to_string();
-    std::fs::create_dir_all(t.0.app.settings.data("memory")).unwrap();
-    std::fs::write(t.0.app.settings.data("memory/t--a.jsonl"), format!("{}\nbroken\n{}\n{}", line(1), line(2), line(3))).unwrap();
+    std::fs::create_dir_all(t.0.app.settings.data.join("memory")).unwrap();
+    std::fs::write(t.0.app.settings.data.join("memory/t--a.jsonl"), format!("{}\nbroken\n{}\n{}", line(1), line(2), line(3))).unwrap();
     let (_, l) = t.get("/api/bot-memory?ws=t&bot=a&limit=2").await;
     assert_eq!((l[0]["gist"].as_str(), l[1]["gist"].as_str(), l.as_array().unwrap().len()), (Some("g2"), Some("g3"), 2));
     assert_eq!(t.get("/api/bot-memory?ws=t&bot=../a").await.1, json!([]));

@@ -1,75 +1,70 @@
 //! Reading and writing purrclaws' own files: a reader never sees half a file, and a broken one is the empty value, not a
 //! crash (a person may have edited it).
 //!
-//! What is in the data folder may be behind the fence ([`super::den`]): only the functions here open it, each for its own
-//! moment. A `std::fs` call on a path of `Settings::data` works on your computer and is refused in the container. For more
-//! than one step at once there is [`den::at`].
+//! What is in the data folder may be behind the fence ([`super::den`]). The functions here open it, each for its own moment, and
+//! they know it by its type ([`den::DenPath`], what `Settings::data` gives). Any other path is opened as anybody would.
 
 use std::fs::{File, Metadata};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::den;
+use super::den::Place;
 
-pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    den::at(path, || std::fs::read(path))
+pub fn read(at: &(impl Place + ?Sized)) -> std::io::Result<Vec<u8>> {
+    at.work(|| std::fs::read(at.path()))
 }
-pub fn read_text(path: &Path) -> std::io::Result<String> {
-    den::at(path, || std::fs::read_to_string(path))
+pub fn read_text(at: &(impl Place + ?Sized)) -> std::io::Result<String> {
+    at.work(|| std::fs::read_to_string(at.path()))
 }
-/// For reading. The open file is read without the den: what counts is the moment it is opened.
-pub fn open(path: &Path) -> std::io::Result<File> {
-    den::at(path, || File::open(path))
+/// For reading. What counts is the moment it is opened: the open file is read as any other.
+pub fn open(at: &(impl Place + ?Sized)) -> std::io::Result<File> {
+    at.work(|| File::open(at.path()))
 }
-pub fn metadata(path: &Path) -> std::io::Result<Metadata> {
-    den::at(path, || std::fs::metadata(path))
+pub fn metadata(at: &(impl Place + ?Sized)) -> std::io::Result<Metadata> {
+    at.work(|| std::fs::metadata(at.path()))
 }
-pub fn exists(path: &Path) -> bool {
-    metadata(path).is_ok()
+pub fn exists(at: &(impl Place + ?Sized)) -> bool {
+    metadata(at).is_ok()
 }
-/// What is in a folder, in no order; nothing when there is no folder.
-pub fn list(dir: &Path) -> Vec<PathBuf> {
-    den::at(dir, || std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect())
-}
-pub fn remove(path: &Path) -> std::io::Result<()> {
-    den::at(path, || std::fs::remove_file(path))
+pub fn remove(at: &(impl Place + ?Sized)) -> std::io::Result<()> {
+    at.work(|| std::fs::remove_file(at.path()))
 }
 
 /// The file's value, or the default when it is missing or broken.
-pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
-    read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+pub fn read_json<T: DeserializeOwned + Default>(at: &(impl Place + ?Sized)) -> T {
+    read(at).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 /// A file that somebody else wrote (a team file, a bot's own bot.json), whole. Only a real file of at most `max` bytes: a
 /// pipe would hold its reader for ever, and `/dev/zero` has no end.
-pub fn read_small(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
-    let m = metadata(path)?;
+pub fn read_small(at: &(impl Place + ?Sized), max: u64) -> std::io::Result<Vec<u8>> {
+    let m = metadata(at)?;
     if !m.is_file() {
-        return Err(std::io::Error::other(format!("{} is not a file", path.display())));
+        return Err(std::io::Error::other(format!("{} is not a file", at.path().display())));
     }
     let mut out = Vec::new();
-    open(path)?.take(max + 1).read_to_end(&mut out)?;
+    open(at)?.take(max + 1).read_to_end(&mut out)?;
     if out.len() as u64 > max {
-        return Err(std::io::Error::other(format!("{} is larger than {} MB", path.display(), max >> 20)));
+        return Err(std::io::Error::other(format!("{} is larger than {} MB", at.path().display(), max >> 20)));
     }
     Ok(out)
 }
 
 /// Write the whole file or nothing: a temporary one beside it takes its place. Two spaces, like the Bun server wrote.
-pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
-    write(path, &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?, false)
+pub fn write_json<T: Serialize + ?Sized>(at: &(impl Place + ?Sized), value: &T) -> std::io::Result<()> {
+    write(at, &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?, false)
 }
 
 /// As [`write_json`], readable by this user only (tokens, password hashes, transcripts).
-pub fn write_private_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
-    write(path, &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?, true)
+pub fn write_private_json<T: Serialize + ?Sized>(at: &(impl Place + ?Sized), value: &T) -> std::io::Result<()> {
+    write(at, &serde_json::to_vec_pretty(value).map_err(std::io::Error::other)?, true)
 }
 
-pub fn write(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
-    den::at(path, || write_here(path, bytes, private))
+pub fn write(at: &(impl Place + ?Sized), bytes: &[u8], private: bool) -> std::io::Result<()> {
+    at.work(|| write_here(at.path(), bytes, private))
 }
 fn write_here(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -91,10 +86,10 @@ fn write_here(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
 }
 
 /// Add one line to a log file (JSON lines), made readable by this user only.
-pub fn append_line(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
+pub fn append_line(at: &(impl Place + ?Sized), value: &impl Serialize) -> std::io::Result<()> {
     let mut line = serde_json::to_vec(value).map_err(std::io::Error::other)?;
     line.push(b'\n');
-    den::at(path, || append(path, &line))
+    at.work(|| append(at.path(), &line))
 }
 fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {

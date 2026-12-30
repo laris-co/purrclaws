@@ -25,14 +25,14 @@ pub struct Moved {
 }
 
 pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
-    den::at(&app.settings.data, || reset_here(app, what))
+    den::inside(|| reset_here(app, what))
 }
 fn reset_here(app: &App, what: What) -> Result<Moved, Fail> {
     let s = &app.settings;
     let all = [
-        (what.workspaces, s.data("workspaces"), "workspaces"),
-        (what.prefs, s.data("prefs.json"), "prefs.json"),
-        (what.prefs, s.data("icons"), "icons"),
+        (what.workspaces, s.data("workspaces").to_path_buf(), "workspaces"),
+        (what.prefs, s.data("prefs.json").to_path_buf(), "prefs.json"),
+        (what.prefs, s.data("icons").to_path_buf(), "icons"),
         (what.uploads, s.uploads.clone(), "uploads"),
     ];
     let all: Vec<_> = all.into_iter().filter(|(on, from, _)| *on && from.exists()).collect();
@@ -120,8 +120,8 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         };
-        put(s.data("workspaces/a.json"));
-        put(s.data("prefs.json"));
+        put(s.data.join("workspaces/a.json"));
+        put(s.data.join("prefs.json"));
         put(s.uploads.join("one.png"));
         assert_eq!(reset(&app, What::default()).unwrap(), Moved { backup: None, moved: vec![] });
         let r = reset(&app, What { workspaces: true, prefs: true, uploads: true }).unwrap();
@@ -129,7 +129,7 @@ mod tests {
         let b = r.backup.unwrap();
         assert!(b.join("workspaces/a.json").is_file() && b.join("prefs.json").is_file() && b.join("uploads/one.png").is_file());
         assert!(!s.uploads.exists() && !s.data("workspaces").exists());
-        put(s.data("prefs.json"));
+        put(s.data.join("prefs.json"));
         let again = reset(&app, What { prefs: true, ..Default::default() }).unwrap().backup.unwrap();
         assert_ne!(again, b, "a second one in the same second has its own folder");
     }

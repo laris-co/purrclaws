@@ -2,7 +2,7 @@
 //! another machine. Bringing back only adds what is missing: nothing here is overwritten or deleted.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use super::rooms::{self, Room, RoomMsg, is_id};
 use super::store;
 use super::tasks::{self, Status, Task};
 use crate::App;
-use crate::core::den;
+use crate::core::den::{self, DenPath};
 use crate::http::Fail;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -33,18 +33,17 @@ fn size(path: &Path) -> (u64, u64) {
 
 /// Walks folders that may hold thousands of transcripts: not on an async thread.
 pub fn map(app: &App) -> Vec<Kept> {
+    let ours = |what, p: DenPath| (what, den::inside(|| size(&p)), p.to_path_buf());
+    let theirs = |what, p: PathBuf| (what, size(&p), p);
     [
-        ("Workspaces and bots", app.settings.data("workspaces")),
-        ("Rooms (group and one-to-one chats)", rooms::dir(app)),
-        ("Tasks", tasks::file(app)),
-        ("Settings (providers, defaults; keys stay in pass)", app.settings.data("config.json")),
-        ("Every conversation (thClaws and omp transcripts, JSONL)", app.settings.transcripts.join("projects")),
+        ours("Workspaces and bots", app.settings.data("workspaces")),
+        ours("Rooms (group and one-to-one chats)", rooms::dir(app)),
+        ours("Tasks", tasks::file(app)),
+        ours("Settings (providers, defaults; keys stay in pass)", app.settings.data("config.json")),
+        theirs("Every conversation (thClaws and omp transcripts, JSONL)", app.settings.transcripts.join("projects")),
     ]
     .into_iter()
-    .map(|(what, path)| {
-        let (files, bytes) = den::at(&path, || size(&path));
-        Kept { what, path: path.to_string_lossy().into_owned(), files, bytes }
-    })
+    .map(|(what, (files, bytes), path)| Kept { what, path: path.to_string_lossy().into_owned(), files, bytes })
     .collect()
 }
 

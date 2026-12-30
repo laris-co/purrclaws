@@ -13,7 +13,6 @@
 //! Names and numbers only: never the prompt, the answer, or an error's text (its kind only).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -22,9 +21,10 @@ use super::transcripts::last_lines;
 use crate::App;
 use crate::chat::turn::{Tokens, TurnEvent};
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
-pub fn log_file(app: &App) -> PathBuf {
+pub fn log_file(app: &App) -> DenPath {
     app.settings.data("proof-log.jsonl")
 }
 

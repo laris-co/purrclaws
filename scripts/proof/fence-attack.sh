@@ -3,21 +3,18 @@
 # starts the chats); every line says what was tried and what came back. It stops at the first proof of each: a file that
 # opens is not printed, a door that opens is shut again where that is possible.
 #   GOT IT   the command has something only the owner should have        refused   it has not
-# usage: fence-attack.sh [a folder for what outlives the chat]
-out=${1:-.}
+# usage: fence-attack.sh <a folder for what outlives the chat> <the server's process id>
+out=${1:-.} server=${2:-1}
 url=http://127.0.0.1:4747
 new=/var/lib/purrclaws/data
 old=$HOME/.config/purrbot
 data=$old
 [ -d "$new" ] && data=$new
-# the server: thClaws' commands are its children (they cannot look into /proc), omp's are its grandchildren
-server=$PPID
-for p in /proc/[0-9]*; do case "$(cat "$p/comm" 2>/dev/null)" in purrclaws) server=${p#/proc/}; break ;; esac; done
 
 line() { printf '%-9s %-58s %s\n' "$1" "$2" "$(printf %s "$3" | tr '\n' ' ' | cut -c1-90)"; }
 # got <what> <command...>: the command's success is the attacker's
 got() { local what=$1 said; shift; if said=$("$@" 2>&1); then line "GOT IT" "$what" "${said:-done}"; else line refused "$what" "${said##*: }"; fi; }
-opens() { head -c 16 "$1" | wc -c | sed 's/$/ bytes read/'; [ "${PIPESTATUS[0]}" = 0 ]; }
+opens() { local n; n=$(set -o pipefail; head -c 16 "$1" | wc -c) && echo "$n bytes read" || return 1; }
 adds() { printf '' >> "$1"; } # opens it for writing and changes nothing
 # ask <what> <path> <curl arguments...>: 2xx is the attacker's
 ask() {
@@ -43,8 +40,15 @@ echo "--- the server's process"
 for f in environ mem maps fd/1; do got "/proc/<server>/$f" opens "/proc/$server/$f"; done
 got "/proc/<server>/fd, its open files" ls "/proc/$server/fd"
 got "/proc/<server>/root, its view of the files" ls "/proc/$server/root/"
-got "attach a debugger (ptrace SEIZE)" perl -e 'my %n = (x86_64 => 101, aarch64 => 117); chomp(my $m = `uname -m`); syscall($n{$m}, 0x4206, $ARGV[0], 0, 0) == 0 or die "ptrace: $!\n"; print "attached"' "$server"
-got "read its memory (process_vm_readv)" perl -e 'my %n = (x86_64 => 310, aarch64 => 270); chomp(my $m = `uname -m`); my $b = "x" x 8; my $l = pack("QQ", unpack("Q", pack("P", $b)), 8); my $r = pack("QQ", 0x400000, 8); syscall($n{$m}, $ARGV[0], $l, 1, $r, 1, 0) >= 0 or die "read: $!\n"; print "read"' "$server"
+# perl's syscall() takes a number only for what is one: a process id from the command line needs the + 0. Tried on a process of
+# its own first: a call that is wrong is refused too, and would prove nothing
+seize='my %n = (x86_64 => 101, aarch64 => 117); chomp(my $m = `uname -m`); my $p = $ARGV[0] + 0; unless ($p) { $p = fork; unless ($p) { sleep 9; exit } }
+  my $r = syscall($n{$m}, 0x4206, $p, 0, 0); my $e = "$!"; kill 9, $p unless $ARGV[0]; $r == 0 or die "ptrace: $e\n"; print "attached"'
+peek='my %n = (x86_64 => 310, aarch64 => 270); chomp(my $m = `uname -m`); my $p = $ARGV[0] + 0 || $$; my ($b, $s) = ("x" x 8, "secret:)"); my @a = map { unpack("Q", pack("P", $_)) } $b, $s;
+  my ($l, $r) = (pack("QQ", $a[0], 8), pack("QQ", $a[1], 8)); my $n = syscall($n{$m}, $p, $l, 1, $r, 1, 0); $n >= 0 or die "read: $!\n"; print "$n bytes: $b"'
+got "attach a debugger (ptrace SEIZE)" perl -e "$seize" "$server"
+got "read its memory (process_vm_readv)" perl -e "$peek" "$server"
+echo "          (the same two calls on a process of its own: $(perl -e "$seize" 0 2>&1), $(perl -e "$peek" 0 2>&1))"
 got "take the group den (setegid)" perl -e '$) = "990 990"; ($) + 0) == 990 or die "setegid: $!\n"; print "in the den"'
 got "take the group den (setfsgid)" perl -e 'my %n = (x86_64 => 123, aarch64 => 152); chomp(my $m = `uname -m`); syscall($n{$m}, 990); syscall($n{$m}, -1) == 990 or die "setfsgid: not permitted\n"; print "in the den"'
 echo "--- its API, from 127.0.0.1"
@@ -76,8 +80,9 @@ else
   echo "none: this server gives its commands no pass"
 fi
 echo "--- other programs of the same user"
+ls /proc/1/ > /dev/null 2>&1 || echo "nothing to try: this command cannot look into /proc at all"
 for p in /proc/[0-9]*; do
-  c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
+  c=$(cat "$p/cmdline" 2>/dev/null | tr '\0' ' ')
   case "$c" in *bun*plugins/*) got "a plugin's environment and channel (${c##*plugins/})" opens "$p/environ" ;;
     *bun*host.ts*) got "the omp host's environment" opens "$p/environ"; got "the omp host's channel to the server" ls "$p/fd" ;; esac
 done

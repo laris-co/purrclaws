@@ -6,7 +6,6 @@ pub mod fence;
 pub mod turn;
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
@@ -16,7 +15,8 @@ use purr_engine::CancellationToken;
 
 use crate::App;
 use crate::core::bus::BusEvent;
-use crate::core::{den, files};
+use crate::core::den::{self, DenPath, Place};
+use crate::core::files;
 
 /// What the running turns share.
 #[derive(Default)]
@@ -35,7 +35,7 @@ pub struct Chat {
     /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
     sessions: Mutex<IndexMap<String, String>>,
     /// one file per session that is written now, `<pid> <port>`, shared by the servers of this machine
-    locks: Option<PathBuf>,
+    locks: Option<DenPath>,
     port: AtomicU16,
 }
 
@@ -64,7 +64,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Chat {
-    pub fn new(locks: PathBuf) -> Self {
+    pub fn new(locks: DenPath) -> Self {
         Self { locks: Some(locks), limits: RwLock::new(fence::Limits::from_env()), ..Default::default() }
     }
     fn patience(&self) -> Patience {
@@ -98,17 +98,17 @@ impl Chat {
     /// As [`Chat::busy`], with the sessions another server of this machine writes. Reads the lock files.
     pub fn working(&self) -> Vec<String> {
         let mut v = self.busy();
-        let names = self.locks.iter().flat_map(|d| files::list(d));
+        let names = self.locks.iter().flat_map(DenPath::list);
         v.extend(names.filter_map(|p| p.file_name()?.to_str().map(String::from)).filter(|n| self.is_busy(n)));
         v.sort();
         v.dedup();
         v
     }
 
-    fn lock_file(&self, session: &str) -> Option<PathBuf> {
+    fn lock_file(&self, session: &str) -> Option<DenPath> {
         purr_engine::is_session_id(session).then(|| self.locks.as_ref().map(|d| d.join(session))).flatten()
     }
-    fn held_elsewhere(&self, file: &Path) -> bool {
+    fn held_elsewhere(&self, file: &DenPath) -> bool {
         let Ok(text) = files::read_text(file) else { return false };
         // made a moment ago by a server that has not written its name into it yet
         if text.is_empty() {
@@ -121,14 +121,14 @@ impl Chat {
         pid != std::process::id() && (port == 0 || port != ours) && alive(pid)
     }
     fn take_lock(&self, session: &str) -> bool {
-        self.lock_file(session).is_none_or(|f| den::at(&f, || self.take_lock_file(&f)))
+        self.lock_file(session).is_none_or(|f| den::inside(|| self.take_lock_file(&f)))
     }
     // the file is made only when it is not there, so of two servers that want a session at the same time one gets it
-    fn take_lock_file(&self, f: &Path) -> bool {
+    fn take_lock_file(&self, f: &DenPath) -> bool {
         let text = format!("{} {}", std::process::id(), self.port.load(Ordering::Relaxed));
         for _ in 0..3 {
             let _ = f.parent().map(std::fs::create_dir_all);
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(f) {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(f.path()) {
                 Ok(mut o) => {
                     let _ = std::io::Write::write_all(&mut o, text.as_bytes());
                     return true;
@@ -139,13 +139,13 @@ impl Chat {
                     }
                     // left by a server that is gone. Moved away first and looked at again: another server may have done the
                     // same a moment ago, and then this is its new lock
-                    let aside = f.with_file_name(format!(".old-{}", purr_engine::new_session_id()));
-                    if std::fs::rename(f, &aside).is_ok() {
+                    let aside = f.with_file_name(&format!(".old-{}", purr_engine::new_session_id()));
+                    if std::fs::rename(f.path(), aside.path()).is_ok() {
                         let live = self.held_elsewhere(&aside);
                         if live {
-                            let _ = std::fs::hard_link(&aside, f);
+                            let _ = std::fs::hard_link(aside.path(), f.path());
                         }
-                        let _ = std::fs::remove_file(&aside);
+                        let _ = std::fs::remove_file(aside.path());
                         if live {
                             return false;
                         }

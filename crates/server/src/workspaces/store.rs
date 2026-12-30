@@ -17,7 +17,8 @@ use super::member::engine_problem;
 use super::yaml::{self, cut16, js, truthy, word};
 use super::{homes, imports, maw, team_check, teams};
 use crate::App;
-use crate::core::{den, files};
+use crate::core::den::{self, DenPath, Place};
+use crate::core::files;
 use crate::http::Fail;
 use crate::sessions::keep::{Sleep, member_key, quiet_of, sleep_of};
 
@@ -118,16 +119,16 @@ pub fn slug(s: &str, fallback: &str) -> String {
     if out.is_empty() { fallback.into() } else { out }
 }
 
-fn dir(app: &App) -> std::path::PathBuf {
+fn dir(app: &App) -> DenPath {
     app.settings.data("workspaces")
 }
-pub fn file(app: &App, id: &str) -> std::path::PathBuf {
+pub fn file(app: &App, id: &str) -> DenPath {
     dir(app).join(format!("{}.json", slug(id, "bot")))
 }
 
 /// All workspaces, by file name.
 pub fn all(app: &App) -> Vec<Workspace> {
-    let mut names: Vec<_> = files::list(&dir(app)).into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let mut names: Vec<_> = dir(app).list().into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     names.sort();
     names.iter().filter_map(|p| load(p)).map(with_home).collect()
 }
@@ -552,7 +553,7 @@ pub fn import(app: &App, req: &Import) -> Result<Imported, Fail> {
             // another team under this name, or a file nobody can read: it is set aside, not lost
             let aside = dir(app).join("replaced");
             let to = aside.join(format!("{}-{}.json", next.id, next.imported_at.replace([':', '.'], "-")));
-            den::at(&there, || std::fs::create_dir_all(&aside).and_then(|()| std::fs::rename(&there, to)))?;
+            den::inside(|| std::fs::create_dir_all(aside.path()).and_then(|()| std::fs::rename(there.path(), to.path())))?;
         }
         save(app, &ws)?;
         let team = team.and(first);

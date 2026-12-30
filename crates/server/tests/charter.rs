@@ -535,7 +535,7 @@ fn another_team_under_the_same_name_is_set_aside_not_lost() {
     put(&f, &format!("bots:\n  - {{ name: Z, soul: hi, cwd: {} }}\n", c.home_s("z")));
     c.import("fleet", &f.to_string_lossy(), Some("Cats"), None, true).unwrap();
     assert_eq!(c.bot("Z").id, "z");
-    let kept = std::fs::read_dir(c.app.settings.data("workspaces/replaced")).unwrap().next().unwrap().unwrap().path();
+    let kept = std::fs::read_dir(c.app.settings.data.join("workspaces/replaced")).unwrap().next().unwrap().unwrap().path();
     let old: Value = serde_json::from_slice(&std::fs::read(kept).unwrap()).unwrap();
     assert_eq!(old["bots"].as_array().unwrap().len(), 2);
 }

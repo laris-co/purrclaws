@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -52,7 +53,7 @@ pub struct Origins {
     writing: Mutex<()>,
 }
 
-fn file(app: &App) -> std::path::PathBuf {
+fn file(app: &App) -> DenPath {
     app.settings.data("origins.json")
 }
 

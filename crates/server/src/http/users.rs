@@ -12,7 +12,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -29,6 +29,7 @@ use super::who::{How, Role, SessionHow, Who};
 use super::{Fail, passkeys, signin};
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 pub const SESSION_DAYS: u64 = 30;
@@ -225,10 +226,10 @@ impl<T: DeserializeOwned + Default> Cache<T> {
     }
 }
 
-fn users_file(app: &App) -> PathBuf {
+fn users_file(app: &App) -> DenPath {
     app.settings.data("users.json")
 }
-fn sessions_file(app: &App) -> PathBuf {
+fn sessions_file(app: &App) -> DenPath {
     app.settings.data("user-sessions.json")
 }
 

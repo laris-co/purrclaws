@@ -12,12 +12,13 @@
 //! Admins read and clear it (GET / DELETE /api/bot-memory).
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,7 +43,7 @@ pub struct Speaker {
 fn safe(s: &str) -> bool {
     (1..=80).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
-fn file(app: &App, ws: &str, bot: &str) -> Option<PathBuf> {
+fn file(app: &App, ws: &str, bot: &str) -> Option<DenPath> {
     (safe(ws) && safe(bot)).then(|| app.settings.data("memory").join(format!("{ws}--{bot}.jsonl")))
 }
 

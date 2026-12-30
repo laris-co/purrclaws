@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::core::den::DenPath;
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     /// `PURRBOT_HOST`: loopback, always, on a computer; `0.0.0.0` only in a container
@@ -154,8 +156,8 @@ impl Settings {
     }
 
     /// A file or folder of purrclaws' own data.
-    pub fn data(&self, part: impl AsRef<Path>) -> PathBuf {
-        self.data.join(part)
+    pub fn data(&self, part: impl AsRef<Path>) -> DenPath {
+        DenPath::folder(&self.data).join(part)
     }
     /// A file or folder that programs this server starts have to reach too.
     pub fn open(&self, part: impl AsRef<Path>) -> PathBuf {
