@@ -1,8 +1,11 @@
 //! The front door: who is this, or the page to show instead. The shell calls [`identify`] for every request.
 //!
-//!   1. a personal API token (`Bearer pbt_...`) or a sign-in cookie (`purrbot_user`): that person, also from this computer
+//!   1. a personal API token (`Bearer pbt_...`) or a sign-in cookie (`purrbot_user`): that person, also from this computer.
+//!      A pass (`Bearer pbh_...`): something this server started, which may do very little (`pass`)
 //!   2. a `?pair=<token>` link, the pair cookie or `Bearer <pair token>`: admin
-//!   3. this computer (loopback, asked by its own name, no proxy headers): admin
+//!   3. this computer (loopback, asked by its own name, no proxy headers): admin. Behind the fence (`core::den`: the
+//!      container) the agents' commands ask from there too, so there it takes the owner's token (`Bearer pbo_...`), and who
+//!      has none is nobody. The health check is answered to nobody as well, with nothing in it
 //!   4. a tailnet login through `tailscale serve` (never through Cloudflare): the owner and `PURRBOT_TAILNET_USERS` are
 //!      admin, in every mode. Any other login only while a proxy sign-in plugin vouches for it (`signin_proxy`): somebody
 //!      of users.json is that person (waiting: the waiting page; blocked: refused), a new login waits for approval
@@ -21,7 +24,7 @@ use super::pair::{self, same};
 use super::signin::{self, Way};
 use super::users::{self, Status};
 use super::who::{How, Role, Who};
-use super::{Fail, pages, signin_proxy};
+use super::{Fail, pages, pass, signin_proxy};
 use crate::App;
 
 /// Come in (as somebody, or as nobody on a public route), or this answer instead.
@@ -81,7 +84,7 @@ fn while_waiting(method: &Method, path: &str) -> bool {
 /// An owner's door: an admin who is nobody of users.json.
 fn owner(id: &str, name: &str, how: How, key: Option<&str>) -> Door {
     let (id, login, name, key) = (id.into(), id.into(), name.into(), key.map(users::sha));
-    Door::In(Some(Box::new(Who { id, login, name, role: Role::Admin, how, session: None, user: None, key })))
+    Door::In(Some(Box::new(Who { id, login, name, role: Role::Admin, how, session: None, user: None, key, pass: None })))
 }
 /// What the Authorization header holds, without its "Bearer"; "" when there is none. Two of them, or one that is no text,
 /// are no key of anybody.
@@ -118,6 +121,17 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
             None => Door::Answer(Fail::new(401, "that API token is not valid (revoked, or its user is blocked)").into_response()),
         };
     }
+    // both only from this computer itself: neither leaves it, so one that comes from elsewhere was stolen
+    let here = !pair::is_remote(h, ip) && pair::is_own_name(h);
+    if key.starts_with(pass::PREFIX) {
+        return match app.passes.find(&key).filter(|_| here) {
+            Some(p) => Door::In(Some(Box::new(p.as_who()))),
+            None => Door::Answer(pass::over().into_response()),
+        };
+    }
+    if app.settings.fenced && here && !key.is_empty() && pair::is_owner(app, &key) {
+        return Door::In(Some(Box::new(Who::local())));
+    }
     let token = match pair::token(app, false) {
         Ok(t) => t,
         Err(e) => return Door::Answer(Fail::new(500, format!("could not keep the pairing token: {e}")).into_response()),
@@ -153,8 +167,11 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     }
 
     // 3. this computer
-    if !pair::is_remote(h, ip) && pair::is_own_name(h) {
+    if here && !app.settings.fenced {
         return Door::In(Some(Box::new(Who::local())));
+    }
+    if here && matches!(*method, Method::GET | Method::HEAD) && path == "/api/working" {
+        return Door::Answer(axum::Json(json!([])).into_response());
     }
 
     // 4. the tailnet owner, in every mode, with the tailnet sign-in plugin on or off
@@ -217,7 +234,12 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     }
 
     // 6. nobody yet
-    refuse(Fail::new(401, "not paired: run `purrbot pair` on the computer, or sign in"), &sign_in)
+    let words = if here {
+        "coming from inside makes nobody the owner here (docs/security.md). In a chat `purrbot send` and the hub work; for the rest, on the computer itself: docker compose exec purrclaws purrbot"
+    } else {
+        "not paired: run `purrbot pair` on the computer, or sign in"
+    };
+    refuse(Fail::new(401, words), &sign_in)
 }
 
 const WRONG_KEY: &str = "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token";

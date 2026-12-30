@@ -198,6 +198,8 @@ impl Hub {
 
     /// Bring a line, and its answer back. In a task of its own: it goes on without the asker, who may be gone when it ends.
     pub(super) async fn carry(&self, slip: Slip, o: Order) {
+        // it may be in a terminal by the time the line goes in
+        self.note_ask(&o.session, o.reply_to.as_ref());
         let done = if o.session.is_empty() {
             slip.begun(true).await;
             self.hands.turn("", &o.cwd, o.line.asked.clone(), o.line.bot()).await.map(Done::Said).map_err(|f| f.message)
@@ -301,11 +303,15 @@ impl Hub {
         let queued = || sent("queued", Some("answering now; goes in when it is done".into()));
         let out = match &writer {
             Some(w) if w.by == "chat" => queued(),
-            Some(w) => match self.hands.type_into(&t.id, &line.typed_to(w)).await {
-                Ok(()) => return sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
-                Err(why) if why == live::WORKS => queued(),
-                Err(why) => return sent("error", Some(format!("could not type into its pane: {why}"))),
-            },
+            Some(w) => {
+                // before it reads the line: its answer may come at once
+                self.note_ask(&t.id, reply_to.as_ref());
+                match self.hands.type_into(&t.id, &line.typed_to(w)).await {
+                    Ok(()) => return sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
+                    Err(why) if why == live::WORKS => queued(),
+                    Err(why) => return sent("error", Some(format!("could not type into its pane: {why}"))),
+                }
+            }
             None => sent("turn", None),
         };
         let which = if several { format!(" · {}", t.branch.as_deref().unwrap_or(short(&t.id))) } else { String::new() };

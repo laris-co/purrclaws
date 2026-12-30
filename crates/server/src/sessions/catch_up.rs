@@ -3,7 +3,6 @@
 //! to ours. Only for a session that has a transcript of ours: the others are shown from the engine's own file anyway.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -15,6 +14,7 @@ use super::{from_line, index, transcripts};
 use crate::App;
 use crate::chat::{Claim, blocks};
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::herdr::panes;
 
@@ -98,7 +98,7 @@ pub struct Away {
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
-fn file(app: &App) -> PathBuf {
+fn file(app: &App) -> DenPath {
     app.settings.data("away.json")
 }
 

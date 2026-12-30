@@ -16,6 +16,8 @@ use purr_engine::CancellationToken;
 
 use crate::App;
 use crate::core::bus::BusEvent;
+use crate::core::den::{self, DenPath, Place};
+use crate::core::files;
 use crate::sessions::home;
 
 /// What the running turns share.
@@ -37,7 +39,7 @@ pub struct Chat {
     /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
     sessions: Mutex<IndexMap<String, String>>,
     /// one file per session that is written now, `<pid> <port>`, shared by the servers of this machine
-    locks: Option<PathBuf>,
+    locks: Option<DenPath>,
     port: AtomicU16,
 }
 
@@ -66,7 +68,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Chat {
-    pub fn new(locks: PathBuf) -> Self {
+    pub fn new(locks: DenPath) -> Self {
         Self { locks: Some(locks), limits: RwLock::new(fence::Limits::from_env()), ..Default::default() }
     }
     fn patience(&self) -> Patience {
@@ -100,21 +102,21 @@ impl Chat {
     /// As [`Chat::busy`], with the sessions another server of this machine writes. Reads the lock files.
     pub fn working(&self) -> Vec<String> {
         let mut v = self.busy();
-        let names = self.locks.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
-        v.extend(names.filter_map(|e| e.file_name().into_string().ok()).filter(|n| self.is_busy(n)));
+        let names = self.locks.iter().flat_map(DenPath::list);
+        v.extend(names.filter_map(|p| p.file_name()?.to_str().map(String::from)).filter(|n| self.is_busy(n)));
         v.sort();
         v.dedup();
         v
     }
 
-    fn lock_file(&self, session: &str) -> Option<PathBuf> {
+    fn lock_file(&self, session: &str) -> Option<DenPath> {
         purr_engine::is_session_id(session).then(|| self.locks.as_ref().map(|d| d.join(session))).flatten()
     }
-    fn held_elsewhere(&self, file: &Path) -> bool {
-        let Ok(text) = std::fs::read_to_string(file) else { return false };
+    fn held_elsewhere(&self, file: &DenPath) -> bool {
+        let Ok(text) = files::read_text(file) else { return false };
         // made a moment ago by a server that has not written its name into it yet
         if text.is_empty() {
-            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            let age = files::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
             return age.is_none_or(|a| a < Duration::from_secs(2));
         }
         let mut n = text.split_whitespace().map(|x| x.parse::<u32>().unwrap_or(0));
@@ -122,30 +124,32 @@ impl Chat {
         let ours = u32::from(self.port.load(Ordering::Relaxed));
         pid != std::process::id() && (port == 0 || port != ours) && alive(pid)
     }
-    // the file is made only when it is not there, so of two servers that want a session at the same time one gets it
     fn take_lock(&self, session: &str) -> bool {
-        let Some(f) = self.lock_file(session) else { return true };
+        self.lock_file(session).is_none_or(|f| den::inside(|| self.take_lock_file(&f)))
+    }
+    // the file is made only when it is not there, so of two servers that want a session at the same time one gets it
+    fn take_lock_file(&self, f: &DenPath) -> bool {
         let text = format!("{} {}", std::process::id(), self.port.load(Ordering::Relaxed));
         for _ in 0..3 {
-            let _ = f.parent().map(std::fs::create_dir_all);
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&f) {
+            let _ = f.path().parent().map(std::fs::create_dir_all);
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(f.path()) {
                 Ok(mut o) => {
                     let _ = std::io::Write::write_all(&mut o, text.as_bytes());
                     return true;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if self.held_elsewhere(&f) {
+                    if self.held_elsewhere(f) {
                         return false;
                     }
                     // left by a server that is gone. Moved away first and looked at again: another server may have done the
                     // same a moment ago, and then this is its new lock
-                    let aside = f.with_file_name(format!(".old-{}", purr_engine::new_session_id()));
-                    if std::fs::rename(&f, &aside).is_ok() {
+                    let aside = f.with_file_name(&format!(".old-{}", purr_engine::new_session_id()));
+                    if std::fs::rename(f.path(), aside.path()).is_ok() {
                         let live = self.held_elsewhere(&aside);
                         if live {
-                            let _ = std::fs::hard_link(&aside, &f);
+                            let _ = std::fs::hard_link(aside.path(), f.path());
                         }
-                        let _ = std::fs::remove_file(&aside);
+                        let _ = std::fs::remove_file(aside.path());
                         if live {
                             return false;
                         }
@@ -273,9 +277,9 @@ impl Drop for Claim {
         let chat = &self.app.chat;
         // the file first: once the session is off our list another turn may make a new one
         if let Some(f) = chat.lock_file(&self.session)
-            && std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with(&format!("{} ", std::process::id())))
+            && files::read_text(&f).is_ok_and(|t| t.starts_with(&format!("{} ", std::process::id())))
         {
-            let _ = std::fs::remove_file(f);
+            let _ = files::remove(&f);
         }
         lock(&chat.busy).remove(&self.session);
         if self.quiet {
@@ -337,7 +341,7 @@ mod tests {
         assert!(app.chat.is_busy(A) && Claim::take(&app, A).is_none());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{} 0", std::process::id()));
         drop(c);
-        assert!(!app.chat.is_busy(A) && !file.exists());
+        assert!(!app.chat.is_busy(A) && !files::exists(&file));
         // another server of this machine: its process runs (this test's parent does)
         let other = std::os::unix::process::parent_id();
         std::fs::write(&file, format!("{other} 4999")).unwrap();
@@ -358,7 +362,7 @@ mod tests {
         let old = std::time::SystemTime::now() - Duration::from_secs(60);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
         assert!(Claim::take(&app, A).is_some());
-        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
+        assert_eq!(std::fs::read_dir(file.path().parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
     }
 
     #[test]

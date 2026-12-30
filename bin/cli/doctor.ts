@@ -180,6 +180,7 @@ async function tool(name: string, args: string[] = ["--version"]): Promise<Tool>
 export async function gatherFacts(o: {
   url: string;
   urlFromEnv: boolean;
+  token?: string; // the owner's, in the container; else the client looks in PURRBOT_TOKEN itself
   cliVersion: string;
   cliPath: string;
   cliConfigPath: string;
@@ -205,7 +206,7 @@ export async function gatherFacts(o: {
     }
   }
   const tools = Promise.all([tool("claude"), tool("herdr"), tool("maw"), tool("tailscale", ["version"])]);
-  const purr = new Purr({ url: o.url });
+  const purr = new Purr({ url: o.url, token: o.token });
   const t0 = performance.now();
   const info = await probe<ServerInfo>((c) => purr.info(c), 4000);
   const ms = Math.round(performance.now() - t0);

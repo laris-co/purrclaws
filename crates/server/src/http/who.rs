@@ -1,7 +1,10 @@
 //! Who a request comes from.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
+use super::pass;
 use super::users::{self, User};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +28,8 @@ pub enum How {
     Session,
     /// a personal API token
     Token,
+    /// something this server started: a chat's command, a terminal, a plugin ([`pass`])
+    Pass,
 }
 
 /// How a sign-in cookie was made: the sign-in mode may close that way later.
@@ -54,6 +59,9 @@ pub struct Who {
     /// it whether that still counts (`users::still_in`)
     #[serde(skip)]
     pub key: Option<String>,
+    /// what a program inside may do; it is never an admin, and nobody of users.json
+    #[serde(skip)]
+    pub pass: Option<Arc<pass::Pass>>,
 }
 
 impl Who {
@@ -67,6 +75,7 @@ impl Who {
             session: None,
             user: None,
             key: None,
+            pass: None,
         }
     }
     /// The same person, and the key they showed.

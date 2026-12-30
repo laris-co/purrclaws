@@ -47,7 +47,7 @@ use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::engines::tickets::Ticket;
-use crate::http::{Who, users};
+use crate::http::{Who, pass, users};
 use crate::sessions::{catch_up, index, live, writer};
 use crate::workspaces::config;
 
@@ -86,6 +86,8 @@ pub struct Order {
     pub env: BTreeMap<String, String>,
     /// the ticket in `env`: over when the program has ended
     pub ticket: Option<Ticket>,
+    /// what its commands may ask this server; it ends with the program
+    pub pass: Option<pass::Held>,
     /// the command as the page shows it
     pub label: String,
     pub cols: u16,
@@ -347,7 +349,7 @@ impl Term {
         });
         t.log(app, "term.spawn", json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows }));
 
-        if let Err(e) = t.attend(app, child, output, typing, typed) {
+        if let Err(e) = t.attend(app, child, o.pass, output, typing, typed) {
             // no thread to be had: nobody would see this program or could end it
             t.signal(Signal::KILL);
             return Err(e.into());
@@ -360,6 +362,7 @@ impl Term {
         self: &Arc<Self>,
         app: &Arc<App>,
         mut child: Box<dyn Child + Send + Sync>,
+        pass: Option<pass::Held>,
         output: Box<dyn Read + Send>,
         typing: Box<dyn Write + Send>,
         typed: threads::Receiver<Typed>,
@@ -378,6 +381,7 @@ impl Term {
         let a = app.clone();
         std::thread::Builder::new().name("term-end".into()).spawn(move || {
             let code = child.wait().map(|s| exit_code(&s)).unwrap_or(1);
+            drop(pass);
             me.reaped.store(true, Ordering::SeqCst);
             // what it left running has no more use for it
             lock(&me.ticket).take();

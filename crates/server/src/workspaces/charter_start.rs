@@ -11,14 +11,15 @@
 //! stays deleted, and a server that already has teams of its own is left alone. Nothing here may stop the server: a charter
 //! that cannot be read is said in the log and on the Team page, and the team stays as it was.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::imports::Record;
 use super::store::{self, Import, Source};
 use super::{git, imports, teams};
 use crate::App;
-use crate::core::files::read_small;
+use crate::core::den::{self, DenPath, Place};
+use crate::core::files::{self, read_small};
 use crate::http::Fail;
 
 fn is_charter(dir: &str) -> bool {
@@ -168,23 +169,23 @@ pub fn read(app: &App, dir: &str) -> Vec<String> {
 // until the first is done (a tenth of a second). A server killed in between leaves its lock: older than this it is nobody's.
 // The Bun server holds the same folder
 const LOCK_MAX: Duration = Duration::from_secs(5);
-struct Lock(PathBuf);
+struct Lock(DenPath);
 impl Lock {
-    fn take(dir: PathBuf) -> std::io::Result<Self> {
-        if let Some(up) = dir.parent() {
-            std::fs::create_dir_all(up)?;
+    fn take(dir: DenPath) -> std::io::Result<Self> {
+        if let Some(up) = dir.path().parent() {
+            den::inside(|| std::fs::create_dir_all(up))?;
         }
         let since = Instant::now();
         loop {
-            match std::fs::create_dir(&dir) {
+            match den::inside(|| std::fs::create_dir(dir.path())) {
                 Ok(()) => return Ok(Self(dir)),
                 Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
                 Err(_) => {}
             }
-            let made = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+            let made = files::metadata(&dir).and_then(|m| m.modified()).ok();
             let age = made.and_then(|t| SystemTime::now().duration_since(t).ok()).unwrap_or_default();
             if age > LOCK_MAX || since.elapsed() > LOCK_MAX {
-                match std::fs::remove_dir_all(&dir) {
+                match den::inside(|| std::fs::remove_dir_all(dir.path())) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
                     _ => continue,
                 }
@@ -195,7 +196,7 @@ impl Lock {
 }
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = den::inside(|| std::fs::remove_dir_all(self.0.path()));
     }
 }
 

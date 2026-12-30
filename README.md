@@ -43,7 +43,7 @@ password: whoever opens it is the admin. This makes a new one, prints it, and si
 one (so does **New code** on the page **Pair a phone**, and that keeps the browser you press it in signed in):
 
 ```bash
-docker compose exec -u purr purrclaws purrbot pair --new
+docker compose exec purrclaws purrbot pair --new
 ```
 
 For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
@@ -103,8 +103,9 @@ People. Approve it as admin: a person with the role user cannot chat in purrclaw
 
 ## Files, updates, backup
 
-The agents live in the container's home folder, `/home/purr`, which is a Docker volume: chats, settings and the team (its
-charter is `/home/purr/charter`) outlive the container. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
+The agents live in the container's home folder, `/home/purr`, which is a Docker volume: the chats and the team (its charter
+is `/home/purr/charter`) outlive the container. So do your settings, the people and the keys, in a second volume that the
+agents cannot open. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
 `compose.yaml` and run `docker compose up -d` (they read and write there as user id 1000):
 
 ```yaml
@@ -123,13 +124,13 @@ git pull && docker compose up -d --build --wait
 Back up everything into one file, which holds your sign-ins, so only you may read it:
 
 ```bash
-docker compose stop; (umask 077; docker compose run --rm -T purrclaws tar cz -C /home/purr . > purrclaws-home.tgz < /dev/null); docker compose up -d --wait
+docker compose stop; (umask 077; docker compose run --rm -T purrclaws backup > purrclaws.tgz < /dev/null); docker compose up -d --wait
 ```
 
 Put it back, here or in a new clone on another computer (after steps 1 and 2):
 
 ```bash
-docker compose stop; docker compose run --rm -T purrclaws tar xz -C /home/purr < purrclaws-home.tgz; docker compose up -d --wait
+docker compose stop; docker compose run --rm -T --cap-add FOWNER purrclaws restore < purrclaws.tgz; docker compose up -d --wait
 ```
 
 Uninstall, with every chat and file in it:
@@ -152,15 +153,15 @@ docker compose down --volumes --rmi local
   `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
   `/home/purr`.
-- The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
-  so such a command can ask it for anything you can do on the page. What holds is the container: only what you mount into
-  it, and the network, are in reach.
+- A command of an agent is not you: it cannot read your settings, the people or the pairing link, ask purrclaws for what the
+  page can do, or say yes to its own card. It can speak to the other agents of its team, which work with their own
+  permissions. [docs/security.md](docs/security.md#inside-the-container) says how, and what is left. What holds in any
+  case is the container: only what you mount into it, and the network, are in reach.
 - The key is not in the image, the container's settings or the logs. In the container, with the Rust server, no command of
   an agent can read it either: only the server has it, and it passes the engines' calls to Z.ai on. In an engine's own screen
   (Terminal, herdr) a command finds a ticket instead: with it, it can ask the model while that screen is open, and nothing
-  else ([docs/rust.md](docs/rust.md), "The model key"). That keeps the key in, not the model away: as said above, the server
-  takes such a command for its owner. Without a container the key's file is yours, and a command you allow may read it. The
-  old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
+  else ([docs/rust.md](docs/rust.md), "The model key"). Without a container the key's file is yours, and a command you allow
+  may read it. The old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
 
 ---
 

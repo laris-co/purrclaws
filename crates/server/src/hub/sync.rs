@@ -6,7 +6,6 @@
 //! - answering something else: not asked, marked busy
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use super::send::{Done, Line, Told, Typed};
 use super::{Hub, cut, lock, on_one_line, plural, short};
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::sessions::live;
 use crate::workspaces::store::{Workspace, WsBot};
@@ -127,7 +127,7 @@ struct Kept {
     asked: HashSet<String>,
 }
 
-fn file(app: &App, id: &str) -> PathBuf {
+fn file(app: &App, id: &str) -> DenPath {
     post::folder(app).join(format!("sync-{id}.json"))
 }
 
@@ -228,9 +228,9 @@ impl Hub {
     pub(super) async fn resume_syncs(&self) {
         let dir = post::folder(&self.app);
         let read = move || {
-            let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
-            let is_one = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("sync-"));
-            let one = |p: PathBuf| serde_json::from_slice::<Kept>(&std::fs::read(p).ok()?).ok();
+            let files = dir.list().into_iter();
+            let is_one = |p: &DenPath| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("sync-"));
+            let one = |p: DenPath| serde_json::from_slice::<Kept>(&files::read(&p).ok()?).ok();
             let mut all: Vec<Kept> = files.filter(is_one).filter(|p| p.extension().is_some_and(|e| e == "json")).filter_map(one).collect();
             all.sort_by_key(|k| k.sync.started);
             all
@@ -420,8 +420,8 @@ impl Hub {
     }
 }
 
-fn remove(f: &Path) -> std::io::Result<()> {
-    std::fs::remove_file(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+fn remove(f: &DenPath) -> std::io::Result<()> {
+    files::remove(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
 }
 
 fn no_main() -> Delivered {

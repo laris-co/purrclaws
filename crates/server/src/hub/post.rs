@@ -5,7 +5,6 @@
 //! stands in the session already, and what it asked for may be half done): its asker hears that the turn was cut.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -15,6 +14,7 @@ use serde_json::json;
 use super::send::{Line, ReplyTo};
 use super::{Hub, lock};
 use crate::App;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 /// Why there is no answer, when the server ended in the middle of it.
@@ -55,10 +55,10 @@ pub struct Post {
     pub(super) saving: Mutex<()>,
 }
 
-pub(super) fn folder(app: &App) -> PathBuf {
+pub(super) fn folder(app: &App) -> DenPath {
     app.settings.data("hub")
 }
-fn file(app: &App) -> PathBuf {
+fn file(app: &App) -> DenPath {
     folder(app).join("post.json")
 }
 

@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use index::{Doc, Index};
 
@@ -556,7 +557,7 @@ pub struct Recalled {
     pub hits: Vec<Hit>,
 }
 
-fn recall_file(app: &App, session: &str) -> PathBuf {
+fn recall_file(app: &App, session: &str) -> DenPath {
     let id: String = session.chars().filter(|c| c.is_ascii_hexdigit() || *c == '-').collect();
     app.settings.data("recall").join(format!("{id}.jsonl"))
 }
@@ -576,7 +577,7 @@ pub fn save_recall(app: &App, session: &str, prompt: &str, ms: u64, hits: &[Hit]
 
 /// The recalls of a session, in order.
 pub fn load_recall(app: &App, session: &str) -> Vec<Recalled> {
-    let text = std::fs::read_to_string(recall_file(app, session)).unwrap_or_default();
+    let text = files::read_text(&recall_file(app, session)).unwrap_or_default();
     text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 

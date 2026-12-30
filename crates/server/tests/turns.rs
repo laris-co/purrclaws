@@ -225,6 +225,7 @@ fn person(login: &str) -> Who {
         session: None,
         user: Some(user),
         key: None,
+        pass: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
@@ -610,7 +611,7 @@ async fn the_key_and_the_variables_of_a_turn() {
     r.add(Script::says("fake"));
     assert_eq!(r.open(json!({ "prompt": "x" })).await.status(), 409);
     assert!(app.chat.busy().is_empty());
-    let all = std::fs::read_to_string(app.settings.data("proof-log.jsonl")).unwrap() + &format!("{:?}", app.log.follow(None).0);
+    let all = std::fs::read_to_string(app.settings.data.join("proof-log.jsonl")).unwrap() + &format!("{:?}", app.log.follow(None).0);
     assert!(!all.contains("made-up"), "no key in a log");
 }
 
@@ -840,15 +841,15 @@ async fn one_writer_per_session() {
         }
     }
     assert_eq!((ok.len(), busy), (1, 7));
-    assert!(r.app().settings.data("locks").join(&id).exists());
+    assert!(r.app().settings.data.join("locks").join(&id).exists());
     r.post("/api/turn/stop", json!({ "sessionId": id })).await;
     read(ok.remove(0)).await;
-    assert!(!r.app().settings.data("locks").join(&id).exists());
+    assert!(!r.app().settings.data.join("locks").join(&id).exists());
     // another server on this machine writes it (this test's parent stands in for its process)
     let other = std::os::unix::process::parent_id();
-    std::fs::write(r.app().settings.data("locks").join(&id), format!("{other} 4999")).unwrap();
+    std::fs::write(r.app().settings.data.join("locks").join(&id), format!("{other} 4999")).unwrap();
     assert_eq!(r.open(json!({ "prompt": "x", "sessionId": id })).await.status(), 409);
-    std::fs::write(r.app().settings.data("locks").join(&id), "999999999 4999").unwrap();
+    std::fs::write(r.app().settings.data.join("locks").join(&id), "999999999 4999").unwrap();
     r.turn(json!({ "prompt": "x", "sessionId": id })).await;
 }
 

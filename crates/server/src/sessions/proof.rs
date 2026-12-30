@@ -98,7 +98,7 @@ pub fn read(app: &App, limit: usize) -> Vec<Value> {
 /// session belongs to the folder its FIRST turn was asked for. Reads the whole log: blocking.
 pub fn started_for(app: &App, dir: &str) -> Vec<String> {
     use std::io::{BufRead, BufReader};
-    let Ok(f) = std::fs::File::open(timings::log_file(app)) else { return vec![] };
+    let Ok(f) = files::open(&timings::log_file(app)) else { return vec![] };
     if dir.is_empty() {
         return vec![];
     }
@@ -125,7 +125,8 @@ const PATIENCE: Duration = Duration::from_secs(90);
 /// The check behind the Proof page's button: one tiny turn on every engine that is ready, and what answered. It costs one
 /// short model call per engine. True: every ready engine answered, and there is one.
 pub async fn run(app: &Arc<App>) -> (bool, String) {
-    let dir = app.settings.data("proof");
+    // an engine works in it
+    let dir = app.settings.open("proof");
     if let Err(e) = tokio::fs::create_dir_all(&dir).await {
         return (false, format!("could not make {}: {e}", dir.display()));
     }

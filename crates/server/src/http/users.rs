@@ -15,7 +15,6 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -35,6 +34,7 @@ use super::who::{How, Role, SessionHow, Who};
 use super::{Fail, passkeys, signin};
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 pub const SESSION_DAYS: u64 = 30;
@@ -144,7 +144,7 @@ impl User {
     }
     pub fn as_who(&self, how: How, session: Option<SessionHow>) -> Who {
         let (id, login, name) = (self.id.clone(), self.login.clone(), self.name.clone());
-        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()), key: None }
+        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()), key: None, pass: None }
     }
 }
 
@@ -215,9 +215,9 @@ impl<T> Default for Cache<T> {
 }
 impl<T: DeserializeOwned + Default> Cache<T> {
     /// The file's value; the empty one when there is no file; an error when it cannot be read or understood.
-    fn load(&self, path: &Path) -> Result<Arc<T>, String> {
+    fn load(&self, path: &DenPath) -> Result<Arc<T>, String> {
         let cannot = |e: &dyn std::fmt::Display| format!("{} cannot be read: {e}", path.display());
-        let m = match std::fs::metadata(path) {
+        let m = match files::metadata(path) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Arc::default()),
             Err(e) => return Err(cannot(&e)),
@@ -233,7 +233,7 @@ impl<T: DeserializeOwned + Default> Cache<T> {
         {
             return Ok(value.clone());
         }
-        let bytes = std::fs::read(path).map_err(|e| cannot(&e))?;
+        let bytes = files::read(path).map_err(|e| cannot(&e))?;
         let value: Arc<T> = Arc::new(serde_json::from_slice(&bytes).map_err(|e| cannot(&e))?);
         *last = Some((version, value.clone()));
         Ok(value)
@@ -243,10 +243,10 @@ impl<T: DeserializeOwned + Default> Cache<T> {
     }
 }
 
-fn users_file(app: &App) -> PathBuf {
+fn users_file(app: &App) -> DenPath {
     app.settings.data("users.json")
 }
-fn sessions_file(app: &App) -> PathBuf {
+fn sessions_file(app: &App) -> DenPath {
     app.settings.data("user-sessions.json")
 }
 

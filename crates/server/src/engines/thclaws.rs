@@ -17,7 +17,7 @@ pub fn install(app: &Arc<App>) {
         .screen_asks(move || at.upgrade().map(|a| model::thclaws_base(&a)).unwrap_or_default())
         .key_hint(super::key_hint(&app.settings))
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
-        .folders_file(app.settings.data("thclaws-folders"));
+        .folders_file(app.settings.open("thclaws-folders"));
     if !app.settings.key_on_stdin() {
         engine = engine.key_file(file);
     }
@@ -40,7 +40,7 @@ fn adopt_old(app: &App, engine: &ThClaws) {
         cwd: std::path::PathBuf,
         thclaws: String,
     }
-    for f in std::fs::read_dir(app.settings.data("plugin-data/thclaws/sessions")).into_iter().flatten().flatten() {
+    for f in std::fs::read_dir(app.settings.open("plugin-data/thclaws/sessions")).into_iter().flatten().flatten() {
         let Some(w) = std::fs::read(f.path()).ok().and_then(|b| serde_json::from_slice::<Whose>(&b).ok()) else { continue };
         if let Err(e) = engine.adopt(&w.cwd, &w.thclaws, &w.id) {
             eprintln!("the chat {} of the old server cannot go on: {e}", w.id);
@@ -58,7 +58,7 @@ mod tests {
         let (app, dir) = App::for_test();
         let (id, cwd) = ("f37c5164-6ea4-4078-a06f-3ce7019a103c", dir.path().join("siam"));
         let old = cwd.join(".thclaws/state/sessions");
-        let whose = app.settings.data("plugin-data/thclaws/sessions");
+        let whose = app.settings.open("plugin-data/thclaws/sessions");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::create_dir_all(&whose).unwrap();
         // as both wrote them

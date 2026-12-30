@@ -5,6 +5,7 @@
 //! - [`chat`]: turns, permission cards, the fence around a person who is not an admin
 //! - [`engines`]: what runs a turn: thClaws inside this program, omp through its own SDK
 //! - [`sessions`], [`workspaces`], [`herdr`], [`host`], [`brain`], [`hub`]: what the routes work on
+//! - [`core::den`], [`http::pass`], [`owner`]: the fence between this server and the commands of its agents
 //!
 //! Every function that needs the server takes `&App`. Files are the truth (the same ones the Bun server used); what is in
 //! memory is a cache or belongs to a running turn.
@@ -17,6 +18,7 @@ pub mod herdr;
 pub mod host;
 pub mod http;
 pub mod hub;
+pub mod owner;
 pub mod routes;
 pub mod sessions;
 pub mod settings;
@@ -59,6 +61,8 @@ pub struct App {
     pub plugins: host::manager::Plugins,
     pub hub: hub::State,
     pub people: http::users::People,
+    /// what the programs this server starts may ask it
+    pub passes: http::pass::Passes,
     pub tailnet: http::tailnet::Tailnet,
     pub refused: http::audit::Refused,
     pub crowd: http::crowd::Crowd,
@@ -98,6 +102,7 @@ impl App {
             plugins: Default::default(),
             hub: Default::default(),
             people: Default::default(),
+            passes: Default::default(),
             tailnet: Default::default(),
             refused: Default::default(),
             crowd: Default::default(),
@@ -230,6 +235,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.tickets.read(&app);
     let at = app.clone();
     tokio::spawn(async move { at.tickets.clone().sweep(&at).await });
+    owner::welcome(&app);
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
     core::handover::start(&app);

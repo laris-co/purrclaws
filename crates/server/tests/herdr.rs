@@ -305,7 +305,7 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
 
     let r = b.post("/api/workspaces/clowder/bots/kru/wake", json!({})).await;
     assert_eq!(r["did"], "omp is open in demo, on a new talk");
-    let soul = b.0.app.settings.data("souls/clowder.kru.md");
+    let soul = b.0.app.settings.open("souls/clowder.kru.md");
     assert!(
         typed(1)
             .ends_with(&format!("omp --model zai/glm-5.4 --approval-mode always-ask --append-system-prompt \"$(cat {})\"", soul.display())),
@@ -338,7 +338,7 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
     let r = b.post(sleep, json!({})).await;
     assert_eq!((&r["did"], &r["awake"]), (&json!("asleep (pane closed, transcript kept)"), &json!(false)));
     assert_eq!(herdr.asked("pane.close"), [json!({ "pane_id": "w2:p1" })]);
-    let slept: Value = serde_json::from_slice(&std::fs::read(b.0.app.settings.data("slept.json")).unwrap()).unwrap();
+    let slept: Value = serde_json::from_slice(&std::fs::read(b.0.app.settings.data.join("slept.json")).unwrap()).unwrap();
     assert_eq!(slept, json!({ "/home/purr/demo/web": "demo" }));
 }
 
@@ -656,4 +656,40 @@ async fn a_thclaws_member_is_told_to_herdr() {
     assert!(line.starts_with(report) && line.contains(" thclaws --cli"), "{line}");
     // what it asks the model with comes through the pipe: neither the key nor a ticket is typed
     assert!(!line.contains("made-up-key-for-a-test") && !line.contains("pbm_"), "{line}");
+}
+
+#[tokio::test]
+async fn behind_the_fence_a_woken_member_gets_a_pass_that_no_screen_shows() {
+    let b = Box_(Server::start_with(|s| s.fenced = true).await);
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    herdr.on("pane.process_info", |p| match p["pane_id"].as_str() {
+        Some("w2:p1" | "w3:p1") => fake::recorded()["pane.process_info omp"].clone(),
+        _ => fake::recorded()["pane.process_info"].clone(),
+    });
+    let kru = b.folder("kru");
+    b.0.app.engines.add(Arc::new(Omp(vec![])));
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    b.team(vec![WsBot { soul: Some("You are Kru.".into()), ..b.bot("kru", &kru) }]);
+    let owner = format!("Bearer {}", purrclaws::http::pair::owner_token(&b.0.app).unwrap());
+    let ask = |m: Method, path: &'static str, key: String| {
+        let s = &b.0;
+        async move { s.ask(m, path, &[("authorization", &key), ("content-type", "application/json")], Some("{}")).await }
+    };
+    let r: Value = ask(Method::POST, "/api/workspaces/clowder/bots/kru/wake", owner).await.json().await.unwrap();
+    assert_eq!(r["did"], "omp is open in demo, on a new talk", "{r}");
+
+    let typed = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
+    assert!(!typed.contains("pbh_"), "the pass is on no screen: {typed}");
+    // the soul is where the pane's shell can read it
+    assert!(typed.contains(&b.0.app.settings.open("souls/clowder.kru.md").display().to_string()), "{typed}");
+    // the pane's shell takes its variables from a pipe, the pass with the ticket
+    let pipe = typed.split(r#"exec "$@"' "#).nth(1).and_then(|x| x.split(' ').next()).expect(&typed).to_string();
+    let script = tokio::task::spawn_blocking(move || std::fs::read_to_string(pipe.trim_matches('\'')).unwrap()).await.unwrap();
+    assert!(script.contains("export PURRBOT_URL="), "{script}");
+    let token = script.lines().find_map(|l| l.strip_prefix("export PURRBOT_TOKEN=")).expect(&script).to_string();
+    assert!(token.starts_with("pbh_"), "{token}");
+    let pass = format!("Bearer {token}");
+    assert_eq!(ask(Method::GET, "/api/orchestra/tree?ws=clowder&bot=kru", pass.clone()).await.status(), 200);
+    assert_eq!(ask(Method::GET, "/api/config", pass).await.status(), 403);
 }

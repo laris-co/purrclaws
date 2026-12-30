@@ -5,6 +5,7 @@
 //! What the hub reaches the sessions with is a trait ([`Hands`]), so every path has a test: live, idle, busy, failing,
 //! slow, gone.
 
+pub mod cli;
 pub mod git;
 mod hands;
 mod post;
@@ -39,7 +40,11 @@ pub struct State {
     post: post::Post,
     syncs: Mutex<IndexMap<String, sync::Running>>,
     queues: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// a session that was asked in its terminal or pane, and who asked: it brings its answer there itself
+    asked: Mutex<IndexMap<(String, String), ()>>,
 }
+/// So many open questions are kept.
+const ASKED: usize = 1000;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -252,9 +257,23 @@ impl Hub {
     }
     /// The hub for whoever asks: the agents are told who that is.
     pub fn of_person(app: &Arc<App>, who: &Who) -> Self {
-        let known = who.user.is_some() || !matches!(who.how, How::Local | How::Pair);
+        // an agent's pass is no person's name
+        let known = who.pass.is_none() && (who.user.is_some() || !matches!(who.how, How::Local | How::Pair));
         let name = if known { name_in_a_line(&who.name) } else { String::new() };
         Self { person: if name.is_empty() { SOMEBODY.into() } else { name }, ..Self::of(app) }
+    }
+
+    /// Was this session asked something by that one, in its terminal or pane?
+    pub fn was_asked(&self, session: &str, by: &str) -> bool {
+        lock(&self.app.hub.asked).contains_key(&(session.to_string(), by.to_string()))
+    }
+    fn note_ask(&self, session: &str, reply_to: Option<&ReplyTo>) {
+        let Some(ReplyTo::Session(by)) = reply_to else { return };
+        let mut all = lock(&self.app.hub.asked);
+        all.insert((session.into(), by.clone()), ());
+        while all.len() > ASKED {
+            all.shift_remove_index(0);
+        }
     }
 
     /// Every checkout of the bot's repository that has a session.

@@ -102,7 +102,7 @@ mod tests {
         let r = index::get(&app, &id(1)).await.unwrap();
         assert_eq!((r.title(), r.summary.as_str(), r.tag.as_deref()), ("Two", "Two", Some("purrbot:a:b")));
         assert_eq!(r.first_prompt, "hello");
-        assert!(!app.settings.data("session-names.json").exists());
+        assert!(!app.settings.data.join("session-names.json").exists());
         assert_eq!(set_title(&app, &id(5), "x").await.unwrap_err().message, "no such session");
     }
 
