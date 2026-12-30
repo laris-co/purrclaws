@@ -69,7 +69,7 @@ export function SiteSidebar({
 
   const name = machine ?? backendLabel();
   const where = machineWhere();
-  const machineTitle = hosted ? t("Connected to @host. Click to change machine.", { "@host": backendLabel() }) : t("purrbot on this computer");
+  const machineTitle = hosted ? t("Connected to @host. Click to change machine.", { "@host": backendLabel() }) : t("purrclaws on this computer");
 
   const row = (r: Row, small = false) => {
     const main = (
@@ -173,7 +173,7 @@ function WorkspaceBrand() {
       >
         <img src={BRAND} alt="" width={22} height={22} className="shrink-0 rounded-md" />
         <span className="min-w-0">
-          <span className={`brand-name block truncate ${P ? "text-[21px] leading-[26px] font-semibold tracking-[-0.02em]" : "text-[25px] leading-[30px] font-medium tracking-[-0.01em]"}`}><span className="brand-purr">purr</span><span className="brand-bot">bot</span></span>
+          <span className={`brand-name block truncate ${P ? "text-[21px] leading-[26px] font-semibold tracking-[-0.02em]" : "text-[25px] leading-[30px] font-medium tracking-[-0.01em]"}`}><span className="brand-purr">purr</span><span className="brand-claws">claws</span></span>
           {current && current.kind !== "local" && <span className="block truncate text-[11px] leading-tight text-faint">{current.name}</span>}
         </span>
       </button>
@@ -189,7 +189,7 @@ function WorkspaceBrand() {
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{w.name}</span>
-                <span className="block truncate text-[11.5px] text-faint">{w.kind === "local" ? t("every Claude Code session here") : t("@n bots", { "@n": w.bots ?? 0 })}</span>
+                <span className="block truncate text-[11.5px] text-faint">{w.kind === "local" ? t("every session here") : t("@n bots", { "@n": w.bots ?? 0 })}</span>
               </span>
               {w.id === id && <Check size={15} className="shrink-0 text-ginger" />}
             </button>

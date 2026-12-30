@@ -7,7 +7,7 @@ export function PluginsPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[820px] px-5 pt-10 pb-24 sm:px-8 sm:pt-12">
         <h2 className="page-title text-[30px] leading-[1.1] font-bold tracking-[-0.03em] sm:text-[36px]">{t("Plugins")}</h2>
-        <p className="mt-2 text-soft">{t("Extra pieces purrbot runs beside itself, each in its own process. Off means not running at all.")}</p>
+        <p className="mt-2 text-soft">{t("Extra pieces purrclaws runs beside itself, each in its own process. Off means not running at all.")}</p>
         <div className="@container mt-6 rounded-xl border border-line px-5">
           <PluginList />
         </div>

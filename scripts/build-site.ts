@@ -1,6 +1,6 @@
 // Build one hosted site (ginger = Classic, lilac = Purple, flame = Claude look; Nat 2026-12-06: "make cool name not a b c",
-// named for the cat each look wears) into site-dist/<site>, never dist/ (the running server serves that). lilac and flame
-// get the Siamese icons. The bundle is public: the build fails on any IP, tailnet name,
+// named for the cat each look wears) into site-dist/<site>, never dist/ (the running server serves that). All
+// three carry the app's own mark (web/public/purrclaws.svg). The bundle is public: the build fails on any IP, tailnet name,
 // port or home path in it, except purrbot's default port on this computer (below).
 //   bun scripts/build-site.ts lilac && bunx wrangler deploy -c deploy/wrangler.lilac.json
 import { $ } from "bun";
@@ -12,7 +12,6 @@ if (!/^(ginger|lilac|flame)$/.test(site)) {
 }
 const out = `site-dist/${site}`;
 await $`bunx vite build --outDir ../${out} --emptyOutDir`.env({ ...process.env, VITE_SITE: site });
-if (site !== "ginger") await $`cp web/site-icons/siamese/purrbot.png web/site-icons/siamese/favicon.png web/site-icons/siamese/apple-touch-icon.png ${out}/`;
 const leak = "100\\.[0-9]+\\.[0-9]+\\.[0-9]+|192\\.168\\.[0-9.]+|ts\\.net|(?:localhost|127\\.0\\.0\\.1)?:4747|:4748|/opt/|/Users/";
 // The one exception (Nat 2026-12-06, "auto detect?", asked again after being told it needs this): purrbot's default port
 // on this computer, so a browser that never connected finds it (discover.ts). It reaches only the visitor's own machine:

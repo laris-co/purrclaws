@@ -1,7 +1,8 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Lock, SquareTerminal } from "lucide-react";
-import { type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
+import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
+import { engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { SleepPicker } from "../chat/SleepPicker";
 import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
@@ -57,7 +58,7 @@ const OfficePage = lazy(() =>
 
 type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInject" | "setNewCwd" | "model" | "info" | "loading" | "items" | "busy" | "phase" | "authOpts" | "models" | "queue" | "setQueue" | "turn" | "abort" | "herdr" | "prefs" | "listError"> &
   Pick<ReturnType<typeof useSessionLive>, "live" | "liveWriter" | "remoteTurn" | "remoteSince" | "forkHere"> &
-  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "args" | "permission" | "engineChoice" | "engineOwner" | "setEngine" | "setPermission" | "setModelChoice" | "setArgs"> & {
+  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "modelDefault" | "permission" | "engineNow" | "engineChoice" | "engineOwner" | "setEngine" | "setPermission" | "setModelChoice"> & {
     route: Route;
     ws: ReturnType<typeof useWorkspace>["ws"];
     wsId: string;
@@ -67,6 +68,7 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
     working: string[];
     waiting: string[];
     togglePin: (kind: "pinnedSessions" | "pinnedFolders", value: string) => void;
+    savePrefs: (next: Prefs) => Promise<Error | null>;
     sessionId: string | null;
     cwd: string;
     current: SessionInfo | undefined;
@@ -77,9 +79,10 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
   };
 
 export function AppRoutes(p: Props) {
-  const { route, ws, wsId, wsBot, wsSessions, visible, listError, prefs, herdr, togglePin, dark, setDark, view, sessionId, cwd, inject, clearInject, live, auth, modelChoice, args, setNewCwd, model, info, send } = p;
-  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, setArgs, queue, setQueue, permission, setPermission, engineChoice, engineOwner, setEngine, turn, abort } = p;
+  const { route, ws, wsId, wsBot, wsSessions, visible, listError, prefs, herdr, togglePin, dark, setDark, view, sessionId, cwd, inject, clearInject, live, auth, modelChoice, modelDefault, savePrefs, setNewCwd, model, info, send } = p;
+  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, queue, setQueue, permission, setPermission, engineNow, engineChoice, engineOwner, setEngine, turn, abort } = p;
   const siteLook = NEW_FRAME;
+  const engines = useEngines();
   const footBtn =
     LOOK === "purple"
       ? "flex shrink-0 items-center gap-1 text-[11px] leading-[14px] text-soft hover:text-ink"
@@ -118,7 +121,7 @@ export function AppRoutes(p: Props) {
       ) : route.page === "newbot" ? (
         <NewBotPage />
       ) : route.page === "settings" ? (
-        <SettingsPage dark={dark} setDark={setDark} />
+        <SettingsPage dark={dark} setDark={setDark} prefs={prefs} savePrefs={savePrefs} />
       ) : route.page === "proof" ? (
         <ProofPage />
       ) : route.page === "sessions" ? (
@@ -172,8 +175,8 @@ export function AppRoutes(p: Props) {
             workspace={wsBot ? wsId : undefined}
             bot={wsBot?.id}
             auth={auth}
-            model={modelChoice}
-            args={args}
+            model={modelChoice || modelDefault}
+            engine={engineNow}
           />
           </Suspense>
           <div className={`bg-bg ${LOOK === "claude" ? "" : "pt-4"}`}>
@@ -186,6 +189,7 @@ export function AppRoutes(p: Props) {
               placeholder={t("Draft here, then send it into the terminal")}
               attach="path"
               terminal
+              engine={engineNow}
               machine={info?.machine ?? null}
               onSend={send}
               onStop={() => {}}
@@ -276,7 +280,7 @@ export function AppRoutes(p: Props) {
                 )}
                 {/* Sleep (Nat 2026-12-07): ad hoc / short / long run, in place of Summon (long run = the old Summon,
                     now kept awake across restarts) */}
-                {/* an omp or engine-plugin session (current.engine) continues in chat only: no sleep, no herdr, no fork */}
+                {/* a session that names its engine (current.engine) continues in chat only: no sleep, no herdr, no fork */}
                 {!current?.engine && <SleepPicker sessionId={sessionId} cwd={cwd} buttonClass={footBtn} />}
                 {!current?.engine && !(locked && liveWriter?.by === "herdr") && (
                 <button
@@ -294,7 +298,7 @@ export function AppRoutes(p: Props) {
                 )}
                 </>
               ) : route.page === "new" && cwd ? (
-                <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title={t("Start the new session in a terminal instead (claude in this folder)")} className={`${footBtn} disabled:opacity-50`}>
+                <button type="button" onClick={() => onView("terminal")} disabled={!canTerminal} title={t("Start the new session in a terminal instead (@engine in this folder)", { "@engine": engineLabel(engines, engineNow) })} className={`${footBtn} disabled:opacity-50`}>
                   <SquareTerminal size={12} /> {t("Open in a terminal")}
                 </button>
               ) : undefined
@@ -308,22 +312,21 @@ export function AppRoutes(p: Props) {
                   : t("Reply to this session")
             }
             auth={auth}
-            // a pane or the Terminal view holds the session: the message is typed there, so credentials / engine / model
+            // a pane or the Terminal view holds the session: the message is typed there, so environment / engine / model
             // pickers would not apply; the status line under the composer shows what really runs it
             authOptions={liveWriter ? undefined : authOpts}
             onAuth={liveWriter ? undefined : setAuth}
             models={models}
             modelChoice={modelChoice}
             onModel={liveWriter ? undefined : setModelChoice}
-            args={args}
-            onArgs={setArgs}
+            modelDefault={modelDefault}
             onSend={send}
             queued={queue.map((q) => q.prompt)}
             onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
             permission={permission}
             onPermission={setPermission}
-            // a session that belongs to an engine (omp, an engine plugin) continues on it, and a team member answers on
-            // its own: shown, not picked
+            // a session belongs to the engine it began on and continues there, and a team member answers on its own: shown,
+            // not picked
             engine={current?.engine || engineOwner?.engine || engineChoice}
             engineNote={engineOwner ? t("@name answers on this engine: its Bot settings or its team file change it", { "@name": engineOwner.name }) : undefined}
             onEngine={current?.engine || engineOwner || liveWriter ? undefined : setEngine}
