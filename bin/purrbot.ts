@@ -266,8 +266,9 @@ async function findByName(ref: string): Promise<Oracle | null> {
     const a = byLabel.find((x) => x.cwd === labelDirs[0])!;
     return asOracle(labelDirs[0], `found open in herdr ${a.hsession} ${a.pane} (workspace ${a.workspace ?? a.name})`);
   }
-  const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
-  const dirs = keep(g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want), true);
+  // no ghq on this machine (the container has none): then there is no such tree to look in
+  const tree = Bun.which("ghq") ? Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" }).stdout.toString() : "";
+  const dirs = keep(tree.split("\n").filter((d) => d && squash(d.split("/").pop()!) === want), true);
   if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
   if (dirs.length > 1) die(`"${ref}" matches several repos: ${dirs.join(", ")}: give the path`);
   if (near.length) notThisOracle(ref, near);
