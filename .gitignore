@@ -13,5 +13,7 @@ site-dist/
 .serena/*
 !.serena/project.yml
 
-# docker compose: this machine's settings. The model key has its own rule in secrets/.gitignore
+# docker compose: what belongs to this machine. The model key has its own rule in secrets/.gitignore
 .env
+compose.override.yaml
+purrclaws-home*.tgz

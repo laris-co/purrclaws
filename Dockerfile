@@ -110,6 +110,8 @@ COPY sdk sdk
 COPY server server
 COPY scripts/prove-engine.ts scripts/
 COPY web/src web/src
+# its command line: docker compose exec -u purr purrclaws purrbot help
+RUN ln -s /app/bin/purrbot.ts /usr/local/bin/purrbot
 # what the entrypoint starts when it is given no other command
 ENV PURRCLAWS_SERVER="bun /app/server.ts"
 

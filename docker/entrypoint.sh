@@ -13,7 +13,7 @@ say() { echo "purrclaws: $*" >&2; }
 
 if [ "$(id -u)" = 0 ]; then
   mkdir -p /run/purrclaws
-  if (umask 077 && cat "$secret" > "$key") 2>/dev/null && [ -s "$key" ]; then
+  if (umask 077 && cat "$secret" > "$key") 2>/dev/null && grep -q '[^[:space:]]' "$key"; then
     chmod 400 "$key" && chown purr:purr "$key" # in this order: once it is purr's, root may not change its mode
   else
     say "no model key: chats cannot answer yet. On the host, in purrclaws' folder:"
@@ -26,19 +26,24 @@ if [ "$(id -u)" = 0 ]; then
   exec setpriv --reuid=purr --regid=purr --init-groups --inh-caps=-all --bounding-set=-all --no-new-privs "$0" "$@"
 fi
 
+[ -r "$key" ] || key=$secret # started as purr to begin with (docker run --user): the secret itself, if it may be read
 export PURRCLAWS_GLM_KEY_FILE="$key" PATH="$HOME/.local/bin:$PATH"
 [ $# -eq 0 ] || exec "$@"
 
 # The address, once the server answers. Through the published port nobody is "this computer" for the server, so the
 # link carries the pairing token: it signs that browser in and is not needed again there.
 announce() {
+  # thClaws' own check whether this kernel can hold its shell inside a chat's folder; it goes on without, so say it
+  thclaws __confine --selftest > /dev/null 2>&1 ||
+    say "note: no Landlock in this computer's kernel, so thClaws' shell can write in all of /home/purr, not only in a chat's folder"
   tries=0
   until curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$port/api/working" 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 240 ] || { say "the server does not answer after a minute: docker compose logs"; return; }
     sleep 0.25
   done
-  token=$(curl -fsS -m 5 -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$port/api/pair" | jq -r .token)
+  token=$(curl -fsS -m 5 -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$port/api/pair" | jq -er .token) ||
+    { say "ready, but the server gave no pairing token: docker compose restart"; return; }
   say "ready. Open this link in a browser on this computer: http://127.0.0.1:${PURRCLAWS_PORT:-$port}/?pair=$token"
   [ -z "${PURRBOT_PAIR_BASE:-}" ] || say "from another device: ${PURRBOT_PAIR_BASE%/}/?pair=$token"
 }

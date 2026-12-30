@@ -1,7 +1,9 @@
-# What the build does not need. First of all, nothing private may ever reach an image: the key, and a person's .env.
+# What the build does not need. First of all, nothing private may ever reach an image: the key, a person's .env, a backup.
 secrets
 .env
 .env.*
+compose.override.yaml
+*.tgz
 
 .git
 .github
