@@ -1,0 +1,22 @@
+{
+  "case": "turns/unknown-provider",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "auth": "provider:nosuch"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no provider \"nosuch\" in Settings → Providers"
+    }
+  }
+}

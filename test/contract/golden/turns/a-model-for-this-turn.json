@@ -1,0 +1,79 @@
+{
+  "case": "turns/a-model-for-this-turn",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<chat>",
+      "model": "zai/glm-5.4-air",
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "claudeCode": "thClaws acp",
+      "trace": "t-<uuid a-model-for-this-turn.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "tool",
+      "tool": "Ls"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "tool_use",
+          "id": "tc-1",
+          "name": "Ls",
+          "input": {
+            "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+          }
+        }
+      ]
+    },
+    {
+      "type": "user",
+      "blocks": [
+        {
+          "type": "tool_result",
+          "toolUseId": "tc-1",
+          "isError": false,
+          "text": "",
+          "images": []
+        }
+      ]
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<chat>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 1200,
+        "out": 40,
+        "cacheRead": 1000,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

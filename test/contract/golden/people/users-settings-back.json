@@ -1,0 +1,24 @@
+{
+  "case": "people/users-settings-back",
+  "route": "PUT /api/users/settings",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/settings",
+    "body": {
+      "userPermission": null
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "userPermission": "default",
+      "set": false,
+      "defaultPermission": "default",
+      "sandbox": "<yes or no, by machine>",
+      "bypass": false
+    }
+  }
+}

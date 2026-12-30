@@ -1,0 +1,25 @@
+# The demo team, as a team file
+defaults:
+  team: Day shift
+  session: demo
+  sleep: adhoc
+teams:
+  - name: Day shift
+    brief: Keeps the demo shop open
+  - name: Night shift
+bots:
+  - name: Alpha
+    title: Keeps the login page
+    chief: true
+    model: claude/claude-sonnet-5
+    soul: You are Alpha. You look after the login page of the demo shop, short and kind.
+    cwd: ~/bots/alpha-file
+    sleep: short
+  - name: เบต้า
+    team: Night shift
+    soul: You count the stock.
+    model: codex/gpt-demo
+    cwd: ~/bots/beta-file
+    sleep: longrun
+    quiet: 4h
+  - name: Gamma Ray

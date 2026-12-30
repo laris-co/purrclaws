@@ -1,0 +1,54 @@
+{
+  "case": "term/refused",
+  "note": "before any upgrade; the last one is well asked, but not by a WebSocket",
+  "answer": {
+    "GET /api/term?session=not-an-id": {
+      "status": 400,
+      "body": {
+        "error": "bad session id"
+      }
+    },
+    "GET /api/term?session=a1000000-0000-4000-8000-000000000001": {
+      "status": 409,
+      "body": {
+        "error": "a thclaws session: it continues in chat only, not in a terminal"
+      }
+    },
+    "GET /api/term?cwd={home}/not-there": {
+      "status": 400,
+      "body": {
+        "error": "no such folder: <home>/not-there"
+      }
+    },
+    "GET /api/term?cwd={home}/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai": {
+      "status": 403,
+      "body": {
+        "error": "this is mai's chat folder: it runs only fenced, as their chat does. Continue it in the chat (fenced like theirs), not in herdr or a terminal."
+      }
+    },
+    "GET /api/term?pane=nope&cwd={home}/Code/notes": {
+      "status": 400,
+      "body": {
+        "error": "bad pane id"
+      }
+    },
+    "GET /api/term?args=--resume x&cwd={home}/Code/notes": {
+      "status": 400,
+      "body": {
+        "error": "--resume is managed by purrbot"
+      }
+    },
+    "GET /api/term?auth=provider:nosuch&cwd={home}/Code/notes": {
+      "status": 400,
+      "body": {
+        "error": "no provider \"nosuch\" in Settings → Providers"
+      }
+    },
+    "GET /api/term?session=b2000000-0000-7000-8000-000000000001&cwd={home}/Code/github.com/demo-org/alpha-oracle": {
+      "status": 400,
+      "body": {
+        "error": "upgrade failed"
+      }
+    }
+  }
+}

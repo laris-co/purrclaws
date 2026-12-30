@@ -1,0 +1,49 @@
+{
+  "case": "omp/a-chat-of-the-seed-goes-on",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "b2000000-0000-7000-8000-000000000001",
+      "model": "omp",
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "claudeCode": "omp acp",
+      "trace": "t-<uuid a-chat-of-the-seed-goes-on.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "You said: One more thing"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You said: One more thing"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "b2000000-0000-7000-8000-000000000001",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 100,
+        "out": 7,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

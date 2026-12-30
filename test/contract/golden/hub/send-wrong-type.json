@@ -1,0 +1,23 @@
+{
+  "case": "hub/send-wrong-type",
+  "route": "POST /api/orchestra/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/send",
+    "body": {
+      "ws": "demo-team",
+      "bot": "alpha"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.text: required",
+      "on": "body",
+      "property": "text"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "case": "people/invite-bad-role",
+  "route": "POST /api/users/invite",
+  "request": {
+    "method": "POST",
+    "path": "/api/users/invite",
+    "body": {
+      "login": "x",
+      "role": "king"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.role: must be equal to constant",
+      "on": "body",
+      "property": "role"
+    }
+  }
+}

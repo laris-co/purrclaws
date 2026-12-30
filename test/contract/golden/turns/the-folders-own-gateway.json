@@ -1,0 +1,125 @@
+{
+  "case": "turns/the-folders-own-gateway",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<uuid the-folders-own-gateway.1>",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "claudeCode": "thClaws acp",
+        "trace": "t-<uuid the-folders-own-gateway.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "Ls"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "text": "",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "สวัสดี first: Hello\n"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี first: Hello\n"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid the-folders-own-gateway.1>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "proof": {
+      "status": 200,
+      "body": [
+        {
+          "at": "<now>",
+          "engine": "thclaws",
+          "engineName": "thClaws · engine plugin (ACP)",
+          "process": null,
+          "viaP": false,
+          "sdkStdio": null,
+          "dest": "gateway.example.com",
+          "creds": [
+            "ANTHROPIC_AUTH_TOKEN"
+          ],
+          "model": "zai/glm-5.4",
+          "claudeCode": "thClaws acp",
+          "provider": null,
+          "keyRef": null,
+          "session": "<uuid the-folders-own-gateway.1>",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "trace": "t-<uuid the-folders-own-gateway.2>",
+          "queuedAt": null,
+          "startedAt": "<now>",
+          "firstTokenAt": "<now>",
+          "endedAt": "<now>",
+          "durationMs": "<ms>",
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": {
+            "in": 1200,
+            "out": 40,
+            "cacheRead": 1000,
+            "cacheWrite": 0
+          },
+          "numTurns": 1,
+          "ok": true,
+          "error": null,
+          "origin": "agent",
+          "via": null,
+          "from": null,
+          "login": "local"
+        }
+      ]
+    }
+  }
+}

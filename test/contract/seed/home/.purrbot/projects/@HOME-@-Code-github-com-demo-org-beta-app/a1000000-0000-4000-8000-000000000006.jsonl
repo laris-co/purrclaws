@@ -1,0 +1,2 @@
+{"type":"engine-session","engine":"thclaws","session":"a1000000-0000-4000-8000-000000000006","cwd":"@HOME@/Code/github.com/demo-org/beta-app","at":1796263200000}
+{"type":"assistant","uuid":"c3000000-0000-4000-8000-000000000601","at":1796263201000,"message":{"role":"assistant","content":[{"type":"text","text":"Nobody asked yet."}],"model":"zai/glm-5.4"}}

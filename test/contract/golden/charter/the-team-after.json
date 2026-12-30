@@ -1,0 +1,41 @@
+{
+  "case": "charter/the-team-after",
+  "route": "GET /api/workspaces/:ws",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/day"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "day-alpha-oracle",
+        "name": "alpha-oracle",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+      },
+      {
+        "id": "day-beta-app",
+        "name": "beta-app",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app"
+      },
+      {
+        "id": "day-delta-oracle",
+        "name": "delta-oracle",
+        "cwd": "/home/someone/Code/delta-oracle"
+      },
+      {
+        "id": "notes",
+        "name": "omega",
+        "cwd": "<home>/Code/notes"
+      },
+      {
+        "id": "kappa",
+        "name": "Kappa",
+        "cwd": "<home>/.purrbot-bots/day/kappa-oracle"
+      }
+    ]
+  }
+}

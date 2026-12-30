@@ -1,0 +1,22 @@
+{
+  "case": "data/import-nothing",
+  "route": "POST /api/data/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/data/import",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "workspaces": 0,
+      "rooms": 0,
+      "messages": 0,
+      "tasks": 0,
+      "kept": 0
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "case": "teams/sleep-one",
+  "route": "* /api/workspaces/:ws/bots/:bot/:act",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/bots/alpha-oracle/sleep",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": "alpha-oracle",
+      "name": "Alpha",
+      "machine": "testbox",
+      "local": true,
+      "awake": false,
+      "pane": null,
+      "status": null,
+      "session": null,
+      "herdr": null,
+      "liveSession": null,
+      "ws": null,
+      "git": true,
+      "branch": "main",
+      "worktree": null,
+      "did": "already asleep"
+    }
+  }
+}

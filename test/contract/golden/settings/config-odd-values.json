@@ -1,0 +1,38 @@
+{
+  "case": "settings/config-odd-values",
+  "route": "PUT /api/config",
+  "request": {
+    "method": "PUT",
+    "path": "/api/config",
+    "body": {
+      "orphanSeconds": 4,
+      "engine": "Not An Engine",
+      "defaultModel": "   ",
+      "userPermission": null,
+      "providers": []
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "providers": [],
+      "plugins": {
+        "hello": {
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          }
+        },
+        "went-away": {
+          "on": true,
+          "settings": {
+            "a": "b"
+          }
+        }
+      }
+    }
+  }
+}

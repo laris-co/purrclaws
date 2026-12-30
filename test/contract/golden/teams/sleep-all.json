@@ -1,0 +1,99 @@
+{
+  "case": "teams/sleep-all",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/sleep-all",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "bot": "alpha-oracle",
+        "name": "Alpha",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": true,
+        "branch": "main",
+        "worktree": null,
+        "did": "already asleep"
+      },
+      {
+        "bot": "beta-app",
+        "name": "Beta",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": true,
+        "branch": "detached",
+        "worktree": null,
+        "did": "already asleep"
+      },
+      {
+        "bot": "gamma-oracle",
+        "name": "Gamma",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "already asleep"
+      },
+      {
+        "bot": "delta-oracle",
+        "name": "Delta",
+        "machine": "otherbox",
+        "local": false,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "peer": null,
+        "did": "already asleep"
+      },
+      {
+        "bot": "eta",
+        "name": "Eta Oracle",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "already asleep"
+      }
+    ]
+  }
+}

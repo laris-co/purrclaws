@@ -1,0 +1,148 @@
+{
+  "case": "omp/allow",
+  "routes": [
+    "POST /api/approvals/:id",
+    "GET /api/approvals"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<uuid allow.1>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "omp acp",
+        "trace": "t-<uuid allow.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call allow.3>",
+            "name": "write",
+            "input": {
+              "path": "allowed.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "approval",
+        "id": "<card>",
+        "tool": "write",
+        "input": {
+          "path": "allowed.txt",
+          "content": "made by the stand-in\n"
+        },
+        "toolUseId": "<call allow.3>"
+      },
+      {
+        "type": "approval_done",
+        "id": "<card>",
+        "allow": true
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call allow.3>",
+            "isError": false,
+            "text": "wrote allowed.txt",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "Done: wrote allowed.txt."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Done: wrote allowed.txt."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid allow.1>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "while it waits": {
+      "GET /api/approvals": {
+        "status": 200,
+        "body": [
+          {
+            "id": "<card>",
+            "session": "<uuid allow.1>",
+            "cwd": "<home>/Code/notes",
+            "tool": "write",
+            "input": {
+              "path": "allowed.txt",
+              "content": "made by the stand-in\n"
+            },
+            "at": "<now>"
+          }
+        ]
+      },
+      "and for a user": {
+        "status": 200,
+        "body": []
+      },
+      "a user answers it": {
+        "status": 403,
+        "body": {
+          "error": "not your session's card"
+        }
+      },
+      "GET /api/session-states": {
+        "status": 200,
+        "body": [
+          {
+            "session": "<uuid allow.1>",
+            "state": "need"
+          }
+        ]
+      }
+    },
+    "the answer": {
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    },
+    "answered again": {
+      "status": 404,
+      "body": {
+        "error": "that approval is no longer waiting"
+      }
+    },
+    "the file is there": true
+  }
+}

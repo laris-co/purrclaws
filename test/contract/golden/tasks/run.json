@@ -1,0 +1,41 @@
+{
+  "case": "tasks/run",
+  "note": "one turn in a new session; the engine here says back what it was sent, so the result shows the words a bot gets",
+  "routes": [
+    "POST /api/tasks/:id/run",
+    "GET /api/tasks/:id"
+  ],
+  "answer": {
+    "run": {
+      "status": 200,
+      "body": {
+        "id": "<task>",
+        "title": "Shorter",
+        "detail": "",
+        "workspace": "night-notes",
+        "bot": "notes",
+        "by": "beta",
+        "status": "doing",
+        "createdAt": "<now>",
+        "startedAt": "<now>"
+      }
+    },
+    "when it is done": {
+      "status": 200,
+      "body": {
+        "id": "<task>",
+        "title": "Shorter",
+        "detail": "",
+        "workspace": "night-notes",
+        "bot": "notes",
+        "by": "beta",
+        "status": "done",
+        "createdAt": "<now>",
+        "startedAt": "<now>",
+        "finishedAt": "<now>",
+        "result": "สวัสดี first: Task from beta (purrbot task <task>): Shorter\n\n(no more detail)\n\nDo the task. When done, end with a short report: what you did, what came out (files, links, numbers), and anything left open.",
+        "sessionId": "<uuid run.1>"
+      }
+    }
+  }
+}

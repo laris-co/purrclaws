@@ -1,0 +1,55 @@
+{
+  "overview": {
+    "counts": {
+      "points": 12,
+      "rooms": 3,
+      "links_unique": 18,
+      "embed_rate": null,
+      "total_seconds": 3.4
+    },
+    "first_day": "2026-11-20",
+    "last_day": "2026-12-01",
+    "active_days": 11,
+    "stats": {
+      "links_same_room": 0.75,
+      "random_same_room": 0.33
+    },
+    "top_rooms_by_chunks": [
+      [
+        "learnings",
+        4
+      ],
+      [
+        "retros",
+        4
+      ],
+      [
+        "logs",
+        4
+      ]
+    ],
+    "noise_chunks": 1
+  },
+  "topics": [
+    {
+      "label": "login",
+      "keywords": [
+        "login",
+        "button",
+        "form",
+        "field",
+        "name",
+        "word",
+        "left out"
+      ],
+      "chunks": 5
+    },
+    {
+      "label": "rollback",
+      "keywords": [
+        "release"
+      ],
+      "chunks": 3
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "case": "tasks/new-no-bot",
+  "route": "POST /api/tasks",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks",
+    "body": {
+      "workspace": "night-notes",
+      "bot": "nobody",
+      "title": "x"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such bot in this workspace"
+    }
+  }
+}

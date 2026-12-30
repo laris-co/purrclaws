@@ -1,0 +1,21 @@
+{
+  "case": "people/token-no-name",
+  "route": "POST /api/me/tokens",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/tokens",
+    "body": {}
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.name: required",
+      "on": "body",
+      "property": "name"
+    }
+  }
+}

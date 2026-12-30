@@ -1,0 +1,709 @@
+{
+  "case": "roles/a-user-meets-admin-routes",
+  "note": "every admin route refuses a person with role user, whatever is asked",
+  "as": "Mai, role user, by API token",
+  "answer": {
+    "GET /api/agents": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/approvals/ask": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/audit": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/auth": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "DELETE /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/bots": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "DELETE /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/bots/identities": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/brain": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/brain": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/brain/build": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/brain/graph": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/brain/node": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/brain/overview": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/brain/search": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/config": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/config": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/data": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/data/export": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/data/import": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/debug": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/debug/client": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/debug/handlers": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/debug/routes": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/engines": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/engines/thclaws/models": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/file": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/github": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/herdr": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/herdr/layout": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/herdr/map": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/herdr/move": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/herdr/show": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/herdr/targets": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/keep": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/local/sleep": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/local/status": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/machines": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/machines/local/pane/w1:p1": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/omp/models": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/orchestra/reply": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/orchestra/send": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/orchestra/sync": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/orchestra/sync/abc123": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/orchestra/sync/abc123/report": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/orchestra/tree?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/pair": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/pair": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/peer": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/peers": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/plugin-library": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/plugin-library/hello": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/plugin-library/hello/action/greet": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/plugins": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/plugins/ghost": {
+      "status": 500,
+      "body": {
+        "error": "the server's answer did not fit its schema (response.ok: required)"
+      }
+    },
+    "GET /api/pool": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/pool/omp": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/pool/release": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/prefs": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/prefs": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/proof": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/proof/run": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/proof/started": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/repos": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/reset": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/roles": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/rooms": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/rooms/0a0b0c01": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/rooms/0a0b0c01": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/rooms/0a0b0c01/messages": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/file": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork-herdr": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/open-herdr": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/release": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/send": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/summon": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/spaces": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/tasks": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/tasks": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/tasks/0d0e0f01": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/tasks/0d0e0f01": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/tasks/0d0e0f01/run": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/tasks/stats": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/teams": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/term": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/users": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/users/u_mai000000002": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "DELETE /api/users/u_mai000000002": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/users/invite": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/users/settings": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/users/settings": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/users/signin": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/users/signin": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/where": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "DELETE /api/workspaces/demo-team": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/workspaces/demo-team/live": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/demo-team/add": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/sleep": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/trust": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter/file": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/demo-team/charter/members": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/check": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/import": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "POST /api/workspaces/new": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /openapi": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    }
+  }
+}

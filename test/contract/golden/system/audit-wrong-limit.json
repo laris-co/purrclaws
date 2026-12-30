@@ -1,0 +1,19 @@
+{
+  "case": "system/audit-wrong-limit",
+  "route": "GET /api/audit",
+  "request": {
+    "method": "GET",
+    "path": "/api/audit?limit=many"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.limit: must be number",
+      "on": "query",
+      "property": "limit"
+    }
+  }
+}

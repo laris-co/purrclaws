@@ -1,0 +1,26 @@
+{
+  "case": "brain/status",
+  "route": "GET /api/brain",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain?cwd={home}/Code/github.com/demo-org/alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "here": true,
+      "project": true,
+      "built": true,
+      "on": true,
+      "points": 12,
+      "builtAt": "2026-12-01T09:30:00+0700",
+      "seconds": 3.4,
+      "port": 4801,
+      "pending": 1,
+      "newest": "ψ/memory/after-the-build.md"
+    }
+  }
+}

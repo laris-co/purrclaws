@@ -1,0 +1,41 @@
+{
+  "case": "settings/auth-folder-plain",
+  "route": "GET /api/auth",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth?cwd={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "tokens": [
+        "alpha",
+        "beta"
+      ],
+      "providers": [
+        {
+          "id": "demo",
+          "name": "Demo models",
+          "host": "models.example.com"
+        },
+        {
+          "id": "nokey",
+          "name": "No key here",
+          "host": "nokey.example.com"
+        }
+      ],
+      "folder": {
+        "status": "none",
+        "token": null,
+        "hasClaudeAuth": false,
+        "gateway": null
+      },
+      "server": {
+        "gateway": null
+      }
+    }
+  }
+}

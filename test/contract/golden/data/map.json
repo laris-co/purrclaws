@@ -1,0 +1,46 @@
+{
+  "case": "data/map",
+  "route": "GET /api/data",
+  "request": {
+    "method": "GET",
+    "path": "/api/data"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "what": "Workspaces and bots",
+        "path": "<home>/.config/purrbot/workspaces",
+        "files": 2,
+        "bytes": "<bytes>"
+      },
+      {
+        "what": "Rooms (group and one-to-one chats)",
+        "path": "<home>/.config/purrbot/rooms",
+        "files": 3,
+        "bytes": "<bytes>"
+      },
+      {
+        "what": "Tasks",
+        "path": "<home>/.config/purrbot/tasks.json",
+        "files": 1,
+        "bytes": "<bytes>"
+      },
+      {
+        "what": "Settings (providers, defaults; keys stay in pass)",
+        "path": "<home>/.config/purrbot/config.json",
+        "files": 1,
+        "bytes": "<bytes>"
+      },
+      {
+        "what": "Every conversation (Claude Code transcripts, JSONL)",
+        "path": "<home>/.claude/projects",
+        "files": 0,
+        "bytes": "<bytes>"
+      }
+    ]
+  }
+}

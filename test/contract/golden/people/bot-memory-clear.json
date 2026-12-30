@@ -1,0 +1,17 @@
+{
+  "case": "people/bot-memory-clear",
+  "route": "DELETE /api/bot-memory",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/bot-memory?ws=demo-team&bot=alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

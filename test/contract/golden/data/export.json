@@ -1,0 +1,62 @@
+{
+  "case": "data/export",
+  "note": "a download; conversations and keys are not in it",
+  "route": "GET /api/data/export",
+  "request": {
+    "method": "GET",
+    "path": "/api/data/export"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "content-disposition": "attachment; filename=\"purrbot-data-<today>.json\""
+    },
+    "body": {
+      "exportedAt": "<now, ISO>",
+      "note": "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.claude/projects. API keys are not here (pass).",
+      "workspaces": [
+        {
+          "id": "demo-team",
+          "bots": 4
+        },
+        {
+          "id": "night-notes",
+          "bots": 1
+        }
+      ],
+      "rooms": [
+        {
+          "id": "0a0b0c02",
+          "messages": 0
+        },
+        {
+          "id": "0a0b0c01",
+          "messages": 3
+        }
+      ],
+      "tasks": [
+        {
+          "id": "0d0e0f01",
+          "status": "todo"
+        },
+        {
+          "id": "0d0e0f02",
+          "status": "failed"
+        },
+        {
+          "id": "0d0e0f03",
+          "status": "done"
+        },
+        {
+          "id": "0d0e0f04",
+          "status": "failed"
+        },
+        {
+          "id": "0d0e0f05",
+          "status": "todo"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "case": "hub/send-to-a-bot-with-no-session-yet",
+  "note": "the exact line the bot reads: who sent it, from where, and how to answer",
+  "routes": [
+    "POST /api/orchestra/send"
+  ],
+  "answer": {
+    "sent": {
+      "status": 200,
+      "body": {
+        "sent": [
+          {
+            "session": "",
+            "branch": null,
+            "how": "turn"
+          }
+        ]
+      }
+    },
+    "the session it started": {
+      "status": 200,
+      "body": [
+        {
+          "role": "user",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.1>",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "[⌘J from Alpha via purrbot ⌘J on testbox → Notes main] Water the plants.\n(Answer here in this session: your reply is what Nat reads in purrbot.)(To tell Notes's main session: purrbot send notes \"<text>\" --ws night-notes · another bot: purrbot send <bot-id> \"<text>\" --ws night-notes · their answer comes back to you as a new turn.)\n(How: purrbot runs this as one turn in your session (your first).)"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.2>",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "id": "tc-1",
+              "name": "Ls",
+              "input": {
+                "path": "<home>/Code/notes"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.3>",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "text": "",
+              "toolUseId": "tc-1",
+              "isError": false,
+              "images": []
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.4>",
+          "model": "zai/glm-5.4",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "สวัสดี first: [⌘J from Alpha via purrbot ⌘J on testbox → Notes main] Water the plants.\n(Answer here in this session: your reply is what Nat reads in purrbot.)(To tell Notes's main session: purrbot send notes \"<text>\" --ws night-notes · another bot: purrbot send <bot-id> \"<text>\" --ws night-notes · their answer comes back to you as a new turn.)\n(How: purrbot runs this as one turn in your session (your first).)\n"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

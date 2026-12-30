@@ -1,0 +1,39 @@
+{
+  "case": "omp/leaving-is-no-stop",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "it ended": {
+      "trace": "t-contract-left",
+      "ok": true,
+      "error": null
+    },
+    "all of it is kept": {
+      "status": 200,
+      "body": [
+        {
+          "role": "user",
+          "uuid": "<id leaving-is-no-stop.1>",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "I will not wait for you"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "<id leaving-is-no-stop.2>",
+          "model": "glm-5.4",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "You said: I will not wait for you"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "case": "rooms/a-bot-says-something",
+  "note": "a bot posts with curl and names itself; its words start a turn only for a bot it mentions",
+  "routes": [
+    "POST /api/rooms/:id/messages"
+  ],
+  "answer": {
+    "by its id": {
+      "status": 200,
+      "body": {
+        "id": "<id a-bot-says-something.1>",
+        "at": "<now>",
+        "from": "alpha-oracle",
+        "name": "Alpha",
+        "text": "I am done."
+      }
+    },
+    "nobody answers a bot that names nobody": [
+      "alpha-oracle"
+    ],
+    "by its name": {
+      "status": 200,
+      "body": {
+        "id": "<id a-bot-says-something.2>",
+        "at": "<now>",
+        "from": "beta-app",
+        "name": "Beta",
+        "text": "Me too."
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "case": "hub/reply",
+  "routes": [
+    "POST /api/orchestra/reply"
+  ],
+  "answer": {
+    "queued": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "queued": true
+      }
+    },
+    "the session's last words": [
+      {
+        "role": "user",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "[reply from beta] It is done."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "You said: [reply from beta] It is done."
+          }
+        ]
+      }
+    ]
+  }
+}

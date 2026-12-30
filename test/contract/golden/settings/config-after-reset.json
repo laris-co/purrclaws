@@ -1,0 +1,31 @@
+{
+  "case": "settings/config-after-reset",
+  "route": "GET /api/config",
+  "request": {
+    "method": "GET",
+    "path": "/api/config"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "providers": [],
+      "plugins": {
+        "hello": {
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          }
+        },
+        "went-away": {
+          "on": true,
+          "settings": {
+            "a": "b"
+          }
+        }
+      }
+    }
+  }
+}

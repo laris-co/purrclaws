@@ -1,0 +1,21 @@
+{
+  "case": "debug/stream",
+  "routes": [
+    "GET /api/debug"
+  ],
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "cache-control": "no-store"
+    },
+    "an event of the page": {
+      "session": null,
+      "kind": "app.contract.probe",
+      "data": {
+        "a": 1
+      }
+    },
+    "with its number and time": true
+  }
+}

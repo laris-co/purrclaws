@@ -1,0 +1,160 @@
+{
+  "case": "turns/both-kept",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{chat}"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "<uuid new-chat-kept.1>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Hello there"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid new-chat-kept.2>",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid new-chat-kept.3>",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid new-chat-kept.4>",
+        "model": "zai/glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี first: Hello there\n"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid both-kept.1>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "And again"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid both-kept.2>",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid both-kept.3>",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid both-kept.4>",
+        "model": "zai/glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี again (sess-fake0001): And again\n"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid both-kept.5>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Which one are you?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid both-kept.6>",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid both-kept.7>",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid both-kept.8>",
+        "model": "zai/glm-5.4-air",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี again (sess-fake0001): Which one are you?\n"
+          }
+        ]
+      }
+    ]
+  }
+}

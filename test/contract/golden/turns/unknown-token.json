@@ -1,0 +1,22 @@
+{
+  "case": "turns/unknown-token",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "auth": "token:nosuch"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "could not read token \"nosuch\" from pass"
+    }
+  }
+}

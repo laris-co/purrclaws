@@ -1,0 +1,187 @@
+#!/usr/bin/env bun
+// The contract: what the Bun backend answers, written down, and a check of another server against it.
+// docs/contract/README.md says how to use it; `bun scripts/contract` alone prints the commands.
+import { availableParallelism } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { groups as all } from "./cases/index";
+import { dropOthers, results, writeCase, type Result } from "./golden";
+import { ROOT, ROUTES } from "./paths";
+import { bad, groupText, json, markdown, paint, summary, type GroupResult } from "./report";
+import { fromServer, routeOf, routes } from "./routes";
+import { runGroup, type Group, type Ran } from "./runner";
+import { sweep } from "./seed";
+import { byAddress, serve } from "./serve";
+import { BUN, BUN_SERVER, bunBinary, start } from "./server";
+
+const HELP = `The contract: what the Bun backend answers, and a check of another server against it.
+
+  bun scripts/contract check <command that starts a server>   ask it every recorded question, compare
+  bun scripts/contract check http://127.0.0.1:4790            the same for one that runs (best one started by serve)
+  bun scripts/contract serve <command | bun>                  a server on a fresh copy of the test home; prints its address
+  bun scripts/contract record                                 write down what the Bun backend answers now
+  bun scripts/contract list                                   the groups and their cases
+
+The server gets the test home in HOME, PURRBOT_DATA_DIR ..., and its port in PURRBOT_PORT (scripts/contract/server.ts).
+
+  --group rooms,tasks   only these groups          --only rooms/new   only the cases with this in their name
+  --brief               only what is not the same  --full             every difference in full
+  --all                 name every route           --json             one JSON object
+  --report out.md       write the result as Markdown
+  --env NAME=value      more environment for the server (repeat it for more)
+  --jobs 4              servers at once            --keep             leave the homes and logs there`;
+
+type Args = { command: string[]; group: string[]; only: string | null; env: Record<string, string>; jobs: number; report: string | null } & Record<"json" | "brief" | "full" | "all" | "keep", boolean>;
+function read(argv: string[]): Args {
+  const a: Args = { command: [], group: [], only: null, env: {}, jobs: Math.max(2, Math.floor(availableParallelism() / 2)), report: null, json: false, brief: false, full: false, all: false, keep: false };
+  const value = (i: number, name: string) => argv[i] ?? fail(`${name} needs a value`);
+  let i = 0;
+  // our own options come before or after an address, and before a command: the command keeps its own
+  for (; i < argv.length; i++) {
+    const [name, inline] = argv[i].startsWith("--") ? argv[i].split(/=(.*)/s) : [argv[i], undefined];
+    const take = () => inline ?? value(++i, name);
+    if (argv[i] === "--") { a.command.push(...argv.slice(i + 1)); break; }
+    else if (name === "--group") a.group.push(...take().split(","));
+    else if (name === "--only") a.only = take();
+    else if (name === "--report") a.report = take();
+    else if (name === "--jobs") a.jobs = Number(take()) || 1;
+    else if (name === "--env") { const [k, v = ""] = (inline ?? value(++i, name)).split(/=(.*)/s); a.env[k] = v; }
+    else if (/^--(json|brief|full|all|keep)$/.test(name)) a[name.slice(2) as "json"] = true;
+    else if (name.startsWith("--")) fail(`no option ${name}\n${HELP}`);
+    else if (/^https?:/.test(name) || name === BUN_SERVER) a.command.push(name);
+    else { a.command.push(...argv.slice(i)); break; }
+  }
+  return a;
+}
+function fail(why: string): never {
+  console.error(paint.red(why));
+  process.exit(2);
+}
+function pick(a: Args): Group[] {
+  const inGroup = a.only?.includes("/") ? [a.only.split("/")[0]] : [];
+  const want = [...a.group, ...inGroup];
+  const some = all.filter((g) => !want.length || want.some((w) => g.name === w || (g.name.startsWith(w) && !all.some((x) => x.name === w))));
+  if (!some.length) fail(`no group ${want.join(", ")}. There are: ${all.map((g) => g.name).join(", ")}`);
+  const name = a.only?.split("/").at(-1);
+  return name ? some.filter((g) => g.cases.some((c) => c.name.includes(name))) : some;
+}
+const wanted = (a: Args) => (name: string) => !a.only || name.includes(a.only.split("/").at(-1)!);
+
+/** run the groups, each on a server with a fresh home of its own, and hand over what every case answered */
+async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, done: (g: Group, ms: number, failed?: string) => void) {
+  const url = a.command.length === 1 && /^https?:/.test(a.command[0]) ? a.command[0] : null;
+  const want = wanted(a);
+  const run = async (g: Group, server: Parameters<typeof runGroup>[1]) => {
+    // a single case still needs the ones before it: they are asked, and not shown
+    const last = g.cases.findLast((c) => want(c.name));
+    await runGroup(g, server, routeOf, (r) => want(r.case.name) && each(g, r), (c) => c === last);
+  };
+  if (url) {
+    const there = await byAddress(url).catch((e) => fail((e as Error).message));
+    if (!there.fresh) console.error(paint.yellow(`this server was not started by "serve": one home for all groups, so a group may see what an earlier one wrote`));
+    for (const g of groups) {
+      const t0 = performance.now();
+      if (g.layer && !there.fresh) { done(g, 0, "needs a home of its own: start the server with \"serve\""); continue; }
+      try {
+        await run(g, there.fresh ? await there.fresh(g.name, g.layer) : there.place);
+        done(g, performance.now() - t0);
+      } catch (e) {
+        done(g, performance.now() - t0, (e as Error).message);
+      }
+    }
+    return;
+  }
+  const queue = [...groups];
+  await Promise.all(Array.from({ length: Math.min(a.jobs, queue.length) }, async () => {
+    for (let g = queue.shift(); g; g = queue.shift()) {
+      const t0 = performance.now();
+      try {
+        const s = await start(a.command, { name: g.name, layer: g.layer, env: a.env, keep: a.keep });
+        try {
+          await run(g, s);
+        } finally {
+          await s.stop();
+        }
+        if (a.keep) console.error(paint.dim(`${g.name}: ${s.dir}`));
+        done(g, performance.now() - t0);
+      } catch (e) {
+        done(g, performance.now() - t0, (e as Error).message);
+      }
+    }
+  }));
+}
+
+async function check(a: Args): Promise<number> {
+  if (!a.command.length) fail(`what shall I check? A command that starts a server, or its address:\n  bun scripts/contract check ./target/debug/purrclaws\n  bun scripts/contract check bun`);
+  const groups = pick(a), t0 = performance.now();
+  const got = new Map<string, GroupResult>(groups.map((g) => [g.name, { name: g.name, title: g.title, ms: 0, results: [] as Result[] }]));
+  let next = 0;
+  const finished = new Set<string>();
+  // the groups run at the same time and are told in their own order
+  const tell = () => {
+    for (; next < groups.length && finished.has(groups[next].name); next++) {
+      const text = a.json ? "" : groupText(got.get(groups[next].name)!, a);
+      if (text) console.log(text);
+    }
+  };
+  await ask(a, groups, (g, r) => got.get(g.name)!.results.push(...results(r)), (g, ms, failed) => {
+    Object.assign(got.get(g.name)!, { ms, failed });
+    finished.add(g.name);
+    tell();
+  });
+  const list = [...got.values()], target = a.command.join(" ");
+  if (a.json) console.log(JSON.stringify(json(list, target), null, 2));
+  else console.log(summary(list, target, performance.now() - t0));
+  if (a.report) writeFileSync(a.report, markdown(list, target));
+  return list.some((g) => g.failed || g.results.some(bad)) ? 1 : 0;
+}
+
+async function record(a: Args): Promise<number> {
+  if (!a.command.length) a.command = [BUN_SERVER];
+  const ours = a.command[0] === BUN_SERVER;
+  if (ours && !bunBinary().includes(BUN) && Bun.version !== BUN) console.error(paint.yellow(`the answers are recorded with bun ${BUN}; this is ${Bun.version} (CONTRACT_BUN names another)`));
+  if (ours && !existsSync(join(ROOT, "dist", "index.html"))) fail("the web page is not built, and it is part of the answers:\n  bun --bun vite build");
+  if (ours) {
+    const s = await start(a.command, { name: "routes" });
+    const now = `[\n${(await fromServer(s.base)).map((r) => `  ${JSON.stringify(r)}`).join(",\n")}\n]\n`;
+    writeFileSync(ROUTES, now);
+    await Bun.write(join(ROOT, "docs", "contract", "openapi.json"), JSON.stringify(await (await fetch(`${s.base}/openapi/json`)).json(), null, 1) + "\n");
+    await s.stop();
+  }
+  const groups = pick(a), count = { new: 0, changed: 0, same: 0 }, wrong: string[] = [];
+  await ask(a, groups, (_g, r) => {
+    if (r.failed) return void wrong.push(`${r.recorded.case}: ${r.failed}`);
+    for (const l of r.leaks) wrong.push(`${r.recorded.case}: a secret in an answer: ${l}`);
+    const how = writeCase(r.recorded);
+    count[how]++;
+    if (how !== "same") console.log(`${how === "new" ? paint.cyan("new    ") : paint.yellow("changed")}  ${r.recorded.case}`);
+  }, (g, _ms, failed) => void (failed && wrong.push(`${g.name}: ${failed}`)));
+  const gone = a.only ? [] : groups.flatMap((g) => dropOthers(g.name, g.cases.map((c) => c.name)));
+  for (const x of gone) console.log(`${paint.dim("gone   ")}  ${x}`);
+  for (const w of wrong) console.log(`${paint.red("failed ")}  ${w}`);
+  console.log(`${count.new} new, ${count.changed} changed, ${count.same} as they were${gone.length ? `, ${gone.length} gone` : ""}`);
+  return wrong.length ? 1 : 0;
+}
+
+function show(a: Args): number {
+  for (const g of pick(a)) {
+    console.log(`${paint.bold(g.name)}  ${paint.dim(`${g.title} · issue ${g.issues.map((n) => `#${n}`).join(", ")}`)}`);
+    for (const c of g.cases) console.log(`  ${c.name.padEnd(38)} ${paint.dim(c.kind === "one" ? routeOf(c.method, c.path) : c.kind === "table" ? `${c.rows.length} requests` : c.routes.join(", "))}`);
+  }
+  const rows = all.reduce((n, g) => n + g.cases.reduce((k, c) => k + (c.kind === "table" ? c.rows.length : 1), 0), 0);
+  console.log(`\n${all.length} groups, ${all.reduce((n, g) => n + g.cases.length, 0)} recorded files, ${rows} cases, ${routes().length} routes`);
+  return 0;
+}
+
+const [what, ...rest] = process.argv.slice(2);
+const args = read(rest);
+sweep();
+const commands: Record<string, () => Promise<number> | number> = {
+  check: () => check(args), record: () => record(args), list: () => show(args),
+  serve: async () => (await serve(args.command.length ? args.command : fail("serve what? bun, or a command:\n  bun scripts/contract serve bun"), { env: args.env, keep: args.keep }), 0),
+};
+if (!what || !commands[what]) {
+  console.log(HELP);
+  process.exit(what && what !== "help" && what !== "--help" ? 2 : 0);
+}
+process.exit(await commands[what]());

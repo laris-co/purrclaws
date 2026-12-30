@@ -1,0 +1,22 @@
+{
+  "case": "people/bad-status",
+  "route": "PUT /api/users/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/u_noi000000004",
+    "body": {
+      "status": "asleep"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.status: must be equal to constant",
+      "on": "body",
+      "property": "status"
+    }
+  }
+}

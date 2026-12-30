@@ -1,0 +1,22 @@
+defaults:
+  sleep: sometimes
+  colour: blue
+teams:
+  - brief: a team with no name
+  - name: Day
+bots:
+  - name: One
+    cwd: relative/path
+    sleep: never
+    quiet: soon
+    team: Nowhere
+    model: other/model
+    soul: 12
+  - name: One
+    cwd: relative/path
+  - title: no name
+  - just words
+  - name: Fable fan
+    model: claude/claude-fable-5
+    chief: true
+extra: 1

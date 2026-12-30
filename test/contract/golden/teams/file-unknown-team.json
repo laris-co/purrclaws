@@ -1,0 +1,17 @@
+{
+  "case": "teams/file-unknown-team",
+  "route": "GET /api/workspaces/:ws/charter",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/nobody/charter"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

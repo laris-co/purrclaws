@@ -1,0 +1,41 @@
+{
+  "case": "charter/new-bot-goes-into-the-charter",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Kappa",
+      "workspace": "day",
+      "title": "New here"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": {
+        "id": "kappa",
+        "name": "Kappa",
+        "title": "New here",
+        "team": "day",
+        "cwd": "<home>/.purrbot-bots/day/kappa-oracle"
+      },
+      "workspace": "day",
+      "folder": "<home>/.purrbot-bots/day/kappa-oracle",
+      "key": "oracle:kappa-oracle",
+      "charter": {
+        "repo": "<home>/Code/github.com/demo-org/demo-charter",
+        "branch": "purrbot/add-kappa-oracle-<today>",
+        "commit": "<commit>",
+        "files": [
+          "teams/day.yaml",
+          "oracles/kappa-oracle/config.yaml"
+        ],
+        "diff": "oracles/kappa-oracle/config.yaml | 4 ++++\n teams/day.yaml                   | 2 ++\n 2 files changed, 6 insertions(+)"
+      }
+    }
+  }
+}

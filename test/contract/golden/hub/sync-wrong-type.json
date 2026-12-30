@@ -1,0 +1,24 @@
+{
+  "case": "hub/sync-wrong-type",
+  "route": "POST /api/orchestra/sync",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/sync",
+    "body": {
+      "ws": "demo-team",
+      "bot": "alpha",
+      "minutes": "six"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.minutes: must be number",
+      "on": "body",
+      "property": "minutes"
+    }
+  }
+}

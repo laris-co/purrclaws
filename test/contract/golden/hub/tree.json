@@ -1,0 +1,131 @@
+{
+  "case": "hub/tree",
+  "note": "the bot's checkout, then every worktree with a session; the report is what a sync would tell its main session",
+  "route": "GET /api/orchestra/tree",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/tree?ws=demo-team&bot=alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": {
+        "id": "alpha-oracle",
+        "name": "Alpha",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+      },
+      "main": "a1000000-0000-4000-8000-000000000001",
+      "nodes": [
+        {
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "main": true,
+          "branch": "main",
+          "git": {
+            "changed": 2,
+            "ahead": null,
+            "behind": null,
+            "last": "ae4b6f5 Two fields and a button (<ago>)"
+          },
+          "sessions": [
+            {
+              "id": "b2000000-0000-7000-8000-000000000001",
+              "title": "The button's colour",
+              "at": 1796781621000,
+              "writer": null
+            },
+            {
+              "id": "a1000000-0000-4000-8000-000000000002",
+              "title": "Go through the shop's pages one by one and say what each of them needs.",
+              "at": 1796608850000,
+              "writer": null
+            },
+            {
+              "id": "a1000000-0000-4000-8000-000000000001",
+              "title": "Make the login page. Two fields and a button, please.",
+              "at": 1796522945000,
+              "writer": null
+            }
+          ],
+          "last": null
+        },
+        {
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+          "main": false,
+          "branch": "main",
+          "git": {
+            "changed": 2,
+            "ahead": null,
+            "behind": null,
+            "last": "ae4b6f5 Two fields and a button (<ago>)"
+          },
+          "sessions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000003",
+              "title": "When does the shop open?",
+              "at": 1796695206000,
+              "writer": null
+            }
+          ],
+          "last": null
+        },
+        {
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+          "main": false,
+          "branch": "login-fix",
+          "git": {
+            "changed": 0,
+            "ahead": null,
+            "behind": null,
+            "last": "a031d39 A bigger button (<ago>)"
+          },
+          "sessions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000004",
+              "title": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้น",
+              "at": 1796436030000,
+              "writer": null
+            }
+          ],
+          "last": null
+        },
+        {
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+          "main": false,
+          "branch": null,
+          "git": null,
+          "sessions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000005",
+              "title": "Try the old idea.",
+              "at": 1796349609000,
+              "writer": null
+            }
+          ],
+          "last": null
+        }
+      ],
+      "report": [
+        "[purrbot sync → Alpha main] <today, now> · 3 worktrees",
+        "",
+        "1. main · idle · <ago>",
+        "   session a1000000 \"When does the shop open?\"",
+        "   git: 2 changed · no upstream · last ae4b6f5 Two fields and a button (<ago>)",
+        "   path: <home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+        "",
+        "2. login-fix · idle · <ago>",
+        "   session a1000000 \"ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้น\"",
+        "   git: 0 changed · no upstream · last a031d39 A bigger button (<ago>)",
+        "   path: <home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+        "",
+        "3. old-idea · idle · <ago>",
+        "   session a1000000 \"Try the old idea.\"",
+        "   path: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+        "",
+        "You are main for this bot. Read this as the state of your worktrees: say in a few lines what each one is doing, which are stuck, done or need Nat, and what you would send each one next. Do not change files for this."
+      ]
+    }
+  }
+}

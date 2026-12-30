@@ -1,0 +1,18 @@
+{
+  "case": "data/import-broken-json",
+  "route": "POST /api/data/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/data/import",
+    "raw": "{"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

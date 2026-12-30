@@ -1,0 +1,17 @@
+{
+  "case": "hub/sync-bad-id",
+  "route": "GET /api/orchestra/sync/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/sync/ABC"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

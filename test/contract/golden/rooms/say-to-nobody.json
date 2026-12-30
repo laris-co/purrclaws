@@ -1,0 +1,20 @@
+{
+  "case": "rooms/say-to-nobody",
+  "route": "POST /api/rooms/:id/messages",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms/ffffffff/messages",
+    "body": {
+      "text": "hi"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such room"
+    }
+  }
+}

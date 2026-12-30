@@ -1,0 +1,53 @@
+{
+  "case": "term/a-session-in-a-terminal",
+  "note": "an omp session opens in omp itself, in a real terminal of 90 by 24",
+  "routes": [
+    "GET /api/term"
+  ],
+  "answer": {
+    "what it says about itself": [
+      {
+        "type": "attached",
+        "fresh": true,
+        "pid": "<pid>",
+        "command": "claude --resume b2000000-0000-7000-8000-000000000001"
+      },
+      {
+        "type": "exit",
+        "code": 0
+      }
+    ],
+    "what it shows": [
+      "omp stand-in: session b2000000-0000-7000-8000-000000000001",
+      "hello terminal",
+      "you typed: hello terminal",
+      ""
+    ],
+    "who writes the session meanwhile": {
+      "status": 200,
+      "body": {
+        "writer": {
+          "by": "terminal"
+        }
+      }
+    },
+    "a turn meanwhile": {
+      "status": 409,
+      "body": {
+        "error": "this session is being written by terminal",
+        "writer": {
+          "by": "terminal"
+        }
+      }
+    },
+    "in /api/info afterwards": [
+      {
+        "key": "b2000000-0000-7000-8000-000000000001",
+        "running": false,
+        "exitCode": 0,
+        "attached": false,
+        "startedAt": "<now>"
+      }
+    ]
+  }
+}

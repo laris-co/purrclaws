@@ -1,0 +1,18 @@
+{
+  "case": "teams/start-a-long-run-without-herdr",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/from-a-file/start",
+    "body": {}
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Executable not found in $PATH: \"herdr\""
+    }
+  }
+}

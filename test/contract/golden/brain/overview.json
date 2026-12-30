@@ -1,0 +1,70 @@
+{
+  "case": "brain/overview",
+  "route": "GET /api/brain/overview",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/overview?cwd={home}/Code/github.com/demo-org/alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "inputs": [
+        "ψ"
+      ],
+      "model": "demo-embedder",
+      "counts": {
+        "points": 12,
+        "rooms": 3,
+        "links_unique": 18,
+        "embed_rate": null,
+        "total_seconds": 3.4
+      },
+      "firstDay": "2026-11-20",
+      "lastDay": "2026-12-01",
+      "activeDays": 11,
+      "sameRoom": 0.75,
+      "randomSameRoom": 0.33,
+      "rooms": [
+        [
+          "learnings",
+          4
+        ],
+        [
+          "retros",
+          4
+        ],
+        [
+          "logs",
+          4
+        ]
+      ],
+      "topics": [
+        {
+          "label": "login",
+          "keywords": [
+            "login",
+            "button",
+            "form",
+            "field",
+            "name",
+            "word"
+          ],
+          "chunks": 5
+        },
+        {
+          "label": "rollback",
+          "keywords": [
+            "release"
+          ],
+          "chunks": 3
+        }
+      ],
+      "noise": 1,
+      "pending": 1,
+      "newest": "ψ/memory/after-the-build.md"
+    }
+  }
+}

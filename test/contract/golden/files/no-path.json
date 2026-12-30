@@ -1,0 +1,17 @@
+{
+  "case": "files/no-path",
+  "route": "GET /api/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/file"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "images only"
+    }
+  }
+}

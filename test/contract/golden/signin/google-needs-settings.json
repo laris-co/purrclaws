@@ -1,0 +1,21 @@
+{
+  "case": "signin/google-needs-settings",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/signin-google",
+    "body": {
+      "on": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "on": true,
+      "settings": {}
+    }
+  }
+}

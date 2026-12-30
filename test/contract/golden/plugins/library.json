@@ -1,0 +1,262 @@
+{
+  "case": "plugins/library",
+  "note": "purrbot's own, the home's, and one that is on but no longer there; one with a bad id is left out",
+  "route": "GET /api/plugin-library",
+  "request": {
+    "method": "GET",
+    "path": "/api/plugin-library"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "plugins": [
+        {
+          "id": "cloudflare-tunnel",
+          "name": "Cloudflare tunnel",
+          "version": "1.0.0",
+          "provides": [
+            "service"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "from": "library",
+          "dir": "<world>/library/cloudflare-tunnel",
+          "on": false,
+          "settings": {},
+          "status": {
+            "state": "off"
+          },
+          "log": [],
+          "since": null,
+          "fields": [
+            "tokenRef: pass",
+            "hostname: text"
+          ],
+          "actions": [
+            "renew"
+          ],
+          "has a description": true,
+          "has a warning": true
+        },
+        {
+          "id": "mqtt",
+          "name": "MQTT",
+          "version": "1.0.0",
+          "provides": [
+            "service"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "from": "library",
+          "dir": "<world>/library/mqtt",
+          "on": false,
+          "settings": {},
+          "status": {
+            "state": "off"
+          },
+          "log": [],
+          "since": null,
+          "fields": [
+            "url: text",
+            "prefix: text"
+          ],
+          "actions": [
+            "test"
+          ],
+          "has a description": true,
+          "has a warning": false
+        },
+        {
+          "id": "signin-google",
+          "name": "Google sign-in",
+          "version": "1.0.0",
+          "provides": [
+            "signin"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "signin": {
+            "kind": "redirect",
+            "label": "Sign in with Google",
+            "provider": "google"
+          },
+          "from": "library",
+          "dir": "<world>/library/signin-google",
+          "on": false,
+          "settings": {},
+          "status": {
+            "state": "off"
+          },
+          "log": [],
+          "since": null,
+          "fields": [
+            "clientId: text",
+            "clientSecret: pass"
+          ],
+          "actions": [],
+          "has a description": true,
+          "has a warning": true
+        },
+        {
+          "id": "signin-tailnet",
+          "name": "Tailnet sign-in",
+          "version": "1.0.0",
+          "provides": [
+            "signin"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "defaultOn": true,
+          "signin": {
+            "kind": "proxy",
+            "label": "Tailnet login",
+            "provider": "tailnet"
+          },
+          "from": "library",
+          "dir": "<world>/library/signin-tailnet",
+          "on": true,
+          "settings": {},
+          "status": {
+            "state": "on",
+            "summary": "People on this tailnet come in by their tailnet login",
+            "facts": [
+              {
+                "label": "The tailnet owner",
+                "value": "an admin in every sign-in mode, with this plugin on or off"
+              },
+              {
+                "label": "Anyone else",
+                "value": "waits until an admin approves them (Settings → People)"
+              }
+            ]
+          },
+          "log": [],
+          "since": "<now>",
+          "fields": [],
+          "actions": [
+            "check"
+          ],
+          "has a description": true,
+          "has a warning": true
+        },
+        {
+          "id": "thclaws",
+          "name": "thClaws engine",
+          "version": "1.0.0",
+          "provides": [
+            "engine"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "defaultOn": true,
+          "engine": {
+            "label": "thClaws",
+            "script": "acp.ts",
+            "ownModel": true,
+            "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools."
+          },
+          "from": "library",
+          "dir": "<world>/library/thclaws",
+          "on": true,
+          "settings": {},
+          "status": {
+            "state": "on",
+            "summary": "thclaws 0.0.0-fake: pick thClaws in Settings → Engine, or per folder in the composer",
+            "facts": [
+              {
+                "label": "Binary",
+                "value": "<world>/bin/thclaws"
+              },
+              {
+                "label": "Model",
+                "value": "from the turn: a Z.ai provider gives zai/<its model>"
+              },
+              {
+                "label": "Tools",
+                "value": "Ask: read only · Accept edits: + Write, Edit · Skip all: every tool"
+              }
+            ]
+          },
+          "log": [],
+          "since": "<now>",
+          "fields": [
+            "model: text",
+            "bin: text"
+          ],
+          "actions": [],
+          "has a description": true,
+          "has a warning": true
+        },
+        {
+          "id": "hello",
+          "name": "Hello",
+          "version": "0.1.0",
+          "provides": [
+            "service"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "from": "home",
+          "dir": "<home>/.config/purrbot/plugins/hello",
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          },
+          "status": {
+            "state": "off"
+          },
+          "log": [],
+          "since": null,
+          "fields": [
+            "greeting: text",
+            "secret: pass"
+          ],
+          "actions": [
+            "greet",
+            "break"
+          ],
+          "has a description": true,
+          "has a warning": false
+        },
+        {
+          "id": "went-away",
+          "name": "went-away",
+          "provides": [],
+          "roles": [
+            "admin"
+          ],
+          "from": "missing",
+          "dir": null,
+          "on": true,
+          "settings": {
+            "a": "b"
+          },
+          "status": {
+            "state": "error",
+            "error": "no plugin \"went-away\" in <world>/library or <home>/.config/purrbot/plugins"
+          },
+          "log": [],
+          "since": null,
+          "fields": [],
+          "actions": [],
+          "has a description": false,
+          "has a warning": false
+        }
+      ],
+      "dirs": [
+        "<world>/library",
+        "<home>/.config/purrbot/plugins"
+      ],
+      "machine": "testbox"
+    }
+  }
+}

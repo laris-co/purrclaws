@@ -1,0 +1,16 @@
+{
+  "case": "files/upload-too-big",
+  "note": "20 MB and one byte",
+  "routes": [
+    "POST /api/upload"
+  ],
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "file over 20 MB"
+    }
+  }
+}

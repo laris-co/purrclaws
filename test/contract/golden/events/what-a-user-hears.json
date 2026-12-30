@@ -1,0 +1,11 @@
+{
+  "case": "events/what-a-user-hears",
+  "note": "only her own sessions; what is an admin's page never reaches her",
+  "routes": [
+    "GET /api/events"
+  ],
+  "answer": {
+    "hello": 1,
+    "working.changed []": 2
+  }
+}

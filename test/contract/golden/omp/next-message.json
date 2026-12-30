@@ -1,0 +1,49 @@
+{
+  "case": "omp/next-message",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<omp-chat>",
+      "model": "omp",
+      "cwd": "<home>/Code/github.com/demo-org/beta-app",
+      "claudeCode": "omp acp",
+      "trace": "t-<uuid next-message.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "You said: And again"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "You said: And again"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<omp-chat>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 100,
+        "out": 7,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

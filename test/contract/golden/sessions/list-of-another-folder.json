@@ -1,0 +1,26 @@
+{
+  "case": "sessions/list-of-another-folder",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/github.com/demo-org/beta-app"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000006",
+        "summary": "thclaws session",
+        "lastModified": 1796263201000,
+        "firstPrompt": "",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796263200000,
+        "engine": "thclaws",
+        "origin": "unknown"
+      }
+    ]
+  }
+}

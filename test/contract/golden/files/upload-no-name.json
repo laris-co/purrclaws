@@ -1,0 +1,21 @@
+{
+  "case": "files/upload-no-name",
+  "route": "POST /api/upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload",
+    "raw": "hello"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "path": "<a new file in uploads>",
+      "mediaType": "application/octet-stream",
+      "name": "file",
+      "size": 5
+    }
+  }
+}

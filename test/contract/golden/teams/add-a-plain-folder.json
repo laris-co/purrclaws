@@ -1,0 +1,27 @@
+{
+  "case": "teams/add-a-plain-folder",
+  "route": "POST /api/workspaces/:ws/add",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/second-team/add",
+    "body": {
+      "cwd": "~/Code/github.com/demo-org/beta-app/",
+      "title": "Counter",
+      "model": "zai/glm-5.4"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "beta-app",
+      "name": "Beta App",
+      "title": "Counter",
+      "team": "Second Team!",
+      "model": "zai/glm-5.4",
+      "cwd": "<home>/Code/github.com/demo-org/beta-app"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "case": "omp/skip-all",
+  "note": "Skip all named by the turn, not by the folder",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "it asked": true,
+    "how it ended": {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<uuid skip-all.1>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 100,
+        "out": 7,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  }
+}

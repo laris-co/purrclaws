@@ -1,0 +1,108 @@
+{
+  "case": "omp/one-writer-and-stop",
+  "routes": [
+    "POST /api/turn",
+    "POST /api/turn/stop",
+    "GET /api/sessions/:id/writer",
+    "GET /api/working",
+    "GET /api/session-states"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<slow-chat>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "omp acp",
+        "trace": "t-<uuid one-writer-and-stop.1>"
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "1 2 3 …"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "1 2 3 …"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "isError": true,
+        "sessionId": "<slow-chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "while it runs": {
+      "writer": {
+        "writer": {
+          "by": "chat"
+        }
+      },
+      "working": [
+        "<slow-chat>"
+      ],
+      "states": [
+        {
+          "session": "<slow-chat>",
+          "state": "work"
+        }
+      ]
+    },
+    "a second turn in this session": {
+      "status": 409,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "error": "this session is being written by chat",
+        "writer": {
+          "by": "chat"
+        }
+      }
+    },
+    "a new name meanwhile": {
+      "status": 409,
+      "body": {
+        "error": "this session is being written by chat; rename it when that ends"
+      }
+    },
+    "stop": {
+      "status": 200,
+      "body": {
+        "stopped": true
+      }
+    },
+    "after it": {
+      "writer": {
+        "writer": null
+      },
+      "working": [],
+      "states": []
+    },
+    "stop once more": {
+      "status": 200,
+      "body": {
+        "stopped": false
+      }
+    }
+  }
+}

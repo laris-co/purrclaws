@@ -1,0 +1,57 @@
+{
+  "case": "turns/a-turn-that-fails",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<failed-chat>",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "thClaws acp",
+        "trace": "t-<uuid a-turn-that-fails.1>"
+      },
+      {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "isError": true,
+        "sessionId": "<failed-chat>",
+        "ms": "<ms>",
+        "turns": 0,
+        "costUsd": 0,
+        "denied": []
+      }
+    ],
+    "timing": {
+      "status": 200,
+      "body": [
+        {
+          "trace": "t-<uuid a-turn-that-fails.1>",
+          "session": "<failed-chat>",
+          "oracle": "notes",
+          "engine": "thclaws",
+          "model": "zai/glm-5.4",
+          "from": null,
+          "via": null,
+          "direct": false,
+          "queuedAt": null,
+          "startedAt": "<now>",
+          "firstTokenAt": null,
+          "endedAt": "<now>",
+          "waitMs": null,
+          "wakeMs": null,
+          "workMs": null,
+          "totalMs": "<ms>",
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": null,
+          "numTurns": 0,
+          "ok": false,
+          "error": "error_during_execution"
+        }
+      ]
+    }
+  }
+}

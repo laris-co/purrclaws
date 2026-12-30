@@ -1,0 +1,20 @@
+{
+  "case": "tasks/change-unknown",
+  "route": "PUT /api/tasks/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/tasks/ffffffff",
+    "body": {
+      "title": "x"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such task"
+    }
+  }
+}

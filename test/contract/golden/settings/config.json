@@ -1,0 +1,54 @@
+{
+  "case": "settings/config",
+  "route": "GET /api/config",
+  "request": {
+    "method": "GET",
+    "path": "/api/config"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "defaultModel": "zai/glm-5.4",
+      "defaultArgs": "--verbose-demo",
+      "charterPath": "<home>/Code/github.com/demo-org/demo-charter",
+      "teamFilePath": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml",
+      "orphanSeconds": 45,
+      "providers": [
+        {
+          "id": "demo",
+          "name": "Demo models",
+          "baseUrl": "https://models.example.com/anthropic",
+          "keyRef": "providers/demo",
+          "models": {
+            "default": "demo-large",
+            "haiku": "demo-small"
+          }
+        },
+        {
+          "id": "nokey",
+          "name": "No key here",
+          "baseUrl": "https://nokey.example.com/anthropic",
+          "keyRef": "providers/missing",
+          "models": {}
+        }
+      ],
+      "plugins": {
+        "hello": {
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          }
+        },
+        "went-away": {
+          "on": true,
+          "settings": {
+            "a": "b"
+          }
+        }
+      }
+    }
+  }
+}

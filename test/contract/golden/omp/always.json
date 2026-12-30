@@ -1,0 +1,173 @@
+{
+  "case": "omp/always",
+  "note": "always = this tool, for the rest of the session",
+  "routes": [
+    "POST /api/approvals/:id"
+  ],
+  "answer": {
+    "the first turn asks": [
+      {
+        "type": "init",
+        "sessionId": "<always-chat>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "omp acp",
+        "trace": "t-<uuid always.1>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call always.2>",
+            "name": "write",
+            "input": {
+              "path": "first.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "approval",
+        "id": "<always-card>",
+        "tool": "write",
+        "input": {
+          "path": "first.txt",
+          "content": "made by the stand-in\n"
+        },
+        "toolUseId": "<call always.2>"
+      },
+      {
+        "type": "approval_done",
+        "id": "<always-card>",
+        "allow": true
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call always.2>",
+            "isError": false,
+            "text": "wrote first.txt",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "Done: wrote first.txt."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Done: wrote first.txt."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<always-chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "the next one does not": [
+      {
+        "type": "init",
+        "sessionId": "<always-chat>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "omp acp",
+        "trace": "t-<uuid always.3>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call always.4>",
+            "name": "write",
+            "input": {
+              "path": "second.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call always.4>",
+            "isError": false,
+            "text": "wrote second.txt",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "Done: wrote second.txt."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Done: wrote second.txt."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<always-chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "both files are there": true
+  }
+}

@@ -1,0 +1,901 @@
+{
+  "case": "roles/not-signed-in",
+  "note": "every route but the ones for signing in",
+  "as": "somebody on another computer, not signed in",
+  "answer": {
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/agents": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/approvals": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/approvals/a1000000-0000-4000-8000-000000000005": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/approvals/ask": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/audit": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/auth": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/bots": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/bots/icon": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/bots/icon": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/bots/icon": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/bots/identities": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/brain": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/brain": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/brain/build": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/brain/graph": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/brain/node": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/brain/overview": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/brain/search": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/config": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/data": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/data/export": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/data/import": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/debug": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/debug/client": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/debug/handlers": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/debug/routes": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/engines": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/engines/thclaws/models": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/events": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/file": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/github": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/herdr": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/herdr/layout": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/herdr/map": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/herdr/move": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/herdr/show": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/herdr/targets": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/info": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/keep": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/local/sleep": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/local/status": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/machines": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/machines/local/pane/w1:p1": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/me/passkeys": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/me/passkeys/a1000000-0000-4000-8000-000000000005": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/me/passkeys/options": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/me/passkeys/verify": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/me/password": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/me/tokens": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/me/tokens": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/me/tokens/t_ada00001": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/models": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/omp/models": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/orchestra/reply": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/orchestra/send": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/orchestra/sync": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/orchestra/sync/abc123": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/orchestra/sync/abc123/report": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/orchestra/tree?ws=demo-team&bot=alpha-oracle": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/pair": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/pair": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/peer": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/peers": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/plugin-library": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/plugin-library/hello": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/plugin-library/hello/action/greet": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/plugins": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/plugins/ghost": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/pool": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/pool/omp": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/pool/release": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/prefs": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/prefs": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/proof": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/proof/run": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/proof/started": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/repos": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/reset": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/roles": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/rooms/0a0b0c01": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/rooms/0a0b0c01": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/rooms/0a0b0c01/messages": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/session-states": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/file": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork-herdr": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/meta": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/open-herdr": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/release": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/rename": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/send": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/status": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/summon": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/writer": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions/table": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/spaces": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/tasks": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/tasks": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/tasks/0d0e0f01": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/tasks/0d0e0f01": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/tasks/0d0e0f01/run": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/tasks/stats": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/teams": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/term": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/timings": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/turn": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/turn/stop": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/upload": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/users": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/users/u_mai000000002": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/users/u_mai000000002": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/users/invite": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/users/settings": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/users/settings": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/users/signin": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/users/signin": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/where": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/working": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/workspaces": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/workspaces/demo-team": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "DELETE /api/workspaces/demo-team": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/workspaces/demo-team/live": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/demo-team/add": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/sleep": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/trust": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter/file": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/demo-team/charter/members": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/check": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/import": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/workspaces/new": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /mcp": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /openapi": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    }
+  }
+}

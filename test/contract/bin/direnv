@@ -1,0 +1,17 @@
+#!/bin/sh
+# direnv of the test home: `direnv export json` for .envrc files of plain `export NAME=value` lines. A folder counts as
+# allowed when ~/.local/share/direnv/allowed names it; the words on stderr are direnv's own.
+[ "$1" = export ] || exit 0
+d=$PWD
+while [ ! -f "$d/.envrc" ]; do
+  [ "$d" = / ] || [ "$d" = "$HOME" ] && exit 0
+  d=$(dirname "$d")
+done
+if ! grep -qxF "$d" "$HOME/.local/share/direnv/allowed" 2>/dev/null; then
+  echo "direnv: error $d/.envrc is blocked. Run \`direnv allow\` to approve its content" >&2
+  exit 1
+fi
+echo "direnv: loading $d/.envrc" >&2
+printf '{"DIRENV_DIR":"-%s"' "$d"
+sed -n 's/^export \([A-Za-z_][A-Za-z0-9_]*\)=\(.*\)$/,"\1":"\2"/p' "$d/.envrc" | tr -d '\n'
+printf '}\n'

@@ -1,0 +1,22 @@
+{
+  "case": "charter/import-unknown-team",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/github.com/demo-org/demo-charter",
+      "team": "noon"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no team \"noon\" in <home>/Code/github.com/demo-org/demo-charter"
+    }
+  }
+}

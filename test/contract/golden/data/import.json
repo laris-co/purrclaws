@@ -1,0 +1,115 @@
+{
+  "case": "data/import",
+  "note": "only what is missing is added; nothing here is overwritten",
+  "routes": [
+    "POST /api/data/import",
+    "GET /api/data/export"
+  ],
+  "answer": {
+    "its own export again": {
+      "status": 200,
+      "body": {
+        "workspaces": 0,
+        "rooms": 0,
+        "messages": 0,
+        "tasks": 0,
+        "kept": 9
+      }
+    },
+    "with more in it": {
+      "status": 200,
+      "body": {
+        "workspaces": 1,
+        "rooms": 1,
+        "messages": 1,
+        "tasks": 1,
+        "kept": 9
+      }
+    },
+    "the room both have": {
+      "status": 200,
+      "body": {
+        "id": "0a0b0c01",
+        "name": "Release room",
+        "workspace": "demo-team",
+        "members": [
+          "alpha-oracle",
+          "beta-app"
+        ],
+        "sessions": {
+          "alpha-oracle": "a1000000-0000-4000-8000-000000000001"
+        },
+        "seen": {
+          "alpha-oracle": 1,
+          "beta-app": 2
+        },
+        "busy": null,
+        "createdAt": 1796266740000,
+        "messages": [
+          {
+            "id": "00000001",
+            "at": 1796266800000,
+            "from": "you",
+            "name": "you",
+            "text": "@Alpha is the login page ready?"
+          },
+          {
+            "id": "00000002",
+            "at": 1796266820000,
+            "from": "alpha-oracle",
+            "name": "Alpha",
+            "text": "Yes. @Beta please count the tests.",
+            "on": "testbox"
+          },
+          {
+            "id": "00000009",
+            "at": 1796266830000,
+            "from": "you",
+            "name": "you",
+            "text": "said on the other machine",
+            "on": "otherbox"
+          },
+          {
+            "id": "00000003",
+            "at": 1796266860000,
+            "from": "beta-app",
+            "name": "Beta",
+            "text": "could not answer: the engine was away",
+            "error": true
+          }
+        ]
+      }
+    },
+    "the new room": {
+      "status": 200,
+      "body": {
+        "sessions": {},
+        "seen": {},
+        "busy": null,
+        "messages": 3
+      }
+    },
+    "a task that was running there": {
+      "status": 200,
+      "body": {
+        "id": "0d0e0f09",
+        "title": "Write the release notes",
+        "detail": "From the commits since the last tag.",
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "by": "you",
+        "status": "failed",
+        "createdAt": 1796432400000,
+        "result": "imported while it was running"
+      }
+    },
+    "the new team": {
+      "status": 200,
+      "body": {
+        "id": "from-elsewhere",
+        "name": "From elsewhere",
+        "bots": 4
+      }
+    }
+  }
+}

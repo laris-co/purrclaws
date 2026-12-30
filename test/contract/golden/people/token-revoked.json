@@ -1,0 +1,20 @@
+{
+  "case": "people/token-revoked",
+  "route": "GET /api/me",
+  "request": {
+    "method": "GET",
+    "path": "/api/me",
+    "headers": {
+      "authorization": "Bearer {new-token}"
+    }
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that API token is not valid (revoked, or its user is blocked)"
+    }
+  }
+}

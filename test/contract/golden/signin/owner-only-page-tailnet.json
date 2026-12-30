@@ -1,0 +1,20 @@
+{
+  "case": "signin/owner-only-page-tailnet",
+  "route": "* /*",
+  "as": "Noi, a tailnet login that waits for approval",
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "answer": {
+    "status": 403,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "page": "Owner only",
+      "says": "This purrbot is for its owner only, and noi@example.com is not its owner."
+    }
+  }
+}

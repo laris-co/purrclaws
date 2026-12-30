@@ -1,0 +1,22 @@
+{
+  "case": "signin/mode-unknown",
+  "route": "PUT /api/users/signin",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/signin",
+    "body": {
+      "mode": "x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.mode: must be equal to constant",
+      "on": "body",
+      "property": "mode"
+    }
+  }
+}

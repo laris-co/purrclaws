@@ -1,0 +1,29 @@
+{
+  "case": "settings/reset",
+  "note": "moved aside into a dated backup, nothing is deleted",
+  "route": "POST /api/reset",
+  "request": {
+    "method": "POST",
+    "path": "/api/reset",
+    "body": {
+      "workspaces": true,
+      "prefs": true,
+      "uploads": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "backup": "<home>/.config/purrbot/backups/<now, 14 digits>",
+      "moved": [
+        "workspaces",
+        "prefs.json",
+        "icons",
+        "uploads"
+      ]
+    }
+  }
+}

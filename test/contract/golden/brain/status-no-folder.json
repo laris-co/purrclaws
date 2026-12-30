@@ -1,0 +1,20 @@
+{
+  "case": "brain/status-no-folder",
+  "route": "GET /api/brain",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain?cwd={home}/not-there"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "here": false,
+      "project": false,
+      "built": false,
+      "on": false
+    }
+  }
+}

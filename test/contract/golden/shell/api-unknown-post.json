@@ -1,0 +1,20 @@
+{
+  "case": "shell/api-unknown-post",
+  "route": "* /api/*",
+  "request": {
+    "method": "POST",
+    "path": "/api/nope/nope",
+    "body": {
+      "a": 1
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

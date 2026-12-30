@@ -1,0 +1,48 @@
+{
+  "case": "signin/google-start",
+  "note": "signin/start of the plugin: where the browser is sent, with PKCE; nothing goes to Google here",
+  "routes": [
+    "GET /api/auth/signin/:id",
+    "GET /api/auth/signin/:id/callback"
+  ],
+  "answer": {
+    "status": 302,
+    "goes to": "https://accounts.google.com/o/oauth2/v2/auth",
+    "with": {
+      "client_id": "1234-demo.apps.example.com",
+      "redirect_uri": "https://testbox.example/api/auth/signin/signin-google/callback",
+      "response_type": "code",
+      "scope": "openid email profile",
+      "state": "<random>",
+      "nonce": "<random>",
+      "code_challenge": "<random>",
+      "code_challenge_method": "S256",
+      "prompt": "select_account"
+    },
+    "and a cookie for the way back": [
+      "purrbot_signin=<purrbot_signin>; HttpOnly; Max-Age=600; Path=/api/auth/signin; SameSite=Lax; Secure"
+    ],
+    "the sign-in page has its button": true,
+    "back with another state": {
+      "status": 400,
+      "body": {
+        "page": "Sign-in expired",
+        "says": "That sign-in is too old, was used already, or was started in another browser. Try again. Back to sign-in"
+      }
+    },
+    "back, but stopped there": {
+      "status": 401,
+      "body": {
+        "page": "Sign-in stopped",
+        "says": "You stopped the sign-in. Back to sign-in"
+      }
+    },
+    "from an address nobody can come back to": {
+      "status": 302,
+      "body": {
+        "page": "",
+        "says": ""
+      }
+    }
+  }
+}

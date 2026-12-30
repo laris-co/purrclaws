@@ -1,0 +1,60 @@
+{
+  "case": "claude-code/list",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/github.com/demo-org/alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000001",
+        "summary": "The button's colour",
+        "lastModified": 1796781621000,
+        "customTitle": "The button's colour",
+        "firstPrompt": "Which colour is the button?",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796781600000,
+        "engine": "omp",
+        "origin": "human",
+        "humanAt": 1796781600000
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000002",
+        "summary": "Go through the shop's pages one by one and say what each of them needs.",
+        "lastModified": 1796608850000,
+        "firstPrompt": "Go through the shop's pages one by one and say what each of them needs.",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796608800000,
+        "engine": "thclaws",
+        "origin": "agent"
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000001",
+        "summary": "Make the login page.\nTwo fields and a button, please.",
+        "lastModified": 1796522945000,
+        "firstPrompt": "Make the login page.\nTwo fields and a button, please.",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796522400000,
+        "engine": "thclaws",
+        "origin": "human",
+        "humanAt": 1796522940000
+      },
+      {
+        "sessionId": "d4000000-0000-4000-8000-000000000001",
+        "summary": "Which font does the page use?",
+        "lastModified": 1795140009000,
+        "fileSize": "<bytes>",
+        "firstPrompt": "Which font does the page use?",
+        "gitBranch": "main",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1795140000000,
+        "origin": "unknown"
+      }
+    ]
+  }
+}

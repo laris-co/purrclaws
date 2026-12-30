@@ -1,0 +1,22 @@
+{
+  "case": "herdr/move-wrong-type",
+  "route": "POST /api/herdr/move",
+  "request": {
+    "method": "POST",
+    "path": "/api/herdr/move",
+    "body": {
+      "sessionIds": "all"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.sessionIds: must be array",
+      "on": "body",
+      "property": "sessionIds"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "herdr/machines",
+  "route": "GET /api/machines",
+  "request": {
+    "method": "GET",
+    "path": "/api/machines"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "label": "local",
+        "host": "this Mac",
+        "agents": [],
+        "ok": false
+      }
+    ]
+  }
+}

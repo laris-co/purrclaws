@@ -1,0 +1,118 @@
+{
+  "case": "teams/live",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/demo-team/live"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "bot": "alpha-oracle",
+        "name": "Alpha",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": true,
+        "branch": "main",
+        "worktree": null,
+        "sleep": null,
+        "keep": null
+      },
+      {
+        "bot": "beta-app",
+        "name": "Beta",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": true,
+        "branch": "detached",
+        "worktree": null,
+        "sleep": "longrun",
+        "keep": {
+          "sleep": "longrun",
+          "since": "2026-12-05T00:00:00.000Z",
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "hsession": "demo",
+          "quietMin": 240,
+          "member": {
+            "ws": "demo-team",
+            "bot": "beta-app",
+            "name": "Beta"
+          },
+          "state": "stopped",
+          "note": "put to sleep from the team page: Wake or Start team brings it back",
+          "at": "2026-12-05T01:00:00.000Z",
+          "tries": []
+        }
+      },
+      {
+        "bot": "gamma-oracle",
+        "name": "Gamma",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "sleep": "short",
+        "keep": null
+      },
+      {
+        "bot": "delta-oracle",
+        "name": "Delta",
+        "machine": "otherbox",
+        "local": false,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "peer": null,
+        "sleep": null,
+        "keep": null
+      },
+      {
+        "bot": "eta",
+        "name": "Eta Oracle",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "sleep": null,
+        "keep": null
+      }
+    ]
+  }
+}

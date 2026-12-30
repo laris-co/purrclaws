@@ -1,0 +1,20 @@
+{
+  "case": "sessions/file",
+  "route": "POST /api/sessions/:id/file",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/file",
+    "body": {
+      "workspace": "demo-team"
+    }
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Session a1000000-0000-4000-8000-000000000001 not found (no projects directory)"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "case": "plugins/tailnet-sign-in-off",
+  "routes": [
+    "PUT /api/plugin-library/:id"
+  ],
+  "answer": {
+    "by an admin who came in that way": {
+      "status": 409,
+      "body": {
+        "error": "turning off Tailnet sign-in closes tailnet logins, the way you came in: you would be locked out. Turn it off from this computer (purrbot plugins off), a paired device or the tailnet owner's login."
+      }
+    },
+    "when it is off, she is nobody": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "the owner still gets in": {
+      "status": 200,
+      "body": {
+        "id": "owner@example.com",
+        "login": "owner@example.com",
+        "name": "owner@example.com",
+        "role": "admin",
+        "how": "tailnet",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "the ways in that are left": [
+      "password",
+      "invite",
+      "passkey",
+      "signin",
+      "token"
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "case": "brain/build-streamed-without-maw",
+  "note": "every line the build prints, then done or error",
+  "routes": [
+    "POST /api/brain/build"
+  ],
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/x-ndjson"
+    },
+    "events": [
+      {
+        "type": "log",
+        "line": "source ✓ <home>/Code/github.com/demo-org/alpha-oracle/ψ  (4 notes, <size>)"
+      },
+      {
+        "type": "log",
+        "line": "reading <home>/Code/github.com/demo-org/alpha-oracle/ψ"
+      },
+      {
+        "type": "log",
+        "line": "scan: memory/after-the-build.md"
+      },
+      {
+        "type": "log",
+        "line": "scan: memory/learnings/login.md"
+      },
+      {
+        "type": "log",
+        "line": "scan: memory/learnings/rollback.md"
+      },
+      {
+        "type": "log",
+        "line": "scan: memory/origin.md"
+      },
+      {
+        "type": "log",
+        "line": "scan: 4 markdown files in ψ/"
+      },
+      {
+        "type": "error",
+        "message": "Executable not found in $PATH: \"maw\""
+      }
+    ]
+  }
+}

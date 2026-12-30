@@ -1,0 +1,15 @@
+{
+  "case": "shell/a-built-file",
+  "note": "a file with a hash in its name never changes: kept for a year",
+  "routes": [
+    "* /*"
+  ],
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/javascript; charset=utf-8",
+      "cache-control": "public, max-age=31536000, immutable"
+    },
+    "body": "a script"
+  }
+}

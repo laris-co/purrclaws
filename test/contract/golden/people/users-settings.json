@@ -1,0 +1,21 @@
+{
+  "case": "people/users-settings",
+  "route": "GET /api/users/settings",
+  "request": {
+    "method": "GET",
+    "path": "/api/users/settings"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "userPermission": "default",
+      "set": false,
+      "defaultPermission": "default",
+      "sandbox": "<yes or no, by machine>",
+      "bypass": false
+    }
+  }
+}

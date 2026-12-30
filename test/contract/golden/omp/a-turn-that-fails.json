@@ -1,0 +1,26 @@
+{
+  "case": "omp/a-turn-that-fails",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<uuid a-turn-that-fails.1>",
+      "model": "omp",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "omp acp",
+      "trace": "t-<uuid a-turn-that-fails.2>"
+    },
+    {
+      "type": "result",
+      "subtype": "error_during_execution",
+      "isError": true,
+      "sessionId": "<uuid a-turn-that-fails.1>",
+      "ms": "<ms>",
+      "turns": 0,
+      "costUsd": 0,
+      "denied": []
+    }
+  ]
+}

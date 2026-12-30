@@ -1,0 +1,17 @@
+{
+  "case": "turns/new-chat-meta",
+  "route": "GET /api/sessions/:id/meta",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{chat}/meta"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such session"
+    }
+  }
+}

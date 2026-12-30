@@ -1,0 +1,33 @@
+{
+  "case": "charter/add-a-member",
+  "note": "one commit on a branch of its own; nothing is pushed, the charter's own checkout is not touched",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "omega",
+      "role": "Watches \"the\" door",
+      "body": "{home}/Code/notes",
+      "machine": "testbox",
+      "token": "alpha"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "repo": "<home>/Code/github.com/demo-org/demo-charter",
+      "branch": "purrbot/add-omega-<today>",
+      "commit": "<commit>",
+      "files": [
+        "teams/day.yaml",
+        "oracles/omega/config.yaml"
+      ],
+      "diff": "oracles/omega/config.yaml | 5 +++++\n teams/day.yaml            | 2 ++\n 2 files changed, 7 insertions(+)",
+      "inWorkspace": true
+    }
+  }
+}

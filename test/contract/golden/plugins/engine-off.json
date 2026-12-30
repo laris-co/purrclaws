@@ -1,0 +1,83 @@
+{
+  "case": "plugins/engine-off",
+  "note": "a folder set to an engine that is off never quietly answers on another one",
+  "routes": [
+    "PUT /api/plugin-library/:id",
+    "GET /api/engines",
+    "POST /api/turn"
+  ],
+  "answer": {
+    "engines": {
+      "status": 200,
+      "body": [
+        {
+          "id": "thclaws",
+          "label": "thClaws",
+          "kind": "plugin",
+          "ready": false,
+          "ownModel": true,
+          "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools.",
+          "on": false,
+          "status": "off",
+          "default": true
+        },
+        {
+          "id": "omp",
+          "label": "omp",
+          "kind": "builtin",
+          "ready": true,
+          "ownModel": true,
+          "note": "oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models"
+        }
+      ]
+    },
+    "a turn on it": {
+      "status": 409,
+      "body": {
+        "error": "engine thClaws is off: turn its plugin on in Settings → Plugins, or pick another engine"
+      }
+    },
+    "a turn that names none": {
+      "status": 409,
+      "body": {
+        "error": "engine thClaws is off: turn its plugin on in Settings → Plugins, or pick another engine"
+      }
+    },
+    "its models": {
+      "status": 409,
+      "body": {
+        "error": "thClaws engine is off"
+      }
+    },
+    "on, but its program is not there": {
+      "status": 200,
+      "body": [
+        {
+          "id": "thclaws",
+          "label": "thClaws",
+          "kind": "plugin",
+          "ready": false,
+          "ownModel": true,
+          "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools.",
+          "on": true,
+          "status": "no thclaws on the PATH: install thClaws, or set its path in this plugin's settings",
+          "default": true
+        },
+        {
+          "id": "omp",
+          "label": "omp",
+          "kind": "builtin",
+          "ready": true,
+          "ownModel": true,
+          "note": "oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models"
+        }
+      ]
+    },
+    "a turn on it then": {
+      "status": 409,
+      "body": {
+        "error": "engine thClaws is not ready (no thclaws on the PATH: install thClaws, or set its path in this plugin's settings): see Settings → Plugins"
+      }
+    }
+  }
+}

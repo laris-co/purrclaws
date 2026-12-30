@@ -1,0 +1,87 @@
+{
+  "case": "turns/new-chat",
+  "note": "no engine named: thClaws. Asked for a folder inside a repo, it runs at the repo's root",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/x-ndjson",
+      "cache-control": "no-store"
+    },
+    "events": [
+      {
+        "type": "init",
+        "sessionId": "<chat>",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "claudeCode": "thClaws acp",
+        "trace": "t-contract-1"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "Ls"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "text": "",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "สวัสดี first: Hello there\n"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี first: Hello there\n"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        }
+      }
+    ]
+  }
+}

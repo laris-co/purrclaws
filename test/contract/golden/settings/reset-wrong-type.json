@@ -1,0 +1,22 @@
+{
+  "case": "settings/reset-wrong-type",
+  "route": "POST /api/reset",
+  "request": {
+    "method": "POST",
+    "path": "/api/reset",
+    "body": {
+      "workspaces": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.workspaces: must be boolean",
+      "on": "body",
+      "property": "workspaces"
+    }
+  }
+}

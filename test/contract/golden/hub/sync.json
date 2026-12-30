@@ -1,0 +1,99 @@
+{
+  "case": "hub/sync",
+  "note": "every worktree's session is asked, and main gets their answers as one message",
+  "routes": [
+    "POST /api/orchestra/sync",
+    "GET /api/orchestra/sync/:id",
+    "POST /api/orchestra/sync/:id/report"
+  ],
+  "answer": {
+    "started": {
+      "status": 200,
+      "body": {
+        "id": "<sync>",
+        "bot": {
+          "ws": "demo-team",
+          "id": "alpha-oracle",
+          "name": "Alpha"
+        },
+        "main": "a1000000-0000-4000-8000-000000000001",
+        "mainCwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "ask": "What is left?",
+        "started": "<now>",
+        "deadline": "<now>",
+        "reports": [
+          {
+            "session": "a1000000-0000-4000-8000-000000000004",
+            "branch": "login-fix",
+            "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+            "where": {
+              "machine": "testbox"
+            },
+            "via": "turn",
+            "text": null,
+            "at": null
+          },
+          {
+            "session": "a1000000-0000-4000-8000-000000000005",
+            "branch": null,
+            "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+            "where": {
+              "machine": "testbox"
+            },
+            "via": "turn",
+            "text": null,
+            "at": null
+          }
+        ],
+        "delivered": null
+      }
+    },
+    "a report of a session it did not ask": {
+      "status": 404,
+      "body": {
+        "error": "no such sync or session"
+      }
+    },
+    "when all are in": {
+      "id": "<sync>",
+      "bot": {
+        "ws": "demo-team",
+        "id": "alpha-oracle",
+        "name": "Alpha"
+      },
+      "main": "a1000000-0000-4000-8000-000000000001",
+      "mainCwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "ask": "What is left?",
+      "started": "<now>",
+      "deadline": "<now>",
+      "reports": [
+        {
+          "session": "a1000000-0000-4000-8000-000000000004",
+          "branch": "login-fix",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+          "where": {
+            "machine": "testbox"
+          },
+          "via": "turn",
+          "text": "สวัสดี again (sess-demo0004): [purrbot sync <sync> · from Alpha main on testbox → all Alpha worktrees] What is left?\n(Your answer is collected by purrbot and handed to Alpha's main session with the others; main sums up for Nat and sends next steps.)\nAnswer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main.",
+          "at": "<now>"
+        },
+        {
+          "session": "a1000000-0000-4000-8000-000000000005",
+          "branch": null,
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+          "where": {
+            "machine": "testbox"
+          },
+          "via": "error",
+          "text": "turn failed: HTTP 400 {\"error\":\"no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea\"}",
+          "at": "<now>"
+        }
+      ],
+      "delivered": {
+        "to": "main (turn)",
+        "at": "<now>"
+      }
+    }
+  }
+}

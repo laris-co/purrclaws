@@ -1,0 +1,23 @@
+{
+  "case": "turns/new-chat-status",
+  "route": "GET /api/sessions/:id/status",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{chat}/status"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "kind": "turn",
+      "engine": "thClaws · engine plugin (ACP)",
+      "dest": "api.anthropic.com (Claude, default)",
+      "model": "zai/glm-5.4",
+      "creds": [],
+      "ctx": null,
+      "at": "<now>"
+    }
+  }
+}

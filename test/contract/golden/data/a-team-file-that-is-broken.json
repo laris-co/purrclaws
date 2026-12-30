@@ -1,0 +1,20 @@
+{
+  "case": "data/a-team-file-that-is-broken",
+  "note": "one bad file must not take the rest with it",
+  "routes": [
+    "GET /api/workspaces",
+    "GET /api/data/export"
+  ],
+  "answer": {
+    "the list leaves it out": {
+      "status": 200,
+      "body": [
+        "demo-team",
+        "from-elsewhere",
+        "local",
+        "night-notes"
+      ]
+    },
+    "the export": 500
+  }
+}

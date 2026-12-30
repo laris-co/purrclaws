@@ -1,0 +1,79 @@
+{
+  "case": "turns/a-chat-of-the-seed-goes-on",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "a1000000-0000-4000-8000-000000000001",
+      "model": "zai/glm-5.4",
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "claudeCode": "thClaws acp",
+      "trace": "t-<uuid a-chat-of-the-seed-goes-on.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "tool",
+      "tool": "Ls"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "tool_use",
+          "id": "tc-1",
+          "name": "Ls",
+          "input": {
+            "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+          }
+        }
+      ]
+    },
+    {
+      "type": "user",
+      "blocks": [
+        {
+          "type": "tool_result",
+          "toolUseId": "tc-1",
+          "isError": false,
+          "text": "",
+          "images": []
+        }
+      ]
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "สวัสดี again (sess-demo0001): One more thing\n"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "สวัสดี again (sess-demo0001): One more thing\n"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "a1000000-0000-4000-8000-000000000001",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 1200,
+        "out": 40,
+        "cacheRead": 1000,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

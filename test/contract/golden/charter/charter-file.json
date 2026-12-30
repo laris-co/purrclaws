@@ -1,0 +1,18 @@
+{
+  "case": "charter/charter-file",
+  "note": "a repository is no file to download",
+  "route": "GET /api/workspaces/:ws/charter/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/day/charter/file"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this workspace has no team file"
+    }
+  }
+}

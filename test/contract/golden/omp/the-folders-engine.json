@@ -1,0 +1,128 @@
+{
+  "case": "omp/the-folders-engine",
+  "note": "no engine named, the folder's prefs say omp",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<omp-chat>",
+        "model": "omp",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "claudeCode": "omp acp",
+        "trace": "t-<uuid the-folders-engine.1>"
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "You said: Hello omp"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "You said: Hello omp"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<omp-chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "proof": {
+      "status": 200,
+      "body": [
+        {
+          "at": "<now>",
+          "engine": "omp",
+          "engineName": "omp",
+          "process": null,
+          "viaP": false,
+          "sdkStdio": null,
+          "dest": "api.anthropic.com (Claude, default)",
+          "creds": [],
+          "model": "omp",
+          "claudeCode": "omp acp",
+          "provider": null,
+          "keyRef": null,
+          "session": "<omp-chat>",
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "trace": "t-<uuid the-folders-engine.1>",
+          "queuedAt": null,
+          "startedAt": "<now>",
+          "firstTokenAt": "<now>",
+          "endedAt": "<now>",
+          "durationMs": "<ms>",
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": {
+            "in": 100,
+            "out": 7,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "numTurns": 1,
+          "ok": true,
+          "error": null,
+          "origin": "agent",
+          "via": null,
+          "from": null,
+          "login": "local"
+        }
+      ]
+    },
+    "timing": {
+      "status": 200,
+      "body": [
+        {
+          "trace": "t-<uuid the-folders-engine.1>",
+          "session": "<omp-chat>",
+          "oracle": "beta-app",
+          "engine": "omp",
+          "model": "omp",
+          "from": null,
+          "via": null,
+          "direct": false,
+          "queuedAt": null,
+          "startedAt": "<now>",
+          "firstTokenAt": "<now>",
+          "endedAt": "<now>",
+          "waitMs": null,
+          "wakeMs": "<ms>",
+          "workMs": "<ms>",
+          "totalMs": "<ms>",
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": {
+            "in": 100,
+            "out": 7,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "numTurns": 1,
+          "ok": true,
+          "error": null
+        }
+      ]
+    }
+  }
+}
