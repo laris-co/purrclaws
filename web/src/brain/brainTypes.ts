@@ -12,9 +12,9 @@ export const STAGE_TEXT: Record<Stage, string> = {
   start: t("Reading the notes"),
   scan: t("Scanning the notes in ψ/"),
   chunks: t("Cutting the notes into memories"),
-  embed: t("Turning each memory into meaning (EmbeddingGemma, on this machine)"),
-  layout: t("Laying memories out by meaning"),
-  links: t("Connecting memories that mean the same"),
+  embed: t("Indexing the words of each memory, on this machine"),
+  layout: t("Laying related memories close together"),
+  links: t("Connecting memories about the same things"),
   done: t("Brain ready"),
   error: t("The build stopped"),
 };
