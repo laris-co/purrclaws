@@ -98,6 +98,7 @@ impl Hands for Real {
     }
     async fn type_into(&self, id: &str, text: &str) -> Result<(), String> {
         let w = self.writer(id).await.ok_or("not live")?;
+        w.alone()?;
         match (w.by, &w.pane) {
             ("terminal", _) => {
                 self.0.log.add("term.type", Some(id), json!({ "text": cut(text, 500) }));
