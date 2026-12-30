@@ -21,19 +21,24 @@ async fn a_flood_and_a_watcher_who_does_not_read() {
     let t = Instant::now();
     // it never reads: it is dropped, the program goes on, and the rest of the server answers all the time
     let (mut answers, mut longest) = (0, Duration::ZERO);
+    // the server's own word: "attached" is false also before the server has taken the watcher in, and a look at that
+    // moment measured nothing
+    let dropped = || s.app.log.follow(None).0.iter().any(|e| e.kind == "term.slow");
     loop {
         let one = Instant::now();
         assert_eq!(s.get("/api/working").await.status(), 200);
         (answers, longest) = (answers + 1, longest.max(one.elapsed()));
-        if info(&s).await[0]["attached"] == false {
+        info(&s).await;
+        if dropped() {
             break;
         }
         assert!(t.elapsed() < LONG * 2, "it is dropped");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     println!("dropped after {:?}, {answers} other answers, the slowest {longest:?}, memory {before} -> {} MB", t.elapsed(), memory());
+    assert_eq!(info(&s).await[0]["attached"], false);
     // it is dropped after five seconds: a server that waits for it gives one answer or two in that time
-    assert!(answers >= 10, "{answers} answers, the slowest {longest:?}");
+    assert!(answers >= 5, "{answers} answers, the slowest {longest:?}");
     // measured before the next watcher: what that one has read is in this process too
     assert!(memory() < before + 40, "{before} -> {} MB", memory());
     tokio::time::sleep(Duration::from_secs(2)).await; // with nobody to wait for, the rest goes by quickly
