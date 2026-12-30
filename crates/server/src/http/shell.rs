@@ -145,7 +145,16 @@ pub fn colon(pattern: &str) -> String {
     pattern.replace("{*", "*").replace('{', ":").replace('}', "")
 }
 
-pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
+pub async fn shell(app: State<Arc<App>>, req: Request, next: Next) -> Response {
+    let here = pair::opened_here(req.headers());
+    let mut r = answer(app, req, next).await;
+    if here && r.headers().contains_key(header::SET_COOKIE) {
+        pair::without_secure(&mut r);
+    }
+    r
+}
+
+async fn answer(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
     let t0 = Instant::now();
     let site = site_of(&app, req.headers());
     if let Some(s) = &site

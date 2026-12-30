@@ -41,6 +41,10 @@ pub struct Settings {
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
+    /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
+    pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_PORT`: the port on the computer itself, when a container's is published under another one
+    pub published_port: Option<u16>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -106,6 +110,8 @@ impl Settings {
                 None => container_gateway().into_iter().collect(),
             },
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
+            glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -135,11 +141,19 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            glm_key_on_host: None,
+            published_port: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
             keeper: false,
         }
+    }
+
+    /// In the container (docker/entrypoint.sh listens on every address there): no browser is ever "this computer" for the
+    /// server, and the `tailscale` of the computer around it is out of sight.
+    pub fn in_container(&self) -> bool {
+        self.host == "0.0.0.0"
     }
 
     /// A file or folder of purrclaws' own data.

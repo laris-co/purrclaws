@@ -9,12 +9,11 @@ use crate::core::secret::Secret;
 
 pub fn install(app: &App) {
     let file = app.settings.glm_key_file.clone();
-    let hint = format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", file.display());
     // the file is read at every turn, so a new key counts without a restart
     let key = file.clone();
     let mut engine = ThClaws::new(move || Secret::from_file(&key).map(|k| k.expose().to_string()))
         .key_file(file)
-        .key_hint(hint)
+        .key_hint(super::key_hint(&app.settings))
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
         .folders_file(app.settings.data("thclaws-folders"));
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {

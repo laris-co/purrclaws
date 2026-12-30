@@ -11,10 +11,10 @@ use purr_engine::{Engine, Model, Status};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::App;
 use crate::host::manager;
 use crate::http::Fail;
 use crate::workspaces::config;
+use crate::{App, Settings};
 
 /// The engine of a turn that names none, unless Settings or `PURRBOT_ENGINE` say otherwise.
 pub const FIRST: &str = "thclaws";
@@ -58,6 +58,23 @@ pub fn install(app: &App) {
     if app.settings.fake_engine {
         app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
     }
+}
+
+/// How the GLM key gets here, for a server that has none or a wrong one. In a container only the computer around it can
+/// change the file, and `compose.yaml` says where it is there.
+pub fn key_hint(s: &Settings) -> String {
+    match &s.glm_key_on_host {
+        Some(there) => format!(
+            "on the computer that runs purrclaws, in its folder:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
+        ),
+        None => format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", s.glm_key_file.display()),
+    }
+}
+
+/// Why a turn failed, in the engine's words, and with them what to do when Z.ai refused this server's key.
+pub fn with_key_hint(s: &Settings, why: String) -> String {
+    let refused = why.contains("refused the key") || why.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == "401");
+    if refused { format!("{why}\n\nThe right key goes in like this: {}", key_hint(s)) } else { why }
 }
 
 /// One row of GET /api/engines.

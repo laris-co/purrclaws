@@ -143,8 +143,8 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     let query: Vec<(String, String)> = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
     let asked = |k: &str| query.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str());
     if asked("pair").is_some_and(|q| same(q, &token)) {
-        let set = format!("purrbot_pair={token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax");
-        return Door::Answer((StatusCode::FOUND, [("location", without_pair(path, &query)), ("set-cookie", set)]).into_response());
+        let to = [("location", without_pair(path, &query)), ("set-cookie", pair::cookie(&token))];
+        return Door::Answer((StatusCode::FOUND, to).into_response());
     }
     if same(&key, &token) || same(&cookie(h, "purrbot_pair"), &token) {
         return owner("pair", "Paired device", How::Pair);

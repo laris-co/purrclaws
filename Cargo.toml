@@ -54,6 +54,5 @@ debug = "line-tables-only"
 debug = false
 opt-level = 1
 [profile.release]
-lto = "thin"
+lto = "off"
 strip = "symbols"
-codegen-units = 4
