@@ -15,6 +15,19 @@ import type { api } from "../lib/eden";
 type Row = NonNullable<Awaited<ReturnType<typeof api.api.data.get>>["data"]>[number];
 type Imported = NonNullable<Awaited<ReturnType<typeof api.api.data.import.post>>["data"]>;
 const size = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b > 1e3 ? `${Math.round(b / 1e3)} KB` : `${b} B`);
+// the server names each row in English; told apart by its path, so a row reads in the page's language on either server
+const whatOf = (r: Row): string =>
+  /\/workspaces\/?$/.test(r.path)
+    ? t("Workspaces and bots")
+    : /\/rooms\/?$/.test(r.path)
+      ? t("Rooms (group and one-to-one chats)")
+      : /\/tasks\.json$/.test(r.path)
+        ? t("Tasks")
+        : /\/config\.json$/.test(r.path)
+          ? t("Settings (engine, defaults; the model key is not in it)")
+          : /\/projects\/?$/.test(r.path)
+            ? t("Every conversation (JSONL)")
+            : r.what;
 // the caller gives the text for one ("@n file") and for more ("@n files")
 const count = (n: number, one: string, many: string) => t(n === 1 ? one : many, { "@n": n.toLocaleString() });
 // what an import added, in one sentence
@@ -65,7 +78,7 @@ export function DataPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-12">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5 max-sm:basis-full">
             <a href="#/settings" className="hit w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
             <h2 className="page-title text-[34px] leading-10">{t("Your data")}</h2>
             <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrclaws keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
@@ -82,7 +95,7 @@ export function DataPage() {
           {(rows ?? []).map((r) => (
             <div key={r.path} className="flex items-center gap-3.5 border-b border-line px-4 row-y-13 last:border-b-0">
               <div className="flex min-w-0 grow flex-col sp-gap-3">
-                <p className="truncate text-[14.5px] leading-[18px] font-medium">{r.what}</p>
+                <p className="text-[14.5px] leading-[18px] font-medium break-words">{whatOf(r)}</p>
                 <code title={r.path} className="truncate font-mono text-[12px] leading-4 text-faint">
                   {shortPath(r.path)}
                 </code>
@@ -90,7 +103,7 @@ export function DataPage() {
               <span className="shrink-0 text-[13px] leading-4 text-mute tabular">
                 {count(r.files, "@n file", "@n files")} · {size(r.bytes)}
               </span>
-              <button type="button" title={t("Copy path")} aria-label={t("Copy the path of @what", { "@what": r.what })} className="shrink-0 rounded text-faint hover:text-ink" onClick={() => void copyText(r.path)}>
+              <button type="button" title={t("Copy path")} aria-label={t("Copy the path of @what", { "@what": whatOf(r) })} className="shrink-0 rounded text-faint hover:text-ink" onClick={() => void copyText(r.path)}>
                 <Copy size={15} strokeWidth={1.6} />
               </button>
             </div>

@@ -46,26 +46,26 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[560px] flex-col gap-5 px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-6">
-        <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+        <header className="flex items-center justify-between gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <img src={BRAND} alt="" className="size-[34px] shrink-0 rounded-[8px]" />
-            <span className="brand-name text-[23px] leading-7 font-bold tracking-[-0.01em]">
+            <span className="brand-name text-[21px] leading-7 font-bold tracking-[-0.01em]">
               <span className="brand-purr">purr</span>
               <span className="brand-claws text-ginger">claws</span>
             </span>
           </div>
-          <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-full border border-line bg-card p-1">
-            <button type="button" aria-label={t("Search")} onClick={onSearch} className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
+          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1 rounded-full border border-line bg-card p-1">
+            <button type="button" aria-label={t("Search")} onClick={onSearch} className="grid size-9 shrink-0 place-items-center rounded-full text-ink active:bg-raise">
               <Search size={19} />
             </button>
-            <a href="#/new" aria-label={t("New chat")} className="grid size-9 place-items-center rounded-full text-ink active:bg-raise">
+            <a href="#/new" aria-label={t("New chat")} className="grid size-9 shrink-0 place-items-center rounded-full text-ink active:bg-raise">
               <Plus size={20} />
             </a>
             {machine && (
-              <span className="flex items-center gap-1.5 rounded-full bg-ginger-wash px-3 py-1.5 text-[13px] leading-4 font-bold text-ink">
-                <span className={`size-[7px] rounded-full ${TONE.idle.dot}`} />
-                {machine}
+              <span title={machine} className="flex min-w-0 items-center gap-1.5 rounded-full bg-ginger-wash px-2.5 py-1.5 text-[13px] leading-4 font-bold text-ink">
+                <span className={`size-[7px] shrink-0 rounded-full ${TONE.idle.dot}`} />
+                <span className="truncate">{machine}</span>
               </span>
             )}
           </div>

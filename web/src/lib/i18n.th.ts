@@ -1003,7 +1003,7 @@ export const TH: Record<string, string> = {
   "purrclaws runs here": "purrclaws รันที่นี่",
   "purrclaws there does not allow @host yet: add it to PURRBOT_SITES and restart it.": "purrclaws ที่นั่นยังไม่อนุญาต @host เพิ่มเข้า PURRBOT_SITES แล้ว restart",
   "purrclaws updated · Reload": "purrclaws อัปเดตแล้ว · โหลดใหม่",
-  "this app's own page: warm paper and ginger": "หน้าของแอปนี้เอง: กระดาษโทนอุ่นกับสีขิง",
+  "warm paper and ginger": "กระดาษโทนอุ่นกับสีขิง",
   "purrclaws: making the bot's folder…": "purrclaws: กำลังสร้างโฟลเดอร์ของ bot…",
   "quiet": "เงียบ",
   "read @age s ago": "อ่านเมื่อ @age วิก่อน",
@@ -1295,4 +1295,9 @@ export const TH: Record<string, string> = {
   "machine · herdr session": "เครื่อง · herdr session",
   "The first engine. Answers on GLM": "engine ตัวแรก ตอบด้วย GLM",
   "oh-my-pi, the second engine. Answers on GLM": "oh-my-pi เป็น engine ตัวที่สอง ตอบด้วย GLM",
+  // what Your data lists
+  "Workspaces and bots": "workspace กับ bot",
+  "Rooms (group and one-to-one chats)": "ห้องแชต (ทั้งกลุ่มและคุยสองคน)",
+  "Settings (engine, defaults; the model key is not in it)": "ตั้งค่า (engine และค่าเริ่มต้น ไม่มี key ของโมเดล)",
+  "Every conversation (JSONL)": "บทสนทนาทั้งหมด (JSONL)",
 };

@@ -189,6 +189,7 @@ export function AppRoutes(p: Props) {
               placeholder={t("Draft here, then send it into the terminal")}
               attach="path"
               terminal
+              engine={engineNow}
               machine={info?.machine ?? null}
               onSend={send}
               onStop={() => {}}

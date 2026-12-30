@@ -22,7 +22,7 @@ import { loadRecall, saveRecall } from "./core/brain";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, closeSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { homedir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { listSessions, query, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./engines/probe-sessions";
 import { fillCwd } from "./sessions/session-cwd";
@@ -1315,7 +1315,7 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
     if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
     // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
     const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
-    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
+    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: [basename(argv[0]), ...argv.slice(1)].join(" "), cols, rows };
   }
   dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
   return data;
