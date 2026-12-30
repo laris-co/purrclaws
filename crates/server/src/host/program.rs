@@ -217,7 +217,7 @@ mod tests {
         let (p, _) = sh("exec sleep 600", Patience { alone: SHORT, ..EASY });
         p.let_go();
         assert_eq!(p.ended().await, 143, "SIGTERM");
-        assert!(t.elapsed() >= SHORT, "not before its time is over");
+        assert!(t.elapsed() >= SHORT && t.elapsed() < LONG, "after its time, not much after: {:?}", t.elapsed());
     }
 
     #[tokio::test]
