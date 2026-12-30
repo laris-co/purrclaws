@@ -18,7 +18,7 @@ export type Config = {
   teamFilePath?: string; // default team file for Import
   orphanSeconds?: number; // a terminal nobody watches is ended after this long
   defaultPermission?: string; // "default" (ask) | "acceptEdits" | "bypassPermissions" (skip all) for folders with none set
-  providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Providers)
+  providers?: Provider[]; // model services chosen per turn as auth "provider:<id>" (Settings → Engines, More GLM keys)
   // cli (default): plain `claude -p` per turn; pool: keep a session's claude warm 5 min after a turn; oneshot: one SDK
   // process per turn; omp; or an engine plugin's id (thclaws ...: engines/registry.ts)
   engine?: string;

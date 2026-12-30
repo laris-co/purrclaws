@@ -4,14 +4,13 @@
 // (localStorage) and applied on a reload, because a look changes the frame (sidebar, top bar, cats), not only colours.
 import { SITE } from "./host";
 import { t } from "./i18n";
-import siameseBrand from "../assets/cats/brand.png";
 
 export type Look = "classic" | "purple" | "claude" | "oracle";
 
 export const LOOKS: { id: Look; name: string; note: string; site?: string; swatch: [string, string, string] }[] = [
-  { id: "classic", name: t("Classic"), note: t("purrbot's own page: warm paper and ginger"), site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
+  { id: "classic", name: t("Classic"), note: t("warm paper and ginger"), site: "ginger", swatch: ["#ffffff", "#e8892b", "#1d1b19"] },
   { id: "purple", name: t("Purple"), note: t("cc-chat-ui's Pop colours and Avenir Next"), site: "lilac", swatch: ["#f5f5fc", "#6842d8", "#25243b"] },
-  { id: "claude", name: t("Claude look"), note: t("claude.ai's colours, serif headings, dark"), site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
+  { id: "claude", name: t("Flame"), note: t("charcoal and coral, serif headings, dark"), site: "flame", swatch: ["#181818", "#e08b6c", "#ececec"] },
   { id: "oracle", name: "Build with Oracle", note: t("buildwithoracle.com: night navy, oracle green"), swatch: ["#070a12", "#22c55e", "#60a5fa"] },
 ];
 
@@ -39,8 +38,8 @@ export const LOOK: Look = LOOKS.some((l) => l.id === stored) ? (stored as Look) 
 export const NEW_FRAME = LOOK !== "classic";
 // Dark until the theme switch says otherwise
 export const DARK_BY_DEFAULT = LOOK === "claude" || LOOK === "oracle";
-// The brand mark: the blue point Siamese in the newer looks (whatever site they open on), purrbot's own cat in Classic
-export const BRAND = NEW_FRAME ? siameseBrand : "/purrbot.png";
+// The brand mark, the same in every look: a cat's face with three claw marks (web/public/purrclaws.svg)
+export const BRAND = "/purrclaws.svg";
 
 // Density of the list rows (styles.css): Default, Comfortable or Compact, like Gmail. Unlike the look it needs no
 // reload: only CSS variables change.

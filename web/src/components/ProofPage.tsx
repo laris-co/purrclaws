@@ -1,32 +1,24 @@
-// Proof: what every turn REALLY ran (Nat 2026-11-29: "proove about use claude code agent sdk or claude -p ... vs zai",
-// "ui log page ? prooving page?"). Each row is written by the server when the turn starts (proof.ts): the engine, the
-// child process it started, where its API calls go, the credential NAMES it carried and the model that answered.
-// "Run the check" sends one tiny turn per engine x credential (scripts/prove-engine.ts) and shows the raw result.
-// The newer looks follow their Paper designs: Purple under the Settings | Your data | Proof tabs, the counts beside the
-// check; the Claude look four quiet counts, the check in one row, then every turn.
+// Proof: what every turn REALLY ran. Each row is written by the server when the turn starts (proof.ts): the engine, where
+// its API calls go, the credential NAMES it carried and the model that answered.
+// "Run the check" sends one tiny turn to every engine that is ready and shows the raw result.
+// The newer looks follow their Paper designs: four quiet counts, the check in one row, then every turn.
 import { useEffect, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { BotAvatar } from "./identity";
-import { SelectBox } from "./SettingsPage";
+import { modelName } from "../chat/statusFacts";
+import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 
 type P = { at: number; session: string; cwd: string; engine: string; engineName: string; process: string | null; viaP: boolean; sdkStdio: boolean | null; dest: string; creds: string[]; model: string | null; claudeCode: string | null };
 
-const isZai = (p: P) => /z\.ai/.test(p.dest) || /^glm/i.test(p.model ?? "");
-
-// ── the newer looks ──
-// a turn whose calls left api.anthropic.com went to another provider (Z.ai, or any ANTHROPIC_BASE_URL)
-const viaProvider = (p: P) => isZai(p) || !/^api\.anthropic\.com\b/.test(p.dest);
-// "claude -p" is the command itself, so it stays as written
-const ENGINES: Record<string, string> = { pool: t("Agent SDK · warm pool"), oneshot: t("Agent SDK · one-shot"), cli: "claude -p" };
-const engineLabel = (p: P) => ENGINES[p.engine] ?? p.engineName;
-// Claude models by family ("opus", not "claude-opus-5-5"), as in the designs; other providers keep their own name
-const modelLabel = (p: P, other: string) => `${isZai(p) ? "Z.ai" : viaProvider(p) ? other : "Claude"} · ${viaProvider(p) ? (p.model ?? "?") : (p.model ?? "?").replace(/^claude-/, "").replace(/(-\d+)+$/, "")}`;
+const isGlm = (p: P) => /z\.ai/.test(p.dest) || /^(zai\/)?glm/i.test(p.model ?? "");
+// "thClaws · engine plugin (ACP)" is how the Bun server logs it: people call it thClaws (the full name is the tooltip)
+const engineLabel = (p: P) => p.engineName.split(" · ")[0];
+// the model as people call it; an engine that names none (omp on the Bun server says only "omp") leaves the provider
+const modelLabel = (p: P) => (p.model && p.model !== p.engine ? (modelName(p.model) ?? p.model) : isGlm(p) ? "GLM" : t("model not named"));
 // the process line with session UUIDs cut to 8 characters (the full line stays in the tooltip)
-const procShort = (s: string | null) => s ? s.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1") : t("(process not found)");
-// "api.anthropic.com (Claude, default)": the host is the fact; the note in brackets repeats the model chip
-const destLabel = (p: P) => p.dest.replace(/\s*\(.*\)$/, "");
+const procShort = (s: string) => s.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1");
 const agoLong = (at: number) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   if (s < 60) return t("just now");
@@ -35,17 +27,16 @@ const agoLong = (at: number) => {
   if (s < 86400 * 7) return t("@n d ago", { "@n": Math.floor(s / 86400) });
   return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 };
-// the Claude look's chips: soft fills, one colour per engine and per kind of model
-const CLAUDE_CHIP = {
-  sdk: "bg-[#efeaff] text-[#5b3db8] dark:bg-[#2a2244] dark:text-[#c2b1ff]",
-  cli: "bg-[#e7f0ff] text-[#2456b3] dark:bg-[#1d2a44] dark:text-[#9cc0ff]",
+// soft fills, one colour per engine and one for GLM
+const CHIP = {
+  thclaws: "bg-[#efeaff] text-[#5b3db8] dark:bg-[#2a2244] dark:text-[#c2b1ff]",
   omp: "bg-[#e6f6f7] text-[#1f6f78] dark:bg-[#15302f] dark:text-[#7fd3d6]",
-  claude: "bg-[#f6e9e3] text-[#a4492c] dark:bg-[#33231d] dark:text-[#e39a7c]",
-  provider: "bg-[#fff3d6] text-[#8a6300] dark:bg-[#3a2f14] dark:text-[#f1cf7a]",
+  engine: "bg-[#e7f0ff] text-[#2456b3] dark:bg-[#1d2a44] dark:text-[#9cc0ff]",
+  glm: "bg-[#fff3d6] text-[#8a6300] dark:bg-[#3a2f14] dark:text-[#f1cf7a]",
   plain: "bg-code text-soft",
 };
-const ClaudeChip = ({ tone, title, children }: { tone: keyof typeof CLAUDE_CHIP; title?: string; children: React.ReactNode }) => (
-  <span title={title} className={`inline-flex h-[21px] max-w-full items-center truncate rounded-full px-2 text-[11.5px] leading-[14px] font-semibold ${CLAUDE_CHIP[tone]}`}>
+const Chip = ({ tone, title, children }: { tone: keyof typeof CHIP; title?: string; children: React.ReactNode }) => (
+  <span title={title} className={`inline-flex h-[21px] max-w-full items-center truncate rounded-full px-2 text-[11.5px] leading-[14px] font-semibold ${CHIP[tone]}`}>
     {children}
   </span>
 );
@@ -56,44 +47,27 @@ const EVENTS: BusEventType[] = ["proof.changed"];
 
 export function ProofPage() {
   const [rows, setRows] = useState<P[] | null>(null);
-  const [token, setToken] = useState("");
-  const [tokens, setTokens] = useState<string[]>([]);
   const [run, setRun] = useState<{ busy: boolean; output?: string; ok?: boolean }>({ busy: false });
-  const load = () => fetch("/api/proof?limit=300").then((r) => r.json()).then(setRows).catch(() => setRows([]));
-  useEffect(() => {
-    fetch("/api/auth").then((r) => r.json()).then((a) => setTokens(a.tokens ?? [])).catch(() => {});
-  }, []);
+  const load = () => fetch("/api/proof?limit=300").then((r) => (r.ok ? r.json() : [])).then(setRows).catch(() => setRows([]));
   // a new proof row is told on the bus (sessions/proof.ts logProof); on focus and a slow safety poll too
   useLive(EVENTS, () => void load());
   const check = async () => {
     setRun({ busy: true });
-    const r = await fetch("/api/proof/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(token ? { token } : {}) }).then((x) => x.json()).catch((e) => ({ ok: false, output: String(e) }));
-    setRun({ busy: false, ...r });
+    const r = await fetch("/api/proof/run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json()).catch((e) => ({ ok: false, output: String(e) }));
+    // a refusal ({error}) is said too: the button did nothing to see
+    setRun({ busy: false, ok: Boolean(r.ok), output: r.output || r.error });
     load();
   };
   const n = rows?.length ?? 0;
   const count = (f: (p: P) => boolean) => (rows ?? []).filter(f).length;
 
-  // shared by both newer looks: the counts, the token picker's choices, each turn's facts
-  const sdk = count((p) => p.engine === "pool" || p.engine === "oneshot");
-  const cli = count((p) => p.engine === "cli");
-  const other = count(viaProvider);
-  const tokenOptions = (
-    <>
-      <option value="">{t("Server env only")}</option>
-      {tokens.map((tok) => (
-        <option key={tok} value={tok}>
-          {t("Server env + token @token", { "@token": tok })}
-        </option>
-      ))}
-    </>
-  );
-  const sameAs = `bun scripts/prove-engine.ts${token ? ` --token ${token}` : ""}`;
+  const glm = count(isGlm);
+  const thclaws = count((p) => p.engine === "thclaws");
+  const omp = count((p) => p.engine === "omp");
   const meta = (p: P) =>
-    t("@folder · session @id@code", {
+    t("@folder · session @id", {
       "@folder": p.cwd.split("/").slice(-1)[0],
       "@id": p.session.slice(0, 8),
-      "@code": p.claudeCode ? t(" · Claude Code @version", { "@version": p.claudeCode }) : "",
     });
   const empty = rows?.length === 0 && <p className="text-[13px] leading-[18px] text-soft">{t("No turns logged yet. Every turn from now on writes a row here.")}</p>;
   const loading = rows === null && <p className="text-[13px] leading-[18px] text-faint">{t("reading…")}</p>;
@@ -108,16 +82,16 @@ export function ProofPage() {
           <a href="#/settings" className="hit w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
           <h2 className="page-title text-[34px] leading-10">{t("Proof")}</h2>
           <p className="max-w-[700px] text-[14px] leading-5 text-mute">
-            {t("What every turn really ran: the engine, the process, where its calls went, which login it used (names only, never a value) and the model that answered.")}
+            {t("What every turn really ran: the engine, where its calls went, which key it used (its name, never its value) and the model that answered.")}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-3 @min-[640px]:grid-cols-4">
           {(
             [
-              [t("Agent SDK turns"), sdk],
-              [t("claude -p turns"), cli],
-              [t("Provider turns"), other],
-              [t("Claude turns"), n - other],
+              [t("Turns on thClaws"), thclaws],
+              [t("Turns on omp"), omp],
+              [t("Turns on other engines"), n - thclaws - omp],
+              [t("Answered by GLM"), glm],
             ] as const
           ).map(([label, v]) => (
             <div key={label} className="flex flex-col gap-1 rounded-[14px] border border-raise px-4 sp-py-13">
@@ -133,22 +107,9 @@ export function ProofPage() {
           <div className="flex flex-col gap-x-6 gap-y-3 @min-[640px]:flex-row @min-[640px]:items-center">
             <div className="flex min-w-0 grow flex-col gap-1">
               <h3 className="text-[15px] leading-5 font-semibold">{t("Run the check")}</h3>
-              <p className="text-[13px] leading-[18px] text-mute">{t("One tiny turn per engine and login, in a scratch folder. Each must answer PONG.")}</p>
-              <p className="text-[12px] leading-4 text-faint">
-                {t("Same as")} <span className="font-mono text-[11.5px] text-soft">{sameAs}</span>
-              </p>
+              <p className="text-[13px] leading-[18px] text-mute">{t("One tiny turn on each engine that is ready, in a scratch folder. Each must answer PONG.")}</p>
             </div>
             <div className="flex shrink-0 items-center gap-x-6 gap-y-2 max-[420px]:flex-wrap">
-              <SelectBox
-                wrap="w-[170px]"
-                aria-label={t("Credentials to test")}
-                title={t("Server env always; add a maw token to test Claude too.")}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                className="h-9 rounded-[10px] border border-select bg-field pl-3 text-[13.5px] leading-[18px] outline-none focus:border-hint"
-              >
-                {tokenOptions}
-              </SelectBox>
               <button
                 type="button"
                 disabled={run.busy}
@@ -179,20 +140,28 @@ export function ProofPage() {
                   <BotAvatar of={p.cwd} size={30} />
                   <div className="flex min-w-0 grow flex-col sp-gap-5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <ClaudeChip tone={p.engine === "cli" ? "cli" : p.engine === "omp" ? "omp" : "sdk"} title={p.engineName}>
+                      <Chip tone={p.engine === "thclaws" || p.engine === "omp" ? p.engine : "engine"} title={p.engineName}>
                         {engineLabel(p)}
-                      </ClaudeChip>
-                      <ClaudeChip tone={viaProvider(p) ? "provider" : "claude"}>{modelLabel(p, t("Provider"))}</ClaudeChip>
-                      <ClaudeChip tone="plain" title={p.dest}>
-                        → {destLabel(p)}
-                      </ClaudeChip>
-                      <ClaudeChip tone="plain" title={t("The credential names this turn carried; never a value")}>
-                        {p.creds.join(", ") || t("no credential env")}
-                      </ClaudeChip>
+                      </Chip>
+                      <Chip tone={isGlm(p) ? "glm" : "plain"} title={p.model ?? undefined}>
+                        {modelLabel(p)}
+                      </Chip>
+                      {goesTo(p.dest) && (
+                        <Chip tone="plain" title={p.dest}>
+                          → {goesTo(p.dest)}
+                        </Chip>
+                      )}
+                      {p.creds.length > 0 && (
+                        <Chip tone="plain" title={t("The name of the key this turn carried, never its value")}>
+                          {p.creds.join(", ")}
+                        </Chip>
+                      )}
                     </div>
-                    <p title={p.process ?? ""} className="truncate font-mono text-[11.5px] leading-[15px] text-faint">
-                      {procShort(p.process)}
-                    </p>
+                    {p.process && (
+                      <p title={p.process} className="truncate font-mono text-[11.5px] leading-[15px] text-faint">
+                        {procShort(p.process)}
+                      </p>
+                    )}
                     <p className="truncate text-[12px] leading-4 text-mute">{meta(p)}</p>
                   </div>
                   <span className="shrink-0 text-[12px] leading-4 text-faint tabular">{agoLong(p.at)}</span>

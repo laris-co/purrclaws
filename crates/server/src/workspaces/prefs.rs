@@ -133,6 +133,47 @@ fn clean(o: &Map<String, Value>) -> Prefs {
 pub fn engine_of(app: &App, cwd: &str) -> Option<String> {
     read(app).engine.and_then(|e| e.get(cwd).cloned())
 }
+/// The models kept for one engine.
+#[derive(Debug, Default, PartialEq)]
+pub struct Models {
+    /// what the composer chose for this bot: `<engine>:<bot key>`
+    pub bot: Option<String>,
+    /// what Settings > Engines chose for the rest: `<engine>:*`
+    pub engine: Option<String>,
+}
+pub fn models_of(app: &App, engine: &str, cwd: &str) -> Models {
+    let mut kept = read(app).model;
+    let mut take = |bot: &str| kept.shift_remove(&format!("{engine}:{bot}")).filter(|m| !m.is_empty());
+    Models { bot: take(&bot_key(cwd)), engine: take("*") }
+}
+
+/// The page's name for the bot a folder belongs to (web/src/lib/bots.ts `botKeyOf`): an oracle by its folder's name, a
+/// worktree by its repository, any other folder by its path. `nat-x-oracle` right under `github.com` is an owner, no oracle.
+fn bot_key(cwd: &str) -> String {
+    let named = |s: &str| {
+        s.strip_suffix("-oracle").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+    };
+    let host = |s: &str| {
+        s.rsplit_once('.')
+            .is_some_and(|(h, t)| !h.is_empty() && !h.starts_with('.') && t.len() > 1 && t.chars().all(|c| c.is_ascii_alphabetic()))
+    };
+    let mut before = "";
+    for s in cwd.split('/') {
+        if named(s) && !host(before) {
+            return format!("oracle:{s}");
+        }
+        before = s;
+    }
+    const HERDRS: &str = "/.herdr/worktrees/";
+    if let Some(at) = cwd.rfind(HERDRS).map(|i| i + HERDRS.len())
+        && let Some(n) = cwd[at..].find('/').filter(|n| *n > 0)
+    {
+        return cwd[..at + n].into();
+    }
+    let repo = ["/wt/", "/.claude/worktrees/"].iter().filter_map(|w| cwd.find(w)).min();
+    cwd[..repo.unwrap_or(cwd.len())].into()
+}
+
 /// The folder's permission now: its own, then Settings', then ask.
 pub fn permission_of(app: &App, cwd: &str) -> String {
     read(app)
@@ -158,6 +199,23 @@ mod tests {
             });
             let p = read(&app);
             assert_eq!((p.pinned_folders.len(), p.model.len()), (1, 1));
+        }
+    }
+
+    #[test]
+    fn a_folder_is_the_bot_the_page_says_it_is() {
+        for (cwd, key) in [
+            ("/h/lisa-oracle", "oracle:lisa-oracle"),
+            ("/h/github.com/org/lisa-oracle/wt/x", "oracle:lisa-oracle"),
+            ("/h/github.com/some-oracle/app", "/h/github.com/some-oracle/app"),
+            ("/h/github.com/some-oracle/app/wt/x/src", "/h/github.com/some-oracle/app"),
+            ("/h/app/.claude/worktrees/x", "/h/app"),
+            ("/h/.herdr/worktrees/app/x", "/h/.herdr/worktrees/app"),
+            ("/h/-oracle", "/h/-oracle"),
+            ("/h/ไทย", "/h/ไทย"),
+            ("", ""),
+        ] {
+            assert_eq!(bot_key(cwd), key, "{cwd}");
         }
     }
 

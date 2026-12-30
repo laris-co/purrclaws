@@ -42,12 +42,12 @@ export function ConnectPage() {
     setError(null);
     try {
       const r = await fetch(`${origin}/api/prefs`, { cache: "no-store" });
-      if (r.status === 403) throw new Answered(t("purrbot there does not allow @host yet: add it to PURRBOT_SITES and restart it.", { "@host": location.host }));
-      if (!r.ok) throw new Answered(t("purrbot answered @status.", { "@status": r.status }));
+      if (r.status === 403) throw new Answered(t("purrclaws there does not allow @host yet: add it to PURRBOT_SITES and restart it.", { "@host": location.host }));
+      if (!r.ok) throw new Answered(t("purrclaws answered @status.", { "@status": r.status }));
       use(origin);
     } catch (e) {
       // purrbot's own words about itself show as they are; any other error means it did not answer
-      setError(e instanceof Answered ? e.message : t("No answer from @host. Is purrbot running there? Chrome may first ask to allow access to your local network.", { "@host": new URL(origin).host }));
+      setError(e instanceof Answered ? e.message : t("No answer from @host. Is purrclaws running there? Chrome may first ask to allow access to your local network.", { "@host": new URL(origin).host }));
       setFailed(origin);
     } finally {
       setBusy(false);
@@ -106,7 +106,7 @@ export function ConnectPage() {
     <div className="flex min-h-dvh flex-col bg-bg text-ink">
       <div className="flex h-16 shrink-0 items-center gap-2.5 px-7">
         <img src={BRAND} alt="" width={22} height={22} className="rounded-md" />
-        <span className="brand-name text-[24px] leading-[30px] font-medium tracking-[-0.01em]"><span className="brand-purr">purr</span><span className="brand-bot">bot</span></span>
+        <span className="brand-name text-[24px] leading-[30px] font-medium tracking-[-0.01em]"><span className="brand-purr">purr</span><span className="brand-claws">claws</span></span>
       </div>
       <div className="flex flex-1 items-center justify-center px-6 pb-24">
         <div className="flex w-full max-w-[560px] flex-col gap-7">
@@ -140,10 +140,10 @@ function Machines({ d, onPick }: { d: Discovery; onPick: (f: Found) => void }) {
   const notes = (
     <>
       {anyLocal && !d.localDone && d.lna === "prompt" && <Note>{t("Chrome may ask to let this site reach your local network. Click Allow, and the search goes on.")}</Note>}
-      {anyLocal && d.lna === "denied" && <Note>{t("Chrome blocks this site from your local network, so purrbot on this computer cannot answer. Allow it in the site settings, left of the address bar.")}</Note>}
+      {anyLocal && d.lna === "denied" && <Note>{t("Chrome blocks this site from your local network, so purrclaws on this computer cannot answer. Allow it in the site settings, left of the address bar.")}</Note>}
     </>
   );
-  const empty = <p className="pl-1 text-[13px] leading-5 text-soft">{t("No purrbot answered on this computer. Start it, or connect to another machine by address; from then on this page finds that machine, and the purrbots on its tailnet, by itself.")}</p>;
+  const empty = <p className="pl-1 text-[13px] leading-5 text-soft">{t("No purrclaws answered on this computer. Start it, or connect to another machine by address; from then on this page finds that machine, and the purrclaws servers on its tailnet, by itself.")}</p>;
   const recent = rows.filter((f) => f.from !== "tailnet");
   const peers = rows.filter((f) => f.from === "tailnet");
   const dup = dupTitles(rows);
@@ -163,9 +163,9 @@ function Machines({ d, onPick }: { d: Discovery; onPick: (f: Found) => void }) {
   return (
     <div className="flex flex-col gap-5">
       {notes}
-      {recent.length > 0 && list(d.localDone ? t("Recent machines") : t("Looking for purrbot…"), recent)}
+      {recent.length > 0 && list(d.localDone ? t("Recent machines") : t("Looking for purrclaws…"), recent)}
       {peers.length > 0 && list(t("On the tailnet"), peers, d.tailnet ? t("@n online, seen from @via", { "@n": d.tailnet.online, "@via": d.tailnet.via }) : undefined)}
-      {!rows.length && (d.done ? empty : <p className="pl-1 text-[13px] leading-4 text-mute">{t("Looking for purrbot…")}</p>)}
+      {!rows.length && (d.done ? empty : <p className="pl-1 text-[13px] leading-4 text-mute">{t("Looking for purrclaws…")}</p>)}
     </div>
   );
 }
@@ -191,9 +191,9 @@ function dupTitles(rows: Found[]) {
 
 // what a click on the row would meet, in a sentence (the row's tooltip; the error line for pair / site)
 function hintOf(f: Found) {
-  if (f.state === "pair") return t("That purrbot asks for pairing: run purrbot pair on that machine, or open it from the tailnet login that owns the machine.");
-  if (f.state === "site") return t("That purrbot does not allow @host yet: update it, or add @origin to PURRBOT_SITES, then restart it.", { "@host": location.host, "@origin": location.origin });
-  if (f.state === "none") return t("No purrbot answered there just now.");
+  if (f.state === "pair") return t("That purrclaws asks for pairing: run purrbot pair on that machine, or open it from the tailnet login that owns the machine.");
+  if (f.state === "site") return t("That purrclaws does not allow @host yet: update it, or add @origin to PURRBOT_SITES, then restart it.", { "@host": location.host, "@origin": location.origin });
+  if (f.state === "none") return t("No purrclaws answered there just now.");
   return f.origin;
 }
 

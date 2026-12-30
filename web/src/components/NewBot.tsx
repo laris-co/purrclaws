@@ -1,9 +1,8 @@
-// New bot: name it, say who it is, pick how it runs. purrbot makes its folder (~/.purrbot-bots/...),
+// New bot: name it, say who it is, pick how it runs. purrclaws makes its folder (~/.purrbot-bots/...),
 // writes .purrbot/bot.json, and adds it to the current workspace (or to This computer). Then its page opens,
 // where the icon can be set and the first session started.
 import { useEffect, useMemo, useState } from "react";
-import { type AuthOptions, getAuth, type ModelOption } from "../lib/api";
-import { defaultEngine, engineChoices, engineLabel, modelsOf, useEngines } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines, useModelsOf } from "../lib/engines";
 import { useAwakening } from "../lib/awakening";
 import { useIdentities } from "./identity";
 import { go } from "../lib/lib";
@@ -18,29 +17,15 @@ import { SiteNewBot } from "../newbot/SiteNewBot";
 export function NewBotPage() {
   const { ws, id: wsId, reload } = useWorkspace();
   const { refresh } = useIdentities();
-  const [form, setForm] = useState({ name: "", id: "", title: "", soul: "", engine: "", model: "", token: "", cwd: "" });
+  const [form, setForm] = useState({ name: "", id: "", title: "", soul: "", engine: "", model: "", cwd: "" });
   const [idTouched, setIdTouched] = useState(false);
-  const [models, setModels] = useState<ModelOption[]>([]);
-  const [auth, setAuth] = useState<AuthOptions | null>(null);
+  const engines = useEngines();
+  const runsOn = form.engine || defaultEngine(engines);
+  const models = useModelsOf(runsOn) ?? [];
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const aw = useAwakening();
   const awaken = aw.scene, setAwaken = aw.setScene, log = aw.log, setLog = aw.setLog, awake = aw.awake, progress = aw.progress, ask = aw.ask;
-
-  const engines = useEngines();
-  const runsOn = form.engine || defaultEngine(engines);
-  useEffect(() => {
-    let here = true;
-    modelsOf(engines, runsOn, "~", "server")
-      .then((m) => here && setModels(m))
-      .catch(() => here && setModels([]));
-    return () => {
-      here = false;
-    };
-  }, [runsOn, engines.length]);
-  useEffect(() => {
-    getAuth("~").then(setAuth).catch(() => {});
-  }, []);
 
   const id = idTouched ? slugOf(form.id) : slugOf(form.name);
   const folderName = id ? (id.endsWith("-oracle") ? id : `${id}-oracle`) : "<id>-oracle";
@@ -49,9 +34,9 @@ export function NewBotPage() {
   const taken = Boolean(ws && id && ws.bots.some((b) => b.id === id));
   const fullName = oracleName(form.name);
   const ready = form.name.trim() && id && !taken && form.soul.length <= SOUL_MAX && !saving;
-  const modelLabel = useMemo(() => (form.model ? form.model : t("Default model")), [form.model]);
+  const modelLabel = useMemo(() => (form.model ? (models.find((m) => m.value === form.model)?.displayName ?? form.model) : t("Default model")), [form.model, models]);
 
-  // The real awakening: Claude Code runs once in the new folder (file edits allowed there) and sets the bot
+  // The real awakening: the engine runs once in the new folder (file edits allowed there) and sets the bot
   // up in the spirit of /awaken --fast. Its tool calls stream into the terminal over the scene.
   // The real awakening, in two turns like /awaken: the bot greets its human and asks what it needs to know
   // (no tools), the human answers in the scene (or lets it decide), then it sets itself up with its tools in its
@@ -60,7 +45,7 @@ export function NewBotPage() {
   const create = async (ceremony = false) => {
     setSaving(true);
     setError(null);
-    if (ceremony) (setLog([{ kind: "sys", text: t("purrbot: making the bot's folder…") }]), setAwaken({ done: null }));
+    if (ceremony) (setLog([{ kind: "sys", text: t("purrclaws: making the bot's folder…") }]), setAwaken({ done: null }));
     try {
       const r = await fetch("/api/bots", {
         method: "POST",
@@ -75,7 +60,7 @@ export function NewBotPage() {
       const href = body.workspace === "local" ? `/new?cwd=${encodeURIComponent(body.folder)}` : `/wbot/${body.bot.id}`;
       if (!ceremony) return go(href);
       await aw.run(
-        { name: fullName, title: form.title.trim() || undefined, soul: form.soul.trim() || undefined, folder: body.folder, workspace: body.workspace, botId: body.bot?.id, model: form.model || undefined, token: form.token || undefined },
+        { name: fullName, title: form.title.trim() || undefined, soul: form.soul.trim() || undefined, folder: body.folder, workspace: body.workspace, botId: body.bot?.id, model: form.model || undefined },
         "first",
         href,
       );
@@ -104,16 +89,12 @@ export function NewBotPage() {
     </Suspense>
   );
   const engineOptions = [
-    { value: "", label: t("Default"), note: t("Whatever Settings → Engine says (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
-    ...engineChoices(engines, form.engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
+    { value: "", label: t("Default"), note: t("The one in Settings → Engines (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
+    ...engineChoices(engines, form.engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? engineNote(e) : t("Not ready: @status. See Settings → Engines", { "@status": engineStatus(e) }) })),
   ];
   const modelOptions = [
-    { value: "", label: t("Default"), note: t("The engine's own default") },
-    ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
-  ];
-  const tokenOptions = [
-    { value: "", label: t("Default"), note: t("The folder's .envrc, else Settings") },
-    ...(auth?.tokens ?? []).map((tok) => ({ value: tok, label: tok, group: t("maw tokens"), note: t("Read from pass when a session starts") })),
+    { value: "", label: t("Default"), note: t("The model of @engine in Settings", { "@engine": engineLabel(engines, runsOn) }) },
+    ...models.map((m) => ({ value: m.value, label: m.displayName, hint: m.displayName === m.value ? undefined : m.value, note: m.description })),
   ];
 
   // One New bot form in every look (Nat 2026-12-08): one quiet column of fields, then Awaken or Create quietly.
@@ -139,7 +120,6 @@ export function NewBotPage() {
         engineOptions={engineOptions}
         engineLabel={form.engine ? engineLabel(engines, form.engine) : t("Default engine (@engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) })}
         modelOptions={modelOptions}
-        tokenOptions={tokenOptions}
       />
     );
 }

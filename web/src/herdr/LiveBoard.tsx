@@ -220,7 +220,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
               <Monitor size={15} strokeWidth={1.6} className="shrink-0 text-soft" />
               <h3 className="text-[14px] leading-[18px] font-medium">{m}</h3>
               <span className="text-[13px] leading-4 text-faint">
-                {m === data?.machine ? `${local ? t("this computer") : t("purrbot runs here")} · ` : ""}
+                {m === data?.machine ? `${local ? t("this computer") : t("purrclaws runs here")} · ` : ""}
                 {t("@n live", { "@n": list.length })}
               </span>
             </div>

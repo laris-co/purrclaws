@@ -60,7 +60,8 @@ export async function copyText(text: string) {
   }
 }
 
-export function resumeCommand(cwd: string | null | undefined, sessionId: string) {
+// `program`: what the session belongs to (lib/engines.ts engineProgram)
+export function resumeCommand(cwd: string | null | undefined, sessionId: string, program: string) {
   const dir = cwd ? `cd '${cwd.replace(/'/g, "'\\''")}' && ` : "";
-  return `${dir}claude --resume ${sessionId}`;
+  return `${dir}${program} --resume ${sessionId}`;
 }

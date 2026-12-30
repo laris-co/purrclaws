@@ -6,7 +6,7 @@ import { t } from "../lib/i18n";
 import { addBlocks } from "../lib/transcript";
 import { type AppState } from "./useAppState";
 
-type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "abort" | "turn" | "setBusy" | "setPhase" | "setModel" | "claudeDebug" | "refreshList"> & {
+type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "abort" | "turn" | "setBusy" | "setPhase" | "setModel" | "refreshList"> & {
   view: View;
   sessionId: string | null;
   liveWriter: Writer;
@@ -15,14 +15,13 @@ type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "
   cwd: string;
   auth: string;
   modelChoice: string;
-  args: string;
   wsBot: { id: string } | undefined;
   wsId: string;
   permission: Permission;
   engineName: string; // what the turn starts on, for the line over the answer
 };
 
-export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, args, claudeDebug, wsBot, wsId, permission, engineName, refreshList }: Deps) {
+export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, engineName, wsBot, wsId, permission, refreshList }: Deps) {
   const send = useCallback(
     async (prompt: string, attachments: { path: string; mediaType: string }[] = []) => {
       if (view === "terminal") return setInject(prompt);
@@ -108,7 +107,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
       };
       try {
         await runTurn(
-          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, args, debug: claudeDebug, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id, permissionMode: permission, origin: "human", via: "web" },
+          { prompt, cwd, sessionId, auth, model: modelChoice || undefined, attachments, workspace: wsBot ? wsId : undefined, bot: wsBot?.id, turnId: turn.current.id, permissionMode: permission, origin: "human", via: "web" },
           onEvent,
           ctrl.signal,
         );
@@ -124,7 +123,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug, engineName],
+    [view, route, cwd, sessionId, auth, modelChoice, engineName, permission, refreshList, liveWriter],
   );
   return send;
 }

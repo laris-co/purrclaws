@@ -413,7 +413,7 @@ pub async fn for_turn(app: &App, cwd: &Path, auth: &Auth) -> Result<TurnEnv, Fai
     // the provider first: a name that is not there needs no direnv
     let provider = match auth {
         Auth::Provider(id) => {
-            let p = config::provider(app, id).ok_or_else(|| Fail::bad(format!("no provider \"{id}\" in Settings → Providers")))?;
+            let p = config::provider(app, id).ok_or_else(|| Fail::bad(format!("no provider \"{id}\" in Settings → Engines")))?;
             if !is_glm_door(&p) {
                 let host = host_of(&p.base_url).unwrap_or_default();
                 return Err(Fail::bad(format!(
@@ -668,7 +668,7 @@ mod tests {
         let ask = async |id: &str| for_turn(&app, &f, &Auth::Provider(id.into())).await;
         let e = ask("second").await.unwrap();
         assert_eq!((e.key.as_ref().unwrap().expose(), e.model.as_deref()), ("made-up-second-key", Some("zai/glm-5.4-air")));
-        assert_eq!(ask("nosuch").await.unwrap_err().message, "no provider \"nosuch\" in Settings → Providers");
+        assert_eq!(ask("nosuch").await.unwrap_err().message, "no provider \"nosuch\" in Settings → Engines");
         assert_eq!(ask("lost").await.unwrap_err().message, "could not read \"glm/lost\" from pass");
         assert!(ask("other").await.unwrap_err().message.contains("models.example.com"));
         assert!(read_pass(&app, "-c x").await.is_err());

@@ -1,5 +1,5 @@
 // The team, from its charter (Nat 2026-11-29: "เริ่มจาก Team Charter ... Session บอก Team Member ... เปิดปิดได้ในเว็บ").
-// Simple on purpose: one row per member with what it is (role, folder, machine, herdr session, token name) and what it is
+// Simple on purpose: one row per member with what it is (role, folder, machine, herdr session) and what it is
 // doing now (awake in a herdr pane, or asleep). Three actions, all at session level (worktrees are the user's):
 //   Chat   one turn at a time through purrbot; works asleep or awake, nothing is left running
 //   Open   wake it in its herdr session (its sleep card when it has one, else claude --resume <newest>)

@@ -6,11 +6,12 @@ import { t } from "../lib/i18n";
 
 type Ev = { seq: number; t: number; session: string | null; kind: string; data: unknown };
 
-const GROUPS = ["turn", "sdk", "claude", "otel", "term", "lock", "herdr", "models", "app"] as const;
+// the Bun server files an engine's messages under "sdk." (its first engine was one): shown as what they are
+const kindName = (k: string) => k.replace(/^sdk(?=\.|$)/, "engine");
 const TONE: Record<string, string> = {
   turn: "bg-[#e7f0ff] text-[#2456b3] dark:bg-[#1d2a44] dark:text-[#9cc0ff]",
   sdk: "bg-[#efeaff] text-[#5b3db8] dark:bg-[#2a2244] dark:text-[#c2b1ff]",
-  claude: "bg-[#f3f1ee] text-[#5f5a54] dark:bg-[#2a2826] dark:text-[#c9c3bb]",
+  plain: "bg-[#f3f1ee] text-[#5f5a54] dark:bg-[#2a2826] dark:text-[#c9c3bb]",
   term: "bg-[#e8f3ea] text-[#24683a] dark:bg-[#1f3424] dark:text-[#9ad7a8]",
   lock: "bg-ginger-wash text-ginger",
   herdr: "bg-[#fff3d6] text-[#8a6300] dark:bg-[#3a2f14] dark:text-[#f1cf7a]",
@@ -84,27 +85,23 @@ function summary(e: Ev): string {
   if (typeof d === "string") return d;
   if (!d) return "";
   if (e.kind === "sdk.stream_event") return `${d.event}${d.delta ? ` ${d.delta}` : ""}${d.text ? ` “${String(d.text).slice(0, 80)}”` : ""}`;
-  if (e.kind === "sdk.system.init") return `model ${d.model} · claude ${d.claude_code_version} · ${(d.tools as unknown[])?.length ?? 0} tools · ${d.permissionMode}`;
+  if (e.kind === "sdk.system.init") return `model ${d.model} · ${d.claude_code_version} · ${(d.tools as unknown[])?.length ?? 0} tools · ${d.permissionMode}`;
   if (e.kind === "sdk.assistant" || e.kind === "sdk.user") {
     const c = ((d.message as { content?: unknown })?.content ?? []) as { type: string; name?: string; text?: string }[];
     return Array.isArray(c) ? c.map((b) => (b.type === "tool_use" ? `tool_use ${b.name}` : b.type === "text" ? `text “${(b.text ?? "").slice(0, 60)}”` : b.type)).join(" · ") : "";
   }
   if (e.kind.startsWith("sdk.result")) return `${d.subtype} · ${d.duration_ms} ms · ${d.num_turns} turns · in ${(d.usage as { input_tokens?: number })?.input_tokens ?? "?"} out ${(d.usage as { output_tokens?: number })?.output_tokens ?? "?"}`;
   if (e.kind === "turn.proof") return `${d.engineName} → ${d.dest} · ${(d.creds as string[])?.join(", ") || "-"} · model ${d.model}`;
-  if (e.kind === "turn.start") return `${d.resume ? "resume" : "new"} · ${d.model} · auth ${d.auth} · ${d.claude}`;
+  if (e.kind === "turn.start") return `${d.resume ? "resume" : "new"} · ${d.model ?? t("default model")} · env ${d.auth}`;
   const s = JSON.stringify(d);
   return s.length > 140 ? `${s.slice(0, 140)}…` : s;
 }
 
 export function DebugPanel({
   sessionId,
-  claudeDebug,
-  onClaudeDebug,
   onClose,
 }: {
   sessionId: string | null;
-  claudeDebug: boolean;
-  onClaudeDebug: (v: boolean) => void;
   onClose: () => void;
 }) {
   const [events, setEvents] = useState<Ev[]>([]);
@@ -143,6 +140,9 @@ export function DebugPanel({
         (!t || e.kind.includes(t) || JSON.stringify(e.data).toLowerCase().includes(t)),
     ).reverse(); // newest on top
   }, [events, hideDeltas, only, q]);
+
+  // a filter for each kind of event this log has, in the order they first came
+  const groups = useMemo(() => [...new Set(events.filter((e) => e.kind !== "call").map((e) => e.kind.split(".")[0]))], [events]);
 
   const trees = useMemo(() => (tab === "calls" ? callTrees(events) : []), [events, tab]);
 
@@ -203,17 +203,12 @@ export function DebugPanel({
       ) : (
       <>
       <div className="space-y-2 border-b border-line px-4 py-2.5 text-[12.5px]">
-        <label className="flex items-center gap-2" title={t("Passes debug: true to query(); Claude Code's own debug log streams in as claude.stderr")}>
-          <input type="checkbox" checked={claudeDebug} onChange={(e) => onClaudeDebug(e.target.checked)} className="accent-[#e8892b]" />
-          <span className="font-mono">claude --debug</span>
-          <span className="text-faint">{t("on the next chat turn")}</span>
-        </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={hideDeltas} onChange={(e) => setHideDeltas(e.target.checked)} className="accent-[#e8892b]" />
           {t("Hide stream deltas")}
         </label>
         <div className="flex flex-wrap gap-1">
-          {[null, ...GROUPS].map((g) => (
+          {[null, ...groups].map((g) => (
             <button
               key={g ?? "all"}
               type="button"
@@ -242,7 +237,7 @@ export function DebugPanel({
                 className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-side"
               >
                 <span className="shrink-0 text-faint tabular">{time(e.t)}</span>
-                <span className={`shrink-0 rounded px-1.5 ${TONE[g] ?? TONE.claude}`}>{e.kind}</span>
+                <span className={`shrink-0 rounded px-1.5 ${TONE[g] ?? TONE.plain}`}>{kindName(e.kind)}</span>
                 <span className="line-clamp-2 min-w-0 flex-1 break-all text-soft">{summary(e)}</span>
                 <ChevronRight size={12} className={`mt-0.5 shrink-0 text-faint ${open[e.seq] ? "rotate-90" : ""}`} />
               </button>
@@ -277,11 +272,11 @@ function IconBtn({ label, onClick, children }: { label: string; onClick: () => v
   );
 }
 
-// The proof of the newest turn, on top (Nat 2026-11-29): engine, the process it started, where it went, which
-// credential (names only) and the model that answered. Every turn is kept on the Proof page.
+// The proof of the newest turn, on top (Nat 2026-11-29): engine, where it went, which
+// key (its name only) and the model that answered. Every turn is kept on the Proof page.
 function ProofCard({ events }: { events: Ev[] }) {
   const last = [...events].reverse().find((e) => e.kind === "turn.proof");
-  const d = (last?.data ?? null) as null | { engineName: string; process: string | null; dest: string; creds: string[]; model: string | null; viaP: boolean; sdkStdio: boolean | null };
+  const d = (last?.data ?? null) as null | { engineName: string; process: string | null; dest: string; creds: string[]; model: string | null};
   return (
     <div className="border-b border-line bg-[color-mix(in_oklab,var(--ginger-fill)_6%,var(--bg))] px-4 py-3 text-[12.5px]">
       <div className="flex items-center gap-2">
@@ -293,15 +288,19 @@ function ProofCard({ events }: { events: Ev[] }) {
       ) : (
         <dl className="mt-1.5 grid grid-cols-[76px_1fr] gap-x-2 gap-y-0.5">
           <dt className="text-faint">{t("engine")}</dt>
-          <dd className="font-semibold">{d.engineName}{d.process ? (d.viaP ? ` · ${t("has -p")}` : d.sdkStdio ? ` · ${t("SDK stdio, no -p")}` : "") : ""}</dd>
+          <dd className="font-semibold">{d.engineName}</dd>
           <dt className="text-faint">{t("goes to")}</dt>
           <dd>{d.dest}</dd>
-          <dt className="text-faint">{t("credential")}</dt>
-          <dd>{d.creds.join(", ") || t("none in env")}</dd>
+          <dt className="text-faint">{t("key")}</dt>
+          <dd>{d.creds.join(", ") || t("no name given")}</dd>
           <dt className="text-faint">{t("model")}</dt>
           <dd className="font-semibold">{d.model ?? "?"}</dd>
-          <dt className="text-faint">{t("process")}</dt>
-          <dd className="truncate font-mono text-[11px] text-soft" title={d.process ?? ""}>{d.process ?? t("not found")}</dd>
+          {d.process && (
+            <>
+              <dt className="text-faint">{t("process")}</dt>
+              <dd className="truncate font-mono text-[11px] text-soft" title={d.process}>{d.process}</dd>
+            </>
+          )}
         </dl>
       )}
     </div>

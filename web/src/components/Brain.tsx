@@ -61,7 +61,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
       role="switch"
       aria-checked={st.on}
       onClick={toggle}
-      title={st.on ? t("Recall on: purrbot looks up what this bot knows before each turn") : t("Recall off")}
+      title={st.on ? t("Recall on: purrclaws looks up what this bot knows before each turn") : t("Recall off")}
       className={`flex shrink-0 items-center rounded-full transition-colors ${P ? "h-[22px] w-10 sp-px-3" : "h-[18px] w-[30px] p-0.5"} ${st.on ? `justify-end ${P ? "bg-ginger" : "bg-[#5fc48a]"}` : "justify-start bg-raise"}`}
     >
       <span className={`rounded-full bg-white shadow-sm ${P ? "size-4" : "size-3.5"}`} />
