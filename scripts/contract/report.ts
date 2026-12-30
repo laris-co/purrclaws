@@ -21,6 +21,8 @@ export function byRoute(rs: Result[]): Map<string, Result[]> {
   for (const r of rs) out.set(r.route, [...(out.get(r.route) ?? []), r]);
   return out;
 }
+/** why a group has too few results: its server did not start, or was gone in the middle */
+const broken = (g: GroupResult) => (g.results.length ? "did not finish" : "did not run");
 /** a case nobody recorded was compared with nothing: that is not "the same" either */
 export const bad = (r: Result) => r.state === "differs" || r.state === "missing" || r.state === "new" || r.leaks.length > 0;
 /** the whole check: something was asked, every group ran, and nothing is bad */
@@ -80,7 +82,7 @@ export function groupText(g: GroupResult, o: Print): string {
   const fine = g.results.length && !g.failed && !g.results.some(bad);
   if (o.brief && fine) return "";
   const out = [`${paint.bold(g.name)}  ${paint.dim(`${g.title} · ${n(routes.size, "route")}, ${n(g.results.length, "case")}, ${secs(g.ms)}`)}`];
-  if (g.failed) out.push(`  ${paint.red(g.failed)}`);
+  if (g.failed) out.push(...g.failed.split("\n").map((l) => `  ${paint.red(l)}`));
   const good = [...routes].filter(([, rs]) => !rs.some((r) => r.state !== "ok" || r.leaks.length)).map(([r]) => r);
   if (good.length && !o.brief) out.push(`  ${paint.green("ok")}       ${good.length > 40 && !o.all ? `${good.length} routes` : wrap(good, 11)}`);
   for (const t of telling(g.results, o)) {
@@ -121,9 +123,9 @@ export function summary(groups: GroupResult[], target: string, ms: number): stri
     const cells = cols.map(([, count, p]) => { const v = count(rs); return v ? p(String(v).padStart(8)) : paint.dim("·".padStart(8)); });
     return `  ${bold ? paint.bold(name.padEnd(wide)) : name.padEnd(wide)}${cells.join("")}`;
   };
-  const out = [paint.dim(`  ${"group".padEnd(wide)}${cols.map(([h]) => h.padStart(8)).join("")}`), ...groups.map((g) => row(g.name, g.results) + (g.failed ? `  ${paint.red("did not run")}` : "")), row("total", all, true), ""];
-  const t = totals(all), broken = groups.filter((g) => g.failed).length;
-  const said = [routesBy(all, "ok") && `${n(routesBy(all, "ok"), "route")} ok`, routesBy(all, "allowed") && `${routesBy(all, "allowed")} differ as wanted`, routesBy(all, "differs") && `${routesBy(all, "differs")} differ`, routesBy(all, "missing") && `${routesBy(all, "missing")} missing`, t.new && `${n(t.new, "case")} with nothing recorded`, t.leaks && `${n(t.leaks, "secret")} in answers`, broken && `${n(broken, "group")} did not run`].filter(Boolean).join(", ");
+  const out = [paint.dim(`  ${"group".padEnd(wide)}${cols.map(([h]) => h.padStart(8)).join("")}`), ...groups.map((g) => row(g.name, g.results) + (g.failed ? `  ${paint.red(broken(g))}` : "")), row("total", all, true), ""];
+  const t = totals(all), not = ["did not run", "did not finish"].map((how) => [groups.filter((g) => g.failed && broken(g) === how).length, how] as const);
+  const said = [routesBy(all, "ok") && `${n(routesBy(all, "ok"), "route")} ok`, routesBy(all, "allowed") && `${routesBy(all, "allowed")} differ as wanted`, routesBy(all, "differs") && `${routesBy(all, "differs")} differ`, routesBy(all, "missing") && `${routesBy(all, "missing")} missing`, t.new && `${n(t.new, "case")} with nothing recorded`, t.leaks && `${n(t.leaks, "secret")} in answers`, ...not.map(([k, how]) => k && `${n(k, "group")} ${how}`)].filter(Boolean).join(", ");
   out.push(`${same(groups) ? paint.green("the same") : paint.red("not the same")}: ${said || "nothing was asked"} ${paint.dim(`· ${n(t.cases, "case")} in ${secs(ms)} · ${target}`)}`);
   return out.join("\n");
 }
@@ -143,13 +145,13 @@ export function markdown(groups: GroupResult[], target: string): string {
   const strip = (s: string) => s.replace(/\x1b\[\d+m/g, "");
   const cell = (rs: Result[]) => { const t = totals(rs); return `${byRoute(rs).size} | ${t.cases} | ${t.ok} | ${t.allowed} | ${t.differs} | ${t.missing}`; };
   const all = groups.flatMap((g) => g.results);
-  const out = ["# Contract check", "", `\`${target}\` against the recorded answers of the Bun backend: **${same(groups) ? "the same" : "not the same"}**.`, "", "| group | routes | cases | ok | differ as wanted | differ | missing |", "|---|--:|--:|--:|--:|--:|--:|", ...groups.map((g) => `| ${g.name}${g.failed ? " (**did not run**)" : ""} | ${cell(g.results)} |`), `| **total** | ${cell(all)} |`, ""];
+  const out = ["# Contract check", "", `\`${target}\` against the recorded answers of the Bun backend: **${same(groups) ? "the same" : "not the same"}**.`, "", "| group | routes | cases | ok | differ as wanted | differ | missing |", "|---|--:|--:|--:|--:|--:|--:|", ...groups.map((g) => `| ${g.name}${g.failed ? ` (**${broken(g)}**)` : ""} | ${cell(g.results)} |`), `| **total** | ${cell(all)} |`, ""];
   const code = (routes: string[]) => few(routes, {}).map((r) => (r.startsWith("and ") ? r.replace(" (--all)", "") : `\`${r}\``)).join(", ");
   for (const g of groups) {
     const told = telling(g.results, {});
     if (!told.length && !g.failed) continue;
     out.push(`## ${g.name}`, "");
-    if (g.failed) out.push("Did not run:", "", "```", g.failed, "```", "");
+    if (g.failed) out.push(`It ${broken(g)}:`, "", "```", g.failed, "```", "");
     for (const t of told) {
       out.push(`**${t.state === "allowed" ? "differs as wanted" : t.state === "new" ? "nothing recorded yet" : t.state}** ${code(t.routes)}${t.gone.length ? `: \`${t.gone.join("`, `")}\`` : ""}`);
       if (!t.gone.length)

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { ROOT } from "./paths";
 import { newWorld, removeWorld, type World } from "./seed";
 
-export type Running = { base: string; port: number; home: string; dir: string; pid: number; log: () => string; stop: () => Promise<void> };
+export type Running = { base: string; port: number; home: string; dir: string; pid: number; log: () => string; stop: () => Promise<void>; /** how it ended, if it did so by itself */ ended: () => Promise<string | null> };
 export type StartOptions = { name?: string; layer?: string; env?: Record<string, string>; port?: number; keep?: boolean };
 
 /** the version the golden answers are recorded with (an engine's error words differ between versions) */
@@ -100,7 +100,9 @@ export async function start(command: string[], o: StartOptions = {}): Promise<Ru
 async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   const bun = bunBinary();
   const ours = command.length === 1 && command[0] === BUN_SERVER;
-  const argv = ours ? [bun, join(ROOT, "server.ts")] : command;
+  // a program named without its folder is one of whoever runs this: the server's own PATH holds only the home's tools
+  const program = command[0].includes("/") ? command[0] : (Bun.which(command[0]) ?? command[0]);
+  const argv = ours ? [bun, join(ROOT, "server.ts")] : [program, ...command.slice(1)];
   const world = await newWorld(o.name ?? "serve", bun, o.layer);
   const port = o.port ?? (await freePort());
   const logFile = join(world.dir, "server.log");
@@ -124,6 +126,10 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
     alive.delete(proc);
     if (!o.keep) removeWorld(world);
   };
+  const ended = async () => {
+    await Promise.race([proc.exited, Bun.sleep(500)]); // a connection breaks a moment before its process is gone
+    return proc.signalCode ? `by ${proc.signalCode}` : proc.exitCode !== null ? `with exit code ${proc.exitCode}` : null;
+  };
   const base = `http://127.0.0.1:${port}`;
   const until = Date.now() + 30_000;
   // the page's own path: an /api call would already count in GET /api/debug/routes. A 503 says not yet, for a while
@@ -142,7 +148,10 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   }
   // it answers: but is it ours, and does it live in the home it was given? Nothing is asked of a server that does not
   const info = (await get(`${base}/api/info`))?.body as { configFile?: string } | null;
-  if (proc.exitCode !== null || (info?.configFile && !info.configFile.startsWith(`${world.home}/`))) {
+  const elsewhere = Boolean(info?.configFile && !info.configFile.startsWith(`${world.home}/`));
+  // another server got the port first? Then ours is about to give up, and is started again on another one
+  if (elsewhere) await Promise.race([proc.exited, Bun.sleep(2000)]);
+  if (proc.exitCode !== null || elsewhere) {
     const mine = proc.exitCode === null;
     await stop();
     throw new Error(mine ? `${argv.join(" ")} does not live in the home it was given: its config is ${info?.configFile}, HOME was ${world.home}. Stopped before anything was written.` : `another server answers on ${base}`);
@@ -154,5 +163,5 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
     if (r?.status !== 200 || !list?.some((p) => p.on && p.status?.state === "starting")) break;
     await Bun.sleep(25);
   }
-  return { base, port, home: world.home, dir: world.dir, pid: proc.pid, log, stop };
+  return { base, port, home: world.home, dir: world.dir, pid: proc.pid, log, stop, ended };
 }

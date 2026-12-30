@@ -16,12 +16,12 @@ async function turn(x: Ctx, body: Record<string, unknown>, name?: string, o?: Op
   if (name) x.keep(name, String((await t.until((e) => e.type === "init"))?.sessionId ?? "none"));
   return t.rest();
 }
-const card = (t: Stream, from = 0) => t.until((e) => e.type === "approval", from) as Promise<Event>;
+const card = (t: Stream) => t.need("approval");
 
 /** what both engines share: a turn that is running, a second one that wants the same session, and Stop */
 const oneWriter = (engine: string, prompt: string) => async (x: Ctx) => {
   const t = await x.stream("POST", "/api/turn", { prompt, cwd: NOTES, engine, turnId: "turn-slow" });
-  x.keep("slow-chat", (await t.until((e) => e.type === "init"))!.sessionId);
+  x.keep("slow-chat", (await t.need("init")).sessionId);
   await t.until((e) => e.type === "delta");
   const during = await stateOf(x, "{slow-chat}");
   const second = x.record(await x.post("/api/turn", { prompt: "me too", cwd: NOTES, sessionId: "{slow-chat}" }));
@@ -33,7 +33,7 @@ const oneWriter = (engine: string, prompt: string) => async (x: Ctx) => {
 /** a closed tab: the turn goes on to its end */
 const leaving = (engine: string) => async (x: Ctx) => {
   const t = await x.stream("POST", "/api/turn", { prompt: "I will not wait for you", cwd: NOTES, engine, trace: "t-contract-left" });
-  x.keep("left-chat", (await t.until((e) => e.type === "init"))!.sessionId);
+  x.keep("left-chat", (await t.need("init")).sessionId);
   t.close();
   const [end] = await x.wait<Event[]>("/api/timings", ([t]) => t?.trace === "t-contract-left", { query: { limit: 1 } });
   return { "it ended": { trace: end.trace, ok: end.ok, error: end.error }, "all of it is kept": x.brief(await x.get(s("{left-chat}"))) };
@@ -56,7 +56,7 @@ export const turns = new Group("turns", "A turn on thClaws: the stream, what is 
   // ── a chat ──
   .script("new-chat", ["POST /api/turn"], async (x) => {
     const t = await x.stream("POST", "/api/turn", { prompt: "Hello there", cwd: `${ALPHA}/web`, origin: "human", via: "web", from: "iss", trace: "t-contract-1", queuedAt: Date.now() - 1500 });
-    x.keep("chat", (await t.until((e) => e.type === "init"))!.sessionId);
+    x.keep("chat", (await t.need("init")).sessionId);
     return { status: t.response.status, headers: x.marks.headers(t.response.headers), events: await t.rest() };
   }, "no engine named: thClaws. Asked for a folder inside a repo, it runs at the repo's root")
   .get("new-chat-kept", s("{chat}"))
@@ -113,7 +113,7 @@ export const omp = new Group("omp", "A turn on omp (ACP): the stream, the Allow 
   .script("deny", ["POST /api/approvals/:id", "GET /api/approvals"], async (x) => ({ ...(await asks("write denied.txt please", { allow: false, reason: "not now" })(x)), "the file is there": there(x, "denied.txt") }))
   .script("always", ["POST /api/approvals/:id"], async (x) => {
     const t = await x.stream("POST", "/api/turn", { prompt: "write first.txt please", cwd: NOTES, engine: "omp", permissionMode: "default" });
-    x.keep("always-chat", (await t.until((e) => e.type === "init"))!.sessionId);
+    x.keep("always-chat", (await t.need("init")).sessionId);
     x.keep("always-card", (await card(t)).id);
     await x.post("/api/approvals/{always-card}", { allow: true, always: true });
     return { "the first turn asks": await t.rest(), "the next one does not": await turn(x, { prompt: "write second.txt please", cwd: NOTES, sessionId: "{always-chat}", permissionMode: "default" }), "both files are there": there(x, "first.txt") && there(x, "second.txt") };

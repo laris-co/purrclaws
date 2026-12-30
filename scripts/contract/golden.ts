@@ -1,17 +1,25 @@
 // The recorded answers (test/contract/golden/<group>/<case>.json), the differences somebody wants (allowed.json), and
 // what a new answer is against both.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { compare, type Difference } from "./diff";
-import { ALLOWED, GOLDEN } from "./paths";
+import { ALLOWED, GOLDEN, ROOT } from "./paths";
 import type { Ran, Recorded } from "./runner";
 
 export type State = "ok" | "allowed" | "differs" | "missing" | "new";
 /** one question's result: a case, or one row of a table (id "group/case#GET /api/x") */
 export type Result = { id: string; route: string; also: string[]; state: State; differences: Difference[]; why?: string; leaks: string[]; ms: number };
 
+/** these files are edited by hand, and merged: one that is broken is named */
+function readJson<T>(file: string): T {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  } catch (e) {
+    throw new Error(`${relative(ROOT, file)} cannot be read: ${(e as Error).message}`);
+  }
+}
 const fileOf = (id: string) => join(GOLDEN, `${id}.json`);
-export const recordedCase = (id: string): Recorded | null => (existsSync(fileOf(id)) ? (JSON.parse(readFileSync(fileOf(id), "utf8")) as Recorded) : null);
+export const recordedCase = (id: string): Recorded | null => (existsSync(fileOf(id)) ? readJson<Recorded>(fileOf(id)) : null);
 export function writeCase(r: Recorded): "new" | "changed" | "same" {
   const f = fileOf(r.case), text = JSON.stringify(r, null, 2) + "\n";
   const had = existsSync(f) ? readFileSync(f, "utf8") : null;
@@ -32,7 +40,7 @@ export function dropOthers(group: string, cases: string[]): string[] {
 // ── differences somebody wants ──
 export type Allowed = { case: string; at?: string; instead?: unknown; why: string };
 let list: Allowed[] | null = null;
-export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? (JSON.parse(readFileSync(ALLOWED, "utf8")) as { allowed: Allowed[] }).allowed : []);
+export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? readJson<{ allowed: Allowed[] }>(ALLOWED).allowed : []);
 const fits = (pattern: string, id: string) => new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}(#.*)?$`).test(id);
 
 /** a path as check prints it, step by step: body.error, body[0].dest, ["the export"], rows[id=x].n */

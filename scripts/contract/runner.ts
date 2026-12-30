@@ -1,5 +1,7 @@
 // Cases and how they are asked. A group is a list of cases that runs in order on one server with a fresh home; its first
 // case sees the seed, a later one sees what the earlier ones wrote. Groups know nothing of each other.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { digest, Marks, mask, tidy } from "./marks";
 import { SECRETS, WHO, type Who } from "./people";
 import type { Running } from "./server";
@@ -49,8 +51,11 @@ export class Group {
   script = (name: string, routes: string[], run: (x: Ctx) => Promise<unknown>, note?: string) => (this.cases.push({ kind: "script", name, routes, run, note }), this);
 }
 
-/** ms: for an answer to end; for something to happen that a case waits for */
-const ANSWER = 20_000, WAIT = 8000;
+/** ms: for an answer to end (the tests of this tool wait less); for something to happen that a case waits for */
+const ANSWER = Number(process.env.CONTRACT_ANSWER_MS) || 20_000, WAIT = 8000;
+
+/** the server is gone or hangs: the rest of the group is not asked */
+export class Gone extends Error {}
 
 /** what a case may use: the server, the test home's paths, requests in the name of its people */
 export class Ctx {
@@ -62,6 +67,10 @@ export class Ctx {
   refused: { line: string; status: number; text: string }[] = [];
   /** the requests of this case, one line each, for whoever reads the recorded file of a script */
   asked: string[] = [];
+  /** questions in a row that hung */
+  private hung = 0;
+  /** how much of the server's log is known already: how it started, and what was told of it before */
+  private told: number;
 
   constructor(readonly server: Pick<Running, "base" | "port" | "home" | "dir">) {
     this.marks = new Marks(server);
@@ -69,6 +78,11 @@ export class Ctx {
     this.kept.set("dir", server.dir);
     this.kept.set("port", String(server.port));
     this.kept.set("base", server.base);
+    this.told = this.log().length;
+  }
+  private log(): string {
+    const f = join(this.server.dir, "server.log");
+    return existsSync(f) ? readFileSync(f, "utf8") : "";
   }
   get home() {
     return this.server.home;
@@ -106,11 +120,22 @@ export class Ctx {
     const init: RequestInit = { method, headers, redirect: "manual", signal: signal ?? AbortSignal.timeout(ANSWER) };
     if (o.raw !== undefined) init.body = typeof o.raw === "string" ? this.fill(o.raw) : o.raw;
     else if (body !== undefined) (init.body = JSON.stringify(this.fill(body))), (headers["content-type"] ??= "application/json");
-    return await fetch(this.base + this.url(path, o.query), init);
+    return await fetch(this.base + this.url(path, o.query), init).catch((e: Error) => this.silence(line, e));
+  }
+  /** nobody answered. One question may hang, or bring its handler down, and the server lives on; when nobody is there any more,
+   *  or three in a row hang, asking the rest would take hours and say nothing. The reason is in the server's log, most likely */
+  private async silence(line: string, e: Error): Promise<never> {
+    const said = this.log(), last = said.slice(this.told).split("\n").filter((l) => l.trim() && !l.startsWith("note: run with `RUST_BACKTRACE")).slice(-4);
+    this.told = said.length;
+    const why = `${line} got no answer: ${e.message.replace(/ (For more information|Is the computer).*$/s, "")}${last.length ? `\nthe server's log: ${this.marks.text(last.join(" | ")).slice(-500)}` : ""}`;
+    this.hung = /timed out|aborted/.test(e.message) ? this.hung + 1 : 0;
+    const there = this.hung < 3 && (await fetch(`${this.base}/favicon.svg`, { signal: AbortSignal.timeout(5000) }).then(() => true, () => false));
+    throw there ? new Error(why) : new Gone(why);
   }
   async call(method: string, path: string, body?: unknown, o: Options = {}): Promise<Answer> {
     const r = await this.fetch(method, path, body, o);
-    const bytes = new Uint8Array(await r.arrayBuffer());
+    const bytes = new Uint8Array(await r.arrayBuffer().catch((e: Error) => this.silence(this.asked.at(-1)!, e)));
+    this.hung = 0;
     const text = new TextDecoder().decode(bytes);
     const type = (r.headers.get("content-type") ?? "").toLowerCase();
     this.watch(text, `${method} ${path}`);
@@ -209,6 +234,12 @@ export class Stream {
     this.over = true;
     this.wake?.();
   }
+  /** the first event of this type, which the rest of a script stands on */
+  async need(type: string, from = 0): Promise<Event> {
+    const e = await this.until((v) => v.type === type, from);
+    if (!e) throw new Error(`the stream ended without "${type}"; it said ${JSON.stringify(this.recorded()).slice(0, 300)}`);
+    return e;
+  }
   /** wait for the first event that fits (or the end of the stream: null) */
   async until(fits: (e: Event) => boolean, from = 0): Promise<Event | null> {
     const late = Date.now() + WAIT;
@@ -298,7 +329,7 @@ export async function runGroup(g: Group, server: Pick<Running, "base" | "port" |
           // one request asked with several bodies: each row shows its own
           const name = called(row) + (c.rows.filter((r) => called(r) === called(row)).length > 1 ? ` ${JSON.stringify(body)}` : "");
           route.push(routeOf(method, path));
-          rows[name] = await x.call(method, path, body, all).then((a) => x.record(a, all, !c.o.mask?.headers), (e) => ({ error: `no answer: ${(e as Error).message}` }));
+          rows[name] = await x.call(method, path, body, all).then((a) => x.record(a, all, !c.o.mask?.headers), (e: Error) => { if (e instanceof Gone) throw e; return { error: e.message }; });
         }
       } else {
         route = c.routes;
@@ -306,8 +337,9 @@ export async function runGroup(g: Group, server: Pick<Running, "base" | "port" |
         recorded.answer = await c.run(x);
       }
     } catch (e) {
+      if (e instanceof Gone) throw e;
       // what the script fell over is what the server refused before it, most likely
-      const last = x.refused.at(-1), why = (e as Error).message, own = /did not come to|waited \d|^needs \{/.test(why);
+      const last = x.refused.at(-1), why = (e as Error).message, own = /did not come to|waited \d|^needs \{|^the stream ended|got no answer/.test(why);
       hole = /^needs \{/.test(why) ? 404 : last && (last.status === 501 || /^{"error":"not found"}$/.test(last.text)) ? last.status : undefined;
       failed = last && !own ? `${last.line} answered ${last.status} ${last.text}` : why;
       recorded = { ...base, ...(route.length ? { routes: route } : {}), answer: { failed } };
