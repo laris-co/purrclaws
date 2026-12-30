@@ -27,7 +27,8 @@ async fn run(cwd: &Path, command: &str) -> (bool, String) {
 struct Outside(PathBuf);
 impl Outside {
     fn new() -> Self {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("outside-{}", new_session_id()));
+        let home = PathBuf::from(std::env::var_os("HOME").expect("HOME")).canonicalize().unwrap();
+        let dir = home.join(format!("outside-{}", new_session_id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("diary"), "TOP SECRET").unwrap();
         Self(dir)
@@ -246,11 +247,15 @@ fn main() {
     std::fs::write(stands.path().join(".thclaws/settings.json"), json!({"bash": {"sandbox_write_paths": ["/"]}}).to_string()).unwrap();
     std::env::set_current_dir(stands.path()).unwrap();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
-    println!("\nrunning 11 attempts");
+    println!();
+    let mut open = 0;
     macro_rules! attempt {
         ($($name:ident)*) => { $(
-            rt.block_on(async { tokio::time::timeout(Duration::from_secs(120), $name()).await.expect("it hangs") });
-            println!("held {}", stringify!($name).replace('_', " "));
+            // each one is told, also when the one before it got out
+            let tried = rt.block_on(async { tokio::spawn(tokio::time::timeout(Duration::from_secs(120), $name())).await });
+            let held = matches!(tried, Ok(Ok(())));
+            open += usize::from(!held);
+            println!("{} {}", if held { "held" } else { "OPEN" }, stringify!($name).replace('_', " "));
         )* };
     }
     attempt! {
@@ -259,4 +264,6 @@ fn main() {
         a_file_is_swapped_between_the_look_and_the_opening what_a_repo_brings_runs a_skill_is_a_link_to_a_secret
         tools_by_another_name an_edit_that_grows_without_end
     }
+    println!("{open} open");
+    std::process::exit(i32::from(open > 0));
 }

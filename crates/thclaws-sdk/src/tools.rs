@@ -13,8 +13,8 @@
 //! - MCP servers and hooks of a folder's settings: they are programs that somebody's repo would start without a question
 //!
 //! `TodoWrite`, `Bash` and `Task` are ours, with thClaws' names and forms: its own use the process' folder, environment and
-//! usage file. So is `Grep`, and the readers of office documents measure a file first: one search or one document could
-//! take all the memory the turns share.
+//! usage file. So are `Read`, `Glob` and `Grep`, and the readers of office documents measure a file first, as `Edit` does:
+//! one search or one document could take all the memory the turns share.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -28,15 +28,15 @@ use thclaws_core::sandbox::Sandbox;
 use thclaws_core::skills::{SkillListTool, SkillSearchTool, SkillStore, SkillTool};
 use thclaws_core::tools::todo::{TodoItem, write_todos};
 use thclaws_core::tools::{
-    DocxReadTool, EditTool, GlobTool, LsTool, PdfReadTool, PptxReadTool, ReadTool, TodoWriteTool, Tool, ToolRegistry, WebFetchTool,
-    WebSearchTool, WriteTool, XlsxReadTool, req_str,
+    DocxReadTool, EditTool, LsTool, PdfReadTool, PptxReadTool, TodoWriteTool, Tool, ToolRegistry, WebFetchTool, WebSearchTool, WriteTool,
+    XlsxReadTool, req_str,
 };
 use thclaws_core::{Error, prompts, workdir};
 
 use crate::documents::Measured;
 use crate::gate::{Gate, Gated, Runs};
 use crate::model::{Meter, Metered};
-use crate::search::Grep;
+use crate::search::{Glob, Grep, Read};
 use crate::walls::Reach;
 use crate::{prompt, shell, store};
 
@@ -123,9 +123,9 @@ impl Kit {
         // a skill may lie in the person's own folder of skills
         let skills = || Runs::Files(Reach { read: self.skills.skills.values().map(|s| s.dir.clone()).collect(), write: vec![] });
         Some(match name {
-            "Read" => (Arc::new(ReadTool), looks()),
+            "Read" => (Arc::new(Read { stop: gate.stop.clone() }), looks()),
             "Ls" => (Arc::new(LsTool), looks()),
-            "Glob" => (Arc::new(GlobTool), looks()),
+            "Glob" => (Arc::new(Glob { stop: gate.stop.clone() }), looks()),
             "Grep" => (Arc::new(Grep { stop: gate.stop.clone() }), looks()),
             "PdfRead" => (Arc::new(PdfReadTool), Runs::Files(Reach::reading(&self.root).and_programs())),
             "DocxRead" => (Arc::new(Measured(Arc::new(DocxReadTool))), looks()),
