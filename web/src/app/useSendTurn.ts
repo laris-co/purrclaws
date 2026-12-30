@@ -1,6 +1,7 @@
 // Sending a message: into the terminal, into the queue, into a live writer, or as a streamed turn of its own.
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 import { type Permission, type TurnEvent, type Writer, runTurn, sendToLive } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { type Route, type View } from "../lib/lib";
 import { t } from "../lib/i18n";
 import { addBlocks } from "../lib/transcript";
@@ -58,7 +59,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
           if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
         } else if (e.type === "approval") {
           setPhase({ label: t("Waiting for you: @tool", { "@tool": e.tool }), since: Date.now() });
-          setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting" }]);
+          setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting", ...hintsOf(e) }]);
         } else if (e.type === "approval_done") {
           setItems((it) => it.map((x) => (x.kind === "approval" && x.id === e.id ? { ...x, state: e.allow ? "allowed" : "denied" } : x)));
         } else if (e.type === "recall") {

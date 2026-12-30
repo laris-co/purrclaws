@@ -17,7 +17,7 @@ fn fail(what: &str) -> impl Fn(gix::Error) -> Fail + '_ {
 }
 
 fn open(dir: &Path) -> Result<gix::Repository, Fail> {
-    gix::discover(dir).map_err(|_| Fail::bad(format!("git: {} is not in a git repository", dir.display())))
+    crate::core::git::repository(dir).ok_or_else(|| Fail::bad(format!("git: {} is not in a git repository", dir.display())))
 }
 
 // a commit needs a name and an address: git's own settings first, these where they say nothing (in memory only)

@@ -38,6 +38,7 @@ mod shell;
 mod store;
 pub mod tools;
 mod turn;
+mod walls;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -47,11 +48,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
 pub use thclaws_core;
-/// Call this first in `main` of every program that uses this crate: thClaws runs shell commands in a kernel sandbox by
-/// starting the program again, with `__confine` as its first argument.
-pub use thclaws_core::confine::maybe_handle_confine_subcommand;
 use thclaws_core::providers::Provider;
 use tokio_util::task::TaskTracker;
+pub use walls::maybe_handle_confine_subcommand;
 
 /// The GLM Coding Plan's address.
 pub const CODING_PLAN: &str = "https://api.z.ai/api/coding/paas/v4";

@@ -10,7 +10,7 @@
 import { mkdirSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
+import { type Answer, type Ask, gate, inside, ownMentions, TOOLS, withoutMentions } from "./gate";
 import { bash, fenced, killGroup, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
@@ -73,7 +73,7 @@ async function closeTheDoor() {
 // ── omp ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 const pkg = process.argv[2]!; // the folder of @oh-my-pi/pi-coding-agent
 const agentDir = process.env.PI_CODING_AGENT_DIR!; // our own; omp's settings, caches and logs stay out of the person's ~/.omp
-let sdk: any, wireUp: any, natives: any, auth: any, registry: any, settings: any;
+let sdk: any, wireUp: any, imports: any, natives: any, auth: any, registry: any, settings: any;
 let sessionsRoot = ""; // omp's own sessions folder: shared with `omp` in a terminal, on purpose
 let keys: Record<string, string> = {};
 
@@ -96,6 +96,7 @@ async function init(m: Extract<Order, { t: "init" }>) {
   mkdirSync(agentDir, { recursive: true, mode: 0o700 });
   sdk = await import(path.join(pkg, "src/index.ts"));
   wireUp = (await import(path.join(pkg, "src/modes/runtime-init.ts"))).initializeExtensions; // the SDK's index leaves it out
+  imports = await import(path.join(pkg, "src/discovery/at-imports.ts"));
   natives = await import(path.join(pkg, "../pi-natives/native/index.js"));
   for (const k of Object.keys(process.env)) if (!(k in GIVEN)) delete process.env[k];
   Object.assign(process.env, GIVEN);
@@ -176,7 +177,8 @@ const askFor = (turn: number, live: Live, stopped = live.stop.signal): Ask => (c
 /** What omp is told besides the prompt. AGENTS.md and friends and skills: the folder's own and the ones above it; the
  *  person's private ones (~/.omp, ~/.claude) stay out. */
 async function instructions(m: Run, cwd: string, fence?: string) {
-  const append = m.append ? { appendSystemPrompt: m.append } : {};
+  // omp takes one line that is the name of a file for that file; with a line end it is a text
+  const append = m.append ? { appendSystemPrompt: `${m.append}\n` } : {};
   if (fence) {
     // omp's own system prompt looks around: at folders above, at git, at files an AGENTS.md names with @. A person inside a
     // fence may write that AGENTS.md. So here is a prompt of ours, with the text of that one file as it is
@@ -189,10 +191,35 @@ async function instructions(m: Run, cwd: string, fence?: string) {
     const dir = path.dirname(file);
     return dir === cwd || cwd.startsWith(dir === "/" ? "/" : dir + path.sep) || dir.startsWith(cwd + path.sep);
   };
-  const contextFiles = ((await sdk.discoverContextFiles(cwd, agentDir)) as { path: string }[]).filter((f) => near(f.path));
-  // <project>/.claude/skills/<name>/SKILL.md belongs to <project>
-  const skills = ((await sdk.discoverSkills(cwd, agentDir, {})).skills as { filePath: string }[]).filter((s) => near(path.resolve(s.filePath, "../../../../x")));
-  return { ...append, contextFiles, skills };
+  const found = ((await sdk.discoverContextFiles(cwd, agentDir)) as { path: string; content: string }[]).filter((f) => near(f.path));
+  // <project>/.claude/skills/<name>/SKILL.md belongs to <project>; its text is in that folder and not behind a link
+  const skills = [];
+  for (const s of ((await sdk.discoverSkills(cwd, agentDir, {})).skills as { filePath: string }[]).filter((s) => near(path.resolve(s.filePath, "../../../../x"))))
+    if (await inside(await realpath(path.dirname(s.filePath)), "/", s.filePath).then(() => true, () => false)) skills.push(s);
+  return { ...append, contextFiles: await ownContext(found, cwd), skills };
+}
+
+/** What a repo tells the model comes from the repo. omp follows a link in it anywhere, and puts in every file its text names
+ *  with `@`: an AGENTS.md with `@~/.ssh/id_ed25519` in it sent that key to the model with the first word, and nobody was
+ *  asked. So those texts are read again here. The files above the repo are the person's own and stay as they are. */
+async function ownContext(files: { path: string; content: string }[], cwd: string) {
+  let top = cwd;
+  for (let d = cwd; ; d = path.dirname(d)) {
+    if (await stat(path.join(d, ".git")).then(() => true, () => false)) top = d;
+    if (top !== cwd || d === path.dirname(d)) break;
+  }
+  const own = (p: string) => inside(top, "/", p).then((real) => textOf(real, 1_000_000)).catch(() => null);
+  const out = [];
+  for (const f of files) {
+    if (f.path !== top && !f.path.startsWith(top === "/" ? "/" : top + path.sep)) {
+      out.push(f);
+      continue;
+    }
+    const text = await own(f.path);
+    if (text !== null) out.push({ ...f, content: await imports.expandAtImports(text, f.path, { readFile: own }) });
+    else out.push({ ...f, content: `(${path.basename(f.path)} leads out of this repository, so its text is not here. When it matters, tell the person to put the text itself there.)` });
+  }
+  return out;
 }
 
 // approvals go through this: omp's dialog opens and waits; the answer comes from the gate (with its reason), which closes it
@@ -243,7 +270,7 @@ async function run(m: Run, live: Live): Promise<void> {
 
     const images: object[] = [];
     const also: string[] = []; // staged uploads a fenced turn may read although they lie outside its folder
-    let prompt = fence ? withoutMentions(m.prompt) : m.prompt;
+    let prompt = fence ? withoutMentions(m.prompt) : await ownMentions(m.prompt, cwd);
     for (const a of m.attachments) {
       if (/^image\/(png|jpe?g|gif|webp)$/.test(a.mediaType)) images.push({ type: "image", mimeType: a.mediaType, data: (await readFile(a.path)).toString("base64") });
       else {
@@ -254,7 +281,7 @@ async function run(m: Run, live: Live): Promise<void> {
     }
 
     const tools = fence ? (m.plan ? TOOLS.fencePlan : TOOLS.fence) : m.plan ? TOOLS.plan : TOOLS.all;
-    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean, fence: fence ? { root: fence, also } : undefined });
+    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean, also, fence: fence ? { root: fence, also } : undefined });
     const own = (pi: any) => {
       guard(pi);
       if (fence) fenced(pi, { root: fence, cwd, also, plan: m.plan, natives });

@@ -17,7 +17,7 @@ use thclaws_core::tools::{Tool, req_str};
 use thclaws_core::{Error, confine, workdir};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::lock;
+use crate::{lock, walls};
 
 const TIMEOUT_MS: u64 = 120_000;
 const MAX_TIMEOUT_MS: u64 = 600_000;
@@ -68,14 +68,23 @@ pub struct Bash {
 }
 
 /// The command in the kernel sandbox, or why it does not run (thClaws refuses in a shared process without a sandbox).
+///
+/// The policy is made here and not taken from thClaws' settings: for a program with many people it trusts the
+/// `.thclaws/settings.json` of the folder the server was started in, and the agents may work in that very folder. One line
+/// in it (`bash.sandbox_write_paths`) opened the whole disk to the commands of every chat after the next start.
 fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Command, String> {
-    let plain = confine::shell_command_async(command)?;
-    let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) else { return Ok(plain) };
-    let mut policy = confine::current_policy()?.ok_or("there is no sandbox for commands")?;
-    // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in them
-    policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
-    policy.deny_read.push(file);
-    confine::confined_command(command, &policy).ok_or_else(|| "the sandbox for commands is not there any more".into())
+    // does this computer have a sandbox at all?
+    confine::shell_command_async("true")?;
+    let root = Sandbox::try_root().map_err(|e| e.to_string())?.ok_or("this turn has no folder")?;
+    let mut policy = confine::build_policy(confine::ConfineMode::Workspace, &root, &[], &[], true);
+    if let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) {
+        // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in
+        // them
+        policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
+        policy.deny_read.push(file);
+    }
+    let cmd = confine::confined_command(command, &policy).ok_or("the sandbox for commands is not there any more")?;
+    Ok(walls::around(cmd, &policy.write_roots))
 }
 
 fn all_but(root: PathBuf, file: &Path) -> Vec<PathBuf> {

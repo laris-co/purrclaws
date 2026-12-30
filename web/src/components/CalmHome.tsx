@@ -5,6 +5,8 @@ import { useMemo } from "react";
 import { setData, useData } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { type HerdrAgent, type SessionInfo, answerApproval, getWaitingInfo } from "../lib/api";
+import { hintsOf } from "../lib/call";
+import { CallBox } from "../chat/CallBox";
 import { needsYou, titleOf } from "../lib/lib";
 import { isMine, openedHere } from "../lib/mine";
 import { t } from "../lib/i18n";
@@ -42,7 +44,8 @@ export function CalmHome({ sessions, error, herdr }: { sessions: SessionInfo[] |
             {asks.map((a) => {
               const s = a.session ? byId.get(a.session) : undefined;
               return (
-                <div key={a.id} className="flex items-center gap-3 rounded-xl border border-[#ecd9b8] bg-card px-4 py-3 dark:border-[#3b3326]">
+                <div key={a.id} className="rounded-xl border border-[#ecd9b8] bg-card px-4 py-3 dark:border-[#3b3326]">
+                 <div className="flex items-center gap-3">
                   <a href={a.session ? `#/s/${a.session}` : "#/"} className="min-w-0 flex-1 hover:underline">
                     <span className="block truncate text-[14.5px] leading-[18px]">{t("Use @tool?", { "@tool": a.tool })}</span>
                     <span className="block truncate text-[13px] leading-4 text-mute">{s ? titleOf(s) : (a.cwd ?? "")}</span>
@@ -53,6 +56,9 @@ export function CalmHome({ sessions, error, herdr }: { sessions: SessionInfo[] |
                   <button type="button" onClick={() => answer(a.id, true)} className="shrink-0 rounded-lg bg-ginger-fill px-3 py-1.5 text-[13.5px] font-medium text-ginger-ink hover:bg-ginger-hover">
                     {t("Allow")}
                   </button>
+                 </div>
+                 {/* a yes is to what one sees, so here it is */}
+                 <CallBox input={a.input} hints={hintsOf(a)} />
                 </div>
               );
             })}

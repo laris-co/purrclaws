@@ -1,6 +1,7 @@
 // One room drawn in the newer looks, with its day lines, times and @mention helpers.
 import { ArrowUp } from "lucide-react";
 import { type WsBot } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { ApprovalCard } from "../chat/TranscriptItems";
 import { BotAvatar } from "../components/identity";
 import { engineLabel, useEngines } from "../lib/engines";
@@ -245,7 +246,7 @@ export function SiteRoomView({
           {hello}
           {answering}
           {asking.map((a) => (
-            <ApprovalCard key={a.id} item={{ kind: "approval", id: a.id, tool: a.tool, input: a.input, state: "waiting" }} />
+            <ApprovalCard key={a.id} item={{ kind: "approval", id: a.id, tool: a.tool, input: a.input, state: "waiting", ...hintsOf(a) }} />
           ))}
         </div>
         {/* the space under the last message is part of what scrolls into view */}

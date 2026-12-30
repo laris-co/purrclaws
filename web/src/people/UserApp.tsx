@@ -12,6 +12,7 @@ import type { BusEventType } from "../lib/bus";
 import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-react";
 import { t } from "../lib/i18n";
 import { getWorkspace, getWorkspaces, listSessions, loadSession, runTurn, stopTurn, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { addBlocks, fromHistory, type Item } from "../lib/transcript";
 import { Transcript } from "../chat/Transcript";
 import { Lightbox } from "../components/Lightbox";
@@ -224,7 +225,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
       else if (e.type === "assistant" || e.type === "user") {
         live = "";
         setItems((it) => addBlocks(it.filter((x) => !(x.kind === "assistant" && x.live)), e.type, e.blocks));
-      } else if (e.type === "approval") setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting", forAdmin: e.forAdmin }]);
+      } else if (e.type === "approval") setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting", forAdmin: e.forAdmin, ...hintsOf(e) }]);
       else if (e.type === "approval_done") setItems((it) => it.map((x) => (x.kind === "approval" && x.id === e.id ? { ...x, state: e.allow ? "allowed" : "denied" } : x)));
       else if (e.type === "error") setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: e.message, tone: "error" }]);
     };

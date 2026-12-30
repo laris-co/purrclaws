@@ -16,7 +16,7 @@
 //! usage file. So is `Grep`, and the readers of office documents measure a file first: one search or one document could
 //! take all the memory the turns share.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use async_trait::async_trait;
@@ -24,6 +24,7 @@ use purr_engine::ToolKind;
 use serde_json::{Value, json};
 use thclaws_core::agent::{Agent, collect_agent_turn};
 use thclaws_core::permissions::{AgentOrigin, DenyApprover, PermissionMode};
+use thclaws_core::sandbox::Sandbox;
 use thclaws_core::skills::{SkillListTool, SkillSearchTool, SkillStore, SkillTool};
 use thclaws_core::tools::todo::{TodoItem, write_todos};
 use thclaws_core::tools::{
@@ -36,6 +37,7 @@ use crate::documents::Measured;
 use crate::gate::{Gate, Gated, Runs};
 use crate::model::{Meter, Metered};
 use crate::search::Grep;
+use crate::walls::Reach;
 use crate::{prompt, shell, store};
 
 /// When a tool is offered.
@@ -89,9 +91,9 @@ pub(crate) fn skills(cwd: &Path, fenced: bool) -> SkillStore {
     let mut all = SkillStore::discover_in(cwd, &[]);
     // the ones built into thClaws are for tools that are not here
     all.skills.retain(|_, s| !s.dir.starts_with("<builtin>"));
-    if fenced {
-        all.skills.retain(|_, s| prompt::inside(cwd, &s.dir.join("SKILL.md")).is_some());
-    }
+    // the text of a skill lies in its own folder: a `SKILL.md` that is a link to another place would bring that file to the
+    // model without a question
+    all.skills.retain(|_, s| prompt::inside(if fenced { cwd } else { &s.dir }, &s.dir.join("SKILL.md")).is_some());
     for s in all.skills.values_mut() {
         // a skill may open a group of thClaws' tools, for the whole process, or start an agent we did not make
         s.tool_gate = None;
@@ -106,6 +108,8 @@ static SEARCH: LazyLock<Arc<dyn Tool>> = LazyLock::new(|| Arc::new(WebSearchTool
 
 /// What the tools of one turn share.
 pub(crate) struct Kit {
+    /// the turn's folder, without links in it
+    pub root: PathBuf,
     pub names: Vec<&'static str>,
     pub skills: SkillStore,
     pub shell: Arc<shell::Bash>,
@@ -114,21 +118,25 @@ pub(crate) struct Kit {
 impl Kit {
     fn tool(&self, name: &str, gate: &Gate) -> Option<(Arc<dyn Tool>, Runs)> {
         let skill = || SkillTool::new(self.skills.clone());
+        let looks = || Runs::Files(Reach::reading(&self.root));
+        let changes = || Runs::Files(Reach::writing(&self.root));
+        // a skill may lie in the person's own folder of skills
+        let skills = || Runs::Files(Reach { read: self.skills.skills.values().map(|s| s.dir.clone()).collect(), write: vec![] });
         Some(match name {
-            "Read" => (Arc::new(ReadTool), Runs::Blocking),
-            "Ls" => (Arc::new(LsTool), Runs::Blocking),
-            "Glob" => (Arc::new(GlobTool), Runs::Blocking),
-            "Grep" => (Arc::new(Grep { stop: gate.stop.clone() }), Runs::Blocking),
-            "PdfRead" => (Arc::new(PdfReadTool), Runs::Blocking),
-            "DocxRead" => (Arc::new(Measured(Arc::new(DocxReadTool))), Runs::Blocking),
-            "XlsxRead" => (Arc::new(Measured(Arc::new(XlsxReadTool))), Runs::Blocking),
-            "PptxRead" => (Arc::new(Measured(Arc::new(PptxReadTool))), Runs::Blocking),
-            "Write" => (Arc::new(WriteTool), Runs::Blocking),
-            "Edit" => (Arc::new(EditTool), Runs::Blocking),
-            "TodoWrite" => (Arc::new(Todos), Runs::Blocking),
-            "Skill" => (Arc::new(skill()), Runs::Blocking),
-            "SkillList" => (Arc::new(SkillListTool::new_from_handle(skill().store_handle())), Runs::Blocking),
-            "SkillSearch" => (Arc::new(SkillSearchTool::new_from_handle(skill().store_handle())), Runs::Blocking),
+            "Read" => (Arc::new(ReadTool), looks()),
+            "Ls" => (Arc::new(LsTool), looks()),
+            "Glob" => (Arc::new(GlobTool), looks()),
+            "Grep" => (Arc::new(Grep { stop: gate.stop.clone() }), looks()),
+            "PdfRead" => (Arc::new(PdfReadTool), Runs::Files(Reach::reading(&self.root).and_programs())),
+            "DocxRead" => (Arc::new(Measured(Arc::new(DocxReadTool))), looks()),
+            "XlsxRead" => (Arc::new(Measured(Arc::new(XlsxReadTool))), looks()),
+            "PptxRead" => (Arc::new(Measured(Arc::new(PptxReadTool))), looks()),
+            "Write" => (Arc::new(WriteTool), changes()),
+            "Edit" => (Arc::new(Weighed), changes()),
+            "TodoWrite" => (Arc::new(Todos), changes()),
+            "Skill" => (Arc::new(skill()), skills()),
+            "SkillList" => (Arc::new(SkillListTool::new_from_handle(skill().store_handle())), skills()),
+            "SkillSearch" => (Arc::new(SkillSearchTool::new_from_handle(skill().store_handle())), skills()),
             "WebFetch" => (FETCH.clone(), Runs::Async),
             "WebSearch" => (SEARCH.clone(), Runs::Async),
             "Bash" => (self.shell.clone(), Runs::Async),
@@ -146,6 +154,53 @@ impl Kit {
             }
         }
         all
+    }
+}
+
+/// thClaws' Edit, once it is known how large the file becomes. `replace_all` of one letter by a page, three times over, asks
+/// for more memory than any computer has, and the turns of everybody share this one's.
+struct Weighed;
+/// What Read opens at most.
+const LARGEST: usize = 100 << 20;
+
+#[async_trait]
+impl Tool for Weighed {
+    fn name(&self) -> &'static str {
+        EditTool.name()
+    }
+    fn description(&self) -> &'static str {
+        EditTool.description()
+    }
+    fn input_schema(&self) -> Value {
+        EditTool.input_schema()
+    }
+    fn requires_approval(&self, input: &Value) -> bool {
+        EditTool.requires_approval(input)
+    }
+    fn forces_approval(&self, input: &Value) -> bool {
+        EditTool.forces_approval(input)
+    }
+    async fn call(&self, input: Value) -> thclaws_core::Result<String> {
+        let path = Sandbox::check_write_approved(req_str(&input, "path")?)?;
+        let (old, new) = (req_str(&input, "old_string")?, req_str(&input, "new_string")?);
+        let too_large = |n: usize| {
+            Err(Error::Tool(format!("{} would be {} MB, over the {} MB a file here may have", path.display(), n >> 20, LARGEST >> 20)))
+        };
+        let now = std::fs::metadata(&path).map_or(0, |m| usize::try_from(m.len()).unwrap_or(usize::MAX));
+        if now > LARGEST {
+            return too_large(now);
+        }
+        // only a longer text can make it grow; a file that cannot be read is Edit's own to refuse
+        if new.len() > old.len()
+            && !old.is_empty()
+            && let Ok(text) = std::fs::read_to_string(&path)
+        {
+            let more = text.matches(old).count().saturating_mul(new.len() - old.len());
+            if input["replace_all"] == true && text.len().saturating_add(more) > LARGEST {
+                return too_large(text.len().saturating_add(more));
+            }
+        }
+        EditTool.call(input).await
     }
 }
 

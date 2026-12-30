@@ -18,6 +18,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use crate::gate::{Calls, Gate, Gated, Runs, cut};
 use crate::model::{self, Meter};
 use crate::store::Open;
+use crate::walls::{self, Reach};
 use crate::{Inner, blocking, lock, prompt, shell, store, tools};
 
 /// Pictures over this go as a file: the service refuses bodies that are too large.
@@ -148,7 +149,7 @@ impl Ready {
         let gate = |calls| Arc::new(Gate { approver: self.approver.clone(), calls, stop: self.stop.clone(), fenced });
         let bash =
             shell::Bash { env: turn.env.clone(), key: key.clone(), model: self.model.clone(), key_file: self.inner.key_file.clone() };
-        let kit = tools::Kit { names, skills, shell: Arc::new(bash) };
+        let kit = tools::Kit { root: root.clone(), names, skills, shell: Arc::new(bash) };
         let main = gate(Some(calls.clone()));
         let mut registry = kit.behind(&main);
         if kit.names.contains(&"Task") {
@@ -344,13 +345,16 @@ fn reachable(root: &Path, file: &Path) -> Result<PathBuf> {
         .map(|c| if c.is_control() || c == '/' || c == '\\' { '_' } else { c })
         .collect();
     let own = PathBuf::from(".thclaws/state/uploads");
-    let dir = store::own_dir(root, ".thclaws/state/uploads")?;
     // a short random part: two uploads of one name are two files, and nothing that lies there is written over
     let name = format!("{}-{name}", &new_session_id()[..8]);
+    let failed = |e: String| EngineError::Failed(format!("the attached file could not be copied into the folder: {e}"));
+    // opened out here; what is written is written inside
+    let mut from = std::fs::File::open(&real).map_err(|e| failed(e.to_string()))?;
     let copy = || -> std::io::Result<()> {
+        let dir = store::own_dir(root, ".thclaws/state/uploads").map_err(std::io::Error::other)?;
         let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&name))?;
-        std::io::copy(&mut std::fs::File::open(&real)?, &mut to).map(|_| ())
+        std::io::copy(&mut from, &mut to).map(|_| ())
     };
-    copy().map_err(|e| EngineError::Failed(format!("the attached file could not be copied into the folder: {e}")))?;
+    walls::run(&Reach::writing(root), copy).map_err(failed)?.map_err(|e| failed(e.to_string()))?;
     Ok(own.join(name))
 }

@@ -659,7 +659,7 @@ async fn the_modes_of_a_turn() {
     }
     r.add(asks("Write", ToolKind::Edit, move |_| file("a.txt")));
     let ev = r.turn(json!({ "prompt": "x", "permissionMode": "plan" })).await;
-    assert_eq!(words(&ev), "no: This turn only plans: nothing is changed or run.");
+    assert_eq!(words(&ev), "no: This turn only plans: nothing is changed or run, and nothing outside its folder is read.");
     // no mode sent: the folder's, then Settings'
     purrclaws::workspaces::prefs::write(r.app(), &json!({ "perm": { r.dir.to_str().unwrap(): "bypassPermissions" } })).unwrap();
     assert_eq!(words(&r.turn(json!({ "prompt": "x" })).await), "yes");
@@ -677,6 +677,101 @@ async fn a_folder_set_to_skip_all_answers_the_card_that_waits() {
     assert!(r.dir.join("a.txt").exists());
     // and the next call of a turn that asks is not asked
     assert!(of(&r.turn(json!({ "prompt": "write b.txt", "permissionMode": "default" })).await, "approval").is_empty());
+}
+
+/// A folder that is taken out of "Skip all" while a turn runs in it: the turn asks from then on.
+#[tokio::test]
+async fn skip_all_taken_back_counts_for_the_turn_that_runs() {
+    let r = Rig::start().await;
+    let set = |mode: &str| purrclaws::workspaces::prefs::write(r.app(), &json!({ "perm": { r.dir.to_str().unwrap(): mode } })).unwrap();
+    let go = Arc::new(tokio::sync::Notify::new());
+    let wait = go.clone();
+    r.add(Script::new("fake", move |t, a, _| {
+        let wait = wait.clone();
+        async_stream::stream! {
+            yield begin(&t);
+            for n in 0..2 {
+                if n == 1 {
+                    yield Event::Text("first done".into());
+                    wait.notified().await;
+                }
+                let input = json!({ "command": "ls" });
+                let id = format!("c{n}");
+                yield Event::ToolStart { id: id.clone(), name: "Bash".into(), input: input.clone() };
+                let ok = a.ask(Ask { tool: "Bash".into(), kind: ToolKind::Execute, input, tool_use_id: Some(id.clone()) }).await.allowed();
+                yield Event::ToolEnd { id, ok, output: String::new(), images: vec![] };
+            }
+            yield Event::Done(Outcome::ok(Usage::default(), 2));
+        }
+        .boxed()
+    }));
+    for (sent, then, cards) in [(None, "default", 1), (Some("bypassPermissions"), "default", 1), (None, "bypassPermissions", 0)] {
+        set("bypassPermissions");
+        let resp = r.open(json!({ "prompt": "x", "permissionMode": sent, "turnId": "t" })).await;
+        while r.app().chat.busy().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        set(then);
+        go.notify_one();
+        if cards == 1 {
+            let id = r.card().await["id"].as_str().unwrap().to_string();
+            r.post(&format!("/api/approvals/{id}"), json!({ "allow": false })).await;
+        }
+        let ev = read(resp).await;
+        assert_eq!((of(&ev, "approval").len(), of(&ev, "user").len()), (cards, 2), "{sent:?} {then}");
+    }
+    // a turn that skips although its folder never did is the person's word for this turn alone
+    set("default");
+    let resp = r.open(json!({ "prompt": "x", "permissionMode": "bypassPermissions" })).await;
+    go.notify_one();
+    assert!(of(&read(resp).await, "approval").is_empty());
+}
+
+/// "Always allow Write" was said to one card. It is no yes to a git hook, and a card says what its call does not show.
+#[cfg(unix)]
+#[tokio::test]
+async fn always_is_not_for_files_that_start_programs_and_a_card_says_where_a_link_leads() {
+    let r = Rig::start().await;
+    std::fs::create_dir_all(r.dir.join(".git/hooks")).unwrap();
+    std::os::unix::fs::symlink(r.app().settings.home.join("bashrc"), r.dir.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink(".git/hooks", r.dir.join("docs")).unwrap();
+    std::fs::write(r.app().settings.home.join("bashrc"), "").unwrap();
+    let file = |p: &'static str| r.add(asks("Write", ToolKind::Edit, move |_| json!({ "path": p, "content": "x" })));
+    let s = {
+        file("a.txt");
+        let resp = r.open(json!({ "prompt": "x" })).await;
+        let card = r.card().await;
+        assert!(card.get("leadsTo").is_none() && card.get("startsPrograms").is_none(), "{card}");
+        r.post(&format!("/api/approvals/{}", card["id"].as_str().unwrap()), json!({ "allow": true, "always": true })).await;
+        session(&read(resp).await)
+    };
+    let real = purrclaws::sessions::home::real(&r.app().settings.home);
+    let hook = purrclaws::sessions::home::real(&r.dir).join(".git/hooks/pre-commit");
+    for (path, leads, starts) in [
+        ("b.txt", None, None),
+        (".envrc", Some(json!(null)), Some(".envrc")),
+        ("docs/pre-commit", Some(json!([{ "path": "docs/pre-commit", "to": hook }])), Some("docs/pre-commit")),
+    ] {
+        file(path);
+        let resp = r.open(json!({ "prompt": "x", "sessionId": s })).await;
+        if let Some(leads) = leads {
+            let card = r.card().await;
+            assert_eq!((&card["leadsTo"], card["startsPrograms"][0].as_str()), (&leads, starts), "{card}");
+            r.post(&format!("/api/approvals/{}", card["id"].as_str().unwrap()), json!({ "allow": false })).await;
+            let ev = read(resp).await;
+            assert_eq!(of(&ev, "approval")[0]["leadsTo"], leads);
+        } else {
+            assert!(of(&read(resp).await, "approval").is_empty(), "{path}");
+        }
+    }
+    // out of the folder: asked in a new talk also with "Accept edits", and the card names the other file
+    file("notes.txt");
+    let resp = r.open(json!({ "prompt": "x", "permissionMode": "acceptEdits" })).await;
+    let card = r.card().await;
+    assert_eq!(card["leadsTo"], json!([{ "path": "notes.txt", "to": real.join("bashrc") }]));
+    r.post(&format!("/api/approvals/{}", card["id"].as_str().unwrap()), json!({ "allow": false })).await;
+    read(resp).await;
 }
 
 #[tokio::test]

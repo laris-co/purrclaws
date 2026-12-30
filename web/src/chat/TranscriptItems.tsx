@@ -3,9 +3,11 @@ import { BookMarked, Brain, Check, ChevronRight, Lock, X } from "lucide-react";
 import { answerApproval } from "../lib/api";
 import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
+import { callLine } from "../lib/call";
 import { type Item, toolSummary } from "../lib/transcript";
 import { zoom } from "../components/Lightbox";
 import { apiUrl } from "../lib/host";
+import { CallBox } from "./CallBox";
 import { PURPLE } from "./look";
 
 // Claude Code asks before a tool call (Ask me): Allow once, Always allow this tool for the session, or Deny.
@@ -18,13 +20,12 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
     setState(allow ? "allowed" : "denied");
     answerApproval(item.id, allow, always).catch(() => setState("waiting"));
   };
-  const summary = toolSummary(item.tool, item.input);
   return (
     <div className={`rounded-xl border p-3 text-[13px] ${state === "waiting" ? "border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))] bg-[color-mix(in_oklab,var(--ginger-fill)_7%,var(--bg))]" : "border-line"}`}>
       <div className="flex items-center gap-2">
         <Lock size={13} className="text-ginger" />
         <span className="font-semibold">{item.tool}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-soft">{summary}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-soft" dir="ltr">{callLine(item.input)}</span>
         {state !== "waiting" && (
           <span className={`flex shrink-0 items-center gap-1 text-[12px] ${state === "allowed" ? "text-[#3f9a5a]" : "text-danger"}`}>
             {state === "allowed" ? <><Check size={13} /> {t("Allowed")}</> : <><X size={13} /> {t("Denied")}</>}
@@ -33,7 +34,7 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
       </div>
       {state === "waiting" && (
         <>
-          <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-code p-2.5 font-mono text-[12px] whitespace-pre-wrap">{JSON.stringify(item.input, null, 2)}</pre>
+          <CallBox input={item.input} hints={item} />
           {item.forAdmin ? (
             <p className="mt-2.5 text-[13px] leading-[18px] text-soft">{t("Commands, edits and reading outside your chat's folder are allowed by an admin of this purrclaws. This waits for one.")}</p>
           ) : (

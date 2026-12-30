@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { type View } from "../lib/lib";
 import { fromHistory, lastModel } from "../lib/transcript";
 import { type AppState } from "./useAppState";
@@ -51,7 +52,7 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
           const pend = w?.by === "chat" ? await getApprovals(sessionId).catch(() => []) : [];
           if (!stop() && (msgs || pend.length)) {
             if (!msgs) return; // unchanged transcript: keep what is on screen (approval cards come with the next change)
-            setItems([...fromHistory(msgs), ...pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const }))]);
+            setItems([...fromHistory(msgs), ...pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const, ...hintsOf(p) }))]);
             setModel(lastModel(msgs));
           }
         }
