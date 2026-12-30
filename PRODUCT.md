@@ -2,73 +2,56 @@
 
 <!-- impeccable:product-schema 1 -->
 
+What purrclaws is for, for whoever designs or changes its pages. How to install it is in [`README.md`](README.md).
+
 ## Platform
 
 web
 
 ## Stack
 
-React + Tailwind CSS on Vite, served by the existing Bun server (`server.ts`) on 127.0.0.1. Chosen by the owner
-(2026-11-28: "react tailwind / impeccable").
+React and Tailwind CSS, built by Vite, served by the Rust server in `crates/server`.
 
 ## Users
 
-People who already use Claude Code on their own computer and install purrbot themselves. They run several Claude Code
-sessions across many project folders and want one place to see them, read them, and keep talking to them. Desktop
-browser first; mobile is later.
+People who let AI agents work for them on a computer of their own: a laptop, a small server at home. Some are developers, some
+have never opened a terminal. They come from a desk, and between two other things from a phone. Many write Thai and English in
+one sentence.
 
 ## Product Purpose
 
-A web interface for Claude Code built on the Claude Agent SDK. It lists every Claude Code session on the machine,
-loads any one of them, and lets the user start a new session or continue an old one. Success: a user finds the
-session they want in seconds, reads what happened without squinting at a terminal, and keeps working from the browser.
+One page for all your agents: talk to them, see who works and who waits for you, give them a team, rooms and tasks. Somebody
+who comes back after an hour sees within seconds what happened, what was refused and what needs a yes.
 
 ## Positioning
 
-- Every session on the machine in one place (the SDK's `listSessions()`), not one terminal per session.
-- Easier to read than a terminal: messages, thinking, and tool calls laid out for reading.
-- Two views of the same session, switched from the header: **Chat view** (purrbot's own UI over the SDK) and
-  **Terminal view** (the real Claude Code terminal for that session). The owner pointed at Heeler
-  (github.com/ZingerLittleBee/Heeler, an iOS agent console for herdr: console list, live terminal, composer) and the
-  older ARRA Claude Code chat UI (nat-build-with-oracle/idea-11sep-fri2026-cc-chat-ui) as the references.
-- Choose the brain: Claude Code first, with gateways such as Z.ai GLM as an option, not tied to one account.
-
-## Operating Context
-
-The user runs purrbot locally next to their terminal and editor. Sessions live in `~/.claude/projects/*/<id>.jsonl`;
-purrbot reads them through the SDK and writes new turns through `query()` (with `resume` for an existing session).
-Claude Code itself must be installed and signed in (or pointed at a gateway) on the same machine.
+- Agents work as a team with names, faces and jobs, not as numbered sessions.
+- Easier to read than a terminal, and the terminal is one click away: the same session, in its engine's own program.
+- Open engines: thClaws first, omp second, both on GLM with one key.
+- Your computer, your files: nothing goes out but what the model has to read.
 
 ## Capabilities and Constraints
 
-- v0.1 API (keep): `GET /api/sessions?dir=&limit=`, `GET /api/sessions/:id`, `POST /api/turn` streaming NDJSON events
-  `init`, `delta`, `assistant`, `user`, `result`, `error`.
-- Plain by design for now: one `query()` per turn; no background sessions.
-- Bots: a repo with all its worktrees (`<repo>/wt/<slug>`, `~/.herdr/worktrees/<repo>/<slug>`, `.claude/worktrees/<slug>`).
-  A path with a `<name>-oracle` segment is an Oracle ("Nexus Oracle") and gets its own section.
-- One Claude Code for both views: the installed `claude` (or `PURRBOT_CLAUDE`). Model picker from
-  `supportedModels()` plus a Claude Code arguments field (Heeler's "Arguments"); both go to `query()` and `claude`.
-- Credentials per folder: server env, the folder's `.envrc` (direnv), or a `maw token` name.
-- Tool approvals are not built yet: tools that need permission are denied and the result names them.
-- Terminal view: the real `claude` in a Bun PTY over a WebSocket, rendered by ghostty-web; sessions live in herdr attach with `herdr agent attach`.
-- Serve on 127.0.0.1 (or a tailnet address); never a public listener.
-- UI language: English first. Chat content can be any language (Thai is common), so Thai text must render well.
+- An engine asks before it changes something, and the page is where a person answers. A question that nobody sees is a bug.
+- A session has one writer: a chat, a terminal or a pane. The page says who.
+- The server is reached on the computer itself or over the owner's tailnet. No public listener.
+- Four looks, light and dark, English and Thai. Thai text has to look right everywhere, also cut and in tables.
+- Works from 390 px to a wide screen. Nothing is hidden on a phone without a way to it.
 
 ## Brand Commitments
 
-- Name: **purrbot**, part of the Cat Lab Bot family (cat theme).
-- Not an official Anthropic product; say so where the app describes itself.
+- Name: **purrclaws**, a fork of purrbot from the Cat Lab family. The cats are Thailand's own breeds.
+- No product of Z.ai, thClaws or omp; the page names each engine as what it is.
 
 ## Evidence on Hand
 
-- Real sessions on the owner's machine (not for screenshots that leave the machine).
-- Test sessions in `/opt/tmp/purrbot-test` (glm-5.4 runs on 2026-11-28).
-- No users, testimonials, or benchmarks yet; do not invent any.
+- Pictures of the running app in `docs/proof/`.
+- No testimonials and no numbers about users: do not invent any.
 
 ## Product Principles
 
-1. Find the session first: the list is the home screen, newest first, filterable by folder.
+1. What waits for you comes first, on every page.
 2. Reading beats raw output: the same transcript, laid out to be read.
-3. The terminal is always one click away: chat and terminal are two views of one session.
-4. Honest state: show which model and Claude Code version answered, what was denied, and when a turn failed.
-5. Local and private by default.
+3. Honest state: which engine and model answered, what was denied, when a turn failed and what to do then.
+4. The first minute counts: a new install opens with a team that answers.
+5. Private by default.
