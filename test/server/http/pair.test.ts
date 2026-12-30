@@ -21,7 +21,22 @@ describe("pairing gate", () => {
   });
 
   test("the tailnet owner through tailscale serve goes in without pairing", () => {
-    expect(run(req("/api/sessions", { "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" }))).toBeNull();
+    const owner = (host: string) => run(req("/api/sessions", { host, "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" }));
+    expect(owner("box.example.ts.net")).toBeNull();
+    expect(owner("box.example.ts.net:4748")).toBeNull();
+  });
+
+  test("another proxy in front (its name in PURRBOT_PAIR_BASE) names nobody: it passes on what a visitor claims", () => {
+    process.env.PURRBOT_PAIR_BASE = "https://purr.example.org";
+    const r = req("/api/sessions", { host: "purr.example.org", "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" });
+    expect(run(r)?.status).toBe(401);
+    expect(gate.fromServe(r)).toBe(false);
+    delete process.env.PURRBOT_PAIR_BASE;
+  });
+
+  test("the login header under any other name is not tailscale serve's word (DNS rebinding)", () => {
+    for (const host of ["evil.example:4747", "127.0.0.1:4747", "localhost:4747", "box.ts.net.evil.example", "ts.net", ""])
+      expect(run(req("/api/sessions", { ...(host ? { host } : {}), "tailscale-user-login": "owner@example.com" }))?.status).toBe(401);
   });
 
   test("a Cloudflare tunnel visitor is remote, even though cloudflared connects from 127.0.0.1", () => {
@@ -33,6 +48,17 @@ describe("pairing gate", () => {
   test("a tunnel visitor claiming the owner's tailnet login still has to pair", () => {
     const r = run(req("/api/sessions", { ...tunnel, "tailscale-user-login": "owner@example.com" }));
     expect(r?.status).toBe(401);
+  });
+
+  test("a browser at http://127.0.0.1 itself, against one behind a proxy (which cookies lose Secure)", () => {
+    const at = (host: string, headers: Record<string, string> = {}) => gate.plainLoopback(req("/", { host, ...headers }));
+    for (const host of ["127.0.0.1:4747", "localhost", "LOCALHOST:80", "[::1]:4747"]) expect(at(host)).toBe(true);
+    for (const host of ["box.example.ts.net", "192.0.2.7:4747", "127.0.0.1.example.com", "localhost.example.com"]) expect(at(host)).toBe(false);
+    expect(at("127.0.0.1:4747", { "x-forwarded-for": "198.51.100.5" })).toBe(false);
+    expect(at("127.0.0.1:4747", { "tailscale-user-login": "owner@example.com" })).toBe(false);
+    expect(at("127.0.0.1:4747", { "cf-ray": "x" })).toBe(false);
+    expect(gate.withoutSecure("a=b; Path=/; HttpOnly; Secure; SameSite=Lax")).toBe("a=b; Path=/; HttpOnly; SameSite=Lax");
+    expect(gate.withoutSecure("a=Secure; Path=/; Secure")).toBe("a=Secure; Path=/");
   });
 
   test("a paired device goes in through the tunnel", () => {

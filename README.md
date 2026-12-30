@@ -1,4 +1,138 @@
+# purrclaws
+
+A web page for your own AI agents: chat with them, give them a team, rooms and tasks, open their terminals. They run on
+[thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi), both on GLM with one
+[Z.ai](https://z.ai) key. All of it is one container on your own computer: the page, the server, the engines, and the
+files the agents work on. It opens with a team of five cats; [`charter/`](charter/README.md) says who they are and how to
+make it your own team.
+
+## Install
+
+You need Docker 28 or newer with `docker compose` (before 28, other computers on your network
+[can reach](https://docs.docker.com/engine/network/port-publishing/) a port meant for this one only), and a Z.ai API key.
+Tested on Linux, x86-64 and ARM; not yet on a Mac.
+
+1. Get it:
+
+   ```bash
+   git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
+   ```
+
+2. Give it the key: run this, paste the key, press Enter, then Ctrl-D. It goes into a file only you can read, not into
+   your shell's history.
+
+   ```bash
+   (umask 077; cat > secrets/glm_key)
+   ```
+
+3. Build and start it. The first time it downloads about 700 MB and takes a few minutes.
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+4. Print the link and open it in a browser on this computer:
+
+   ```bash
+   docker compose logs | grep pair= | tail -1
+   ```
+
+The link signs that browser in for a year; from then on <http://127.0.0.1:4747> is enough. Treat the link like a
+password: whoever opens it is the admin. This makes a new one (step 4 prints it) and signs out every browser that used
+the old one:
+
+```bash
+docker compose exec -u purr purrclaws purrbot pair --new > /dev/null; docker compose up -d --wait --force-recreate
+```
+
+For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
+Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.example) lists them.
+
+| When you see | Do |
+|---|---|
+| `bind source path does not exist: …/secrets/glm_key` | there is no key yet: step 2, then step 3 |
+| `port is already allocated`, `address already in use` | put `PURRCLAWS_PORT=4750` in `.env`, then step 3 |
+| a chat that answers `401` or `no API key found` | the key is wrong or empty: step 2 again, then `docker compose restart` |
+| "Sign in" in the browser | step 4 prints the link again |
+| anything else | `docker compose logs` |
+
+## From a phone
+
+purrclaws listens on this computer only (127.0.0.1). Other devices come through
+[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking:
+
+```bash
+tailscale serve --bg 4747
+```
+
+Then tell purrclaws who you are, in `.env`, and run `docker compose up -d`:
+
+```bash
+PURRBOT_TAILNET_USERS=you@example.com                     # your tailscale login: gets in directly, as admin
+PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed
+```
+
+Open that address on the phone. Another login on your tailnet sees a waiting page until you approve it in Settings →
+People. Approve it as admin: a person with the role user cannot chat in purrclaws yet.
+
+## Files, updates, backup
+
+The agents live in the container's home folder, `/home/purr`, which is a Docker volume: chats, settings and the team (its
+charter is `/home/purr/charter`) outlive the container. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
+`compose.yaml` and run `docker compose up -d` (they read and write there as user id 1000):
+
+```yaml
+services:
+  purrclaws:
+    volumes:
+      - ~/Code/my-project:/home/purr/my-project
+```
+
+Update. The image it had before stays on the disk, 1.2 GB, until `docker image prune`:
+
+```bash
+git pull && docker compose up -d --build --wait
+```
+
+Back up everything into one file, which holds your sign-ins, so only you may read it:
+
+```bash
+docker compose stop; (umask 077; docker compose run --rm -T purrclaws tar cz -C /home/purr . > purrclaws-home.tgz < /dev/null); docker compose up -d --wait
+```
+
+Put it back, here or in a new clone on another computer (after steps 1 and 2):
+
+```bash
+docker compose stop; docker compose run --rm -T purrclaws tar xz -C /home/purr < purrclaws-home.tgz; docker compose up -d --wait
+```
+
+Uninstall, with every chat and file in it:
+
+```bash
+docker compose down --volumes --rmi local
+```
+
+## What the agents can reach
+
+- The server and the agents run as an ordinary user (id 1000) with no capabilities, at most 4 GB of memory and 2048
+  processes, and cannot gain rights. They can use the network.
+- thClaws' shell can write only in its chat's folder, in `/tmp` and in the package caches (Landlock, a Linux kernel
+  feature; the log says so when the kernel has none). A chat for which you pick no folder runs in the home folder, and may
+  write in all of it: give each project a folder of its own.
+- omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
+  `/home/purr`.
+- The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
+  so such a command can ask it for anything you can do on the page. What holds is the container: only what you mount into
+  it, and the network, are in reach.
+- The key is not in the image, the container's settings or the logs. The engines need it, so a command an agent runs can
+  read it: allow commands only where you trust what the agent reads.
+
+---
+
 # purrbot
+
+purrclaws is a fork of purrbot. What follows is purrbot's README, kept until each part is rewritten for purrclaws; where
+it says Claude Code, purrclaws has thClaws and omp.
 
 A web chat for Claude Code, built on the Claude Agent SDK. Web first; a desktop shell can come later.
 

@@ -59,12 +59,23 @@ export function viaCloudflare(req: Request) {
   return Boolean(req.headers.get("cf-ray") || req.headers.get("cf-connecting-ip") || /cloudflare/i.test(req.headers.get("cdn-loop") ?? ""));
 }
 
-export function isRemote(req: Request, ip: string | undefined) {
+// a proxy passed this request on (tailscale serve, a Cloudflare tunnel, any other one that says so)
+function proxied(req: Request) {
   if (viaCloudflare(req)) return true;
   if (req.headers.get("x-forwarded-for") || req.headers.get("forwarded")) return true;
   for (const k of req.headers.keys()) if (k.toLowerCase().startsWith("tailscale-")) return true;
-  return !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
+  return false;
 }
+export function isRemote(req: Request, ip: string | undefined) {
+  return proxied(req) || !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
+}
+
+// A browser that opened http://127.0.0.1:<port> itself, no proxy between: this computer, although through a container's
+// published port the server sees another address (isRemote is true, so it pairs). Safari keeps no Secure cookie that came
+// over plain http, not even from there (Chrome and Firefox do): its pairing link ended at the sign-in page. http.ts
+// leaves the word out for these requests; the cookie never touches a network.
+export const plainLoopback = (req: Request) => !proxied(req) && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.get("host") ?? "");
+export const withoutSecure = (cookie: string) => cookie.replace(/;\s*Secure(?=;|$)/i, "");
 
 function cookie(req: Request, name: string) {
   const m = (req.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
@@ -72,8 +83,8 @@ function cookie(req: Request, name: string) {
 }
 
 // Tailnet login, no pairing (Nat 2026-11-29: "can you pair later? just tailnet link?"). `tailscale serve` adds
-// Tailscale-User-Login for a request from a tailnet user and strips any value a client sends; the server listens on
-// 127.0.0.1 only, so serve is the only way in. Trusted: the login that owns this machine's tailnet node, plus
+// Tailscale-User-Login for a request from a tailnet user and strips any value a client sends (fromServe below: how we
+// know it was serve). Trusted: the login that owns this machine's tailnet node, plus
 // PURRBOT_TAILNET_USERS (comma list). Tagged devices and shared-in users have another login: they still pair.
 let owner: string | null | undefined;
 function tailnetOwner(): string | null {
@@ -87,9 +98,18 @@ function tailnetOwner(): string | null {
   }
   return owner;
 }
+// Whose word is the login header? tailscale serve's, when the request came by this machine's tailnet name. Under any other
+// name it is the client's own: a web page whose name was made to point at this computer (DNS rebinding) reaches the port as
+// well, a container's published one too, and may send any header, but the Host it comes with is its own. The name in
+// PURRBOT_PAIR_BASE is no exception: when it is not a tailnet name, another proxy answers there (Caddy, nginx, ngrok),
+// and it passes on whatever login a visitor claims.
+export function fromServe(req: Request): boolean {
+  if (viaCloudflare(req)) return false;
+  return (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "").endsWith(".ts.net");
+}
 export function tailnetTrusted(req: Request): string | null {
   const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
-  if (!login) return null;
+  if (!login || !fromServe(req)) return null;
   const extra = (process.env.PURRBOT_TAILNET_USERS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   return login === tailnetOwner() || extra.includes(login) ? login : null;
 }

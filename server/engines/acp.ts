@@ -121,6 +121,7 @@ export type AcpTurn = {
   canUse: Allow;
   onStderr: (s: string) => void;
   log: string | null;
+  explain?: (why: string) => string; // the reason of a failure, with what to do about it
 };
 export type OmpAcpTurn = Omit<AcpTurn, "engine" | "label" | "cmd" | "extraEnv">;
 export const ompAcpTurn = (t: OmpAcpTurn) => acpTurn({ ...t, engine: "omp", label: "omp", cmd: [ompBin(), "acp"] });
@@ -210,6 +211,8 @@ export async function* acpTurn(t: AcpTurn): AsyncGenerator<SDKMessage> {
   };
   t.signal.addEventListener("abort", stop);
   let finished = false, failure: string | null = null;
+  // (the result of a stopped turn has no reason in it: who pressed Stop knows it)
+  const because = (why: string) => t.explain?.(why) ?? why;
   (async () => {
     try {
       await P.ready;
@@ -259,12 +262,12 @@ export async function* acpTurn(t: AcpTurn): AsyncGenerator<SDKMessage> {
       }
       const r = await rpc(P, "session/prompt", { sessionId: session, prompt: [{ type: "text", text: t.prompt }] });
       flush();
-      if (r.error) failure = r.error.data?.details ?? r.error.message ?? "prompt failed";
+      if (r.error) failure = because(r.error.data?.details ?? r.error.message ?? "prompt failed");
       const cancelled = r.result?.stopReason === "cancelled" || t.signal.aborted;
-      push({ type: "result", subtype: cancelled ? "error_during_execution" : failure ? "error_during_execution" : "success", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: Boolean(cancelled || failure), result: failure ?? "", usage: r.result?.usage ?? {}, permission_denials: [], uuid: crypto.randomUUID() });
+      push({ type: "result", subtype: cancelled ? "error_during_execution" : failure ? "error_during_execution" : "success", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: Boolean(cancelled || failure), result: (!cancelled && failure) || "", usage: r.result?.usage ?? {}, permission_denials: [], uuid: crypto.randomUUID() });
     } catch (e) {
-      failure = (e as Error).message;
-      if (session) push({ type: "result", subtype: "error_during_execution", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: true, result: failure, permission_denials: [], uuid: crypto.randomUUID() });
+      failure = because((e as Error).message);
+      if (session) push({ type: "result", subtype: "error_during_execution", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: true, result: t.signal.aborted ? "" : failure, permission_denials: [], uuid: crypto.randomUUID() });
     } finally {
       finished = true;
       W.wake?.();

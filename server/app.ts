@@ -41,12 +41,13 @@ import { type SyncDeps } from "./core/orchestra";
 import { cliTurn } from "./engines/cli-claude";
 import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
-import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
-import { defaultEngine, engineOf, memberEngine, memberModel, pickEngine } from "./engines/registry";
+import { engineHistory, engineSessionOf, engineTranscript, failureOf, listEngineSessions, recorded } from "./engines/engine-sessions";
+import { defaultEngine, engineOf, hasClaude, memberEngine, memberModel, pickEngine } from "./engines/registry";
+import { engineScreen } from "./engines/engine-screen";
 import { failure, GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
-import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
+import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrEngines, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
 import { shell } from "./http/http";
 import { status } from "elysia";
 import type { TurnEvent, TurnRequest } from "./models/chat";
@@ -217,6 +218,9 @@ async function sessions(q: { limit?: number; dir?: string } = {}) {
     return snap.rows.slice(0, q.limit ?? 50).map((r) => withGone({ ...r, ...originFields(r.sessionId) }));
   });
 }
+// the list's row of a session that is not Claude Code's, read from omp's or the engine plugin's own store ([]: it is)
+const ownRows = (id: string, cwd: string) =>
+  (ompSessionFile(id) ? listOmpSessions(cwd, 50) : engineSessionOf(id) ? listEngineSessions(cwd, 50) : []).filter((r) => r.sessionId === id);
 async function sessionsInner(q: { limit?: number; dir?: string }) {
   const dir = q.dir || undefined;
   const limit = q.limit ?? 50;
@@ -632,13 +636,13 @@ async function turn(req: Request, body: TurnRequest) {
       engine,
       cwd,
       prompt,
-      acpTurn({ engine, label: enginePlugin.label, cmd: enginePlugin.cmd, extraEnv: enginePlugin.env, model: model ?? undefined, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null }),
+      acpTurn({ engine, label: enginePlugin.label, cmd: enginePlugin.cmd, extraEnv: enginePlugin.env, model: model ?? undefined, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null, explain: (why) => failure(why, env) }),
     );
   } else if (engine === "omp") {
     // ACP (approval cards, warm 5 min) by default; PURRBOT_OMP_PRINT=1 falls back to plain omp -p
     q = process.env.PURRBOT_OMP_PRINT
       ? ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null })
-      : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null });
+      : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null, explain: (why) => failure(why, env) });
   } else if (engine === "cli") {
     q = cliTurn({
       hub: { url: `http://127.0.0.1:${PORT}`, turn: turnIdOf(body) },
@@ -755,8 +759,8 @@ async function turn(req: Request, body: TurnRequest) {
             const usage = tokensOf((m as { usage?: unknown }).usage);
             // thClaws and omp say why a turn failed (no key, no network, a model nobody has) in the result alone: without
             // this line the page, a room and the CLI had a failed turn and not a word about it. Stop needs no reason.
-            const why = (engine === "omp" || enginePlugin) && (m as { is_error?: boolean }).is_error && !abort.signal.aborted ? (m as { result?: unknown }).result : null;
-            if (typeof why === "string" && why) send({ type: "error", message: failure(why, env) });
+            const why = engine === "omp" || enginePlugin ? failureOf(m) : "";
+            if (why) send({ type: "error", message: why });
             send({
               type: "result",
               subtype: m.subtype,
@@ -791,6 +795,13 @@ async function turn(req: Request, body: TurnRequest) {
         else answering.delete(cwd);
         if (id) {
           chatBusy.delete(id);
+          // before the page hears of the end: it asks for the list then. A session file that cannot be read costs its row,
+          // never what comes after this: the page would wait forever, and the person's one turn slot stay taken
+          try {
+            sessionIndex.put(ownRows(id, cwd));
+          } catch (e) {
+            dlog("sessions.put-failed", id, String(e));
+          }
           emit({ type: "turn.ended", id });
           emit({ type: "working.changed", ids: [...chatBusy] });
         }
@@ -816,6 +827,7 @@ async function turn(req: Request, body: TurnRequest) {
 // sends nothing and saves nothing, asked supportedModels(), then closed). Cached per folder+auth.
 const modelCache = new Map<string, { at: number; list: unknown[] }>();
 async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
+  if (!hasClaude()) return []; // nobody to ask: thClaws and omp list their own (/api/engines/:id/models, /api/omp/models)
   const key = `${auth}|${auth === "folder" ? cwd : ""}`;
   const hit = modelCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
@@ -1219,6 +1231,9 @@ if (process.env.PURRBOT_WATCH !== "0") {
   const w = watchSessions(sessionIndex);
   dlog("watch.start", null, { transcripts: w.transcripts });
 }
+// A list from an earlier server is read again now: what was written while none ran, or by a turn that was cut off, is in it
+// from the first page on. With none, the first list() builds it (one built now would be empty, and shown for a while).
+if (sessionIndex.builtAt !== null) void sessionIndex.rebuild().catch((e) => dlog("sessions.rebuild-failed", null, String(e)));
 
 // The whole HTTP app: its type is what the web and sdk clients see through Eden (`import type { App }`), and what
 // /openapi documents. `.listen()` stays separate so the type is the app's, not the listening server's.
@@ -1295,7 +1310,7 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
   let data: TermSocketData;
   if (pane) {
     if (!PANE.test(pane)) return refuse(400, "bad pane id");
-    const hs = herdrAgents().find((a) => a.pane === pane && (!q.get("hsession") || a.hsession === q.get("hsession")))?.hsession ?? "";
+    const hs = [...herdrAgents(), ...herdrEngines()].find((a) => a.pane === pane && (!q.get("hsession") || a.hsession === q.get("hsession")))?.hsession ?? "";
     const argv = ["herdr", ...herdrArgs(hs), "agent", "attach", pane, ...(q.get("takeover") ? ["--takeover"] : [])];
     data = { key: `herdr:${pane}`, cwd, argv, env: herdrEnv(), label: argv.join(" "), cols, rows };
   } else {
@@ -1321,9 +1336,15 @@ function termData(q: URLSearchParams): TermSocketData | TermRefusal {
       : undefined;
     if (tb?.soul && !sessionId) extra = ["--append-system-prompt", tb.soul, ...extra];
     if (tb?.model && !extra.includes("--model")) extra = ["--model", tb.model, ...extra];
-    // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there
-    const argv = sessionId && ompSessionFile(sessionId) ? [ompBin(), "--resume", sessionId] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra];
-    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env, label: ["claude", ...argv.slice(1)].join(" "), cols, rows };
+    // an omp session opens in omp (claude cannot resume it); claude's extra flags do not apply there. A new terminal is the
+    // engine a chat in this folder would start on: thClaws and omp with their own screen, and where there is no Claude Code
+    // never anything else
+    const member = tb ?? memberAt(cwd)?.bot;
+    const engine = engineOf({ turn: q.get("engine"), member: memberEngine(member), folder: readPrefs().engine?.[cwd] });
+    const own = !sessionId && (engine === "omp" || engine === "thclaws" || !hasClaude()) ? engineScreen(engine, q.get("model") ?? memberModel(member, engine)) : null;
+    const omp = sessionId ? ompSessionFile(sessionId) : null;
+    const argv = own?.argv ?? (omp ? [ompBin(), "--resume", sessionId!] : [bin, ...(sessionId ? ["--resume", sessionId] : []), ...extra]);
+    data = { key: sessionId ?? `new:${cwd}`, cwd, argv, env: own || omp ? withGlm(env) : env, label: [own?.engine ?? (omp ? "omp" : "claude"), ...argv.slice(1)].join(" "), cols, rows };
   }
   dlog("term.request", sessionId, { argv: data.argv.map((a, i) => (i === 0 ? a : a)), cwd, cols, rows, env: envNames(data.env) });
   return data;
@@ -1352,7 +1373,7 @@ setTimeout(warmRepos, 15_000).unref?.();
 // It only acts on sessions someone set to long run here; PURRBOT_KEEPER=0 turns it off.
 if (process.env.PURRBOT_KEEPER !== "0")
   startKeeper({
-    agents: () => herdrAgents(true),
+    agents: () => [...herdrAgents(true), ...herdrEngines()],
     waiting: () => herdrWaiting(),
     starting: (id) => Boolean(summoned.has(id) && wakingIn(id)),
     wake: async (id, hs, pane) => {

@@ -78,6 +78,12 @@ describe("who gets in", () => {
     expect(r.body).toMatchObject({ role: "admin", how: "tailnet" });
     expect((await s.call("GET", "/api/config", undefined, { ...REMOTE, "tailscale-user-login": "owner@example.com" })).status).toBe(200);
   });
+  test("neither does a page under a name of its own, the owner's door and the plugin's alike", async () => {
+    for (const login of ["owner@example.com", "rebound@example.com"])
+      expect((await s.call("GET", "/api/me", undefined, { host: "evil.example", "tailscale-user-login": login })).status).toBe(401);
+    // and it is not recorded as waiting
+    expect((await s.call("GET", "/api/users")).body.map((u: { login: string }) => u.login)).not.toContain("rebound@example.com");
+  });
   test("a Cloudflare tunnel never trusts Tailscale-User-Login", async () => {
     const cf = { "cf-ray": "8f0-SIN", "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9", "tailscale-user-login": "owner@example.com" };
     expect((await s.call("GET", "/api/me", undefined, cf)).status).toBe(401);
@@ -521,7 +527,7 @@ describe("security review fixes", () => {
   });
   test("#7 passkeys are for this server's own address, never the Host a client sends", async () => {
     const r = await s.call("POST", "/api/auth/passkey/options", undefined, { ...REMOTE, host: "evil.example", "x-forwarded-host": "evil.example" });
-    expect(r.body.rpId).toBe("purrbot.test.example");
+    expect(r.body.rpId).toBe(REMOTE.host);
   });
   test("#7 at most 50 tailnet logins wait at once", async () => {
     for (let i = 0; i < 60; i++) await s.call("GET", "/api/me", undefined, { ...REMOTE, "tailscale-user-login": `crowd${i}@example.com` });
@@ -683,6 +689,19 @@ describe("purrbot users (CLI)", () => {
 describe("admins are unchanged", () => {
   test("this computer reads every route it read before", async () => {
     for (const p of ["/api/config", "/api/prefs", "/api/sessions", "/api/audit", "/api/users", "/api/workspaces"]) expect((await s.call("GET", p)).status).toBe(200);
+  });
+  // Safari keeps no Secure cookie from http://127.0.0.1, so its pairing link ended at the sign-in page
+  test("a cookie is Secure, but for a browser at http://127.0.0.1 itself", async () => {
+    const tok = (await Bun.file(join(s.dir, "config", "pair-token")).text()).trim();
+    const here = await s.call("GET", `/?pair=${tok}`);
+    expect(here.status).toBe(302);
+    expect(here.headers.get("set-cookie")).toMatch(/^purrbot_pair=.+; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+    const phone = await s.call("GET", `/?pair=${tok}`, undefined, REMOTE);
+    expect(phone.headers.get("set-cookie")).toMatch(/^purrbot_pair=.+; HttpOnly; Secure; SameSite=Lax$/);
+    // a route's own cookie (signing in, signing out), not only the gate's
+    const out = await s.call("POST", "/api/auth/logout");
+    expect(out.headers.get("set-cookie")).toMatch(/^purrbot_user=; .*HttpOnly; SameSite=Lax$/);
+    expect((await s.call("POST", "/api/auth/logout", undefined, REMOTE)).headers.get("set-cookie")).toContain("; Secure");
   });
   test("the pair token is admin from a phone", async () => {
     const tok = (await Bun.file(join(s.dir, "config", "pair-token")).text()).trim();
