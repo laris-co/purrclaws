@@ -796,9 +796,11 @@ impl Ready {
         if t.is_empty() {
             return;
         }
-        // thinking after words is the next message
+        // thClaws holds the end of its thinking back until the words have begun: it belongs to this message's thinking, and
+        // must not cut the words in two
         if thinking && !w.text.is_empty() {
-            self.flush(w).await;
+            w.thinking.push_str(&t);
+            return;
         }
         let begins = if thinking { w.thinking.is_empty() } else { w.text.is_empty() };
         if begins {

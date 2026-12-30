@@ -348,6 +348,22 @@ async fn a_failed_turn_says_why_and_is_marked() {
 }
 
 #[tokio::test]
+async fn a_late_piece_of_thinking_does_not_cut_the_words() {
+    let r = Rig::start().await;
+    r.add(Script::new("fake", |t, _, _| {
+        events(t, |_| {
+            let (say, think) = (|t: &str| Event::Text(t.into()), |t: &str| Event::Thinking(t.into()));
+            vec![think("Let me "), say("tell me, and I'll "), think("see."), say("write it.")]
+        })
+    }));
+    let ev = r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(words(&ev), "tell me, and I'll write it.");
+    assert_eq!((of(&ev, "phase").len(), of(&ev, "assistant").len()), (2, 1));
+    let whole = json!([{ "type": "thinking", "text": "Let me see." }, { "type": "text", "text": "tell me, and I'll write it." }]);
+    assert_eq!(of(&ev, "assistant")[0]["blocks"], whole);
+}
+
+#[tokio::test]
 async fn tool_results_and_pictures_reach_the_page_and_the_transcript() {
     let r = Rig::start().await;
     r.add(Script::new("fake", |t, _, _| {
