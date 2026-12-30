@@ -12,7 +12,7 @@ import { sessionTable } from "../sessions/table";
 import { sessionIndexOf } from "../sessions/index";
 import { ompSessionFile } from "../engines/omp";
 import { readProofs } from "../sessions/proof";
-import { copyOrigin, noteOrigin, originOf } from "../sessions/origin";
+import { copyOrigin, fileUnder, noteOrigin, originOf } from "../sessions/origin";
 import { botForPath, sessionTag } from "../workspaces/workspaces";
 import { parsers } from "../http/http";
 import { macros, UUID } from "./macros";
@@ -251,7 +251,7 @@ export const sessionRoutes = (purr: Purr) =>
       const info = await sessionIndexOf(purr).get(id);
       const hit = info?.cwd ? botForPath(info.cwd, b.workspace && b.workspace !== "local" ? b.workspace : undefined) : null;
       if (!hit) return status(404, { error: "no team workspace has this oracle as a bot" });
-      await tagSession(id, sessionTag(hit.workspace, hit.bot.id));
+      await fileUnder(id, sessionTag(hit.workspace, hit.bot.id), Boolean(info?.engine));
       dlog("session.filed", id, { workspace: hit.workspace, bot: hit.bot.id });
       return { workspace: hit.workspace, bot: hit.bot.id, name: hit.bot.name };
     })

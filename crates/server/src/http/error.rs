@@ -65,12 +65,19 @@ impl From<std::io::Error> for Fail {
     }
 }
 
+/// The words of a [`Fail`], kept beside its answer: the call tree of the debug panel says why a call failed.
+#[derive(Debug, Clone)]
+pub struct Words(pub String);
+
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
+        let words = Words(self.message.clone());
         let mut body = Map::new();
         body.insert("error".into(), Value::String(self.message));
         body.extend(self.more);
-        (self.status, Json(Value::Object(body))).into_response()
+        let mut r = (self.status, Json(Value::Object(body))).into_response();
+        r.extensions_mut().insert(words);
+        r
     }
 }
 

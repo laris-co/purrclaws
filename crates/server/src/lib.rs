@@ -88,6 +88,7 @@ impl App {
             closing: Default::default(),
             rooms: Default::default(),
         });
+        app.glm_key(); // known by heart from the first line on, so the log can mask it
         engines::install(&app);
         host::manager::install(&app);
         app
@@ -95,7 +96,7 @@ impl App {
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file)
+        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
     }
 
     /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
