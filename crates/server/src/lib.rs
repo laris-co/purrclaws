@@ -44,6 +44,7 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
 }
@@ -51,6 +52,7 @@ pub struct App {
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
         let port = AtomicU16::new(settings.port);
+        let panes = herdr::panes::Panes::new(&settings);
         let app = Arc::new(Self {
             settings,
             port,
@@ -60,6 +62,7 @@ impl App {
             engines: Default::default(),
             chat: Default::default(),
             origins: Default::default(),
+            panes,
             terminals: Default::default(),
             plugins: Default::default(),
         });
