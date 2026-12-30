@@ -312,7 +312,7 @@ export function BrainScene({
             onClick={onClose}
             className={`flex items-center gap-2 rounded-full border px-5 py-2 text-[13.5px] ${stage === "done" ? "border-[#ffcf4a]/50 bg-[#ffcf4a] font-semibold text-[#2b1a03]" : "border-white/20 text-white/70 hover:bg-white/10"}`}
           >
-            {view ? t("Close") : stage === "done" ? t("Done") : <><X size={14} /> {t("Close (the build keeps going)")}</>}
+            {view || stage === "error" ? t("Close") : stage === "done" ? t("Done") : <><X size={14} /> {t("Close (the build keeps going)")}</>}
           </button>
         </div>
       </div>

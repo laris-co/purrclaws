@@ -29,6 +29,11 @@ async fn send(s: &Server, m: Method, path: &str, body: Value) -> (u16, Value) {
     (r.status().as_u16(), r.json().await.unwrap())
 }
 
+/// how many links the overview counts
+async fn done_links(s: &Server, d: &Path) -> u64 {
+    get(s, "/overview", d).await.1["counts"]["links_unique"].as_u64().unwrap()
+}
+
 #[tokio::test]
 async fn a_folder_without_a_brain() {
     let s = Server::start().await;
@@ -114,6 +119,7 @@ async fn build_search_and_look_inside() {
     let n = g["n"].as_u64().unwrap() as usize;
     assert_eq!(done["points"], g["total"]);
     assert!(["points", "ids", "grp"].iter().all(|k| g[k].as_array().unwrap().len() == n) && !g["links"].as_array().unwrap().is_empty());
+    assert_eq!(g["links"].as_array().unwrap().len() as u64, done_links(&s, &d).await);
     assert!(g["rooms"].as_array().unwrap().contains(&json!("#inbox")));
     let oven = (0..n).find(|i| g["rooms"][g["grp"][i].as_u64().unwrap() as usize] == "#inbox").unwrap();
     let (_, node) = get(&s, &format!("/node?i={oven}"), &d).await;

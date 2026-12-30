@@ -12,7 +12,7 @@ thread_local! {
     static CUTTER: WordSegmenter = WordSegmenter::new_dictionary();
 }
 
-const EN: &str = "a about again all also am an and any are as at be because been but by can could did do does doing done don for from get got \
+const EN: &str = "a about again all also am an and any are as at be because been but by can could did do does doing done don each every for from get got \
     give go had has have he hello hey hi her here him his how i if in into is it its just know let like ll lot make may maybe me \
     might more most much must my need no not now of off ok okay on one only or other our out over please re really say she should \
     so some something still sure tell than thank thanks that the their them then there these they thing things this those to today \
@@ -95,8 +95,9 @@ pub fn each(text: &str, f: &mut dyn FnMut(&str)) {
                 let w = &run[from..to];
                 from = to;
                 let n = w.chars().count();
-                // a single Thai letter is a leftover of a word the dictionary does not know; a single 猫 is a word
-                if n <= 40 && (n > 1 || w.chars().all(is_ideograph)) && !SILENT.contains(w) {
+                // a single Thai letter (ต, ต์) is a leftover of a word the dictionary does not know; a single 猫 is a word
+                let letter = n == 1 || (n == 2 && w.ends_with('\u{0e4c}'));
+                if n <= 40 && (!letter || w.chars().all(is_ideograph)) && !SILENT.contains(w) {
                     f(w);
                 }
             }

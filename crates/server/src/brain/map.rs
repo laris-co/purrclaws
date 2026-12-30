@@ -180,9 +180,10 @@ pub fn topics(x: &Index, near: &Near) -> Topics {
     let n = near.len();
     let mut both: Near = vec![Vec::new(); n];
     for (a, list) in near.iter().enumerate() {
-        for (b, like) in list {
-            both[a].push((*b, *like));
-            both[*b as usize].push((a as u32, *like));
+        // the links that are drawn, the strong ones much more than the weak: else one weak chain makes one group of all
+        for (b, like) in list.iter().take(LINKS) {
+            both[a].push((*b, like * like));
+            both[*b as usize].push((a as u32, like * like));
         }
     }
     // each passage takes the group most of its neighbours have, a few times over

@@ -16,7 +16,7 @@ pub mod map;
 pub mod notes;
 pub mod words;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -433,11 +433,14 @@ pub fn graph(app: &App, cwd: &Path) -> anyhow::Result<Graph> {
     let step = if total > DRAWN { total as f64 / DRAWN as f64 } else { 1.0 };
     let ids: Vec<usize> = (0..total.min(DRAWN)).map(|i| (i as f64 * step) as usize).collect();
     let at: HashMap<usize, usize> = ids.iter().enumerate().map(|(i, p)| (*p, i)).collect();
+    // each link once, whichever end it was found from (the Bun server lost those that only the later point had)
+    let mut seen = HashSet::new();
     let mut links = Vec::new();
     for (a, i) in ids.iter().enumerate() {
         for j in i * k..(i + 1) * k {
-            if let Some(b) = near.get(j).and_then(|t| at.get(&(*t as usize))).filter(|b| a < **b) {
-                links.push((a, *b, like.get(j).copied().unwrap_or(0.5)));
+            let Some(b) = near.get(j).and_then(|t| at.get(&(*t as usize))).copied() else { continue };
+            if a != b && seen.insert((a.min(b), a.max(b))) {
+                links.push((a.min(b), a.max(b), like.get(j).copied().unwrap_or(0.5)));
             }
         }
     }
