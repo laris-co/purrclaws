@@ -2,7 +2,8 @@
 //!
 //! - **transcripts**: the system tells which files under `~/.purrbot/projects` were written. They are gathered for half a
 //!   second, those rows of the list are read again, and one `sessions.changed` names them. Where the system cannot watch
-//!   (too many folders for inotify), every transcript is looked at every few seconds instead.
+//!   (too many folders for inotify), or stopped to, every transcript is looked at every few seconds while a page listens,
+//!   and watching is tried again every minute.
 //! - **herdr's panes**: looked at every 3 s, only while somebody listens: one look for all pages instead of one each.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use notify::event::ModifyKind;
 use notify::{EventKind, RecursiveMode, Watcher};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -23,6 +25,8 @@ use crate::herdr::panes;
 
 const GATHER: Duration = Duration::from_millis(500);
 const LOOK: Duration = Duration::from_secs(5);
+/// So many looks, then watching is tried again.
+const LOOKS: usize = 12;
 const PANES: Duration = Duration::from_secs(3);
 
 /// Start watching, until the server closes.
@@ -52,7 +56,7 @@ fn id_of(root: &Path, path: &Path) -> Option<String> {
 #[derive(Default)]
 struct Gathered {
     ids: BTreeSet<String>,
-    /// new folders: what was written in them before the system watched them, too
+    /// folders that came or went: what was written in them before the system watched them, and what was in them
     folders: BTreeSet<PathBuf>,
     /// events were lost: look at everything
     all: bool,
@@ -70,7 +74,12 @@ impl Gathered {
         if matches!(e.kind, EventKind::Access(_)) {
             return;
         }
+        let moved = matches!(e.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
         for p in e.paths {
+            if moved && p == root {
+                // the system goes on watching the old folder, wherever it is now
+                return self.broken = Some("the folder of the transcripts was moved or deleted".into());
+            }
             if let Some(id) = id_of(root, &p) {
                 self.ids.insert(id);
             } else if p.parent() == Some(root) {
@@ -84,21 +93,27 @@ impl Gathered {
 }
 
 async fn transcripts(app: Arc<App>) {
-    let root = index::root(&app);
-    let made = index::off(&app, {
-        let root = root.clone();
-        move |_| std::fs::create_dir_all(&root).and_then(|()| std::fs::canonicalize(&root)).ok()
-    });
-    let root = made.await.unwrap_or(root);
-    let why = watched(&app, &root).await;
-    app.log.add("sessions.not-watched", None, json!({ "message": why, "looksEverySec": LOOK.as_secs() }));
-    app.sessions.index.set_watched(false);
-    let mut tick = interval(LOOK);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut said = String::new();
     loop {
-        tick.tick().await;
-        if app.bus.listening() > 0 {
-            tell(&app, index::look_everywhere(&app).await);
+        let root = index::root(&app);
+        let made = index::off(&app, {
+            let root = root.clone();
+            move |_| std::fs::create_dir_all(&root).and_then(|()| std::fs::canonicalize(&root)).ok()
+        });
+        let root = made.await.unwrap_or(root);
+        let why = watched(&app, &root).await;
+        app.sessions.index.set_watched(false);
+        if why != said {
+            app.log.add("sessions.not-watched", None, json!({ "message": why, "looksEverySec": LOOK.as_secs() }));
+            said = why;
+        }
+        let mut tick = interval(LOOK);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        for _ in 0..LOOKS {
+            tick.tick().await;
+            if app.bus.listening() > 0 {
+                tell(&app, index::look_everywhere(&app).await);
+            }
         }
     }
 }
@@ -119,7 +134,9 @@ async fn watched(app: &Arc<App>, root: &Path) -> String {
         Err(e) => return e.to_string(),
     };
     app.sessions.index.set_watched(true);
-    // the list is there before the first page asks, and holds what was written before the watch began
+    // the list is there before the first page asks, and holds what was written before the watch began (a page that is open
+    // already is told: it may have asked for the list the last server left)
+    tell(app, index::look_everywhere(app).await);
     index::rebuild(app).await;
     while let Some(e) = rx.recv().await {
         let mut g = Gathered::default();
@@ -138,11 +155,13 @@ async fn watched(app: &Arc<App>, root: &Path) -> String {
             g.ids.extend(index::look_everywhere(app).await);
         }
         let folders = g.folders;
-        let new = index::off(app, move |_| {
+        let new = index::off(app, move |app| {
+            let were: Vec<String> = folders.iter().filter_map(|d| d.file_name()).flat_map(|d| index::known_in(app, d)).collect();
             let files = folders.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.path());
             files
                 .filter_map(|f| Some(f.file_name()?.to_str()?.strip_suffix(".jsonl")?.to_string()))
                 .filter(|id| purr_engine::is_session_id(id))
+                .chain(were)
                 .collect::<Vec<_>>()
         });
         g.ids.extend(new.await);
@@ -244,6 +263,21 @@ mod tests {
         std::fs::remove_file(&f).unwrap();
         timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
         assert!(index::list(&app, false).await.rows.is_empty());
+        // a project folder that is moved away takes its sessions along, and brings them back
+        let f = transcript(&app, &id(2), "/x/new", "thclaws", &[user("u", "one")]);
+        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
+        let (folder, away) = (f.parent().unwrap(), d.path().join("away"));
+        std::fs::rename(folder, &away).unwrap();
+        assert_eq!(timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(2)] });
+        assert!(index::list(&app, false).await.rows.is_empty());
+        std::fs::rename(&away, folder).unwrap();
+        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
+        assert_eq!(index::list(&app, false).await.rows.len(), 1);
+        // another folder in the place of all of them: the watch is on the old one, so it is looked at instead
+        std::fs::rename(folder.parent().unwrap(), &away).unwrap();
+        assert_eq!(timeout(Duration::from_secs(12), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(2)] });
+        transcript(&app, &id(3), "/x/new", "thclaws", &[user("u", "one")]);
+        assert_eq!(timeout(Duration::from_secs(12), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(3)] });
         app.closing.cancel();
     }
 }

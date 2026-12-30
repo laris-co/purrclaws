@@ -20,7 +20,7 @@ use super::Routes;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::http::Who;
-use crate::http::roles::owns;
+use crate::sessions::origin;
 
 /// Keeps a proxy from closing a quiet stream.
 const HEARTBEAT: Duration = Duration::from_secs(15);
@@ -34,7 +34,10 @@ pub fn event_for(app: &App, e: BusEvent, who: &Who) -> Option<BusEvent> {
     if who.is_admin() {
         return Some(e);
     }
-    let mine = |ids: Vec<String>| ids.into_iter().filter(|id| owns(app, who, Some(id))).collect::<Vec<_>>();
+    // the rule of `roles::owns`, with one look at the file for all ids of the event
+    let all = origin::all(app);
+    let owns = |id: &String| all.get(id).is_some_and(|o| o.owner.as_deref() == Some(who.login.as_str()));
+    let mine = |ids: Vec<String>| ids.into_iter().filter(owns).collect::<Vec<_>>();
     let some = |ids: Vec<String>| Some(ids).filter(|ids| !ids.is_empty());
     match e {
         BusEvent::Sessions { ids } => some(mine(ids)).map(|ids| BusEvent::Sessions { ids }),
@@ -42,7 +45,7 @@ pub fn event_for(app: &App, e: BusEvent, who: &Who) -> Option<BusEvent> {
         BusEvent::Proof { ids } => some(mine(ids)).map(|ids| BusEvent::Proof { ids }),
         // also when none is left: that is how a page learns that its own turn is over
         BusEvent::Working { ids } => Some(BusEvent::Working { ids: mine(ids) }),
-        BusEvent::TurnStarted { ref id } | BusEvent::TurnEnded { ref id } => owns(app, who, Some(id)).then_some(e),
+        BusEvent::TurnStarted { ref id } | BusEvent::TurnEnded { ref id } => owns(id).then_some(e),
         BusEvent::Agents { .. } | BusEvent::Rooms { .. } | BusEvent::Tasks | BusEvent::Plugins | BusEvent::Audit => None,
     }
 }

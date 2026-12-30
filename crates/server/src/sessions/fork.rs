@@ -30,6 +30,10 @@ pub async fn copy(app: &Arc<App>, of: &Row, title: Option<&str>) -> Result<Strin
         }
         EngineError::Failed(why) => Fail::new(500, why),
     })?;
+    // it becomes a file's name
+    if !purr_engine::is_session_id(&new) {
+        return Err(Fail::new(500, format!("{} gave its copy an id that is none", e.label())));
+    }
     let title = match title.map(|t| cut(t, 120).trim()).filter(|t| !t.is_empty()) {
         Some(t) => t.to_string(),
         None => format!("{} (fork)", cut(of.title(), 100).trim()),
@@ -112,7 +116,7 @@ mod tests {
         let new = copy(&app, &of, None).await.unwrap();
         let r = index::get(&app, &new).await.unwrap();
         assert_eq!((r.title(), r.tag.as_deref(), r.first_prompt.as_str()), ("hello (fork)", Some("purrbot:a:b"), "hello"));
-        let words = |a: history::Answer| serde_json::from_slice::<Value>(&a.body.unwrap()).unwrap().as_array().unwrap().len();
+        let words = |a: history::Answer| a.body.unwrap().json().as_array().unwrap().len();
         assert_eq!(words(history::of(&app, &new, None).await.unwrap()), 2);
         assert!(app.engines.get("fake").unwrap().history(&new).await.is_some(), "the engine can go on with it");
         let named = copy(&app, &of, Some("  A copy ")).await.unwrap();

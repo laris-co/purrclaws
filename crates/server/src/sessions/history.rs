@@ -4,6 +4,9 @@
 //! is its size and time (and how many recalls were saved), sent as the ETag, and the page's `If-None-Match` is answered
 //! before anything is read. A transcript that grew is not read again either: only its new lines are. Of one over
 //! [`WHOLE`] only the end is read: a session that lives for weeks may pass 2 GB, and what is wanted is at the end.
+//!
+//! What was read is shared: an answer is written out of it piece by piece as the asker takes it, so many slow readers of
+//! one long talk cost no copy each. An asker who goes away stops nothing: the read ends and is there for the next one.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -11,12 +14,13 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use axum::body::Body;
 use bytes::Bytes;
 use purr_engine::{Image, Message, Part, Role};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{cut, index};
+use super::{cut, from_line, index};
 use crate::App;
 
 /// Up to this size a transcript is read whole; of a larger one, [`END`] of its end.
@@ -159,7 +163,7 @@ impl Row {
             uuid: Option<String>,
             message: Option<Value>,
         }
-        let l: Line = serde_json::from_slice(line).ok()?;
+        let l: Line = from_line(line)?;
         let mut m = l.message.filter(|m| !m.is_null() && (l.kind == "user" || l.kind == "assistant"))?;
         let content = m.get_mut("content").map(Value::take).unwrap_or_default();
         let model = m.get_mut("model").map(Value::take).filter(Value::is_string);
@@ -184,30 +188,57 @@ fn recalls(app: &App, id: &str) -> Vec<Recall> {
     text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
-/// The whole answer: each saved recall stands right after the message it was made for (in order, found by its words).
-fn body(rows: &[&Row], recalls: &[Recall]) -> Bytes {
-    let mut out = Vec::with_capacity(rows.iter().map(|r| r.json.len() + 1).sum::<usize>() + 2);
-    out.push(b'[');
-    let mut add = |s: &str| {
-        if out.len() > 1 {
-            out.push(b',');
-        }
-        out.extend_from_slice(s.as_bytes());
-    };
-    let mut next = recalls.iter().enumerate().peekable();
-    for r in rows {
-        add(&r.json);
-        if let (Some((k, c)), Some(asked)) = (next.peek(), &r.asked)
-            && !c.prompt.is_empty()
-            && asked.contains(cut(&c.prompt, 60))
-        {
-            add(&json!({ "role": "recall", "uuid": format!("recall-{k}"), "blocks": [], "recall": { "ms": c.ms, "hits": c.hits } })
-                .to_string());
-            next.next();
-        }
+/// The answer's size at which a piece of it is sent.
+const PIECE: usize = 64 * 1024;
+
+/// A session's messages, on their way to somebody.
+#[derive(Default)]
+pub struct Talk {
+    rows: Vec<Arc<Row>>,
+    recalls: Vec<Recall>,
+}
+
+impl Talk {
+    /// The answer as one JSON list, a piece at a time: each saved recall stands right after the message it was made for (in
+    /// order, found by its words).
+    fn pieces(self) -> impl Iterator<Item = Bytes> {
+        let mut rows = self.rows.into_iter();
+        let mut recalls = self.recalls.into_iter().enumerate().peekable();
+        let (mut open, mut over) = (b'[', false);
+        std::iter::from_fn(move || {
+            if over {
+                return None;
+            }
+            let mut out = Vec::new();
+            while out.len() < PIECE {
+                let Some(r) = rows.next() else {
+                    if open == b'[' {
+                        out.push(open);
+                    }
+                    out.push(b']');
+                    over = true;
+                    break;
+                };
+                out.push(std::mem::replace(&mut open, b','));
+                out.extend_from_slice(r.json.as_bytes());
+                let for_this =
+                    |c: &Recall| !c.prompt.is_empty() && r.asked.as_ref().is_some_and(|asked| asked.contains(cut(&c.prompt, 60)));
+                if let Some((k, c)) = recalls.next_if(|(_, c)| for_this(c)) {
+                    let recall =
+                        json!({ "role": "recall", "uuid": format!("recall-{k}"), "blocks": [], "recall": { "ms": c.ms, "hits": c.hits } });
+                    out.extend_from_slice(format!(",{recall}").as_bytes());
+                }
+            }
+            Some(out.into())
+        })
     }
-    out.push(b']');
-    out.into()
+    #[cfg(test)]
+    pub(super) fn json(self) -> Value {
+        serde_json::from_slice(&self.pieces().collect::<Vec<_>>().concat()).unwrap()
+    }
+    pub fn into_body(self) -> Body {
+        Body::from_stream(futures::stream::iter(self.pieces().map(Ok::<_, std::convert::Infallible>)))
+    }
 }
 
 // ── transcripts, kept read ──
@@ -224,7 +255,7 @@ struct Loaded {
     before: Vec<u8>,
     rows: Vec<Arc<Row>>,
     /// a last line without its end
-    last: Option<Row>,
+    last: Option<Arc<Row>>,
     bytes: usize,
 }
 
@@ -264,7 +295,7 @@ fn read(file: &Path, was: Option<&Loaded>, whole: u64, end: u64) -> std::io::Res
         }
         let row = if skip { None } else { Row::read(&line) };
         if line.last() != Some(&b'\n') {
-            last = row;
+            last = row.map(Arc::new);
             break;
         }
         skip = false;
@@ -315,11 +346,11 @@ impl Loads {
 }
 
 /// The answer to GET /api/sessions/{id}.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Answer {
     pub etag: Option<String>,
     /// `None`: the asker has this version already
-    pub body: Option<Bytes>,
+    pub body: Option<Talk>,
 }
 
 fn etag(v: Version, recalls: usize) -> String {
@@ -333,51 +364,56 @@ pub async fn of(app: &Arc<App>, id: &str, if_none_match: Option<&str>) -> std::i
         let m = std::fs::metadata(&t.file).ok()?;
         Some((t.file.clone(), (m.len(), index::modified_ms(&m)), recalls(app, &sid)))
     });
-    let Some((file, version, recalls)) = now.await else { return Ok(of_engine(app, id).await) };
+    let Some((file, version, recalls)) = now.await else { return of_engine(app, id).await };
     let tag = etag(version, recalls.len());
     if if_none_match == Some(tag.as_str()) {
         return Ok(Answer { etag: Some(tag), body: None });
     }
     // everybody who asks for this session meanwhile waits for this one read
-    let slot = app.sessions.history.slot(id);
-    let loaded = {
-        let mut slot = slot.lock().await;
-        match slot.as_ref().filter(|l| l.version == version && l.file == file) {
-            Some(l) => l.clone(),
-            None => {
-                let was = slot.clone();
-                let (app2, sid) = (app.clone(), id.to_string());
-                let l = tokio::task::spawn_blocking(move || {
-                    let l = read(&file, was.as_deref(), WHOLE, END)?;
-                    if l.version.0 > WHOLE && was.is_none() {
-                        app2.log.add("transcript.tail", Some(&sid), json!({ "size": l.version.0, "read": END }));
-                    }
-                    std::io::Result::Ok(Arc::new(l))
-                });
-                let l = l.await.map_err(std::io::Error::other)??;
+    let mut slot = app.sessions.history.slot(id).lock_owned().await;
+    let had = slot.clone().filter(|l| l.version == version && l.file == file);
+    let loaded = match had {
+        Some(l) => l,
+        None => {
+            let (app, sid) = (app.clone(), id.to_string());
+            // the lock goes along: when the asker goes away the read still runs, and the next one has to wait for it. Else
+            // a page that comes and goes would start one read after the other, each with a whole transcript in memory
+            let l = tokio::task::spawn_blocking(move || {
+                let l = Arc::new(read(&file, slot.as_deref(), WHOLE, END)?);
+                if l.version.0 > WHOLE && slot.is_none() {
+                    app.log.add("transcript.tail", Some(&sid), json!({ "size": l.version.0, "read": END }));
+                }
                 *slot = Some(l.clone());
-                app.sessions.history.weigh(id, l.bytes);
-                l
-            }
+                app.sessions.history.weigh(&sid, l.bytes);
+                std::io::Result::Ok(l)
+            });
+            l.await.map_err(std::io::Error::other)??
         }
     };
-    let tag = etag(loaded.version, recalls.len());
-    let body =
-        tokio::task::spawn_blocking(move || body(&loaded.rows.iter().map(Arc::as_ref).chain(&loaded.last).collect::<Vec<_>>(), &recalls));
-    Ok(Answer { etag: Some(tag), body: Some(body.await.map_err(std::io::Error::other)?) })
+    let rows = loaded.rows.iter().chain(&loaded.last).cloned().collect();
+    Ok(Answer { etag: Some(etag(loaded.version, recalls.len())), body: Some(Talk { rows, recalls }) })
 }
 
 // a talk we have no transcript of (it was started in a terminal): what its engine kept. Nobody knows it: no messages
-async fn of_engine(app: &Arc<App>, id: &str) -> Answer {
-    let mut rows = Vec::new();
+async fn of_engine(app: &Arc<App>, id: &str) -> std::io::Result<Answer> {
+    let mut silent = None;
     for e in app.engines.list() {
-        if let Some(all) = e.history(id).await {
-            rows = all.iter().flat_map(rows_of).collect();
-            break;
+        match tokio::time::timeout(index::ENGINE_TIME, e.history(id)).await {
+            Ok(None) => {}
+            Ok(Some(all)) => {
+                let sid = id.to_string();
+                let talk =
+                    move |app: &App| Talk { rows: all.iter().flat_map(rows_of).map(Arc::new).collect(), recalls: recalls(app, &sid) };
+                return Ok(Answer { etag: None, body: Some(index::off(app, talk).await) });
+            }
+            Err(_) => silent = Some(e.label().to_string()),
         }
     }
-    let recalls = if rows.is_empty() { vec![] } else { recalls(app, id) };
-    Answer { etag: None, body: Some(body(&rows.iter().collect::<Vec<_>>(), &recalls)) }
+    match silent {
+        // an empty talk would be a lie: nobody could be asked
+        Some(e) => Err(std::io::Error::other(format!("{e} does not answer, so this session cannot be read now"))),
+        None => Ok(Answer { etag: None, body: Some(Talk::default()) }),
+    }
 }
 
 #[cfg(test)]
@@ -385,8 +421,8 @@ mod tests {
     use super::super::testing::*;
     use super::*;
 
-    fn json_of(a: &Answer) -> Value {
-        serde_json::from_slice(a.body.as_ref().unwrap()).unwrap()
+    fn json_of(a: Answer) -> Value {
+        a.body.unwrap().json()
     }
 
     #[test]
@@ -418,24 +454,25 @@ mod tests {
         let (app, _d) = App::for_test();
         let f = transcript(&app, &id(1), "/x", "thclaws", &[user("u1", "hello"), assistant("a1", "hi")]);
         let a = of(&app, &id(1), None).await.unwrap();
+        let first = a.etag.clone();
         assert_eq!(
-            json_of(&a),
+            json_of(a),
             json!([{ "role": "user", "uuid": "u1", "blocks": [{ "type": "text", "text": "hello" }] },
                    { "role": "assistant", "uuid": "a1", "model": "m/1", "blocks": [{ "type": "text", "text": "hi" }] }])
         );
-        let same = of(&app, &id(1), a.etag.as_deref()).await.unwrap();
-        assert!(same.body.is_none() && same.etag == a.etag);
+        let same = of(&app, &id(1), first.as_deref()).await.unwrap();
+        assert!(same.body.is_none() && same.etag == first);
         // it grew by a line and a half
         add(&f, &[user("u2", "more")]);
         std::io::Write::write_all(&mut std::fs::OpenOptions::new().append(true).open(&f).unwrap(), b"{\"type\":\"assis").unwrap();
-        let b = of(&app, &id(1), a.etag.as_deref()).await.unwrap();
-        assert_ne!(b.etag, a.etag);
-        assert_eq!(json_of(&b)[2]["uuid"], "u2");
-        assert_eq!(json_of(&b).as_array().unwrap().len(), 3);
+        let b = of(&app, &id(1), first.as_deref()).await.unwrap();
+        assert_ne!(b.etag, first);
+        let b = json_of(b);
+        assert_eq!((b[2]["uuid"].as_str(), b.as_array().unwrap().len()), (Some("u2"), 3));
         // another file under the same name
         transcript(&app, &id(1), "/x", "thclaws", &[user("n1", &"new ".repeat(200))]);
-        assert_eq!(json_of(&of(&app, &id(1), None).await.unwrap())[0]["uuid"], "n1");
-        assert_eq!(json_of(&of(&app, &id(8), None).await.unwrap()), json!([]));
+        assert_eq!(json_of(of(&app, &id(1), None).await.unwrap())[0]["uuid"], "n1");
+        assert_eq!(json_of(of(&app, &id(8), None).await.unwrap()), json!([]));
     }
 
     #[test]
@@ -459,6 +496,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_long_answer_comes_in_pieces_and_is_one_list() {
+        let (app, _d) = App::for_test();
+        let many: Vec<Value> = (0..400).map(|n| user(&format!("u{n}"), &"word ".repeat(100))).collect();
+        transcript(&app, &id(1), "/x", "thclaws", &many);
+        let talk = || async { of(&app, &id(1), None).await.unwrap().body.unwrap() };
+        let pieces: Vec<Bytes> = talk().await.pieces().collect();
+        assert!(pieces.len() > 2 && pieces.iter().all(|p| p.len() < PIECE + 1000));
+        let all = talk().await.json();
+        assert_eq!((all.as_array().unwrap().len(), all[399]["uuid"].as_str()), (400, Some("u399")));
+    }
+
+    #[tokio::test]
+    async fn an_asker_who_goes_away_does_not_start_a_second_read() {
+        let (app, _d) = App::for_test();
+        let many: Vec<Value> = (0..3000).map(|n| user(&format!("u{n}"), &"word ".repeat(100))).collect();
+        transcript(&app, &id(1), "/x", "thclaws", &many);
+        let slot = app.sessions.history.slot(&id(1));
+        // the first one leaves as soon as its read runs
+        let gone = tokio::spawn({
+            let app = app.clone();
+            async move { of(&app, &id(1), None).await.map(|_| ()) }
+        });
+        while slot.try_lock().is_ok() {
+            tokio::task::yield_now().await;
+        }
+        gone.abort();
+        let _ = gone.await;
+        // its read is finished for the next one, who waits for it
+        assert_eq!(slot.lock().await.as_ref().map(|l| l.rows.len()), Some(3000));
+    }
+
+    #[tokio::test]
+    async fn half_an_emoji_does_not_cost_a_message() {
+        let (app, _d) = App::for_test();
+        let f = transcript(&app, &id(1), "/x", "thclaws", &[]);
+        // JavaScript cuts between the two halves of an emoji and writes what is left like this
+        let line = r#"{"type":"user","uuid":"u1","message":{"role":"user","content":"a cat \ud83d"}}"#;
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().append(true).open(&f).unwrap(), format!("{line}\n").as_bytes()).unwrap();
+        assert_eq!(json_of(of(&app, &id(1), None).await.unwrap())[0]["blocks"][0]["text"], "a cat \u{fffd}");
+        assert_eq!(index::get(&app, &id(1)).await.unwrap().title(), "a cat \u{fffd}");
+    }
+
+    #[tokio::test]
     async fn a_recall_stands_after_the_message_it_was_made_for() {
         let (app, _d) = App::for_test();
         transcript(&app, &id(1), "/x", "thclaws", &[user("u1", "hello"), assistant("a1", "hi"), user("u2", "where is it?")]);
@@ -470,7 +550,7 @@ mod tests {
         .unwrap();
         let a = of(&app, &id(1), None).await.unwrap();
         assert!(a.etag.as_ref().unwrap().ends_with("-r1\""));
-        let v = json_of(&a);
+        let v = json_of(a);
         assert_eq!(
             v[3],
             json!({ "role": "recall", "uuid": "recall-0", "blocks": [], "recall": { "ms": 12, "hits": [{ "where": "a", "score": 0.5, "text": "b" }] } })
@@ -484,9 +564,10 @@ mod tests {
         let turn = purr_engine::Turn { cwd: d.path().into(), prompt: "write a.txt".into(), resume: Some(id(7)), ..Default::default() };
         futures::StreamExt::count(e.run(turn, Arc::new(purr_engine::AllowAll), Default::default())).await;
         let a = of(&app, &id(7), None).await.unwrap();
-        let v = json_of(&a);
+        let etag = a.etag.clone();
+        let v = json_of(a);
         let roles: Vec<&str> = v.as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap()).collect();
-        assert_eq!((roles, a.etag), (vec!["user", "assistant", "user", "assistant"], None));
+        assert_eq!((roles, etag), (vec!["user", "assistant", "user", "assistant"], None));
         assert_eq!(v[2]["blocks"][0]["toolUseId"], v[1]["blocks"][0]["id"]);
     }
 }

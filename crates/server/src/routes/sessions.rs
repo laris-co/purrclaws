@@ -70,7 +70,7 @@ async fn messages(State(app): State<Arc<App>>, SessionId(id): SessionId, h: Head
     let seen = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     let a = history::of(&app, &id, seen).await?;
     let mut r = match a.body {
-        Some(b) => ([(header::CONTENT_TYPE, "application/json")], b).into_response(),
+        Some(talk) => ([(header::CONTENT_TYPE, "application/json")], talk.into_body()).into_response(),
         None => StatusCode::NOT_MODIFIED.into_response(),
     };
     if let Some(e) = a.etag.and_then(|e| HeaderValue::from_str(&e).ok()) {
@@ -110,6 +110,10 @@ struct Fork {
 
 // works while somebody else writes the original: the copy has no writer, so it goes on here at once
 async fn copy(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<Fork>) -> Result<Json<Value>, Fail> {
+    // on its own: an asker who goes away does not leave half a copy, without its name or whose it is
+    tokio::spawn(copied(app, id, b)).await.map_err(|e| Fail::new(500, e.to_string()))?
+}
+async fn copied(app: Arc<App>, id: String, b: Fork) -> Result<Json<Value>, Fail> {
     let r = index::get(&app, &id).await.ok_or_else(|| Fail::not_found("no such session"))?;
     let new = fork::copy(&app, &r, b.title.as_deref()).await?;
     let by = writer::of(&app, &id).await;

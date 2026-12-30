@@ -160,6 +160,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     for e in app.engines.list() {
         e.close().await;
     }
+    let at = app.clone();
+    let _ = tokio::task::spawn_blocking(move || sessions::index::save(&at)).await;
     Ok(())
 }
 

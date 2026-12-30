@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
-use super::{cut, home, names};
+use super::{cut, from_line, home, names};
 use crate::App;
 use crate::core::debug::now_ms;
 use crate::core::files;
@@ -35,7 +35,7 @@ const STALE: u64 = 30_000;
 const STALE_WATCHED: u64 = 5 * 60_000;
 /// Sessions asked of one engine, and how long it may take: a list never waits for an engine that hangs.
 const KEPT_ROWS: usize = 3000;
-const ENGINE_TIME: Duration = Duration::from_secs(10);
+pub(super) const ENGINE_TIME: Duration = Duration::from_secs(10);
 /// How long "its folder is gone" is believed.
 const GONE_FOR: Duration = Duration::from_secs(5);
 
@@ -168,7 +168,7 @@ impl Transcript {
     fn line(&mut self, line: &[u8]) {
         let head = &line[..line.len().min(80)];
         let is = |what: &str| head.windows(what.len()).any(|w| w == what.as_bytes());
-        let parse = || serde_json::from_slice::<Value>(line).unwrap_or_default();
+        let parse = || from_line::<Value>(line).unwrap_or_default();
         if is(r#""type":"title""#) {
             if let Some(s) = parse()["title"].as_str() {
                 self.title = Some(s.into());
@@ -237,13 +237,15 @@ struct State {
     kept: HashMap<String, Vec<Kept>>,
     /// both, newest first
     rows: Rows,
+    /// not saved yet
+    unsaved: bool,
 }
 
 #[derive(Default)]
 pub struct Index {
     state: RwLock<State>,
     /// one reader of the transcripts at a time
-    reading: tokio::sync::Mutex<()>,
+    reading: Arc<tokio::sync::Mutex<()>>,
     /// the full read that runs now: it closes when that one is over
     building: Mutex<Option<watch::Receiver<()>>>,
     watched: AtomicBool,
@@ -400,6 +402,7 @@ fn arrange(app: &App, s: &mut State) {
     }
     sort(&mut rows);
     s.rows = Arc::new(rows);
+    s.unsaved = true;
 }
 fn sort(rows: &mut [Arc<Row>]) {
     rows.sort_by(|a, b| b.last_modified.cmp(&a.last_modified).then_with(|| a.session_id.cmp(&b.session_id)));
@@ -449,11 +452,17 @@ fn load(app: &App) {
         (s.built_at, s.build_ms, s.ours) = (Some(v.built_at), v.build_ms, v.ours);
         s.kept = v.kept.into_iter().map(|(e, all)| (e, all.into_iter().map(kept).collect())).collect();
         arrange(app, &mut s);
+        s.unsaved = false;
     }
 }
-fn save(app: &App) {
+/// Save the list, when it is another one than was saved: also what the watcher read since.
+pub fn save(app: &App) {
     let v = {
-        let s = app.sessions.index.read();
+        let mut s = app.sessions.index.write();
+        // a list that was never read whole would hide the rest from the next server
+        if s.built_at.is_none() || !std::mem::take(&mut s.unsaved) {
+            return;
+        }
         let kept = |k: &Kept| SavedKept {
             id: k.id.clone(),
             cwd: k.cwd.clone(),
@@ -483,8 +492,13 @@ pub(super) async fn off<T: Default + Send + 'static>(app: &Arc<App>, f: impl FnO
     tokio::task::spawn_blocking(move || f(&app)).await.unwrap_or_default()
 }
 async fn look_at(app: &Arc<App>, what: Look) -> Vec<String> {
-    let _one = app.sessions.index.reading.lock().await;
-    off(app, move |app| look(app, what)).await
+    let one = app.sessions.index.reading.clone().lock_owned().await;
+    // the lock goes along: an asker who goes away does not stop the look, and an older one must not end after a newer
+    off(app, move |app| {
+        let _one = one;
+        look(app, what)
+    })
+    .await
 }
 
 async fn build(app: &Arc<App>) {
@@ -508,9 +522,7 @@ async fn build(app: &Arc<App>) {
         }
         let rows = s.rows.len();
         drop(s);
-        if first || news || !changed.is_empty() {
-            save(app);
-        }
+        save(app);
         app.log.add("sessions.read", None, json!({ "ms": ms, "rows": rows, "changed": changed.len() }));
     })
     .await;
@@ -627,6 +639,13 @@ pub async fn look_everywhere(app: &Arc<App>) -> Vec<String> {
     look_at(app, Look::All).await
 }
 
+/// The sessions last seen in this folder of the transcripts.
+pub(super) fn known_in(app: &App, folder: &OsStr) -> Vec<String> {
+    let s = app.sessions.index.read();
+    let here = |t: &Transcript| t.file.parent().and_then(Path::file_name) == Some(folder);
+    s.ours.iter().filter(|(_, t)| here(t)).map(|(id, _)| id.clone()).collect()
+}
+
 /// The transcript we keep of a session, when we keep one.
 pub(super) fn transcript_of(app: &App, id: &str) -> Option<Arc<Transcript>> {
     let known = app.sessions.index.read().ours.get(id).cloned();
@@ -714,6 +733,16 @@ mod tests {
         assert_eq!(list(&again, true).await.rows.len(), 0);
         std::fs::write(saved_file(&app), "{ broken").unwrap();
         assert_eq!(list(&App::new(crate::Settings::for_test(d.path())), false).await.rows.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn what_was_read_since_is_saved_too() {
+        let (app, d) = App::for_test();
+        list(&app, false).await;
+        transcript(&app, &id(1), "/x", "thclaws", &[user("u", "one")]);
+        assert_eq!(touch(&app, vec![id(1)]).await, [id(1)]);
+        save(&app);
+        assert_eq!(list(&App::new(crate::Settings::for_test(d.path())), false).await.rows.len(), 1);
     }
 
     #[tokio::test]
