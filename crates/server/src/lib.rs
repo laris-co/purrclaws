@@ -46,6 +46,7 @@ pub struct App {
     pub origins: sessions::origin::Origins,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub teams: workspaces::teams::Teams,
 }
 
 impl App {
@@ -62,6 +63,7 @@ impl App {
             origins: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            teams: Default::default(),
         });
         engines::install(&app);
         app
@@ -127,6 +129,15 @@ pub fn router(app: Arc<App>) -> Router {
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
+    // the team that comes with the app, before anybody can open the page
+    let team = app.clone();
+    let lines = tokio::task::spawn_blocking(move || {
+        let var = |k: &str| std::env::var(k).ok();
+        workspaces::charter_start::start(&team, var("PURRBOT_CHARTER").as_deref(), var("PURRBOT_CHARTER_HOME").as_deref())
+    });
+    for line in lines.await? {
+        println!("team charter: {line}");
+    }
     let address = format!("{}:{}", app.settings.host, app.settings.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;

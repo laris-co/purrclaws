@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::http::{Q, audit, roles, schema};
+use crate::workspaces::teams;
 use crate::{App, VERSION, engines};
 
 pub fn routes() -> Routes {
@@ -31,7 +32,7 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
     };
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
-        "configFile": s.data("config.json"), "charter": std::env::var("PURRBOT_CHARTER").ok(), "uploads": s.uploads, "gateway": null, "terminals": app.terminals.view(),
+        "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": s.uploads, "gateway": null, "terminals": app.terminals.view(),
     }))
 }
 
