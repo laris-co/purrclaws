@@ -28,6 +28,15 @@ pub struct Settings {
     pub plugin_dirs: Vec<PathBuf>,
     /// `PURRBOT_SITES`: other origins whose page may use this server (exact origins)
     pub sites: Vec<String>,
+    /// `PURRBOT_PAIR_BASE`: the address other devices use, when it is not the one `tailscale serve` has for this port
+    pub pair_base: Option<String>,
+    /// `PURRBOT_TAILNET_USERS`: tailnet logins that are admins besides the owner of this machine's node; lower case
+    pub tailnet_users: Vec<String>,
+    /// `PURRBOT_SIGNIN`: the sign-in mode, fixed where the server starts (`http::signin`)
+    pub signin: Option<String>,
+    /// `PURRCLAWS_PROXIES`: addresses besides loopback a proxy of ours connects from, so its headers say who asks. Unsaid,
+    /// in a container: the gateway, which is where the host's own `tailscale serve` comes from; `none` trusts nobody else
+    pub proxies: Vec<String>,
     /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
@@ -43,6 +52,22 @@ pub struct Settings {
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn list(name: &str) -> Vec<String> {
+    var(name).unwrap_or_default().split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()
+}
+
+/// The default gateway, when this is a container. Outside one that address is a router: whoever it lets in is a stranger.
+fn container_gateway() -> Option<String> {
+    let inside = ["/.dockerenv", "/run/.containerenv"].iter().any(|f| Path::new(f).exists());
+    gateway_of(&std::fs::read_to_string("/proc/net/route").ok().filter(|_| inside)?)
+}
+// /proc/net/route: name, destination, gateway ... in hexadecimal, the first byte last
+fn gateway_of(table: &str) -> Option<String> {
+    let hex = table.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.get(1) == Some(&"00000000"))?;
+    let n = u32::from_str_radix(hex.get(2)?, 16).ok().filter(|n| *n != 0)?;
+    Some(std::net::Ipv4Addr::from(n.swap_bytes()).to_string())
 }
 
 /// A comma list of addresses, without the slash at the end.
@@ -73,6 +98,13 @@ impl Settings {
             dist: var("PURRCLAWS_DIST").map(PathBuf::from).or(beside).unwrap_or_else(|| root.join("dist")),
             sites: addresses("PURRBOT_SITES"),
             peers: addresses("PURRBOT_PEERS"),
+            pair_base: var("PURRBOT_PAIR_BASE").map(|b| b.trim_end_matches('/').to_string()).filter(|b| !b.is_empty()),
+            tailnet_users: list("PURRBOT_TAILNET_USERS"),
+            signin: var("PURRBOT_SIGNIN"),
+            proxies: match var("PURRCLAWS_PROXIES") {
+                Some(_) => list("PURRCLAWS_PROXIES"),
+                None => container_gateway().into_iter().collect(),
+            },
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -97,6 +129,10 @@ impl Settings {
             root: dir.join("root"),
             plugin_dirs: vec![dir.join("root/plugins"), dir.join("data/plugins")],
             sites: vec![],
+            pair_base: None,
+            tailnet_users: vec![],
+            signin: None,
+            proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,
@@ -134,5 +170,13 @@ mod tests {
         assert_eq!(s.expand("~"), Path::new("/home/ann"));
         assert_eq!(s.expand("~/Code/x"), Path::new("/home/ann/Code/x"));
         assert_eq!(s.expand(" /srv/y "), Path::new("/srv/y"));
+    }
+
+    #[test]
+    fn the_gateway_of_a_container() {
+        let table = "Iface\tDestination\tGateway \tFlags\neth0\t000013AC\t00000000\t0001\neth0\t00000000\t010013AC\t0003\n";
+        assert_eq!(gateway_of(table).as_deref(), Some("172.19.0.1"));
+        assert_eq!(gateway_of("Iface\tDestination\tGateway\neth0\t00000000\t00000000\t0001\n"), None);
+        assert_eq!(gateway_of(""), None);
     }
 }
