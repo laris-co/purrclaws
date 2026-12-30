@@ -21,6 +21,7 @@ pub mod sessions;
 pub mod signin;
 pub mod system;
 pub mod team;
+pub mod team_control;
 pub mod term;
 pub mod timings;
 pub mod users;
@@ -37,6 +38,7 @@ pub fn all() -> Routes {
         plugins::routes(),
         rooms::routes(),
         team::routes(),
+        team_control::routes(),
         brain::routes(),
         orchestra::routes(),
         chat::routes(),

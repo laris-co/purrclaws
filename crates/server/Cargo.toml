@@ -32,6 +32,8 @@ chrono-tz = "0.10"
 ciborium = "0.2"
 futures.workspace = true
 gethostname = "1"
+# reads git without starting it; 0.90 is the last one for our rust-version
+gix = { version = "0.90", default-features = false, features = ["parallel", "revision", "sha1", "status"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -49,6 +51,8 @@ serde_json.workspace = true
 serde_yaml_ng.workspace = true
 sha2.workspace = true
 subtle = "2"
+# the processes of this machine: /proc on Linux, the kernel's own calls on macOS; 0.38 is the last one for our rust-version
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true

@@ -84,8 +84,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Panes {
     pub fn new(settings: &Settings) -> Self {
         // a test has a herdr of its own, or none; never the one of the person who runs it
-        let (home, program) =
-            if settings.real_engines { (Home::from_env(), Home::program()) } else { (Home::at(settings.home.join(".config/herdr")), None) };
+        let (home, program) = if settings.real_engines {
+            (Home::from_env(), Home::program())
+        } else {
+            (Home::at(settings.home.join(".config/herdr")), Some(settings.home.join(".local/bin/herdr")))
+        };
         Self {
             home,
             program,
@@ -118,6 +121,11 @@ pub fn herdr_home(app: &App) -> &Home {
     &app.panes.home
 }
 
+/// The herdr program, for the few things its socket cannot do: starting a session, other machines.
+pub fn program(app: &App) -> Option<&Path> {
+    app.panes.program.as_deref().filter(|p| p.is_file())
+}
+
 /// One herdr session to talk to; empty and `default` are the unnamed one.
 pub fn client(app: &App, hsession: &str) -> Result<Herdr, Fail> {
     Ok(app.panes.home.session(hsession)?)
@@ -143,7 +151,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
     if herdr.is_running().await {
         return true;
     }
-    let Some(program) = &p.program else { return false };
+    let Some(program) = program(app) else { return false };
     // written down first: whoever asked may hang up while it starts, and it is fresh all the same
     lock(&p.started).insert(name.into(), Instant::now());
     match p.home.ensure(name, program, server_env(std::env::vars_os())).await {
@@ -164,7 +172,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
 /// started from, and without a model key. That one goes to an engine when it starts, never to a whole herdr session.
 ///
 /// A name or a value need not be UTF-8: `std::env::vars` would panic on one.
-fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
+pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
     let drop = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p)) || k.ends_with("_API_KEY");
     // the mark of a herdr server we started
     let mark = ("PURRBOT_HERDR".to_string(), OsString::from("1"));
@@ -197,7 +205,8 @@ pub fn invalidate(app: &App) {
     s.changes += 1;
 }
 
-async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
+/// Both at once, from one look: [`agents`] and [`waiting`].
+pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
     let p = &app.panes;
     let asked = Instant::now();
     let kept = || {
@@ -340,13 +349,15 @@ pub async fn pane_status(app: &App, hsession: &str, pane: &str) -> Result<String
 }
 
 /// Which of our engines a program is, when it is one that a person can talk to.
-fn engine_of(p: &Program) -> Option<&'static str> {
-    let argv = p.argv.as_deref().unwrap_or_default();
-    let base = |s: &String| s.rsplit('/').next().unwrap_or_default().to_string();
-    let first = argv.first().map(base).unwrap_or_else(|| p.name.clone());
-    // `bun /usr/local/bin/omp ...`
-    let by_script = matches!(first.as_str(), "bun" | "node").then(|| argv.get(1).map(base)).flatten();
-    match by_script.unwrap_or(first).as_str() {
+pub(super) fn engine_of(p: &Program) -> Option<&'static str> {
+    match p.argv.as_deref() {
+        Some(argv) if !argv.is_empty() => engine_in(argv),
+        _ => engine_in(std::slice::from_ref(&p.name)),
+    }
+}
+/// The same, by the arguments it was started with.
+pub(super) fn engine_in(argv: &[String]) -> Option<&'static str> {
+    match super::procs::name_of(argv) {
         "thclaws" if !argv.iter().any(|a| a == "--serve" || a == "daemon") => Some("thclaws"),
         "omp" => Some("omp"),
         _ => None,
@@ -355,7 +366,9 @@ fn engine_of(p: &Program) -> Option<&'static str> {
 
 /// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`.
 fn resumed(p: &Program) -> Option<String> {
-    let argv = p.argv.as_deref()?;
+    resumed_in(p.argv.as_deref()?)
+}
+pub(super) fn resumed_in(argv: &[String]) -> Option<String> {
     let at = argv.iter().position(|a| a == "--resume" || a == "-r").and_then(|i| argv.get(i + 1));
     let id = at.map(String::as_str).or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=")))?;
     if id.contains('/') || id.ends_with(".jsonl") {
