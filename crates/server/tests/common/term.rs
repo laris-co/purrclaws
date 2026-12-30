@@ -121,7 +121,7 @@ impl Ws {
     }
     /// the end of the output (after a flood, all of it takes too long to look through at every message)
     pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.seen[self.seen.len().saturating_sub(100_000)..]).into_owned()
+        String::from_utf8_lossy(&self.seen[self.seen.len().saturating_sub(20_000)..]).into_owned()
     }
     pub async fn shows(&mut self, words: &str) {
         assert!(self.until(|w| w.text().contains(words)).await, "no {words:?} in {:?} {:?}", self.text(), self.told);

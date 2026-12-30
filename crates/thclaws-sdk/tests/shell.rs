@@ -233,22 +233,13 @@ async fn a_server_does_not_hold_the_turn() {
     let mark = format!("--directory {}", p.root.display());
     // `python -m http.server`, as thClaws knows servers, behind a step that has to be done first
     let t = Instant::now();
-<<<<<<< HEAD
     let behind = format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}");
     let alone = format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}");
     let (behind, alone) = tokio::join!(run(&p.root, &behind), run(&p.root, &alone));
     assert!(behind.0 && behind.1.contains("still running"), "{}", behind.1);
     assert!(p.root.join("step").exists() && t.elapsed() < LONG * 2, "not until thClaws' own limit, two minutes");
     assert!(alone.0 && alone.1.contains("Server started"), "{}", alone.1);
-    let _ = std::process::Command::new("pkill").args(["--full", "--", &mark]).status();
-=======
-    let (ok, said) = run(&p.root, &format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("still running"), "{said}");
-    assert!(p.root.join("step").exists() && t.elapsed() < Duration::from_secs(20));
-    let (ok, said) = run(&p.root, &format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
-    assert!(ok && said.contains("Server started"), "{said}");
     let _ = std::process::Command::new("pkill").args(["-f", "--", &mark]).status();
->>>>>>> origin/main
 }
 
 fn main() {
@@ -257,13 +248,8 @@ fn main() {
         println!("the tests with a shell need a sandbox: only on Linux and macOS");
         return;
     }
-<<<<<<< HEAD
-    println!("\nrunning 8 tests with a shell");
-    // all at once, as in a usual test program: most of them wait for a clock of thClaws
-=======
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
     println!("\nrunning 10 tests with a shell");
->>>>>>> origin/main
+    // all at once, as in a usual test program: most of them wait for a clock of thClaws
     macro_rules! test {
         ($($name:ident)*) => { [$((stringify!($name), std::thread::spawn(|| {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
@@ -274,9 +260,8 @@ fn main() {
     }
     let all = test! {
         allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
-<<<<<<< HEAD
-        no_command_opens_the_file_with_the_key
-        the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+        no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
+        no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
     };
     let mut failed = false;
     for (name, t) in all {
@@ -284,10 +269,6 @@ fn main() {
             println!("test {name} ... FAILED");
             failed = true;
         }
-=======
-        no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
-        no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
->>>>>>> origin/main
     }
     println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
     if failed {
