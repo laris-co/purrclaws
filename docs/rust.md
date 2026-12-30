@@ -23,6 +23,15 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Plugins
+
+A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that
+is on with `bun`, found on the PATH, and talks to it in JSON lines. Without bun the plugin says so in Settings > Plugins.
+An engine plugin brings an agent that speaks ACP: while the plugin runs, `engines/acp.rs` is in the list of engines under
+its id. An engine plugin may not be named like an engine that is built in, so `plugins/thclaws`, which the Bun server
+needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
+needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
