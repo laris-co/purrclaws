@@ -6,6 +6,7 @@ pub mod turn;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
+use indexmap::IndexMap;
 use purr_engine::CancellationToken;
 
 /// What the running turns share.
@@ -15,6 +16,8 @@ pub struct Chat {
     /// running turns, by turn id and by session id: what Stop cancels
     running: Mutex<HashMap<String, CancellationToken>>,
     busy: Mutex<HashSet<String>>,
+    /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
+    turns: Mutex<IndexMap<String, String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -38,6 +41,17 @@ impl Chat {
         } else {
             b.remove(session)
         };
+    }
+    /// This turn runs in this session: said as soon as the session's id is known. The last 500 are kept.
+    pub fn turn_is_in(&self, turn: &str, session: &str) {
+        let mut t = lock(&self.turns);
+        t.insert(turn.into(), session.into());
+        if t.len() > 500 {
+            t.shift_remove_index(0);
+        }
+    }
+    pub fn session_of_turn(&self, turn: &str) -> Option<String> {
+        lock(&self.turns).get(turn).cloned()
     }
     pub fn register(&self, key: &str, stop: &CancellationToken) {
         lock(&self.running).insert(key.into(), stop.clone());

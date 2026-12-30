@@ -1,6 +1,7 @@
 # purrclaws' Rust backend. Every folder in crates/ is a member, so a new crate needs no edit here.
 [workspace]
-resolver = "2"
+# 3: as 2, and only versions that build with our rust-version
+resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]

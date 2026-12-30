@@ -32,6 +32,8 @@ chrono-tz = "0.10"
 ciborium = "0.2"
 futures.workspace = true
 gethostname = "1"
+# reads git without starting it; 0.90 is the last one for our rust-version
+gix = { version = "0.90", default-features = false, features = ["parallel", "revision", "sha1", "status"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -62,6 +64,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# paused clocks
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

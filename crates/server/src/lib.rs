@@ -46,6 +46,7 @@ pub struct App {
     pub origins: sessions::origin::Origins,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub hub: hub::State,
 }
 
 impl App {
@@ -62,6 +63,7 @@ impl App {
             origins: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            hub: Default::default(),
         });
         engines::install(&app);
         app
