@@ -77,7 +77,10 @@ export const systemRoutes = (purr: Purr) =>
       },
     }, ({ purr, request, server }) => {
       const link = pairLink(purr.port);
-      return { link, qr: link ? pairQrSvg(link) : null, port: purr.port, here: !isRemote(request, ipOf(server, request)) };
+      // the port on the computer itself: a container's is published under another one (compose.yaml), and the page's
+      // `tailscale serve` command would put whatever runs on ours there on the tailnet
+      const port = Number(process.env.PURRCLAWS_PORT) || purr.port;
+      return { link, qr: link ? pairQrSvg(link) : null, port, here: !isRemote(request, ipOf(server, request)) };
     })
     // pairing info for `purrbot pair`: only from this computer itself
     .post("/pair", {
