@@ -52,12 +52,17 @@ impl Default for Patience {
     }
 }
 
-/// How to start a host.
+/// omp on this computer.
 #[derive(Debug, Clone)]
-pub struct Launch {
+pub struct Program {
     pub bun: PathBuf,
     /// the folder of @oh-my-pi/pi-coding-agent
     pub package: PathBuf,
+}
+
+/// How to start a host.
+#[derive(Debug, Clone)]
+pub struct Launch {
     /// our own folder: omp's settings and caches, the host's source
     pub data: PathBuf,
     /// omp's own folder of sessions
@@ -112,6 +117,18 @@ impl Ear {
     }
     pub fn cancel(&self) {
         self.host.send(&Order::Cancel { turn: self.turn });
+    }
+}
+impl Ear {
+    /// The turn does not stop in the host. It would keep its session busy: when it is alone there, the host goes.
+    pub fn give_up(&mut self) {
+        self.ended = true;
+        let mut turns = lock(&self.host.turns);
+        turns.remove(&self.turn);
+        if turns.is_empty() {
+            drop(turns);
+            self.host.kill("omp's host did not stop a turn and was stopped itself");
+        }
     }
 }
 impl Drop for Ear {
@@ -354,7 +371,7 @@ async fn next_line(r: &mut (impl AsyncBufRead + Unpin), max: usize) -> std::io::
 }
 
 impl Launch {
-    fn command(&self) -> std::io::Result<Command> {
+    fn command(&self, omp: &Program) -> std::io::Result<Command> {
         private_dir(&self.data)?;
         let agent = self.data.join("agent");
         private_dir(&agent)?;
@@ -367,9 +384,9 @@ impl Launch {
             }
             None => {
                 let dir = unpack(&self.data)?;
-                let mut c = Command::new(&self.bun);
+                let mut c = Command::new(&omp.bun);
                 // no .env of a folder is read, and the folder it stands in has no bunfig.toml
-                c.arg("--no-env-file").arg(dir.join("host.ts")).arg(&self.package);
+                c.arg("--no-env-file").arg(dir.join("host.ts")).arg(&omp.package);
                 c
             }
         };
@@ -386,10 +403,10 @@ impl Launch {
         Ok(c)
     }
 
-    async fn start(&self, keys: &Keys) -> Result<Arc<Host>, String> {
+    async fn start(&self, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
         // a process, on purpose: omp is TypeScript and cannot be linked; this one serves every turn
-        let mut child = self.command().and_then(|mut c| c.spawn()).map_err(|e| {
-            format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(self.bun.as_path(), |c| Path::new(&c[0])).display())
+        let mut child = self.command(omp).and_then(|mut c| c.spawn()).map_err(|e| {
+            format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(omp.bun.as_path(), |c| Path::new(&c[0])).display())
         })?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             return Err("omp's host has no pipes".into());
@@ -564,7 +581,7 @@ impl Default for Keeper {
 
 impl Keeper {
     /// The running host, or a new one.
-    pub async fn host(&self, how: &Launch, keys: &Keys) -> Result<Arc<Host>, String> {
+    pub async fn host(&self, how: &Launch, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
         let mut now = self.now.lock().await;
         if self.closed.load(Ordering::Acquire) {
             return Err("the server is going down".into());
@@ -587,7 +604,7 @@ impl Keeper {
             }
             s.push_back(Instant::now());
         }
-        let h = how.start(keys).await?;
+        let h = how.start(omp, keys).await?;
         *now = Some(h.clone());
         Ok(h)
     }

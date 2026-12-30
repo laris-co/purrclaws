@@ -173,18 +173,26 @@ const askFor = (turn: number, live: Live, stopped = live.stop.signal): Ask => (c
     send({ t: "ask", turn, ask: id, ...call });
   });
 
-/** AGENTS.md and friends, and skills: the folder's own and the ones above it. The person's private ones (~/.omp, ~/.claude) stay out. */
-async function projectFiles(cwd: string, fence?: string) {
+/** What omp is told besides the prompt. AGENTS.md and friends and skills: the folder's own and the ones above it; the
+ *  person's private ones (~/.omp, ~/.claude) stay out. */
+async function instructions(m: Run, cwd: string, fence?: string) {
+  const append = m.append ? { appendSystemPrompt: m.append } : {};
+  if (fence) {
+    // omp's own system prompt looks around: at folders above, at git, at files an AGENTS.md names with @. A person inside a
+    // fence may write that AGENTS.md. So here is a prompt of ours, with the text of that one file as it is
+    const file = await inside(fence, cwd, "AGENTS.md").then((f) => readFile(f, "utf8")).catch(() => "");
+    const own = file.trim() && `The instructions of this folder (AGENTS.md):\n\n${file.slice(0, 40_000)}`;
+    const base = `You help a person in a chat. You work in the folder ${cwd} and know nothing of what is outside it: your file tools take paths in there; there is no shell and no web. Use the tools for what the folder holds, and say plainly when something cannot be done from here. Answer in the person's language, and briefly.`;
+    return { systemPrompt: [base, own, m.append].filter(Boolean) as string[], contextFiles: [], noContextFiles: true, skills: [] };
+  }
   const near = (file: string) => {
     const dir = path.dirname(file);
-    if (fence) return dir === fence || dir.startsWith(fence + path.sep);
     return dir === cwd || cwd.startsWith(dir === "/" ? "/" : dir + path.sep) || dir.startsWith(cwd + path.sep);
   };
-  const files = ((await sdk.discoverContextFiles(cwd, agentDir)) as { path: string }[]).filter((f) => near(f.path));
-  const contextFiles = [];
-  for (const f of files) if (!fence || (await inside(fence, cwd, f.path).then(() => true, () => false))) contextFiles.push(f);
-  const skills = fence ? [] : ((await sdk.discoverSkills(cwd, agentDir, {})).skills as { filePath: string }[]).filter((s) => near(path.dirname(path.dirname(path.dirname(s.filePath))) + "/x"));
-  return { contextFiles, skills };
+  const contextFiles = ((await sdk.discoverContextFiles(cwd, agentDir)) as { path: string }[]).filter((f) => near(f.path));
+  // <project>/.claude/skills/<name>/SKILL.md belongs to <project>
+  const skills = ((await sdk.discoverSkills(cwd, agentDir, {})).skills as { filePath: string }[]).filter((s) => near(path.resolve(s.filePath, "../../../../x")));
+  return { ...append, contextFiles, skills };
 }
 
 // approvals go through this: omp's dialog opens and waits; the answer comes from the gate (with its reason), which closes it
@@ -218,7 +226,9 @@ async function run(m: Run, live: Live): Promise<void> {
   try {
     const { model, level } = modelOf(m.model);
     if (!keys[model.provider] && !(await registry.getApiKey(model))) return end({ stop: "failed", error: `there is no key for ${model.provider}` });
-    const cwd = await realpath(m.cwd);
+    const cwd = await realpath(m.cwd).catch(() => {
+      throw new Error(`there is no folder ${m.cwd}`);
+    });
     const fence = m.fence ? await realpath(m.fence) : undefined;
     if (fence && cwd !== fence && !cwd.startsWith(fence + path.sep)) return end({ stop: "failed", error: "the folder of this turn is outside the person's own folder" });
 
@@ -268,11 +278,10 @@ async function run(m: Run, live: Live): Promise<void> {
       disableExtensionDiscovery: true,
       enableMCP: false,
       enableLsp: false,
-      ...(await projectFiles(cwd, fence)),
+      ...(await instructions(m, cwd, fence)),
       rules: [],
       promptTemplates: [],
       slashCommands: [],
-      ...(m.append ? { appendSystemPrompt: m.append } : {}),
       agentId: `purrclaws:${m.session}`,
       bindProcessState: false,
       hasUI: false,

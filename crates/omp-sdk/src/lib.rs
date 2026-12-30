@@ -28,14 +28,14 @@ mod wire;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
 
 pub use host::Patience;
-use host::{Host, Keeper, Launch, lock};
+use host::{Host, Keeper, Launch, Program, lock};
 use wire::{Keys, Order};
 
 /// The model of a turn that names none.
@@ -59,8 +59,8 @@ struct Inner {
     key_hint: String,
     default_model: String,
     launch: Launch,
-    /// what is missing of the program, when something is
-    missing: Option<String>,
+    /// where bun and omp are, once they were found
+    program: OnceLock<Program>,
     keeper: Keeper,
     store: Arc<store::Store>,
     models: Mutex<Option<(Instant, Keys, Vec<Model>)>>,
@@ -72,10 +72,14 @@ fn program(name: &str, also: &[PathBuf]) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|d| d.join(name)).chain(also.iter().cloned()).find(|p| p.is_file())
 }
 
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
+}
+
 /// The folder of omp's package: from `omp` on PATH (a link into it), else where bun installs.
 fn package(home: &Path) -> Option<PathBuf> {
     let is_it = |p: &PathBuf| p.join("package.json").is_file() && p.join("src/index.ts").is_file();
-    let linked = program("omp", &[home.join(".bun/bin/omp")]).and_then(|p| p.canonicalize().ok());
+    let linked = program("omp", &["/usr/local/bin/omp".into(), home.join(".bun/bin/omp")]).and_then(|p| p.canonicalize().ok());
     let above = linked.iter().flat_map(|p| p.ancestors().map(Path::to_path_buf).collect::<Vec<_>>());
     above.chain([home.join(".bun/install/global/node_modules").join(PACKAGE)]).find(is_it)
 }
@@ -89,29 +93,14 @@ impl Omp {
     /// `data` is a folder of its own for omp's settings and caches; omp's sessions stay where `omp` in a terminal has them
     /// (`~/.omp/agent/sessions`). `key` (Z.ai's) is asked at the start of every turn, so a rotated key counts from the next.
     pub fn new(data: impl Into<PathBuf>, key: impl Fn() -> Option<String> + Send + Sync + 'static) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
-        let sessions = home.join(".omp/agent/sessions");
-        let bun = program("bun", &["/usr/local/bin/bun".into(), home.join(".bun/bin/bun")]);
-        let package = package(&home);
-        let missing = match (&bun, &package) {
-            (None, _) => Some("bun is missing: curl -fsSL https://bun.sh/install | bash".to_string()),
-            (_, None) => Some(format!("omp is missing: bun add -g {PACKAGE}@{TESTED}")),
-            _ => None,
-        };
+        let sessions = home().join(".omp/agent/sessions");
         Self {
             inner: Arc::new(Inner {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 default_model: DEFAULT_MODEL.into(),
-                launch: Launch {
-                    bun: bun.unwrap_or_else(|| "bun".into()),
-                    package: package.unwrap_or_default(),
-                    data: data.into(),
-                    sessions: sessions.clone(),
-                    instead: None,
-                    patience: Patience::default(),
-                },
-                missing,
+                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, patience: Patience::default() },
+                program: OnceLock::new(),
                 keeper: Keeper::default(),
                 store: Arc::new(store::Store::new(sessions)),
                 models: Mutex::default(),
@@ -126,7 +115,7 @@ impl Omp {
             key_hint: shared.key_hint.clone(),
             default_model: shared.default_model.clone(),
             launch: shared.launch.clone(),
-            missing: shared.missing.clone(),
+            program: shared.program.clone(),
             keeper: Keeper::default(),
             store: shared.store.clone(),
             models: Mutex::default(),
@@ -156,10 +145,7 @@ impl Omp {
     }
     /// Another program instead of bun with our host: a scripted one, in tests. It speaks the lines of `src/wire.rs`.
     pub fn host_command(self, command: Vec<OsString>) -> Self {
-        self.with(|i| {
-            i.missing = None;
-            i.launch.instead = Some(command).filter(|c| !c.is_empty());
-        })
+        self.with(|i| i.launch.instead = Some(command).filter(|c| !c.is_empty()))
     }
     /// Load the host now, so the first turn does not wait for it.
     pub async fn warm(&self) -> Result<()> {
@@ -173,20 +159,30 @@ impl Inner {
         Keys(key.map(|k| BTreeMap::from([("zai".to_string(), k)])).unwrap_or_default())
     }
     async fn host(&self) -> std::result::Result<Arc<Host>, String> {
-        if let Some(m) = &self.missing {
-            return Err(m.clone());
-        }
+        let omp = self.program()?;
         let keys = self.keys();
         if keys.0.is_empty() {
             return Err(format!("no GLM key: {}", self.key_hint));
         }
-        self.keeper.host(&self.launch, &keys).await
+        self.keeper.host(&self.launch, &omp, &keys).await
     }
-    fn version(&self) -> Option<String> {
-        version_in(&self.launch.package)
+    /// Where bun and omp are; what is missing, with the command that puts it there. It is looked for again until it is there.
+    fn program(&self) -> std::result::Result<Program, String> {
+        if let Some(p) = self.program.get() {
+            return Ok(p.clone());
+        }
+        let home = home();
+        if self.launch.instead.is_some() {
+            return Ok(Program { bun: "bun".into(), package: PathBuf::new() });
+        }
+        let bun = program("bun", &["/usr/local/bin/bun".into(), home.join(".bun/bin/bun")])
+            .ok_or("bun is missing: curl -fsSL https://bun.sh/install | bash")?;
+        let package = package(&home).ok_or_else(|| format!("omp is missing: bun add -g {PACKAGE}@{TESTED}"))?;
+        Ok(self.program.get_or_init(|| Program { bun, package }).clone())
     }
     fn version_text(&self) -> String {
-        self.version().map_or("omp".into(), |v| format!("omp {v}"))
+        let v = self.program().ok().and_then(|p| version_in(&p.package));
+        v.map_or("omp".into(), |v| format!("omp {v}"))
     }
 }
 
@@ -203,8 +199,8 @@ impl Engine for Omp {
     }
 
     async fn status(&self) -> Status {
-        let text = if let Some(m) = &self.inner.missing {
-            m.clone()
+        let text = if let Err(missing) = self.inner.program() {
+            missing
         } else if self.inner.keys().0.is_empty() {
             format!("no GLM key: {}", self.inner.key_hint)
         } else {

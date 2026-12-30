@@ -79,7 +79,10 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                     asks.abort_all();
                     deadline.as_mut().reset(tokio::time::Instant::now() + patience);
                 }
-                _ = &mut deadline, if stopping => break Outcome::cancelled(),
+                _ = &mut deadline, if stopping => {
+                    ear.give_up();
+                    break Outcome::cancelled();
+                }
                 Some(r) = asks.join_next_with_id(), if !asks.is_empty() => {
                     let (id, answer) = match r {
                         Ok((id, a)) => (id, a),

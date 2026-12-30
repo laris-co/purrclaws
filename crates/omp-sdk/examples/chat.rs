@@ -71,6 +71,7 @@ async fn main() {
             ..Default::default()
         };
         let mut events = omp.run(turn, approver.clone(), CancellationToken::new());
+        let mut thinks = false;
         while let Some(e) = events.next().await {
             if key.len() >= 8 {
                 found += format!("{e:?}").matches(&key).count();
@@ -78,13 +79,17 @@ async fn main() {
             if matches!(e, Event::Text(_) | Event::Thinking(_) | Event::ToolStart { .. }) {
                 first.get_or_insert(start.elapsed());
             }
+            if thinks != matches!(e, Event::Thinking(_)) {
+                thinks = !thinks;
+                print!("{}", if thinks { "\x1b[2m(thinks) " } else { "\x1b[0m\n" });
+            }
             match e {
                 Event::Session { id, model, version } => {
                     println!("\x1b[2m{version} · {} · {id}\x1b[0m", model.unwrap_or_default());
                     session = Some(id);
                 }
                 Event::Text(t) => print!("{t}"),
-                Event::Thinking(t) => print!("\x1b[2m{t}\x1b[0m"),
+                Event::Thinking(t) => print!("{t}"),
                 Event::ToolStart { name, input, .. } => println!("\x1b[36m● {name}\x1b[0m {}", short(&input)),
                 Event::ToolEnd { ok, output, .. } => {
                     let c = if ok { "32m✓" } else { "31m✗" };
