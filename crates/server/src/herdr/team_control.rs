@@ -29,6 +29,7 @@ use crate::http::Fail;
 use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::{home, index};
 use crate::workspaces::store::{Workspace, WsBot, slug};
+use crate::workspaces::teams::{Charter, Member};
 use crate::workspaces::{config, prefs};
 
 /// How long a program may take to show itself in its pane.
@@ -207,7 +208,7 @@ impl Crew {
             return did(row, said);
         }
         match self.open(b).await {
-            Ok(o) => with(row, json!({ "did": o.did, "awake": o.awake, "pane": o.pane })),
+            Ok(o) => with(row, json!({ "did": o.did, "awake": o.awake, "pane": o.pane, "herdr": o.hsession, "liveSession": o.hsession })),
             // a member that cannot be woken says why in its own row, and the others still are
             Err(e) => did(row, e.message),
         }
@@ -240,7 +241,11 @@ impl Crew {
         if let Some(there) = who_is_here(app, true).await.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd))) {
             // brought back by herdr itself, so without its key: that one is closed, and started again on the same talk
             if !(panes::is_fresh(app, &there.hsession) && start.brings_key) {
-                return Ok(Opened::there(&there.pane, format!("already open in {} {}: not started again", there.hsession, there.pane)));
+                return Ok(Opened::there(
+                    &there.hsession,
+                    &there.pane,
+                    format!("already open in {} {}: not started again", there.hsession, there.pane),
+                ));
             }
             panes::close(app, &there.hsession, &there.pane).await?;
             app.log.add("team.wake", None, json!({ "bot": b.id, "via": "restored-without-key", "closed": there.pane }));
@@ -250,7 +255,7 @@ impl Crew {
         let cwd = b.cwd.clone();
         let pids = tokio::task::spawn_blocking(move || procs::engines_in(&cwd)).await.unwrap_or_default();
         if !pids.is_empty() {
-            return Ok(Opened { awake: true, pane: None, did: format!("already {}: not started again", outside(&pids)) });
+            return Ok(Opened { awake: true, pane: None, hsession: None, did: format!("already {}: not started again", outside(&pids)) });
         }
 
         if let Some(s) = &start.session {
@@ -277,7 +282,7 @@ impl Crew {
             Some(s) => format!("{name} is open in {hs}, on its talk {}", s.chars().take(8).collect::<String>()),
             None => format!("{name} is open in {hs}, on a new talk"),
         };
-        Ok(Opened { awake: up, pane: Some(ran.pane), did })
+        Ok(Opened { awake: up, pane: Some(ran.pane), hsession: up.then_some(hs), did })
     }
 
     /// The pane this member had, when herdr brought it back with only its shell in it. Another shell that happens to stand
@@ -505,11 +510,12 @@ impl Crew {
 struct Opened {
     awake: bool,
     pane: Option<String>,
+    hsession: Option<String>,
     did: String,
 }
 impl Opened {
-    fn there(pane: &str, did: String) -> Self {
-        Self { awake: true, pane: Some(pane.into()), did }
+    fn there(hsession: &str, pane: &str, did: String) -> Self {
+        Self { awake: true, pane: Some(pane.into()), hsession: Some(hsession.into()), did }
     }
 }
 
@@ -579,6 +585,40 @@ fn remember_slept(app: &App, cwd: &str, hsession: &str) {
     if let Err(e) = files::write_json(&app.settings.data("slept.json"), &all) {
         app.log.add("team.sleep.error", None, json!({ "message": e.to_string() }));
     }
+}
+
+// ── a charter's teams ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// GET /api/teams?live=1: each member of the charter with the agent that runs for it now, found by its folder on its
+/// machine (`live`). One that runs in another herdr session than the charter says is told so (`drift`).
+pub async fn with_live(app: &App, charter: &Charter) -> Value {
+    let mut v = json!(charter);
+    let away = |m: &Member| m.machine.as_deref().is_some_and(|w| !w.is_empty() && !w.eq_ignore_ascii_case(&app.settings.machine));
+    let others = async { if charter.teams.iter().flat_map(|t| &t.members).any(away) { machines::machines(app).await } else { vec![] } };
+    let (here, others) = tokio::join!(who_is_here(app, false), others);
+    for (t, team) in charter.teams.iter().enumerate() {
+        for (i, m) in team.members.iter().enumerate() {
+            let found = if away(m) {
+                let host = m.machine.as_deref().unwrap_or_default().to_lowercase();
+                let on_it = others.iter().filter(|x| x.label != "local" && x.host.to_lowercase().contains(&host));
+                let at = on_it.filter_map(|x| Some((x, x.agents.iter().find(|a| last(&a.cwd) == m.name)?))).next();
+                at.map(|(x, a)| (x.label.clone(), a.pane.clone(), a.status.clone(), a.session.clone(), x.session.clone()))
+            } else {
+                let its = |c: &str| m.body.as_deref().map_or(last(c) == m.name, |b| same_folder(c, b));
+                let a = here.iter().find(|a| a.cwd.as_deref().is_some_and(its));
+                a.map(|a| {
+                    let talk = Some(a.session_id.clone()).filter(|s| !s.is_empty());
+                    ("local".into(), a.pane.clone(), a.status.clone(), talk, Some(a.hsession.clone()))
+                })
+            };
+            let Some((machine, pane, status, session, hs)) = found else { continue };
+            let other = m.session.as_ref().zip(hs.as_ref()).filter(|(says, is)| says != is);
+            let drift = other.map(|(says, is)| format!("charter says {says}, live is {is}"));
+            v["teams"][t]["members"][i]["live"] =
+                json!({ "machine": machine, "pane": pane, "status": status, "session": session, "herdrSession": hs, "drift": drift });
+        }
+    }
+    v
 }
 
 // ── asked by another server ──────────────────────────────────────────────────────────────────────────────────────────

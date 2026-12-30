@@ -408,3 +408,20 @@ async fn a_talk_leaves_herdr_and_is_filed() {
     let row = b.get(&format!("/api/sessions?dir={web}")).await;
     assert_eq!((&row[0]["sessionId"], &row[0]["tag"]), (&json!(OMP), &json!("purrbot:clowder:web")));
 }
+
+#[tokio::test]
+async fn a_charters_members_with_what_runs_for_them() {
+    let b = Box_::new().await;
+    let _herdr = b.herdr("demo");
+    let dir = b.home().join("charter/teams");
+    std::fs::create_dir_all(&dir).unwrap();
+    let team = "name: day\nsession: cafe\nmembers:\n  - name: web\n    body: /home/purr/demo/web\n  - name: ann\n    body: /nowhere/ann\n";
+    std::fs::write(dir.join("day.yaml"), team).unwrap();
+    let v = b.get("/api/teams?path=~/charter&live=1").await;
+    let m = &v["teams"][0]["members"];
+    assert_eq!(
+        m[0]["live"],
+        json!({ "machine": "local", "pane": "w2:p1", "status": "idle", "session": OMP, "herdrSession": "demo", "drift": "charter says cafe, live is demo" })
+    );
+    assert!(m[1].get("live").is_none() && b.get("/api/teams?path=~/charter").await["teams"][0]["members"][0].get("live").is_none());
+}

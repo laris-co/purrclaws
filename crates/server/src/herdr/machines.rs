@@ -223,8 +223,8 @@ pub async fn pane_text(app: &App, label: &str, pane: &str, lines: u32) -> String
     }
     if label == "local" {
         // pane ids repeat between herdr's sessions: the one where an agent sits in it, else the unnamed one
-        let live = panes::agents(app, false).await;
-        let at = live.iter().find(|a| a.pane == pane).map(|a| a.hsession.as_str()).unwrap_or(DEFAULT);
+        let (live, waiting) = panes::look(app, false).await;
+        let at = live.iter().chain(&waiting).find(|a| a.pane == pane).map(|a| a.hsession.as_str()).unwrap_or(DEFAULT);
         let Ok(herdr) = panes::client(app, at) else { return String::new() };
         return herdr.read(pane, Read::unwrapped(lines)).await.map(|s| s.text).unwrap_or_default();
     }

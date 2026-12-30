@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use herdr_sdk::{Agent, Workspace};
+use herdr_sdk::{Agent, Pane, Workspace};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -74,7 +74,16 @@ impl From<LiveAgent> for Held {
 pub struct Part {
     pub name: String,
     pub spaces: Vec<Workspace>,
+    pub panes: Vec<Pane>,
     pub agents: Vec<Held>,
+}
+
+impl Part {
+    /// The folder of a space: its checkout, else where its first pane is.
+    fn folder(&self, w: &Workspace) -> String {
+        let first = || self.panes.iter().find(|p| p.workspace_id == w.workspace_id)?.cwd.clone();
+        w.worktree.as_ref().map(|t| t.checkout_path.clone()).or_else(first).unwrap_or_default()
+    }
 }
 
 /// Every running herdr session of this machine that answers.
@@ -85,9 +94,9 @@ pub async fn everyone(app: &App, fresh: bool) -> Vec<Part> {
         let ours: Vec<_> = ours.iter().filter(|a| a.hsession == name).cloned().collect();
         async move {
             let herdr = panes::client(app, &name).ok()?;
-            let asked = async { tokio::join!(herdr.workspaces(), herdr.agents()) };
-            let (spaces, theirs) = tokio::time::timeout(WAIT, asked).await.ok()?;
-            Some(Part { spaces: spaces.ok()?, agents: together(theirs.unwrap_or_default(), ours), name })
+            let asked = async { tokio::join!(herdr.workspaces(), herdr.panes(None), herdr.agents()) };
+            let (spaces, panes, theirs) = tokio::time::timeout(WAIT, asked).await.ok()?;
+            Some(Part { spaces: spaces.ok()?, panes: panes.ok()?, agents: together(theirs.unwrap_or_default(), ours), name })
         }
     };
     futures::future::join_all(names.into_iter().map(one)).await.into_iter().flatten().collect()
@@ -134,12 +143,6 @@ fn with_note(mut v: Value, note: Option<String>) -> Value {
     v
 }
 
-fn folder(w: &Workspace, agents: &[&Held]) -> String {
-    match &w.worktree {
-        Some(t) => t.checkout_path.clone(),
-        None => agents.first().map(|a| a.cwd.clone()).unwrap_or_default(),
-    }
-}
 /// The branches of these folders, read off the disk.
 async fn branches(dirs: Vec<String>) -> Vec<Option<String>> {
     let n = dirs.len();
@@ -149,9 +152,9 @@ async fn branches(dirs: Vec<String>) -> Vec<Option<String>> {
 
 // ── the map ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async fn spaces_view(spaces: &[Workspace], agents: &[Held], here: bool) -> Vec<Value> {
+/// `on`: the branch of each space.
+fn spaces_view(spaces: &[Workspace], agents: &[Held], on: Vec<Option<String>>) -> Vec<Value> {
     let of = |w: &Workspace| agents.iter().filter(|a| a.workspace == w.workspace_id).collect::<Vec<_>>();
-    let on = if here { branches(spaces.iter().map(|w| folder(w, &of(w))).collect()).await } else { vec![None; spaces.len()] };
     let view = |(w, branch): (&Workspace, Option<String>)| {
         let agents: Vec<_> = of(w)
             .iter()
@@ -169,7 +172,7 @@ pub async fn map(app: &App) -> Value {
         let (spaces, agents) = tokio::join!(m.workspaces(app, WAIT), m.agents(app, WAIT));
         let held: Vec<Held> = agents.unwrap_or_default().into_iter().map(Held::from).collect();
         let view = match &spaces {
-            Some(s) => spaces_view(s, &held, false).await,
+            Some(s) => spaces_view(s, &held, vec![None; s.len()]),
             None => vec![],
         };
         let error = spaces.is_none().then_some("not answering");
@@ -182,7 +185,7 @@ pub async fn map(app: &App) -> Value {
     for (name, running) in known {
         let part = parts.iter().find(|p| p.name == name);
         let view = match part {
-            Some(p) => spaces_view(&p.spaces, &p.agents, true).await,
+            Some(p) => spaces_view(&p.spaces, &p.agents, branches(p.spaces.iter().map(|w| p.folder(w)).collect()).await),
             None => vec![],
         };
         let error = (running && part.is_none()).then_some("not answering");
@@ -216,7 +219,7 @@ pub async fn layout(app: &App, repo: Option<&str>, session: Option<&str>) -> Val
     let mut sessions = vec![];
     for p in &parts {
         let of = |w: &Workspace| p.agents.iter().filter(|a| a.workspace == w.workspace_id).collect::<Vec<_>>();
-        let dirs: Vec<String> = p.spaces.iter().map(|w| folder(w, &of(w))).collect();
+        let dirs: Vec<String> = p.spaces.iter().map(|w| p.folder(w)).collect();
         let on = branches(dirs.clone()).await;
         let view = |((w, cwd), branch): ((&Workspace, &String), Option<String>)| {
             let one = |a: &&Held| {

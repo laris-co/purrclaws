@@ -112,13 +112,13 @@ struct Read {
     panes: Vec<(Pane, u32)>,
 }
 
-async fn read(app: &App, part: map::Part) -> Option<Read> {
+async fn read(app: &App, mut part: map::Part) -> Option<Read> {
     let herdr = &panes::client(app, &part.name).ok()?;
     let shell = |p: Pane| async move {
         let pid = herdr.running(&p.pane_id).await.ok().and_then(|r| r.shell_pid).unwrap_or(0);
         (p, pid)
     };
-    let all = herdr.panes(None).await.ok()?;
+    let all = std::mem::take(&mut part.panes);
     let panes = futures::stream::iter(all).map(shell).buffered(8).collect().await;
     Some(Read { part, panes })
 }
