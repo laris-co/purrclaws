@@ -48,7 +48,7 @@ into the program and written to the data folder when a host starts; nothing is i
 
 ## How long it takes
 
-Turns that say "ok", `zai/glm-5.4:low`, four runs of six turns on one machine, all of them here. "First word" is mostly the
+Turns that say "ok", `zai/glm-5.4:low`, four runs of six turns on one machine. "First word" is mostly the
 wait for the model and varies with it: a second turn was slower than a first one in one of the four. The last column is
 the whole turn without the time spent on model calls, so it is the part this crate and omp are responsible for.
 
