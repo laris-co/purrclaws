@@ -7,8 +7,7 @@ files the agents work on.
 
 ## Install
 
-You need Docker 25 or newer with `docker compose`, and a Z.ai API key. Tested on Linux (x86-64); the ARM build and a Mac
-are not tested yet.
+You need Docker 25 or newer with `docker compose`, and a Z.ai API key. Tested on Linux, x86-64 and ARM; not yet on a Mac.
 
 1. Get it:
 
@@ -23,7 +22,7 @@ are not tested yet.
    (umask 077; cat > secrets/glm_key)
    ```
 
-3. Build and start it. The first time it downloads about 700 MB and takes a minute or two.
+3. Build and start it. The first time it downloads about 700 MB and takes a few minutes.
 
    ```bash
    docker compose up -d --build --wait
@@ -57,7 +56,7 @@ PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscal
 ```
 
 Open that address on the phone. Another login on your tailnet sees a waiting page until you approve it in Settings →
-People.
+People. Approve it as admin: a person with the role user cannot chat in purrclaws yet.
 
 ## Files, updates, backup
 
