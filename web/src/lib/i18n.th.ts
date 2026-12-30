@@ -452,7 +452,7 @@ export const TH: Record<string, string> = {
   "New chat": "แชตใหม่",
   "New chat in @path": "แชตใหม่ใน @path",
   "New code (unpairs every phone)": "code ใหม่ (ยกเลิกการจับคู่มือถือทุกเครื่อง)",
-  "New here": "มาใหม่",
+  "New here": "แชตใหม่ที่นี่",
   "New room": "ห้องใหม่",
   "New session folder": "โฟลเดอร์ session ใหม่",
   "New session in": "session ใหม่ใน",

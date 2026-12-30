@@ -5,6 +5,7 @@ import { showHerdr, type HerdrAgent, type SessionInfo } from "../lib/api";
 import { useWhere } from "../components/ui";
 import { SERIF } from "./siteParts";
 import { t } from "../lib/i18n";
+import { sessionWords } from "../lib/subject";
 
 // A bot's live herdr pane(s): where it runs (herdr session › workspace › pane), what it's doing, one click to chat or watch,
 // and the command to attach from a terminal.
@@ -37,7 +38,7 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
         })}${w ? `\n${w.git === false ? t("no git") : `⎇ ${w.branch ?? "?"} · ${t("wt @worktree", { "@worktree": w.worktree ?? "main" })}`}` : ""}`;
         const said = opened[a.pane];
         const note = said === "failed" ? t("could not open WezTerm") : said === "opened" ? t("window opened") : said ? t("window raised") : "";
-        const title = s?.summary || s?.firstPrompt || a.title || a.sessionId.slice(0, 8);
+        const title = (s && sessionWords(s)) || a.title || a.sessionId.slice(0, 8);
         const dot = (
           <span className={`relative flex shrink-0 size-[7px]`}>
             {a.status === "working" && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 bg-[#2f8a4c] dark:bg-[#5fc48a]`} />}

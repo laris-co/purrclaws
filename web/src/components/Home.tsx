@@ -26,7 +26,7 @@ export function Home(props: HomeProps) {
 }
 
 // "4 m", "2 h": the designs put a space before the unit
-const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
+const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1\u00a0$2");
 
 function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
   const [q, setQ] = useState("");
@@ -179,13 +179,15 @@ export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: Her
   return (
     <a {...common} className="flex items-center gap-3 border-t border-line px-1 row-y-11 hover:bg-raise/40">
       <BotAvatar of={s.cwd ?? ""} size={22} />
-      <span className="min-w-0 shrink truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
-      {/* the folder keeps its room: a long title gives way, not the few letters that say where it ran */}
-      <span title={folder} className="max-w-[38%] shrink-0 truncate text-[13px] leading-4 text-faint max-sm:hidden">
-        {folder}
-        {branch && ` · ${branch}`}
+      {/* the folder keeps its room: a long title gives way, not the few letters that say where it ran. A phone has no
+          room for both beside each other: the folder stands under the title */}
+      <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+        <span className="min-w-0 max-w-full shrink truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
+        <span title={folder} className="max-w-[38%] shrink-0 truncate text-[13px] leading-4 text-faint max-sm:max-w-full">
+          {folder}
+          {branch && ` · ${branch}`}
+        </span>
       </span>
-      <span className="min-w-0 flex-1" />
       {tone && (
         <span className={`inline-flex shrink-0 items-center sp-gap-5 rounded-md px-2 py-0.5 text-[12px] leading-4 ${tone === "need" ? "bg-[#f0b35a]/10 text-[#b7791f] dark:text-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]/10 text-[#2f8a4c] dark:text-[#5fc48a]" : "bg-raise text-soft"}`}>
           <span className={`size-1.5 rounded-full ${tone === "need" ? "bg-[#f0b35a]" : tone === "work" ? "bg-[#5fc48a]" : "bg-faint"}`} />

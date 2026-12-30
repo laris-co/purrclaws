@@ -68,7 +68,8 @@ function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; 
     addEventListener("keydown", esc);
     return () => (removeEventListener("mousedown", away), removeEventListener("keydown", esc));
   }, [open]);
-  const worst = health.find((r) => r.level !== "ok");
+  // (a pane that asks says "needs you" itself, below: what else is wrong still shows)
+  const worst = health.find((r) => r.level !== "ok" && r.key !== "menu");
   const known = st.kind === "pane" || Boolean(st.engine || st.model);
   if (!known && !worst) return null;
   const f = st.kind === "pane" ? paneFacts(st.lines) : {};
@@ -92,8 +93,7 @@ function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; 
         title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrclaws ran it. Click for the whole line.")}
         className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 text-[12px] leading-4 whitespace-nowrap text-soft hover:bg-side"
       >
-        {/* a pane that asks says "needs you" itself, below */}
-        {worst && worst.key !== "menu" && (
+        {worst && (
           <>
             <span className={`flex shrink-0 items-center gap-1.5 font-semibold ${worst.level === "bad" ? "text-danger" : TONE.need}`}>
               <TriangleAlert size={13} aria-hidden />

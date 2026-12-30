@@ -105,7 +105,7 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
 type Call = (path: string, method: string, body?: unknown) => Promise<void>;
 
 // how long ago, the way each design writes it: the Claude look "20 m", "1 h"; Purple "12 min ago", "1 h ago"
-const agoShort = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
+const agoShort = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1\u00a0$2");
 
 // The tasks in the newer looks: heading, composer, then the four columns. Several cards can be open at once; in
 // Purple a failed card starts open, so its error shows, as in the design.

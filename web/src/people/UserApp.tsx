@@ -11,6 +11,7 @@ import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-react";
 import { t } from "../lib/i18n";
+import { sessionWords } from "../lib/subject";
 import { getApprovals, getWorkspace, getWorkspaces, getWriter, listSessions, loadSession, loadSessionIfChanged, runTurn, stopReading, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
 import { addBlocks, fromHistory, type Item, withCards } from "../lib/transcript";
 import { Transcript } from "../chat/Transcript";
@@ -97,7 +98,7 @@ export function UserApp({ me }: { me: Me }) {
               aria-current={where.page === "chat" && where.id === c.sessionId ? "page" : undefined}
               className={`flex flex-col gap-0.5 rounded-lg px-2.5 py-2 ${where.page === "chat" && where.id === c.sessionId ? "bg-raise" : "hover:bg-raise/60"}`}
             >
-              <span className="truncate text-[13.5px] leading-[18px]">{c.summary || t("(untitled)")}</span>
+              <span className="truncate text-[13.5px] leading-[18px]">{sessionWords(c) || t("(untitled)")}</span>
               <span className="truncate text-[12px] leading-4 text-faint">
                 {[botOf(c.cwd)?.name, new Date(c.lastModified).toLocaleString()].filter(Boolean).join(" · ")}
               </span>

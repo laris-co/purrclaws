@@ -13,6 +13,7 @@ import { listSessionTable, prefetchSession, type SessionTableRow, type SessionTa
 import { engineLabel, useEngines } from "../lib/engines";
 import { ago } from "../lib/util";
 import { t } from "../lib/i18n";
+import { subjectOf } from "../lib/subject";
 
 /** one project's rows, as the table draws them */
 export type ProjectGroup = { project: string; name: string; rows: SessionTableRow[] };
@@ -80,7 +81,7 @@ const whoWord = (w: string) => (w === "you" ? t("you") : w);
 export function SessionsPage() {
   const engines = useEngines();
   const [snap, setSnap] = useState<SessionTableSnapshot | null>(readCachedTable);
-  const rows = snap?.rows ?? null;
+  const rows = useMemo(() => snap?.rows.map((r) => ({ ...r, title: subjectOf(r.title) ?? r.title })) ?? null, [snap]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);

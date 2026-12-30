@@ -1,11 +1,14 @@
 // #59: the first chat of a new person is in the History, however it was started: New chat (the lead answers), a member's own
-// folder by its path alone, and nobody. The server needs a team from a charter and no chats. One short turn each; with
-// PURRCLAWS_FAKE_ENGINE=1 on the server and ENGINE=fake no model is asked.
+// folder by its path alone, and nobody. The server needs a team from a charter and no chats. One short turn each. With
+// PURRCLAWS_FAKE_ENGINE=1 on the server and ENGINE=fake, nobody's chat is scripted; a member answers on its own engine (a
+// member's engine goes before a folder's), so the first two still ask the model.
 export default async ({ page, open, shot, idle, api }) => {
   const [, team] = await api("/api/workspaces");
   const ws = await api(`/api/workspaces/${team.id}`);
   const lead = ws.bots.find((b) => b.chief), other = ws.bots.find((b) => !b.chief);
-  if (process.env.ENGINE) await api("/api/prefs", { method: "PUT", body: { ...(await api("/api/prefs")), engine: { [lead.cwd]: process.env.ENGINE, [other.cwd]: process.env.ENGINE } } });
+  // the home folder too: nobody's chat runs there, and without this a real model answers it
+  const home = (await api("/api/info")).home;
+  if (process.env.ENGINE) await api("/api/prefs", { method: "PUT", body: { ...(await api("/api/prefs")), engine: Object.fromEntries([lead.cwd, other.cwd, home].map((f) => [f, process.env.ENGINE])) } });
   const phone = page.viewportSize().width < 640;
   const listed = async (text) => {
     if (phone) await open("/chats", 1500);

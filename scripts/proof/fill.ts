@@ -1,8 +1,9 @@
 // Fills a fresh server with what a real one has after a week, so that no page is empty when its picture is taken
 // (scripts/proof/pages.mjs). Run it inside the app's container, once, on a home of its own:
 //   bun scripts/proof/fill.ts
-// Made up, all of it. The chats of the team are real turns, short ones: about ten calls of the model. Without a key, or to
-// ask no model: ENGINE=fake with PURRCLAWS_FAKE_ENGINE=1 on the server.
+// Made up, all of it. The chats of the team are real turns, short ones: about ten calls of the model. ENGINE=fake with
+// PURRCLAWS_FAKE_ENGINE=1 on the server makes those chats scripted; the room and the task still ask the members' own
+// engines, so they need a key.
 import { $ } from "bun";
 import { homedir } from "node:os";
 import { join } from "node:path";
