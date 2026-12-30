@@ -23,9 +23,12 @@ export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, s
     } else setLoading(true);
     try {
       const msgs = await loadSession(id);
-      // a first turn that failed (no key) opens its session, whose history has the question and nothing about why
+      // a first turn that failed (no key) opens its session. Why stands in thClaws' transcript in the same words, in omp's
+      // in part or not at all: it is said once, as the error it is
+      const items = fromHistory(msgs), last = items.at(-1);
       const why = turn.current?.sessionId === id ? turn.current.failed : undefined;
-      setItems([...fromHistory(msgs), ...(why ? [{ kind: "meta" as const, id: "failed", text: why, tone: "error" as const }] : [])]);
+      const told = why && last?.kind === "assistant" && (why.includes(last.text) || last.text.includes(why));
+      setItems([...(told ? items.slice(0, -1) : items), ...(why ? [{ kind: "meta" as const, id: "failed", text: why, tone: "error" as const }] : [])]);
       setModel(lastModel(msgs));
     } catch (e) {
       setItems([{ kind: "meta", id: "err", text: t("Could not load this session: @error", { "@error": (e as Error).message }), tone: "error" }]);

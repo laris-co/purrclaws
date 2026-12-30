@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["web/src", "server.ts", "server", "bin", "plugins", "sdk", "maw", "test"],
+  "include": ["web/src", "server.ts", "server", "bin", "plugins", "sdk", "maw", "test", "crates/omp-sdk/host"],
   // not type-checked before the #114 move either (they sat outside the old include list); left as they were
   "exclude": ["server/host/plugin-host.ts", "test/server/sessions/session-cwd.test.ts"]
 }

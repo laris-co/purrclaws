@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "fs";
 import { emit } from "../core/bus";
 import { dataDir } from "../core/datadir";
-import { tailnetTrusted } from "./pair";
+import { fromServe, tailnetTrusted } from "./pair";
 
 const auditFile = () => dataDir("audit.jsonl");
 const SECRET = /token|secret|password|passwd|key|auth|cookie|bearer|pair/i;
@@ -30,7 +30,8 @@ export function whoIs(req: Request, ip: string | undefined, person?: { login: st
   // a person identity.ts named (a signed-in user, an API token): by their login and role
   if (person && (person.how === "session" || person.how === "token" || person.how === "tailnet"))
     return { who: `${person.how === "tailnet" ? "tailnet" : "user"}:${person.login} (${person.role})`, from: req.headers.get("x-forwarded-for") ?? ip ?? null };
-  const login = tailnetTrusted(req) ?? (req.headers.get("tailscale-user-login") || null);
+  // a login tailscale serve named, let in or not; one that a client claims by itself is no name to write down
+  const login = tailnetTrusted(req) ?? ((fromServe(req) && req.headers.get("tailscale-user-login")) || null);
   const proxied = Boolean(req.headers.get("x-forwarded-for") || [...req.headers.keys()].some((k) => k.toLowerCase().startsWith("tailscale-")));
   const paired = /purrbot_pair=/.test(req.headers.get("cookie") ?? "") || /^Bearer\s+\S/i.test(req.headers.get("authorization") ?? "");
   return { who: login ? `tailnet:${login}` : proxied ? (paired ? "paired device" : "tailnet (unpaired)") : "this machine", from: req.headers.get("x-forwarded-for") ?? ip ?? null };

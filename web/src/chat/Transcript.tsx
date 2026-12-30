@@ -81,10 +81,11 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   if (item.kind === "tool") return <Tool item={item} latest={latest} />;
   if (item.kind === "recall") return <Recall item={item} />;
   if (item.kind === "approval") return <ApprovalCard item={item} />;
+  // the lines of an error stay lines: some are commands to copy (the key that is missing: server/core/glm.ts failure)
   return (
-    <div className={`flex items-center gap-2 text-[12.5px] tabular ${item.tone === "error" ? "text-danger" : "text-faint"}`}>
-      {item.tone === "error" && <CircleAlert size={14} />}
-      {item.text}
+    <div className={`flex gap-2 text-[12.5px] tabular ${item.tone === "error" ? "items-start text-danger" : "items-center text-faint"}`}>
+      {item.tone === "error" && <CircleAlert size={14} className="mt-[3px] shrink-0" />}
+      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
     </div>
   );
 }

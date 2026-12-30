@@ -72,7 +72,7 @@ describe("a sign-in plugin", () => {
     });
     expect(r.body.plugins[0].waysBack).toEqual([
       `http://127.0.0.1:${s.port}/api/auth/signin/fake-signin/callback`,
-      "https://purrbot.test.example/api/auth/signin/fake-signin/callback",
+      `https://${REMOTE.host}/api/auth/signin/fake-signin/callback`,
       `http://localhost:${s.port}/api/auth/signin/fake-signin/callback`,
     ]);
   });
@@ -81,7 +81,7 @@ describe("a sign-in plugin", () => {
     const out = await goOut();
     expect(out.state.length).toBeGreaterThan(20);
     expect(out.cookie).toBe(`purrbot_signin=${out.state}`);
-    expect(out.back).toBe("https://purrbot.test.example/api/auth/signin/fake-signin/callback");
+    expect(out.back).toBe(`https://${REMOTE.host}/api/auth/signin/fake-signin/callback`);
   });
 
   test("the way back is the address the browser came by: its tunnel name, or this computer", async () => {
@@ -92,8 +92,8 @@ describe("a sign-in plugin", () => {
     expect(await via({ ...REMOTE, "x-forwarded-host": "purr.example.org" })).toBe("https://purr.example.org/api/auth/signin/fake-signin/callback");
     expect(await via({})).toBe(`http://127.0.0.1:${s.port}/api/auth/signin/fake-signin/callback`);
     // a bare address or this computer's name from outside is no way back: PURRBOT_PAIR_BASE is
-    expect(await via({ ...REMOTE, "x-forwarded-host": "100.64.0.1" })).toBe("https://purrbot.test.example/api/auth/signin/fake-signin/callback");
-    expect(await via({ ...REMOTE, "x-forwarded-host": "localhost:4747" })).toBe("https://purrbot.test.example/api/auth/signin/fake-signin/callback");
+    expect(await via({ ...REMOTE, "x-forwarded-host": "100.64.0.1" })).toBe(`https://${REMOTE.host}/api/auth/signin/fake-signin/callback`);
+    expect(await via({ ...REMOTE, "x-forwarded-host": "localhost:4747" })).toBe(`https://${REMOTE.host}/api/auth/signin/fake-signin/callback`);
   });
 
   test("through Cloudflare and a gateway that rewrites Host, the way back is the name the visitor typed (X-Original-Host)", async () => {

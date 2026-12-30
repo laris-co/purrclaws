@@ -7,7 +7,7 @@
 // write, Skip all = yolo.
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { dlog } from "../core/debug";
 
@@ -15,13 +15,15 @@ const ROOT = join(homedir(), ".omp", "agent", "sessions");
 export const ompBin = () => Bun.which("omp-zai") ?? Bun.which("omp") ?? "omp"; // omp-zai: omp on Z.ai GLM, key from pass
 
 type OmpBlock = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown };
-type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: OmpUsage };
+type OmpMessage = { role: string; content?: OmpBlock[] | string; toolCallId?: string; isError?: boolean; model?: string; usage?: OmpUsage; errorMessage?: string };
 // what omp reports a message used (only the fields read here)
 type OmpUsage = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
 
 // one omp message as the SDK's {type, message} (Claude content blocks)
 export function ompToSdk(m: OmpMessage): { type: "assistant" | "user"; message: { role: string; content: unknown[]; model?: string } } | null {
-  const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
+  let content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content ?? []);
+  // an answer that failed (a wrong key, no credit) is empty in omp's file but for its reason: the chat says it
+  if (m.role === "assistant" && !content.length && m.errorMessage) content = [{ type: "text", text: m.errorMessage }];
   if (m.role === "assistant")
     return {
       type: "assistant",
@@ -165,12 +167,24 @@ function infoOf(file: string, mtime: number): OmpSessionInfo | null {
   return { sessionId: id, summary: title || first.slice(0, 120) || "omp session", lastModified: mtime, createdAt: created, cwd, customTitle: title || undefined, firstPrompt: first.slice(0, 200), engine: "omp" };
 }
 
-const dirKey = (cwd: string) => `--${cwd.replace(/^\//, "").replace(/\//g, "-")}--`;
+// The names omp may give the folder that holds a project's sessions (its session-paths.ts, 19.9.0): below the temp folder
+// "-tmp-<rest>", below home "-<rest>", anything else "--<whole path>--", which older versions used for every project.
+// Two projects can share a name ("a/b" and "a-b"): the reader compares each session's own cwd.
+export function dirKeys(cwd: string, home = homedir(), tmp = tmpdir()): string[] {
+  const dashes = (s: string) => s.replace(/[/:]/g, "-");
+  const below = (root: string) => (cwd === root ? "" : cwd.startsWith(`${root}/`) ? cwd.slice(root.length + 1) : null);
+  const inTmp = below(tmp), inHome = below(home);
+  return [
+    ...(inTmp === null ? [] : [inTmp ? `-tmp-${dashes(inTmp)}` : "-tmp"]),
+    ...(inHome === null ? [] : [`-${dashes(inHome)}`]),
+    `--${dashes(cwd.replace(/^\//, ""))}--`,
+  ];
+}
 
 export function listOmpSessions(dir?: string, limit = 50): OmpSessionInfo[] {
   if (!existsSync(ROOT)) return [];
   const out: OmpSessionInfo[] = [];
-  const dirs = dir ? [dirKey(dir)] : [...new Bun.Glob("*").scanSync({ cwd: ROOT, onlyFiles: false })];
+  const dirs = dir ? dirKeys(dir) : [...new Bun.Glob("*").scanSync({ cwd: ROOT, onlyFiles: false })];
   for (const d of dirs) {
     const base = join(ROOT, d);
     if (!existsSync(base)) continue;
