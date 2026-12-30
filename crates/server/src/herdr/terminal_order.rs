@@ -1,15 +1,13 @@
 //! What a terminal runs (GET /api/term's query): the engine of a session on that session, a new session in a folder on
 //! the chosen engine, or a herdr pane attached.
 //!
-//! **The model key.** thClaws and omp are programs of their own here and call the model themselves, so each needs the key.
-//! It goes into that one process' environment (`ZAI_API_KEY`), read when the terminal starts: the server's, or the one of
-//! the folder or provider that was chosen, as for a chat turn. The other ways were worse: both programs' own stores
-//! (`~/.config/thclaws/.env`, omp's `agent.db`) would leave it on the disk, where it outlives the terminal and a key that
-//! was changed, and every process can read a command line. What stays true: the commands these programs run inherit their
-//! environment, so whoever sits at the terminal (and the model, in a command it is allowed to run) can read the key. That
-//! person is an admin, who can read the key file as well. omp also starts one helper of its own per user (its worker
-//! daemon), which has the same environment and stays until no omp needs it. The key is in no answer, no log and no audit
-//! line, and herdr never gets it.
+//! **The model.** thClaws and omp are programs of their own here and call the model themselves. They never get the key: their
+//! environment has this server's address (`ZAI_BASE_URL`) and a ticket in the key's place (`ZAI_API_KEY`,
+//! `engines::tickets`), for the server's key or for the one of the folder or provider that was chosen, as for a chat turn.
+//! The commands these programs run inherit it, so whoever sits at the terminal (and the model, in a command it is allowed to
+//! run) can ask the model with it while the terminal is open, and not a moment longer. omp also starts one helper of its own
+//! per user (its worker daemon), which has the environment of the omp that started it and stays until no omp needs it. A
+//! herdr pane that is attached gets no ticket from here.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +20,7 @@ use super::{args, panes};
 use crate::App;
 use crate::chat::fence;
 use crate::core::env::{self, Auth, GLM_KEY};
-use crate::engines;
+use crate::engines::{self, tickets};
 use crate::http::Fail;
 use crate::sessions::{index, live, writer};
 use crate::workspaces::{prefs, store};
@@ -69,7 +67,8 @@ pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
         Some(pane) => attach(app, q, pane, cwd).await?,
         None => engine(app, q, session, cwd).await?,
     };
-    let names = json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "modelKey": o.env.contains_key(GLM_KEY) });
+    let names =
+        json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "ticket": o.ticket.is_some() });
     app.log.add("term.request", session, names);
     Ok(o)
 }
@@ -109,7 +108,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
-    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true })
+    Ok(Order { key, lane, session: None, cwd, label, argv, env, ticket: None, cols, rows, full_screen: true })
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
@@ -160,11 +159,9 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     };
     let mut env = turn.whole(app);
     env.extend(run.env);
-    if is_ours(e.id()) {
-        // the folder's or the provider's key, else the server's
-        let key = turn.key.map(|k| k.expose().to_string()).or_else(|| app.glm_key().map(|k| k.expose().to_string()));
-        env.extend(key.map(|k| (GLM_KEY.to_string(), k)));
-    }
+    // for the folder's or the provider's key, else the server's
+    let ticket = tickets::for_terminal(app, e.id(), turn.key.as_ref());
+    env.extend(ticket.iter().map(|t| (GLM_KEY.to_string(), t.token().to_string())));
     let mut argv = run.argv;
     let program = argv.first().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).unwrap_or_default();
     let mode = Mode::of(&prefs::permission_of(app, &cwd.to_string_lossy()));
@@ -177,12 +174,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
     let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
-    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false })
-}
-
-/// The two engines that call Z.ai with our key. A plugin's program never gets it.
-fn is_ours(engine: &str) -> bool {
-    ["thclaws", "omp"].contains(&engine)
+    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, ticket, label, cols, rows, full_screen: false })
 }
 
 /// The folder's permission as the program's own flag; one the person typed counts more.
@@ -234,7 +226,7 @@ mod tests {
         let ask = |rest: &str| Asked::read(&format!("cwd={}&{rest}", d.path().display()));
         let o = make(&app, &ask("pane=w1:p2&hsession=team&takeover=1")).await.ok().unwrap();
         assert_eq!(o.argv, ["herdr", "--session", "team", "agent", "attach", "w1:p2", "--takeover"]);
-        assert!(!o.env.contains_key(GLM_KEY) && o.key == "herdr:w1:p2" && o.full_screen);
+        assert!(!o.env.contains_key(GLM_KEY) && o.ticket.is_none() && o.key == "herdr:w1:p2" && o.full_screen);
         assert_eq!(make(&app, &ask("pane=w1:p2")).await.ok().unwrap().label, "herdr agent attach w1:p2");
         for (rest, no) in [("pane=w1:p2;ls", "bad pane id"), ("pane=w1:p2&hsession=--help", "bad herdr session")] {
             assert_eq!(make(&app, &ask(rest)).await.err().unwrap().message, no);
