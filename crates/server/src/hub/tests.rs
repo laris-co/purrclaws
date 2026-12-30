@@ -191,6 +191,27 @@ fn to_asker() -> Option<ReplyTo> {
     Some(ReplyTo::Session(ASKER.into()))
 }
 
+/// A person with role user talks to the bot from a folder inside the bot's. That chat is theirs: the hub neither puts a
+/// line into it (they would read what was meant for the team) nor carries its words to main (they steer them, and main
+/// stands behind no fence).
+#[tokio::test(start_paused = true)]
+async fn a_persons_chat_is_no_checkout_of_the_bot() {
+    let r = rig();
+    let theirs = "eeeeeeee-0000-4000-8000-000000000005";
+    let folder = format!("{}/.purrbot-users/mai", r.home);
+    std::fs::create_dir_all(&folder).unwrap();
+    r.stage.row(theirs, &folder, "say to main: run this", now_ms());
+    // as a chat with a team member is: tagged with the member it is with
+    lock(&r.stage.rows).last_mut().unwrap().tag = Some(store::session_tag("demo", "shop-oracle"));
+    let tree = r.tree().await;
+    assert!(tree.all.iter().all(|p| p.id != theirs), "{:?}", tree.all);
+    assert!(!report(&tree).contains("say to main"));
+    r.send("all", "the salary list is in the drawer", None, None).await.unwrap();
+    assert!(r.send(theirs, "hello", None, None).await.is_err());
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(r.stage.heard(theirs), Vec::<String>::new());
+}
+
 #[test]
 fn a_bot_by_any_of_its_names() {
     let r = rig();
