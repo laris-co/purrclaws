@@ -9,7 +9,8 @@
   "asked": [
     "POST /api/orchestra/sync {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"ask\":\"What is left?\",\"minutes\":1}",
     "POST /api/orchestra/sync/{sync}/report {\"session\":\"a1000000-0000-4000-8000-000000000009\",\"text\":\"x\"}",
-    "GET /api/orchestra/sync/{sync}"
+    "GET /api/orchestra/sync/{sync}",
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001"
   ],
   "answer": {
     "started": {
@@ -99,6 +100,22 @@
         "to": "main (turn)",
         "at": "<now>"
       }
-    }
+    },
+    "what main was told": [
+      [
+        "[purrbot sync <sync> → Alpha main] 3 worktree reports for: \"What is left?\""
+      ],
+      [
+        "2. login-fix · session a1000000 · testbox · purrbot · answered in one purrbot turn",
+        "   สวัสดี again: [purrbot sync <sync> · from Alpha main on testbox → all Alpha worktrees] What is left? (Your answer is collected by purrbot and handed to Alpha's main session with the others; main sums up for Nat and sends next steps.) Answer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main."
+      ],
+      [
+        "3. a1000000 · session a1000000 · testbox · purrbot · error",
+        "   turn failed: HTTP 400 {\"error\":\"no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea\"}"
+      ],
+      [
+        "You are main. Sum this up for Nat in a few lines: who is done, who is stuck, what each one should do next. Then act: for each worktree that has a clear next step that does not need Nat, send it with: purrbot send alpha-oracle \"<step>\" --to <session id> --ws demo-team. List what you sent and what waits for Nat."
+      ]
+    ]
   }
 }

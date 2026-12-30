@@ -159,6 +159,17 @@ const heard = (x: Ctx, e: Stream, from: number) => {
   }
   return out;
 };
+/** wait until every one of these was heard as often as said ("idle": nobody works any more), in whatever order; then a moment
+ *  more, for one that should not come. A server that stays silent is not waited for long: what it did say is compared */
+const allOf = async (e: Stream, from: number, needs: Record<string, number>, more = 60) => {
+  const kind = (d: Event) => (d.type === "working.changed" && !d.ids.length ? "idle" : d.type);
+  const enough = () => {
+    const kinds = e.events.slice(from).filter((v) => v.data).map((v) => kind(v.data));
+    return Object.entries(needs).every(([k, n]) => kinds.filter((x) => x === k).length >= n);
+  };
+  for (const late = Date.now() + 5000; !enough() && Date.now() < late; ) await Bun.sleep(10);
+  await Bun.sleep(more);
+};
 export const events = new Group("events", "The stream a page listens to (Server-Sent Events)", [9])
   .script("hello", ["GET /api/events"], async (x) => {
     const e = await x.stream("GET", "/api/events");
@@ -170,20 +181,17 @@ export const events = new Group("events", "The stream a page listens to (Server-
     const e = await x.stream("GET", "/api/events");
     await e.until((v) => v.data?.type === "hello");
     const out: Record<string, unknown> = {};
-    // each act, then everything heard until its last event
-    const act = async (name: string, last: (d: Event) => boolean, act: () => Promise<unknown>) => {
+    const act = async (name: string, needs: Record<string, number>, act: () => Promise<unknown>) => {
       const from = e.events.length;
       await act();
-      await e.until((v) => Boolean(v.data && last(v.data)), from);
-      await Bun.sleep(60);
+      await allOf(e, from, needs);
       out[name] = heard(x, e, from);
     };
-    const audited = (d: Event) => d.type === "audit.changed";
-    await act("a read", audited, async () => (await x.get("/api/rooms"), x.must(await x.post("/api/turn/stop", {}))));
-    await act("a new room", audited, async () => x.must(await x.post("/api/rooms", { workspace: "night-notes", members: ["notes"], name: "Heard" })));
-    await act("a new task", audited, async () => x.must(await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Heard" })));
-    await act("a turn", (d) => d.type === "working.changed" && !d.ids.length, () => turn(x, { prompt: "Hello", cwd: NOTES, engine: "omp" }, "heard-chat"));
-    await act("a turn that asks", (d) => d.type === "working.changed" && !d.ids.length, async () => {
+    await act("a read", { "audit.changed": 1 }, async () => (await x.get("/api/rooms"), x.must(await x.post("/api/turn/stop", {}))));
+    await act("a new room", { "rooms.changed": 1, "audit.changed": 1 }, async () => x.must(await x.post("/api/rooms", { workspace: "night-notes", members: ["notes"], name: "Heard" })));
+    await act("a new task", { "tasks.changed": 1, "audit.changed": 1 }, async () => x.must(await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Heard" })));
+    await act("a turn", { "turn.ended": 1, idle: 1, "audit.changed": 1 }, () => turn(x, { prompt: "Hello", cwd: NOTES, engine: "omp" }, "heard-chat"));
+    await act("a turn that asks", { "turn.ended": 1, idle: 1, "approvals.changed": 2, "audit.changed": 2 }, async () => {
       const t = await x.stream("POST", "/api/turn", { prompt: "write heard.txt please", cwd: NOTES, engine: "omp", permissionMode: "default" });
       x.keep("heard-card", (await card(t)).id);
       await x.post("/api/approvals/{heard-card}", { allow: true });
@@ -197,7 +205,7 @@ export const events = new Group("events", "The stream a page listens to (Server-
     await e.until((v) => v.data?.type === "hello");
     await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Not for her" });
     await turn(x, { prompt: "Hello", cwd: NOTES, engine: "omp" });
-    await Bun.sleep(150);
+    await allOf(e, 0, { idle: 2 }, 150);
     e.close();
     return heard(x, e, 0);
   }, "only her own sessions; what is an admin's page never reaches her");

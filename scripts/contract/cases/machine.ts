@@ -70,6 +70,14 @@ const lastOf = async (x: Ctx, dir: string) => ((await x.get("/api/sessions", { q
 /** how many turns have ended here, and waiting for so many more */
 const turns = async (x: Ctx) => (await x.wait<Event[]>("/api/timings", () => true)).length;
 const ended = (x: Ctx, n: number) => x.wait<Event[]>("/api/timings", (t) => t.length >= n);
+/** the question and the answer a session ends with, once somebody's words were answered there. (Counting turns would not do:
+ *  one that an earlier case left behind counts too) */
+type Said = { role: string; blocks: { text?: string }[] };
+const answered = async (x: Ctx, session: string, words: string) => {
+  const asked = (m: Said[]) => m.filter((v) => v.role === "user" && v.blocks.some((b) => b.text?.includes(words))).at(-1);
+  const all = await x.wait<Said[]>(S(session), (m) => Boolean(asked(m)) && m.at(-1)!.role === "assistant" && m.at(-1)!.blocks.some((b) => b.text));
+  return [asked(all)!, all.at(-1)!];
+};
 export const hub = new Group("hub", "One line to a bot's sessions, and a report from all its worktrees", [11])
   .get("tree", "/api/orchestra/tree", { query: { ws: "demo-team", bot: "alpha-oracle" }, pick: tree, note: "the bot's checkout, then every worktree with a session; the report is what a sync would tell its main session" })
   .get("tree-by-another-name", "/api/orchestra/tree", { query: { ws: "demo-team", bot: "อัลฟ่า" }, pick: (r) => r.bot })
@@ -101,9 +109,15 @@ export const hub = new Group("hub", "One line to a bot's sessions, and a report 
     x.keep("sync", id);
     const early = x.brief(await x.post("/api/orchestra/sync/{sync}/report", { session: "a1000000-0000-4000-8000-000000000009", text: "x" }));
     // a person's own folder runs fenced in, which is another engine's business: left out
-    const rows = (s: any) => ({ ...s, reports: s.reports.filter((r: { cwd: string }) => !r.cwd.includes("/.purrbot-users/")) });
-    const now = await x.wait("/api/orchestra/sync/{sync}", (v) => Boolean(v.delivered));
-    return { started: x.brief(started, { pick: rows }), "a report of a session it did not ask": early, "when all are in": x.marks.json(rows(now)) };
+    const fenced = (r: { cwd: string }) => r.cwd.includes("/.purrbot-users/");
+    const rows = (s: any) => ({ ...s, reports: s.reports.filter((r: { cwd: string }) => !fenced(r)) });
+    const now = await x.wait<any>("/api/orchestra/sync/{sync}", (v) => Boolean(v.delivered));
+    const [told] = await answered(x, LOGIN, `sync ${id}`);
+    return {
+      started: x.brief(started, { pick: rows }), "a report of a session it did not ask": early, "when all are in": x.marks.json(rows(now)),
+      // a line on top, one part for each report, what to do with them
+      "what main was told": x.marks.text(told.blocks.map((b) => b.text ?? "").join("\n")).split("\n\n").filter((_part, i) => !now.reports[i - 1] || !fenced(now.reports[i - 1])).map((p) => p.split("\n")),
+    };
   }, "every worktree's session is asked, and main gets their answers as one message")
   .post("sync-unknown-bot", "/api/orchestra/sync", { ws: "demo-team", bot: "nobody" })
   .post("sync-wrong-type", "/api/orchestra/sync", { ws: "demo-team", bot: "alpha", minutes: "six" })
@@ -112,10 +126,8 @@ export const hub = new Group("hub", "One line to a bot's sessions, and a report 
   .post("sync-report-unknown", "/api/orchestra/sync/abc123/report", { session: "a1", text: "x" })
   .post("sync-report-wrong-type", "/api/orchestra/sync/abc123/report", { session: "a1" })
   .script("reply", ["POST /api/orchestra/reply"], async (x) => {
-    const before = await turns(x);
     const queued = x.brief(x.must(await x.post("/api/orchestra/reply", { session: OMP, text: "[reply from beta] It is done." })));
-    await ended(x, before + 1);
-    return { queued, "the session's last words": x.marks.json(((await x.get(S(OMP))).json as Event[]).slice(-2).map((m) => ({ role: m.role, blocks: m.blocks }))) };
+    return { queued, "the session's last words": x.marks.json((await answered(x, OMP, "[reply from beta]")).map((m) => ({ role: m.role, blocks: m.blocks }))) };
   })
   .post("reply-bad-session", "/api/orchestra/reply", { session: "nope", text: "x" })
   .post("reply-nothing", "/api/orchestra/reply", { session: LOGIN, text: " " })

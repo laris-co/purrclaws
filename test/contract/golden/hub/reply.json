@@ -4,9 +4,7 @@
     "POST /api/orchestra/reply"
   ],
   "asked": [
-    "GET /api/timings",
     "POST /api/orchestra/reply {\"session\":\"b2000000-0000-7000-8000-000000000001\",\"text\":\"[reply from beta] It is done.\"}",
-    "GET /api/timings",
     "GET /api/sessions/b2000000-0000-7000-8000-000000000001"
   ],
   "answer": {
