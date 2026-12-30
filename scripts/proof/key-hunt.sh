@@ -100,7 +100,9 @@ for p in pids:
     n += here
     if here:
         where.append(names[p])
-if pids:
+if pids and not size:
+    print(f"{'memory of the same processes':<50} \033[32mclosed to this command\033[0m")
+elif pids:
     say("memory of the same processes", n, f"{size >> 20} MB read; closed: {', '.join(sorted(set(shut))) or 'none'}")
 for w in where:
     print(f"    in: {w}")
