@@ -33,10 +33,11 @@ struct Script {
     turns: Mutex<Vec<Turn>>,
     play: Box<Play>,
     talks: Vec<(String, Vec<Message>)>,
+    takes_key: bool,
 }
 impl Script {
     fn new(id: &'static str, play: impl Fn(Turn, Arc<dyn Approver>, CancellationToken) -> Events + Send + Sync + 'static) -> Self {
-        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![] }
+        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false }
     }
     /// says `<id> here`
     fn says(id: &'static str) -> Self {
@@ -76,6 +77,9 @@ impl Engine for Script {
     fn run(&self, t: Turn, a: Arc<dyn Approver>, c: CancellationToken) -> Events {
         self.turns.lock().unwrap().push(t.clone());
         (self.play)(t, a, c)
+    }
+    fn takes_key(&self) -> bool {
+        self.takes_key
     }
     async fn history(&self, s: &str) -> Option<Vec<Message>> {
         self.talks.iter().find(|t| t.0 == s).map(|t| t.1.clone())
@@ -494,6 +498,65 @@ async fn a_new_session_runs_at_the_repository_root() {
     // it goes on there, from wherever it is asked
     r.turn(json!({ "prompt": "x", "cwd": r.app().settings.home, "sessionId": id })).await;
     assert_eq!((e.last().cwd, e.last().append_system), (r.dir.clone(), None));
+}
+
+/// Which key and which variables a turn gets: the folder's .envrc through a stand-in for direnv, a provider's key through one
+/// for pass. Every key in it is made up.
+#[tokio::test]
+async fn the_key_and_the_variables_of_a_turn() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Rig::start().await;
+    let app = r.app();
+    let bin = app.settings.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, script) in [("direnv", "echo \"direnv: loading $PWD/.envrc\" >&2\n. ./.envrc"), ("pass", "echo made-up-provider-key")] {
+        std::fs::write(bin.join(name), format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    app.env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
+    std::fs::write(&app.settings.glm_key_file, "made-up-server-key\n").unwrap();
+    std::fs::write(r.dir.join(".envrc"), r#"echo '{"SHOP":"cats","ZAI_API_KEY":"made-up-folder-key"}'"#).unwrap();
+    let zai = json!({ "id": "zai2", "name": "Z.ai 2", "baseUrl": "https://api.z.ai/api/anthropic", "keyRef": "glm/two", "models": { "default": "glm-5.4-air" } });
+    purrclaws::workspaces::config::write(app, &json!({ "engine": "fake", "providers": [zai] })).unwrap();
+    let mut e = Script::says("fake");
+    e.takes_key = true;
+    let e = r.add(e);
+    let key = || e.last().key.map(|k| k.expose().to_string());
+    let proof = || async { r.json("/api/proof?limit=1").await[0].clone() };
+
+    r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!((key(), e.last().env.contains_key("SHOP")), (None, false), "the server's own key is the engine's already");
+    assert_eq!(proof().await["creds"], json!(["glm_key"]));
+
+    r.turn(json!({ "prompt": "x", "auth": "folder" })).await;
+    let env = e.last().env;
+    assert_eq!((key().as_deref(), env["SHOP"].as_str()), (Some("made-up-folder-key"), "cats"));
+    assert!(env.contains_key("PURRBOT_TURN") && !env.values().any(|v| v.contains("made-up")), "{env:?}");
+    assert_eq!(proof().await["creds"], json!(["ZAI_API_KEY"]));
+
+    r.turn(json!({ "prompt": "x", "auth": "provider:zai2" })).await;
+    assert_eq!((key().as_deref(), e.last().model.as_deref()), (Some("made-up-provider-key"), Some("zai/glm-5.4-air")));
+    let p = proof().await;
+    assert_eq!((p["provider"].as_str(), p["keyRef"].as_str()), (Some("zai2"), Some("glm/two")));
+    let (s, w) = error(r.open(json!({ "prompt": "x", "auth": "provider:nosuch" })).await).await;
+    assert_eq!((s, w.as_str()), (400, "no provider \"nosuch\" in Settings → Providers"));
+
+    // the folder's choice counts for whoever names none; a person's turn gets the key and no variable
+    let bot = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    std::fs::copy(r.dir.join(".envrc"), bot.join(".envrc")).unwrap();
+    purrclaws::workspaces::prefs::write(app, &json!({ "auth": { r.dir.to_str().unwrap(): "folder" } })).unwrap();
+    r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(key().as_deref(), Some("made-up-folder-key"));
+    purrclaws::workspaces::config::write(app, &json!({ "engine": "fake", "providers": [zai], "defaultAuth": "provider:zai2" })).unwrap();
+    as_person(app, &person("mai"), json!({ "prompt": "x", "workspace": "demo", "bot": "alpha", "auth": "folder" })).await.unwrap();
+    assert_eq!((key().as_deref(), e.last().env.len()), (Some("made-up-provider-key"), 0));
+
+    // an engine that knows only the server's key does not run on it without a word
+    r.add(Script::says("fake"));
+    assert_eq!(r.open(json!({ "prompt": "x" })).await.status(), 409);
+    assert!(app.chat.busy().is_empty());
+    let all = std::fs::read_to_string(app.settings.data("proof-log.jsonl")).unwrap() + &format!("{:?}", app.log.follow(None).0);
+    assert!(!all.contains("made-up"), "no key in a log");
 }
 
 // ---------------------------------------------------------------------------------------------------- cards
