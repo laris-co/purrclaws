@@ -44,6 +44,17 @@ pub struct Tailnet {
     asking: tokio::sync::Mutex<()>,
 }
 
+impl Tailnet {
+    /// What was asked is old from now on.
+    pub fn ask_again(&self) {
+        for k in [&self.owner, &self.served] {
+            if let Some((_, v)) = k.last() {
+                k.set(v, Duration::ZERO);
+            }
+        }
+    }
+}
+
 /// One GET of tailscaled's local API, `/localapi/v0/<path>`. `None`: no socket, no answer in time, or a refusal.
 pub async fn local_api(app: &App, path: &str) -> Option<Value> {
     let sockets = match app.env.var("TS_SOCKET") {
@@ -79,7 +90,8 @@ pub fn owner(app: &App) -> Option<String> {
     app.tailnet.owner.last().and_then(|(_, o)| o)
 }
 
-/// Ask who owns this node, unless that was asked a moment ago.
+/// Ask who owns this node, unless that was asked a moment ago. When tailscaled does not answer, what it said last holds:
+/// one slow answer must not turn the owner into a stranger who waits for approval.
 pub async fn refresh(app: &App) {
     let t = &app.tailnet;
     if t.owner.good().is_some() {
@@ -87,8 +99,11 @@ pub async fn refresh(app: &App) {
     }
     let _one = t.asking.lock().await;
     if t.owner.good().is_none() {
-        let o = local_api(app, "status?peers=false").await.as_ref().and_then(owner_in);
-        let good = if o.is_some() { KEEP } else { SOON };
+        let (o, good) = match local_api(app, "status?peers=false").await.map(|s| owner_in(&s)) {
+            Some(Some(o)) => (Some(o), KEEP),
+            Some(None) => (None, SOON),
+            None => (owner(app), SOON),
+        };
         t.owner.set(o, good);
     }
 }

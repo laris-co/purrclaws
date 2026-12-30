@@ -260,13 +260,13 @@ async fn finished(app: &Arc<App>, h: &HeaderMap, id: &str, q: Came) -> (Response
             );
             (page(403, "Waiting for approval", &words), login, Some("waiting for approval".into()))
         }
-        Status::Approved => match users::start_session(app, &u.id, SessionHow::Signin, Some(id)) {
+        Status::Approved => match users::start_session(app, &u, SessionHow::Signin, Some(id)) {
             Ok(sid) => {
                 let headers = [(LOCATION, "/".to_string()), (CACHE_CONTROL, "no-store".into()), (SET_COOKIE, users::session_cookie(&sid))];
                 let role = if u.role == Role::Admin { "admin" } else { "user" };
                 ((StatusCode::FOUND, headers).into_response(), login, Some(format!("signed in as {role}")))
             }
-            Err(f) => (sorry(500, "Sign-in failed", &esc(&f.message)), login, None),
+            Err(f) => (sorry(f.status.as_u16(), "Sign-in failed", &esc(&f.message)), login, None),
         },
     }
 }

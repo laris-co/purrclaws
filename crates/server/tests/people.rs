@@ -917,3 +917,82 @@ async fn error_status(r: Response) -> u16 {
         r.status().as_u16()
     }
 }
+
+// a stolen cookie or API token is not the password: whoever has one may not try them all
+#[tokio::test]
+async fn the_current_password_is_not_guessed_either() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    let key = p.token(&mai).await;
+    let guess = |current: &str| {
+        let (key, body) = (key.clone(), json!({ "current": current, "password": "another password" }));
+        let p = &p;
+        async move { p.call("POST", "/api/me/password", body, &key).await }
+    };
+    let all = futures::future::join_all((0..12).map(|i| guess(["a wrong one", "wrong as well"][i % 2]))).await;
+    let n = |status: u16| all.iter().filter(|r| r.status == status).count();
+    assert_eq!((n(401), n(429)), (5, 7));
+    assert_eq!(guess(PASSWORD).await.error(), "too many tries: wait 15 minutes");
+    assert_eq!(p.login("mai", PASSWORD, &phone()).await.status, 200, "she still signs in");
+}
+
+#[tokio::test]
+async fn an_invite_link_leads_to_this_server() {
+    let s = Server::start().await;
+    let ask = async |origin: &str| {
+        let r = s.ask(Method::POST, "/api/users/invite", &[("origin", origin)], Some(r#"{"login":"mai"}"#)).await;
+        let v: Value = r.json().await.unwrap();
+        v["link"].as_str().unwrap().split("/?invite=").next().unwrap().to_string()
+    };
+    for other in ["http://localhost:5173", "http://127.0.0.1:9999", "http://localhost"] {
+        assert_eq!(ask(other).await, s.app.own_url(), "{other} is another program of this computer");
+    }
+}
+
+#[tokio::test]
+async fn an_open_event_stream_ends_with_the_right_to_hear_it() {
+    use futures::StreamExt;
+    let p = Purr::start().await;
+    for change in [json!({ "status": "blocked" }), json!({ "role": "user" })] {
+        let ada = p.person("ada", "admin").await;
+        let h: Vec<(&str, &str)> = ada.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut stream = p.0.ask(Method::GET, "/api/events", &h, None).await.bytes_stream();
+        let hello = stream.next().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&hello).contains("hello"));
+        assert_eq!(p.put("ada", change.clone()).await.status, 200);
+        // whatever happens next, she does not hear of it
+        p.0.app.bus.emit(purrclaws::core::bus::BusEvent::Tasks);
+        let rest = async {
+            let mut all = vec![];
+            while let Some(Ok(b)) = stream.next().await {
+                all.extend(b);
+            }
+            String::from_utf8(all).unwrap()
+        };
+        let rest = tokio::time::timeout(Duration::from_secs(5), rest).await.expect("the stream ends");
+        assert!(!rest.contains("tasks"), "{change}: {rest}");
+        let id = p.id("ada").await;
+        p.call("DELETE", &format!("/api/users/{id}"), Value::Null, &vec![]).await;
+    }
+}
+
+#[tokio::test]
+async fn the_pairing_token_is_in_no_log() {
+    let p = Purr::start().await;
+    let token = pair::token(&p.0.app, false).unwrap();
+    let mai = p.person("mai", "user").await;
+    // with a cookie of her own the token is not looked at, and the request goes on to its route
+    assert_eq!(p.get(&format!("/api/me?pair={token}"), &mai).await.status, 200);
+    p.get(&format!("/api/me?pair={token}"), &phone()).await;
+    let log = p.0.app.settings.data("");
+    let mut looked = 0;
+    for f in std::fs::read_dir(log).unwrap().flatten().filter(|f| f.path().is_file() && f.file_name() != "pair-token") {
+        looked += 1;
+        assert!(!String::from_utf8_lossy(&std::fs::read(f.path()).unwrap()).contains(&token), "{:?}", f.path());
+    }
+    assert!(looked > 1);
+    // and the one in memory, which every admin can read
+    let (kept, _) = p.0.app.log.follow(None);
+    let kept = serde_json::to_string(&kept).unwrap();
+    assert!(kept.contains("/api/me") && !kept.contains(&token), "{kept}");
+}

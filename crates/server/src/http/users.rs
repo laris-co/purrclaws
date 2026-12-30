@@ -389,23 +389,45 @@ async fn new_hash(app: &App, password: &str) -> Result<String, Fail> {
     hashing(app, move || hash(&p)).await?
 }
 
-/// Is this the person's password now? One without a password has none to give.
+/// Is this the person's password now? One without a password has none to give. Somebody with a stolen cookie or API token
+/// guesses here as others do on the sign-in page, so the same five misses count (apart from those: this never closes the
+/// sign-in page to them).
 pub async fn knows_password(app: &App, u: &User, password: &str) -> Result<bool, Fail> {
     let Some(h) = u.password.clone() else { return Ok(true) };
+    let key = format!("me|{}", u.id);
+    if !lock(&app.people.tries).begin(&key, &key) {
+        return Err(too_many_tries());
+    }
     let p = password.to_string();
-    hashing(app, move || verify(&p, &h)).await
+    let good = hashing(app, move || verify(&p, &h)).await?;
+    if good {
+        lock(&app.people.tries).good(&key, &key);
+    }
+    Ok(good)
 }
-pub async fn set_password(app: &App, id: &str, password: &str, revoke_tokens: bool) -> Result<(), Fail> {
+/// A new password for `was`, the person as they were when they showed the old one. When an admin blocked them or reset the
+/// password since, that counts, not this. The person as they are now.
+pub async fn set_password(app: &App, was: &User, password: &str, revoke_tokens: bool) -> Result<User, Fail> {
     let hash = new_hash(app, password).await?;
-    update(app, |users| {
-        let u = find(users, id)?;
+    let u = update(app, |users| {
+        let u = find(users, &was.id)?;
+        if !u.is_approved() || u.password != was.password {
+            return Err(changed_since());
+        }
         u.password = Some(hash);
         if revoke_tokens {
             u.tokens.clear();
         }
-        Ok(())
+        Ok(u.clone())
     })?;
-    end_sessions(app, id)
+    end_sessions(app, &u.id)?;
+    Ok(u)
+}
+fn changed_since() -> Fail {
+    Fail::new(401, "this account was changed a moment ago: sign in again")
+}
+fn too_many_tries() -> Fail {
+    Fail::new(429, "too many tries: wait 15 minutes")
 }
 fn find<'a>(users: &'a mut [User], id: &str) -> Result<&'a mut User, Fail> {
     users.iter_mut().find(|u| u.id == id).ok_or_else(|| Fail::bad("no such user"))
@@ -469,7 +491,7 @@ pub async fn sign_in(app: &App, login: &str, password: &str, ip: &str) -> Result
     let name = cut(&login.trim().to_lowercase(), 200);
     let pair = format!("{name}|{ip}");
     if !lock(&app.people.tries).begin(&pair, &name) {
-        return Err(Fail::new(429, "too many tries: wait 15 minutes"));
+        return Err(too_many_tries());
     }
     let u = by_login(app, login);
     let known = u.as_ref().and_then(|u| u.password.clone());
@@ -561,15 +583,30 @@ fn update_sessions<T>(app: &App, f: impl FnOnce(&mut Sessions) -> T) -> Result<T
     }
     Ok(out)
 }
-/// A new sign-in cookie of this person; `plugin` is the sign-in plugin that made it.
-pub fn start_session(app: &App, user: &str, how: SessionHow, plugin: Option<&str>) -> Result<String, Fail> {
+/// A new sign-in cookie of `u`, the person as they were when they proved who they are; `plugin` is the sign-in plugin that
+/// made it. Checking a password takes a while, and longer in a queue: when it was reset, or the person blocked, in the
+/// meantime, their sign-ins have ended already, and this one must not be the one that stays.
+pub fn start_session(app: &App, u: &User, how: SessionHow, plugin: Option<&str>) -> Result<String, Fail> {
     let (sid, now) = (random(32), now_ms());
-    let s = Session { user: user.into(), created: now, expires: now + SESSION_DAYS * DAY, how, plugin: plugin.map(String::from) };
-    update_sessions(app, |all| {
-        all.retain(|_, s| s.expires > now);
-        all.insert(sha(&sid), s);
+    let s = Session { user: u.id.clone(), created: now, expires: now + SESSION_DAYS * DAY, how, plugin: plugin.map(String::from) };
+    let still = |x: &User| {
+        x.is_approved()
+            && match how {
+                SessionHow::Password | SessionHow::Invite => x.password == u.password,
+                SessionHow::Passkey => u.passkeys.iter().all(|p| x.passkeys.iter().any(|q| q.id == p.id)),
+                SessionHow::Signin => true,
+            }
+    };
+    // looked at while no file changes: a reset comes before this and is seen, or after it and ends it
+    let started = update_sessions(app, |all| {
+        let may = by_id(app, &u.id).is_some_and(|x| still(&x));
+        if may {
+            all.retain(|_, s| s.expires > now);
+            all.insert(sha(&sid), s);
+        }
+        may
     })?;
-    Ok(sid)
+    if started { Ok(sid) } else { Err(changed_since()) }
 }
 /// The person of a sign-in cookie and how it was made; `None`: unknown, over, or a person who is not let in now.
 pub fn of_session(app: &App, sid: &str) -> Option<(User, SessionHow)> {
@@ -779,9 +816,71 @@ pub fn of_identity(app: &App, i: &Identity, admins: &[String]) -> Result<User, F
     })
 }
 
-/// Is this person still let in, with the role they came with? For a connection that stays open (a terminal, an event
-/// stream): a block or another role counts there too, not only at the next request.
+/// Is this person still let in, the way they came and with the role they came with? For a connection that stays open (a
+/// terminal, an event stream): a block, another role or another sign-in mode counts there too, not only at the next request.
 pub fn still_in(app: &App, who: &Who) -> bool {
     let Some(was) = &who.user else { return true };
-    by_id(app, &was.id).is_some_and(|u| u.is_approved() && u.role == who.role)
+    by_id(app, &was.id).is_some_and(|u| u.is_approved() && u.role == who.role) && signin::way_of(who).is_none_or(|w| signin::open(app, w))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn person(app: &App) -> User {
+        let (_, token) = invite(app, "mai", None, None, &Who::local()).unwrap();
+        accept_invite(app, &token, "correct horse battery").await.unwrap()
+    }
+
+    // the password is right, the check waits in the queue, and the admin resets it (somebody else knows it) or blocks the
+    // person: what comes out of the queue is worth nothing
+    #[tokio::test]
+    async fn a_sign_in_that_was_under_way_does_not_outlive_a_reset_or_a_block() {
+        for block in [false, true] {
+            let (app, _d) = App::for_test();
+            let mai = person(&app).await;
+            let queue = app.people.hashing.0.acquire_many(4).await.unwrap();
+            let a = app.clone();
+            let late = tokio::spawn(async move { sign_in(&a, "mai", "correct horse battery", "198.51.100.9").await });
+            let (a, was) = (app.clone(), mai.clone());
+            let change = tokio::spawn(async move { set_password(&a, &was, "the thief's password", false).await });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if block {
+                update(&app, |all| {
+                    all[0].status = Status::Blocked;
+                    Ok(())
+                })
+                .unwrap();
+            } else {
+                invite(&app, "mai", None, None, &Who::local()).unwrap();
+            }
+            drop(queue);
+            let u = late.await.unwrap().expect("the password was right when it was asked");
+            assert_eq!(start_session(&app, &u, SessionHow::Password, None).unwrap_err().status.as_u16(), 401);
+            assert_eq!(change.await.unwrap().unwrap_err().status.as_u16(), 401);
+            assert_eq!(by_id(&app, &mai.id).unwrap().password.is_some(), block, "the reset stands");
+            assert!(app.people.sessions.load(&sessions_file(&app)).unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_passkey_that_was_taken_away_starts_nothing() {
+        let (app, _d) = App::for_test();
+        let mai = person(&app).await;
+        let key = Passkey {
+            id: "k".into(),
+            public_key: "x".into(),
+            counter: 0,
+            transports: None,
+            name: "k".into(),
+            created_at: 1,
+            last_used: None,
+        };
+        add_passkey(&app, &mai.id, key).unwrap();
+        let mai = by_id(&app, &mai.id).unwrap();
+        assert!(start_session(&app, &mai, SessionHow::Passkey, None).is_ok());
+        remove_passkey(&app, &mai.id, "k").unwrap();
+        assert!(start_session(&app, &mai, SessionHow::Passkey, None).is_err());
+        assert!(start_session(&app, &mai, SessionHow::Password, None).is_ok(), "the password is still theirs");
+    }
 }

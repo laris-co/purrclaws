@@ -115,7 +115,7 @@ pub fn is_own_name(h: &HeaderMap) -> bool {
 
 /// Does this connection come from where our own proxies are (`tailscale serve`, cloudflared)? On a computer that is the
 /// computer itself. Anybody else who can reach the port (a container's published one) could write any header.
-fn from_our_proxy(app: &App, ip: &str) -> bool {
+pub(super) fn from_our_proxy(app: &App, ip: &str) -> bool {
     is_loopback(ip) || app.settings.proxies.iter().any(|p| p == ip)
 }
 

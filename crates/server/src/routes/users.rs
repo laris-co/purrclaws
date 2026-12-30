@@ -80,7 +80,7 @@ fn me(app: &App, who: &Who) -> Value {
     })
 }
 fn signed_in(app: &App, u: &User, how: SessionHow) -> Answer {
-    let sid = users::start_session(app, &u.id, how, None)?;
+    let sid = users::start_session(app, u, how, None)?;
     let body = me(app, &u.as_who(How::Session, Some(how)));
     Ok((AppendHeaders([(SET_COOKIE, users::session_cookie(&sid))]), Json(body)).into_response())
 }
@@ -178,13 +178,13 @@ async fn change_password(State(app): Server, who: Who, B(b): B<NewPassword>) -> 
     if !users::knows_password(&app, &u, b.current.as_deref().unwrap_or_default()).await? {
         return Err(Fail::new(401, "the current password is wrong"));
     }
-    users::set_password(&app, &u.id, &b.password, b.revoke_tokens == Some(true)).await?;
+    let u = users::set_password(&app, &u, &b.password, b.revoke_tokens == Some(true)).await?;
     let ok = Json(json!({ "ok": true }));
     if who.how != How::Session {
         return Ok(ok.into_response());
     }
     // every sign-in ended, this one goes on with a new cookie
-    let sid = users::start_session(&app, &u.id, SessionHow::Password, None)?;
+    let sid = users::start_session(&app, &u, SessionHow::Password, None)?;
     Ok((AppendHeaders([(SET_COOKIE, users::session_cookie(&sid))]), ok).into_response())
 }
 
@@ -298,11 +298,13 @@ async fn invite(State(app): Server, who: Who, h: HeaderMap, B(b): B<NewPerson>) 
         )));
     }
     let (u, token) = users::invite(&app, &b.login, b.name.as_deref(), b.role, &who)?;
-    // the address other devices use, else the one this page was opened on. Never a hosted page's own: the link goes here
+    // the address other devices use, else the one this page was opened on. Never a hosted page's own, and never another port
+    // of this computer (any page of it may ask, `shell::same_origin`): the link goes here
     let page = header(&h, "origin");
+    let here = |p: &str| ["//127.", "//localhost"].iter().any(|l| p.contains(l)) || app.settings.sites.iter().any(|s| s == p);
     let base = match tailnet::served_base(&app).await {
         Some(b) => b,
-        None if page.starts_with("http") && !app.settings.sites.iter().any(|s| s == page) => page.into(),
+        None if page.starts_with("http") && !here(page) => page.into(),
         None => app.own_url(),
     };
     let link = format!("{base}/?invite={token}");

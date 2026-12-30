@@ -170,8 +170,10 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let status = r.status().as_u16();
     if traced {
-        // the way back from a sign-in provider carries its one-time code: no query of a sign-in route is written down
-        let whole = uri.path_and_query().map(|p| p.as_str()).filter(|p| p.len() < 400 && !p.starts_with("/api/auth/"));
+        // the way back from a sign-in provider carries its one-time code, and anybody can put the pairing token behind any
+        // address: neither is written down
+        let secret = uri.path().starts_with("/api/auth/") || audit::has_pair(&uri);
+        let whole = uri.path_and_query().map(|p| p.as_str()).filter(|p| p.len() < 400 && !secret);
         let path = whole.unwrap_or(uri.path()).to_string();
         app.log.add("app.http", None, json!({ "method": method.as_str(), "path": path, "status": status, "ms": ms.round() }));
         app.stats.add(format!("{method} {}", route_key(uri.path())), ms);

@@ -73,12 +73,15 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 - **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
   our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
   `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
-  only: Docker Desktop shows every visitor as the gateway.
+  only: Docker Desktop shows every visitor as the gateway. A container on the host's own network (`--network host`, macvlan)
+  has the router of the house as its gateway: set `PURRCLAWS_PROXIES=none` there.
 - **A wrong key is a 401**, from this computer too. It never falls through to the next way in.
 
 People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
 server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
-written over. A connection that stays open asks `users::still_in` now and then: a block counts there too.
+written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
+too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
+that `User` and look again, so a reset in the meantime wins.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
 per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).

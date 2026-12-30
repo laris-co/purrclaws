@@ -283,9 +283,13 @@ async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
     assert_eq!(s.ask(Method::GET, "/api/me", &owner, None).await.status(), 401, "no socket: nobody owns anything");
 
     let asked: &'static AtomicUsize = Box::leak(Box::default());
+    let down: &'static std::sync::atomic::AtomicBool = Box::leak(Box::default());
     let status = move || async move {
+        if down.load(Ordering::Relaxed) {
+            return Err(axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        }
         asked.fetch_add(1, Ordering::Relaxed);
-        axum::Json(json!({ "BackendState": "Running", "Self": { "UserID": 77 }, "User": { "77": { "LoginName": "ann@example.com" } } }))
+        Ok(axum::Json(json!({ "BackendState": "Running", "Self": { "UserID": 77 }, "User": { "77": { "LoginName": "ann@example.com" } } })))
     };
     let serve =
         || async { axum::Json(json!({ "Web": { "box.example.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:0" } } } } })) };
@@ -299,6 +303,10 @@ async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
         assert_eq!((&me["login"], &me["role"], &me["how"]), (&json!("ann@example.com"), &json!("admin"), &json!("tailnet")));
     }
     assert_eq!(asked.load(Ordering::Relaxed), 1, "asked once for all of them");
+    // a minute later tailscaled does not answer: she is still its owner, no stranger who waits
+    down.store(true, Ordering::Relaxed);
+    s.app.tailnet.ask_again();
+    assert_eq!(s.ask(Method::GET, "/api/me", &owner, None).await.status(), 200);
     let bob = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "bob@example.com")];
     assert_eq!(s.ask(Method::GET, "/api/me", &bob, None).await.status(), 401);
     let v: Value = s.get("/api/pair").await.json().await.unwrap();

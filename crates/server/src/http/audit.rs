@@ -69,7 +69,9 @@ fn clean_query(uri: &Uri) -> Option<String> {
 }
 
 pub fn who_is(app: &App, headers: &HeaderMap, ip: &str, who: Option<&Who>) -> (String, Value) {
-    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+    // a header is worth something only from a proxy of ours; anybody else signs with their own address
+    let ours = pair::from_our_proxy(app, ip);
+    let h = |k: &str| headers.get(k).filter(|_| ours).and_then(|v| v.to_str().ok());
     let from = json!(h("x-forwarded-for").unwrap_or(ip));
     if let Some(w) = who.filter(|w| matches!(w.how, How::Session | How::Token | How::Tailnet)) {
         let role = if w.role == Role::Admin { "admin" } else { "user" };
@@ -81,9 +83,11 @@ pub fn who_is(app: &App, headers: &HeaderMap, ip: &str, who: Option<&Who>) -> (S
     let proxied = h("x-forwarded-for").is_some() || headers.keys().any(|k| k.as_str().starts_with("tailscale-"));
     let paired = h("cookie").is_some_and(|c| c.contains("purrbot_pair="))
         || h("authorization").is_some_and(|a| a.len() > 7 && a[..7].eq_ignore_ascii_case("bearer "));
-    let words = match (proxied, paired) {
-        (true, true) => "paired device",
-        (true, false) => "tailnet (unpaired)",
+    let words = match who.map(|w| w.how) {
+        Some(How::Pair) => "paired device",
+        _ if !ours => "a stranger",
+        _ if proxied && paired => "paired device",
+        _ if proxied => "tailnet (unpaired)",
         _ => "this machine",
     };
     (words.into(), from)
@@ -158,6 +162,22 @@ mod tests {
         assert!(v["text"].as_str().unwrap().ends_with("… (200 chars)"));
         assert_eq!(v["deep"]["a"]["b"]["c"], "…");
         assert_eq!(clean_query(&"/?pair=abc&x=1".parse().unwrap()).unwrap(), "?pair=***&x=1");
+    }
+
+    #[test]
+    fn nobody_signs_with_a_header_of_their_own() {
+        let (app, _d) = App::for_test();
+        let h = HeaderMap::from_iter([
+            ("tailscale-user-login".parse().unwrap(), "owner@example.com".parse().unwrap()),
+            ("x-forwarded-for".parse().unwrap(), "198.51.100.9".parse().unwrap()),
+            ("cookie".parse().unwrap(), "purrbot_pair=guess".parse().unwrap()),
+        ]);
+        assert_eq!(who_is(&app, &h, "127.0.0.1", None), ("tailnet:owner@example.com".into(), json!("198.51.100.9")));
+        assert_eq!(who_is(&app, &h, "192.0.2.4", None), ("a stranger".into(), json!("192.0.2.4")));
+        assert_eq!(who_is(&app, &HeaderMap::new(), "192.0.2.4", None).0, "a stranger");
+        assert_eq!(who_is(&app, &HeaderMap::new(), "127.0.0.1", None).0, "this machine");
+        let paired = Who { how: How::Pair, ..Who::local() };
+        assert_eq!(who_is(&app, &HeaderMap::new(), "192.0.2.4", Some(&paired)).0, "paired device");
     }
 
     #[test]
