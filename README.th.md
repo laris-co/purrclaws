@@ -1,48 +1,150 @@
 # purrclaws
 
-**English** · [ภาษาไทย](README.th.md)
+[English](README.md) · **ภาษาไทย**
 
-purrclaws is a web page for your own AI agents: talk to them, give them rooms and tasks, open their terminals, from your desk
-or from your phone. The agents run on [thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi),
-both on the model GLM, with one key from [Z.ai](https://z.ai). Everything else stays on your computer, in one container.
+purrclaws คือหน้าเว็บสำหรับคุยกับ AI agent ของคุณเอง สั่งงาน เปิดห้องให้คุยกันทั้งทีม หรือเข้า terminal ของมันก็ได้ ใช้ได้ทั้งจากคอมและมือถือ
+ตัว agent รันบน [thClaws](https://github.com/thClaws/thClaws) หรือ [omp](https://github.com/can1357/oh-my-pi) ทั้งคู่ใช้โมเดล GLM
+ผ่าน key ของ [Z.ai](https://z.ai) อันเดียว ที่เหลือทั้งหมดอยู่ในเครื่องคุณ ใน container ตัวเดียว
 
-![The team page: five cats, each with a job and an engine](docs/proof/13-docs/team.png)
+![หน้าทีมภาษาไทย แมวห้าตัว แต่ละตัวมีหน้าที่และ engine ของตัวเอง](docs/proof/13-docs/team-th.png)
 
-## Install
+## ติดตั้ง
 
-You need Docker 28 or newer with `docker compose`, and an API key from Z.ai. Tested on Linux, x86-64 and ARM.
+ต้องมี Docker 28 ขึ้นไปที่มี `docker compose` กับ API key จาก Z.ai เราลองแล้วบน Linux ทั้ง x86-64 และ ARM
 
 ```bash
 git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
-(umask 077; cat > secrets/glm_key)              # paste the key, press Enter, then Ctrl-D
-docker compose up -d --build --wait             # the first time takes some minutes
-docker compose logs | grep pair= | tail -1      # the link: open it in a browser on this computer
+(umask 077; cat > secrets/glm_key)              # วาง key กด Enter แล้วกด Ctrl-D
+docker compose up -d --build --wait             # ครั้งแรกใช้เวลาหลายนาที
+docker compose logs | grep pair= | tail -1      # ได้ลิงก์มา เปิดใน browser บนเครื่องนี้
 ```
 
-The link signs that browser in for a year. After that <http://127.0.0.1:4747> is enough. Treat the link like a password:
-whoever opens it is an admin.
+เปิดลิงก์ครั้งเดียว browser นั้นก็เข้าได้ไปอีกหนึ่งปี หลังจากนั้นเข้าที่ <http://127.0.0.1:4747> ได้เลย ลิงก์นี้ใครเปิดก็ได้เป็น admin
+เก็บให้ดีเหมือนเก็บรหัสผ่าน
 
-On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on your own computer, then open the link there.
+ถ้าลงบน server ที่ไม่มีจอ ให้รัน `ssh -L 4747:127.0.0.1:4747 <server>` ที่เครื่องคุณก่อน แล้วค่อยเปิดลิงก์ที่เครื่องนั้น
 
-| When you see | Do |
+| ถ้าเจอ | ให้ทำ |
 |---|---|
-| `bind source path does not exist: …/secrets/glm_key` | the second command, then the third |
-| `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env`, then the third command again |
-| a chat that answers `401` or `no API key found` | the key is wrong or empty: the second command, then `docker compose restart` |
-| "Sign in" in the browser | the fourth command prints the link again |
-| anything else | `docker compose logs` |
+| `bind source path does not exist: …/secrets/glm_key` | ยังไม่มี key รันคำสั่งที่สอง แล้วรันคำสั่งที่สาม |
+| `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env` แล้วรันคำสั่งที่สามอีกครั้ง |
+| แชตตอบว่า `401` หรือ `no API key found` | key ผิดหรือว่างอยู่ รันคำสั่งที่สองใหม่ แล้ว `docker compose restart` |
+| browser ขึ้นหน้า Sign in | รันคำสั่งที่สี่ จะได้ลิงก์มาอีกครั้ง |
+| อย่างอื่น | `docker compose logs` |
 
-Every setting is in [`.env.example`](.env.example): copy the lines you want into a file `.env` and run
-`docker compose up -d`.
+ค่าที่ปรับได้อยู่ใน [`.env.example`](.env.example) ครบทุกตัว อยากเปลี่ยนบรรทัดไหนก็ก๊อปไปใส่ไฟล์ `.env` แล้วรัน `docker compose up -d`
 
-## First steps
+## เริ่มใช้
 
-1. The page opens on a team of five cats. Press **Siam** and write what you want done, in English or in Thai.
-2. Before an agent changes a file or runs a command, a card asks you: **Allow**, **Always** or **Deny**. The bell says when one
-   waits. How much it asks is up to you: the button **Ask me** under the chat.
-3. **New chat** starts one in any folder. Give each project a folder of its own ([bring your own folders in](#your-files)).
-4. On the team page, **Room with everyone** opens a chat with all five. `@Korat` asks one of them.
-5. **Tasks** gives a member a job and shows its result when it is done.
-6. The switch **Chat | Terminal** at the top opens the same chat in the engine's own program, and back.
+1. เปิดมาจะเจอทีมแมวห้าตัว กดที่ **Siam** แล้วพิมพ์งานที่อยากให้ทำ ไทยหรืออังกฤษก็ได้
+2. ก่อน agent จะแก้ไฟล์หรือรันคำสั่ง จะมีการ์ดขึ้นมาถาม ให้คุณกด **อนุญาต** หรือ **ปฏิเสธ** ถ้าไม่ได้เปิดแชตนั้นอยู่
+   กระดิ่งด้านบนจะบอกว่ามีเรื่องรอ จะให้ถามบ่อยแค่ไหน เลือกได้ที่ปุ่ม **ถามก่อน** ใต้แชต
+3. **แชตใหม่** เริ่มในโฟลเดอร์ไหนก็ได้ แยกโฟลเดอร์ให้แต่ละงานจะดีที่สุด ([เอาโฟลเดอร์ในเครื่องเข้ามาใช้](#ไฟล์ของคุณ))
+4. ในหน้าทีม กด **ห้องรวมทั้งทีม** แล้วคุยกับทั้งห้าตัวพร้อมกัน อยากถามตัวเดียวก็พิมพ์ `@Korat`
+5. หน้า **งาน** ใช้มอบงานให้สมาชิกทีละตัว เสร็จแล้วผลจะขึ้นตรงนั้น
+6. ปุ่ม **แชต | Terminal** ด้านบน เปิดแชตเดิมในโปรแกรมของ engine นั้นจริงๆ แล้วกลับมาคุยต่อในแชตได้
 
-The page is there in Thai and in four looks: Settings → This browser.
+หน้าเว็บมีภาษาไทย และเปลี่ยนหน้าตาได้สี่แบบ อยู่ใน ตั้งค่า → browser นี้
+
+## ใช้จากมือถือ
+
+purrclaws เปิดรับเฉพาะในเครื่องตัวเอง เครื่องอื่นต้องเข้าผ่าน [Tailscale](https://tailscale.com) เครือข่ายส่วนตัวของเครื่องคุณเอง
+พอลงไว้ทั้งคอมทั้งมือถือแล้ว ไปที่ **ตั้งค่า → จับคู่มือถือ** จะมีคำสั่งให้รันบนคอมหนึ่งบรรทัด จากนั้นก็มี QR ให้มือถือสแกน
+สแกนครั้งเดียวแล้วเข้าได้ยาว จะกด "Add to Home Screen" ให้เป็นแอปก็ได้
+
+ถ้าอยากให้บัญชี Tailscale ของคุณเข้าได้เลยโดยไม่ต้องสแกน ใส่สองบรรทัดนี้ใน `.env` แล้วรัน `docker compose up -d`
+
+```bash
+PURRBOT_TAILNET_USERS=you@example.com                     # บัญชี Tailscale ของคุณ เข้ามาเป็น admin
+PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # ที่อยู่ที่ tailscale serve บอกมา
+```
+
+## ให้คนอื่นใช้ด้วย
+
+คนอื่นมีบัญชีของตัวเองได้ ไปที่ **ตั้งค่า → ผู้ใช้** แล้วสร้างลิงก์ส่งให้ เขาจะตั้งรหัสผ่านเองจากลิงก์นั้น จะเพิ่ม passkey ทีหลังก็ได้ สิทธิ์มีสองแบบ
+
+- **admin** ทำได้ทุกอย่างเหมือนคุณ
+- **user** คุยกับแมวในทีมได้ แต่เห็นเฉพาะแชตของตัวเอง agent ของเขาทำงานในโฟลเดอร์แยกของแต่ละคน ไม่มี shell ต่อเน็ตไม่ได้
+  จะเขียนไฟล์ก็ต้องรอ admin กดอนุญาตก่อน
+
+คนอื่นใน tailnet เดียวกันที่เปิดเข้ามา จะค้างที่หน้ารอจนกว่าคุณจะอนุมัติในหน้านั้น ถ้าอยากให้เข้าด้วยบัญชี Google ก็มี
+[plugin](plugins/signin-google/README.md) ให้
+
+## ทีมที่มาด้วยกัน
+
+| | หน้าที่ | engine |
+|---|---|---|
+| **Siam** สยาม | หัวหน้า แบ่งงาน ตามงาน ไม่ให้ใครพูดเกินจริง | thClaws |
+| **Supha** ศุภา | ลงมือทำ | omp |
+| **Korat** โคราช | ตรวจงาน ลองทำให้พัง | thClaws |
+| **Manee** มณี | เขียน ทั้งไทยและอังกฤษ | thClaws |
+| **Konja** โกนจา | ดูแลเครื่อง | omp |
+
+ห้าตัวนี้คือแมวไทยโบราณห้าสายพันธุ์ เบื้องหลังเป็นไฟล์ YAML ไม่กี่ไฟล์ใน `~/charter` ซึ่งเป็น git repository ใน container
+และเป็นของคุณ จะแก้ในไฟล์แล้วกด **อ่านใหม่** ในหน้าทีม กด **เพิ่มสมาชิก** หรือเอาทีมของคุณเองมาใส่แทนก็ได้ วิธีอยู่ใน
+[`charter/README.md`](charter/README.md) (ภาษาอังกฤษ)
+
+## Engine กับโมเดล
+
+- **thClaws** รันอยู่ใน server เลย เป็นตัวที่ใช้ถ้าไม่ได้เลือก คำสั่ง shell ของมันเขียนได้แค่ในโฟลเดอร์ของแชต
+- **omp** รันข้างๆ กัน process เดียวดูแลทุกแชต และจะถามก่อนทุกคำสั่ง ทุกครั้งที่แก้ไฟล์
+
+ทั้งคู่ใช้ GLM ผ่าน key ของ Z.ai ที่คุณใส่ไว้ ถ้าไม่ได้เลือกโมเดลก็จะเป็น `zai/glm-5.4` จะเลือก engine กับโมเดลแยกเป็นโฟลเดอร์
+ให้กดในกล่องใต้แชต แยกเป็นตัวให้ไปที่หน้าตั้งค่าของสมาชิก ถ้าจะเปลี่ยนทั้งระบบอยู่ใน ตั้งค่า → Engines ส่วนแชตที่เริ่มไปแล้ว
+จะอยู่กับ engine เดิมไปจนจบ
+
+ระหว่างที่ไม่มีข้อความเข้ามา แชตจะหลับ ไม่เสียค่าโมเดล ถ้าอยากให้ตื่นอยู่ตลอด กด **รันใน herdr** แชตจะไปเปิดค้างใน terminal ของ
+[herdr](https://herdr.dev) เครื่องรีสตาร์ตก็กลับมาเปิดต่อให้ และยังดูจากหน้าเว็บได้เหมือนเดิม
+
+นอกจากนี้ยังมี plugin [MQTT](plugins/mqtt/README.md), [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md)
+หรือจะ[เขียนเอง](plugins/README.md) มี [command line](docs/cli.md) และ [HTTP API](docs/api.md) ที่ต่อ MCP ได้ด้วย
+
+## ไฟล์ของคุณ
+
+agent อยู่ใน `/home/purr` ของ container ซึ่งเป็น Docker volume แชต ค่าที่ตั้งไว้ และทีมจึงไม่หายไปกับ container
+ถ้าอยากให้มันทำงานในโฟลเดอร์ของเครื่องนี้ เขียนชื่อโฟลเดอร์ลงใน `compose.override.yaml` ข้างๆ `compose.yaml` แล้วรัน
+`docker compose up -d` มันจะอ่านเขียนที่นั่นด้วย user id 1000
+
+```yaml
+services:
+  purrclaws:
+    volumes:
+      - ~/Code/my-project:/home/purr/my-project
+```
+
+### อัปเดต
+
+```bash
+git pull && docker compose up -d --build --wait
+```
+
+image ตัวเก่ายังอยู่ในดิสก์ จะเอาออกก็ `docker image prune`
+
+### สำรองข้อมูล
+
+ทุกอย่างรวมเป็นไฟล์เดียว ในนั้นมีข้อมูลที่ใช้เข้าระบบอยู่ด้วย ไฟล์จึงตั้งให้คุณอ่านได้คนเดียว
+
+@@BACKUP@@
+
+### ถอนการติดตั้ง
+
+แชตกับไฟล์ทั้งหมดในนั้นจะหายไปด้วย
+
+```bash
+docker compose down --volumes --rmi local
+```
+
+## agent เข้าถึงอะไรได้บ้าง
+
+@@REACH@@
+
+## ข้างในเป็นยังไง
+
+หน้าเว็บเป็น React ส่วน server เป็นโปรแกรม Rust ตัวเดียว thClaws เป็น library อยู่ในนั้นเลย omp กับ herdr คุยกันผ่าน SDK และ socket
+ของมันเอง ทั้งหน้าเว็บและแนวคิดมาจาก [purrbot](https://github.com/nat-build-with-oracle/purrbot) เว็บแชตสำหรับ Claude Code
+ที่เราเปลี่ยน engine แล้วเขียน server ใหม่ ตัวเก่ายังอยู่ใน [`server/`](server) เพราะเราบันทึกไว้ว่ามันตอบอะไร แล้วเอา server ใหม่
+[ไปเทียบทีละ route](docs/contract/README.md)
+
+ถ้าจะพัฒนาต่อ รูปวาดกับคำสั่งทั้งหมดอยู่ใน [README ภาษาอังกฤษ](README.md#how-it-is-built) กติกาของ repo อยู่ใน
+[`AGENTS.md`](AGENTS.md) และรายละเอียดของ server อยู่ใน [`docs/rust.md`](docs/rust.md) จะรันโดยไม่ใช้ container
+บน Linux หรือ Mac ก็ได้ [วิธีอยู่ตรงนี้](README.md#without-a-container)

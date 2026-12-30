@@ -1,15 +1,14 @@
-# purrbot on a phone and a tablet
+# On a phone and a tablet
 
-Nat, 2026-12-07: "design our app in mobile … ipad mini, iphone duo, iphone and ipad pro … make server scan to pair".
-Designed first in Paper (file "purrbot — Chat skin", page "m · Mobile — phone + tablet": M1 Today, M2 Chat,
-M3 Live board sheet, T1 iPad mini split view, P1 Scan to pair), then built into the web app, so it works in Safari,
-in the home-screen web app and inside the iOS app (`apps/ios`, whose home tab is this web app).
+The phone's pages are the same web app: in the browser, from the home screen, and inside purrbot's iPhone app (`apps/ios`, whose
+home tab is this page; not tested with purrclaws yet). They were drawn first and then built, for purrbot, in
+December 2026.
 
 ## Sizes
 
-| width | layout | devices (checked in the iOS 27.2 simulator) |
+| width | layout | devices (purrbot's pages, in the iOS 27.2 simulator) |
 |---|---|---|
-| < 640 px | **phone**: one column, a floating tab bar (Today · Chats · Live · Tasks · More), the sidebar as a drawer behind More | iPhone 18 Pro, iPhone Duo (open, it reports a phone width) |
+| < 640 px | **phone**: one column, a floating tab bar (Today · Chats · Live · Bots · More), the sidebar as a drawer behind More | iPhone 18 Pro, iPhone Duo (open, it reports a phone width) |
 | 640–1023 px | **split view**: the sidebar stays beside the page | iPad mini (744 px) |
 | ≥ 1024 px | desktop, unchanged | iPad Pro 13" |
 
@@ -38,20 +37,16 @@ wider screens, and the "is writing this session" pill scrolls sideways instead o
 
 ## Scan to pair
 
-A phone reaches purrbot over the tailnet (`tailscale serve`, HTTPS) and must be paired once (`server/http/pair.ts`).
+A phone reaches the server over the tailnet (`tailscale serve`, HTTPS) and is paired once (`crates/server/src/http/pair.rs`).
 
-- On the computer: sidebar → the phone icon, or Settings → Phone → **Pair a phone** (`#/pair`). The page shows a QR
-  code of the pairing link (`GET /api/pair`: link + SVG, made at run time; only this computer or a device already
-  paired gets it). **New code** (unpairs every device) works only on the computer itself.
-- On the phone: point the camera (or the purrbot app's Pair a computer) at the code and tap the link.
-  The page puts the QR code beside the steps only when its card is wide enough (a container query), so an iPad mini
-  in portrait gets the code above the steps.
-- In a terminal: `purrbot pair` prints the same link and QR code (`qrencode` if installed, otherwise `uqr`).
-- `PURRBOT_PAIR_BASE=https://name:port` overrides the address when something else than `tailscale serve` is in front
-  of purrbot (also used for test servers, so screenshots show no real address).
+- **On the computer:** Settings → Pair a phone (`#/pair`): the way to do it, then a QR code of the pairing link (`GET /api/pair`:
+  link and SVG, made when it is asked for; only an admin gets it). **New code** makes a new link, and every device has to pair
+  again.
+- **On the phone:** point the camera at the code and tap the link. The page puts the code beside the steps only when its card is
+  wide enough (a container query), so an iPad mini held upright gets the code above the steps.
+- **In a terminal:** `purrbot pair` prints the same link and code.
+- `PURRBOT_PAIR_BASE=https://name:port` names the address when something else than `tailscale serve` stands in front.
 
 ## Checking it
 
-Simulators named `purrbot iPhone-18-Pro`, `purrbot iPhone-Duo`, `purrbot iPad-mini-A17-Pro`,
-`purrbot iPad-Pro-13-inch-M5-12GB` (Safari on `http://127.0.0.1:5747`, the dev server). They are also reachable in a
-browser through tapflow (`tapflow start`, dashboard on port 4000 of this computer).
+`SIZE=390x844 scripts/proof/run.sh <container> scripts/proof/<scenario>.mjs <folder>` takes a picture at a phone's size.

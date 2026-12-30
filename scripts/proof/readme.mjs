@@ -1,10 +1,9 @@
 // The pictures of README.md and README.th.md, from a fresh install with the team that comes with it (real thClaws and omp).
-// Three acts, so that a second try need not begin again: ONLY=team,chat,th scripts/proof/run.sh … (none: all of them).
-const wanted = (process.env.ONLY ?? "team,chat,th").split(",");
+// A narrow window is the phone.
+const phone = Number((process.env.SIZE ?? "").split("x")[0] || 1360) < 640;
+const wanted = phone ? ["phone"] : ["team", "chat", "th"];
 
-export default async ({ page, open, shot, say, idle, api }) => {
-  const member = async (name) => (await api("/api/workspaces/clowder")).bots.find((b) => b.name.startsWith(name));
-
+export default async ({ page, open, shot, say, idle }) => {
   if (wanted.includes("team")) {
     await open("/team", 1500);
     await shot("team");
@@ -24,14 +23,18 @@ export default async ({ page, open, shot, say, idle, api }) => {
     await shot("chat");
   }
 
+  // the team page as somebody reads it who picked Thai in Settings
   if (wanted.includes("th")) {
-    await page.goto("about:blank");
     await open("", 300);
     await page.evaluate(() => localStorage.setItem("purrbot-lang", "th"));
     await page.reload();
-    const manee = await member("Manee");
-    await open(`/w/clowder/${manee.id}`, 1500);
-    console.log(page.url(), (await page.locator("body").innerText()).slice(0, 600).replace(/\n+/g, " / "));
-    await shot("th");
+    await open("/team", 1500);
+    await shot("team-th");
+  }
+
+  // SIZE=390x844: the phone's home, while a chat waits for a yes
+  if (wanted.includes("phone")) {
+    await open("/", 1800);
+    await shot("phone");
   }
 };
