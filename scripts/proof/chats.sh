@@ -27,6 +27,12 @@ run() { # container, scenario, environment...
 }
 
 answers "$box"
+# three of them talk with the team of the charter; a compose install has it, a bare server only when it is told where
+case " $* " in
+  *" team "* | *" person "* | *" crowd "*)
+    docker exec "$box" test -d /home/purr/team/siam ||
+      { echo "$box has no team. Start it with -e PURRBOT_CHARTER=/app/charter and run again: $0 $box $out $*" >&2; exit 2; } ;;
+esac
 helper "$box"
 for what in "$@"; do
   case $what in

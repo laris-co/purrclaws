@@ -64,7 +64,7 @@ export default async (all) => {
     if (!card) throw new Error(`no card: ${await c.answer()}`);
     await card.allow.click();
     const at = Date.now();
-    await c.over();
+    await c.allowAll();
     const last = await c.answer();
     see(`${engine}: a very long output is cut for the model, and it still answers`, /330[, ]?000/.test(last), last);
     const body = JSON.stringify(await k.api(`/api/sessions/${id}`)).length;

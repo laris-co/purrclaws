@@ -83,6 +83,15 @@ export const kit = async ({ page, api, base, outDir }, name) => {
         await c.over(ms);
         return until(c.answer, 8000);
       },
+      /** to the end of the turn, saying yes to every card that comes: a model may look once more at what it got */
+      async allowAll(ms = 150_000) {
+        const allow = p.getByRole("button", { name: "Allow", exact: true }).last();
+        await until(async () => {
+          if (await allow.isVisible()) await allow.click().catch(() => {});
+          return !(await c.busy());
+        }, ms);
+        await c.over();
+      },
       stop: () => stopButton.first().click(),
       busy: () => stopButton.first().isVisible(),
       /** the session in the address */

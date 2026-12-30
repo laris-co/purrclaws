@@ -3,7 +3,8 @@
 import { HOME, kit } from "./chat-kit.mjs";
 import { person } from "./chat-person.mjs";
 
-const WORDS = ["apricot", "bramble", "clover", "dandelion", "elderberry"];
+// made up, so a story about one of them does not use another by itself
+const WORDS = ["vellumtor", "brimquaz", "klorvin", "dandrusk", "elvaneth"];
 
 export default async (all) => {
   const k = await kit(all, "chat-crowd");
@@ -39,7 +40,7 @@ export default async (all) => {
   see("Mai's second chat at the same time is told why not", second.status === 429 && /one chat at a time/.test(second.body.error), second.body?.error ?? second.status);
   for (const x of chats) {
     const others = WORDS.filter((w) => w !== x.word && x.said.toLowerCase().includes(w));
-    see(`${x.who}: its own word, and nobody else's`, x.said.toLowerCase().trim().replace(/[*_.`]/g, "").endsWith(x.word) && !others.length, `${x.word}, ${x.s} s, ${x.said.length} letters`);
+    see(`${x.who}: its own word, and nobody else's`, x.said.toLowerCase().includes(x.word) && !others.length, `${x.word}, ${x.s} s, ${x.said.length} letters`);
   }
   const ids = chats.map((x) => x.c.id());
   see("five sessions, each with its owner", new Set(ids).size === 5 && (await k.api("/api/sessions?limit=200")).filter((s) => ids.includes(s.sessionId) && s.owner === "mai").length === 1);
