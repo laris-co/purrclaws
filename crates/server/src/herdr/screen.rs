@@ -3,14 +3,17 @@
 //! "idle", and the next message would be typed into its question. The rules were read off thClaws 0.162.0 and omp 19.9.0
 //! in panes of herdr 0.9.5; a screen that fits none of them has no answer here.
 
-use herdr_sdk::Status;
+use herdr_sdk::{Read, Status};
 
-/// The dots both programs turn while they work.
-fn spins(line: &str) -> bool {
-    line.trim_start().starts_with(|c: char| ('\u{2801}'..='\u{28FF}').contains(&c))
+use super::ask_menu::{spins, thclaws_asks};
+
+/// What to read of a pane to know what its engine does. thClaws writes line after line, and its question may be a line of
+/// several screens (a file it wants to write): so its last lines as it wrote them, not what fits on the screen.
+pub fn what_to_read(engine: &str) -> Read {
+    if engine == "thclaws" { Read::unwrapped(400) } else { Read::visible() }
 }
 
-/// `screen` is the pane's visible text without colours.
+/// `screen` is the pane's text without colours, as [`what_to_read`] says.
 pub fn status(engine: &str, screen: &str) -> Option<Status> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
     match engine {
@@ -22,19 +25,12 @@ pub fn status(engine: &str, screen: &str) -> Option<Status> {
 
 /// A line-by-line terminal: what it does stands last.
 fn thclaws(lines: &[&str]) -> Option<Status> {
-    let (last, above) = lines.split_last()?;
+    let last = lines.last()?;
     if last.starts_with('❯') {
         return Some(Status::Idle);
     }
-    if !spins(last) {
-        // words on their way
-        return Some(Status::Working);
-    }
-    // It asks with a line "[approval] Bash input={...}", as long as it needs to be, and goes on turning its dots under it.
-    // The answer goes under those, and new dots come: then dots stand between the question and the end.
-    let asked =
-        above.iter().rev().take_while(|l| !spins(l) && !l.trim_start().starts_with(['✓', '✗'])).any(|l| l.starts_with("[approval] "));
-    Some(if asked { Status::Blocked } else { Status::Working })
+    // it asks with a line, and goes on turning its dots under it; anything else is words on their way, or dots
+    Some(if thclaws_asks(lines).is_some() { Status::Blocked } else { Status::Working })
 }
 
 /// A full screen: its status row stands over the line to type in ("╰─").
