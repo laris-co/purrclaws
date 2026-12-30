@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // The Terminal view, native: libghostty draws it (the same engine as Ghostty and Heeler, via libghostty-spm),
-// and the bytes come from purrbot's own /api/term WebSocket, the one the web app's ghostty-web uses.
+// and the bytes come from the server's own /api/term WebSocket, the one the web app's ghostty-web uses.
 // Wire format (server.ts termHandlers): binary frames = terminal output; text frames = JSON
 // {type: attached|exit|takenover}; we send {type:"input", data}, {type:"resize", cols, rows}.
 @MainActor
@@ -32,7 +32,7 @@ final class TermLink: ObservableObject {
         size = (cols, rows)
         if started { send(["type": "resize", "cols": cols, "rows": rows]); return }
         // the first sizes arrive while the page is still laying out (a half-width grid); start the PTY once the
-        // size has been still for 250 ms, so claude draws at the real width from its first frame
+        // size has been still for 250 ms, so the engine draws at the real width from its first frame
         pending?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.connect() }
         pending = w
@@ -45,7 +45,7 @@ final class TermLink: ObservableObject {
         c.scheme = c.scheme == "https" ? "wss" : "ws"; c.path = "/api/term"
         c.queryItems = query + [URLQueryItem(name: "cols", value: "\(size.cols)"), URLQueryItem(name: "rows", value: "\(size.rows)")]
         var r = URLRequest(url: c.url!)
-        r.setValue("Bearer \(client.token)", forHTTPHeaderField: "Authorization")
+        if !client.token.isEmpty { r.setValue("Bearer \(client.token)", forHTTPHeaderField: "Authorization") }
         let t = URLSession.shared.webSocketTask(with: r)
         task = t; t.resume(); read(t)
     }
