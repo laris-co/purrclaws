@@ -13,7 +13,7 @@ struct MachinesView: View {
                     if m.agents.isEmpty { Text(m.ok ? "No agents" : "Not reachable").foregroundStyle(.secondary).font(.callout) }
                     ForEach(m.agents) { a in
                         NavigationLink {
-                            // on this computer and running Claude: the full session page (Chat into the pane | Terminal attach)
+                            // on this computer, with a session we know: the full session page (Chat into the pane | Terminal attach)
                             if m.label == "local", let s = a.session { ChatView(client: client, title: a.title.isEmpty ? a.pane : a.title, sessionId: s, cwd: a.cwd, pane: a.pane) }
                             else { PaneScreen(client: client, machine: m.label, agent: a) }
                         } label: { AgentRow(a: a) }
