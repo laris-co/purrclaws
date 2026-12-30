@@ -17,7 +17,7 @@ import { t } from "../lib/i18n";
 // them in cards under the header. BotPage.tsx builds the same page for a bot on This computer from these parts.
 export const PURPLE = LOOK === "purple";
 // "4 m", "2 d": the designs put a space before the unit
-export const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
+export const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1\u00a0$2");
 // the live session's title in the Claude look's serif (Build with Oracle has no serif: its own font, medium)
 export const SERIF = LOOK === "claude" ? "font-['Source_Serif_4_Variable','Sukhumvit_Set',Georgia,serif]" : "font-medium";
 

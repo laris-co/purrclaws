@@ -58,6 +58,16 @@ const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 // Before, the pane's six raw lines sat in a grey box under every session. Details opens them as they are.
 function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; health: HealthRow[] }) {
   const [open, setOpen] = useState(false);
+  // the card stands over the message box: Esc or a click beside it puts it away
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    addEventListener("mousedown", away);
+    addEventListener("keydown", esc);
+    return () => (removeEventListener("mousedown", away), removeEventListener("keydown", esc));
+  }, [open]);
   const worst = health.find((r) => r.level !== "ok");
   const known = st.kind === "pane" || Boolean(st.engine || st.model);
   if (!known && !worst) return null;
@@ -74,7 +84,7 @@ function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; 
       ? st.lines.map((l) => l.replace(/\\~/g, "~"))
       : [`📡 ${id.slice(0, 8)} • ${st.model ?? "?"} • ${st.engine ?? "?"}${dest ? ` → ${st.dest}` : ""}${creds ? ` · 🔐 ${creds}` : ""}${st.ctx ? ` · ${t("ctx")} ${Math.round(st.ctx / 1000)}k` : ""}`];
   return (
-    <div className="relative mx-auto mt-2 flex max-w-[760px] justify-center">
+    <div ref={box} className="relative mx-auto mt-2 flex max-w-[760px] justify-center">
       <button
         type="button"
         onClick={() => setOpen(!open)}

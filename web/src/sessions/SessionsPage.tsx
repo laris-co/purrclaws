@@ -74,6 +74,9 @@ const CELL = "border border-line px-3 py-2 align-top text-[13px] leading-[18px]"
 const HEAD = "border border-line px-3 py-2 text-left text-[12px] leading-4 font-medium text-mute";
 const FIELD = "h-9 rounded-[10px] border border-line bg-bg px-3 text-[13px] leading-4 text-ink outline-none focus:border-ginger";
 
+// the server says who in English; the filter keeps its words
+const whoWord = (w: string) => (w === "you" ? t("you") : w);
+
 export function SessionsPage() {
   const engines = useEngines();
   const [snap, setSnap] = useState<SessionTableSnapshot | null>(readCachedTable);
@@ -195,7 +198,7 @@ export function SessionsPage() {
                   <th className={`${HEAD} w-[150px]`}>{t("Created")}</th>
                   <th className={`${HEAD} w-[130px]`}>{t("Who")}</th>
                   <th className={`${HEAD} w-[180px]`}>{t("Folder")}</th>
-                  <th className={HEAD}>{t("Title")}</th>
+                  <th className={HEAD}>{t("Chat title")}</th>
                   <th className={`${HEAD} w-[90px]`}>{t("Engine")}</th>
                   <th className={`${HEAD} w-[90px]`}>{t("Last used")}</th>
                 </tr>
@@ -212,7 +215,7 @@ export function SessionsPage() {
                   {g.rows.map((r) => (
                     <tr key={r.sessionId} data-sid={r.sessionId} onClick={() => open(r.sessionId)} onPointerEnter={() => prefetchSession(r.sessionId)} className="cursor-pointer even:bg-code/50 hover:bg-ginger-wash">
                       <td className={`${CELL} whitespace-nowrap text-mute tabular`}>{dateTime(r.createdAt)}</td>
-                      <td className={`${CELL} ${r.whoKind === "unknown" ? "text-faint" : ""}`}>{r.who}</td>
+                      <td className={`${CELL} ${r.whoKind === "unknown" ? "text-faint" : ""}`}>{whoWord(r.who)}</td>
                       <td className={`${CELL} font-mono text-[12px] text-mute`}>
                         <span className="line-clamp-2 break-all" title={r.cwd ?? r.folder}>
                           {r.folder}
@@ -248,7 +251,7 @@ export function SessionsPage() {
                     <a key={r.sessionId} data-sid={r.sessionId} href={`#/s/${r.sessionId}`} onPointerDown={() => prefetchSession(r.sessionId)} className="flex flex-col gap-1 border-b border-line px-3 py-2.5 last:border-b-0 even:bg-code/50">
                       <span className="line-clamp-2 text-[14px] leading-5 text-ink">{r.title || t("(untitled)")}</span>
                       <span className="text-[12px] leading-4 text-mute">
-                        {r.who} · <span className="font-mono">{r.folder}</span> · {engineLabel(engines, r.engine)}
+                        {whoWord(r.who)} · <span className="font-mono">{r.folder}</span> · {engineLabel(engines, r.engine)}
                       </span>
                       <span className="text-[12px] leading-4 text-faint tabular">
                         {dateTime(r.createdAt)} · {t("last used @ago", { "@ago": ago(r.lastModified) })}

@@ -86,7 +86,8 @@ function look_at() {
       }
       if (t.right > innerWidth + 1 && !dots && !scrolls(e)) out.past.push(name(e));
       const g = ground(e);
-      if (g && !e.closest(":disabled,[aria-disabled=true]")) {
+      // what is on its way in or out, or switched off, may be faint
+      if (g && faded(e) > 0.55 && !e.closest(":disabled,[aria-disabled=true]")) {
         const c = rgba(s.color);
         c[3] *= faded(e);
         const [a, b] = [lum(over(c, g)), lum(g)].sort((x, y) => y - x);
@@ -165,8 +166,11 @@ export default async ({ page, context, open, api, outDir, base }) => {
     await page.waitForTimeout(500);
     const text = await page.evaluate(() => [document.title, document.body.innerText, ...[...document.querySelectorAll("[title],[aria-label],[placeholder]")].flatMap((e) => ["title", "aria-label", "placeholder"].map((a) => e.getAttribute(a) ?? ""))].join("\n"));
     const main = await page.evaluate(() => (document.querySelector("main") ?? document.body).innerText);
+    const talk = await page.evaluate(() => [...document.querySelectorAll(".md")].map((e) => e.innerText).join("\n")); // what was said in a chat is nobody's label
     now.words = BAD.flatMap((r) => text.match(r)?.[0].trim() ?? []);
-    now.old = OLD.flatMap((r) => text.replace(FINE, "").match(r)?.[0] ?? []);
+    const said = new Set(talk.split("\n"));
+    const ours = text.split("\n").filter((l) => !said.has(l)).join("\n").replace(FINE, "");
+    now.old = OLD.flatMap((r) => ours.match(r)?.[0] ?? []);
     now.empty = main.trim().length < 40;
     // sideways scrolling of the whole page is a layout fault at any width
     now.wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth > 2);

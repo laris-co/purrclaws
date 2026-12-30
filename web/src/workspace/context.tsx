@@ -1,6 +1,7 @@
 // The signed-in workspace as React context: which one is open, its bots, the list, switching. One owner for
 // the saved choice (localStorage) and the loaded workspace.
 import { createContext, useContext, useEffect, useState } from "react";
+import { t } from "../lib/i18n";
 import { getWorkspace, getWorkspaces, type SessionInfo, type Workspace, type WorkspaceItem } from "../lib/api";
 
 const KEY = "purrbot-workspace";
@@ -16,7 +17,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     getWorkspaces()
       .then((all) => {
-        setList(all);
+        // the server names this one in English
+        setList(all.map((w) => (w.kind === "local" ? { ...w, name: t("This computer") } : w)));
         // nobody chose a workspace in this browser yet: the team that came with the app (a charter) is the first page,
         // not an empty "This computer". Choosing one, This computer too, is kept from then on.
         const team = localStorage.getItem(KEY) ? undefined : all.find((w) => w.source?.type === "charter");

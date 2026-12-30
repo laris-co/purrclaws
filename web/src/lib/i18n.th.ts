@@ -1332,6 +1332,7 @@ export const TH: Record<string, string> = {
   "Reading…": "กำลังอ่าน…",
   "asks you first": "ขออนุญาตก่อน",
   "charcoal, coral and serifs": "สีถ่าน ปะการัง ตัวหนังสือมีเชิง",
+  "Chat title": "ชื่อแชต",
   "fine": "ปกติ",
   "It asks you something": "มันถามคุณอยู่",
   "It is longer than the model can read in one go.": "ยาวกว่าที่โมเดลอ่านได้ในครั้งเดียว",
@@ -1387,6 +1388,7 @@ export const TH: Record<string, string> = {
   "Who should answer?": "จะให้ใครตอบ",
   "Why does it not answer?": "ทำไมมันไม่ตอบ",
   "Without a team": "ไม่ได้อยู่ในทีม",
+  "you": "คุณ",
   "Z.ai answers nothing on this key until there is money on it.": "Z.ai จะไม่ตอบอะไรด้วย key นี้จนกว่าจะเติมเงิน",
   "Z.ai is busy, or several chats asked at the same moment.": "Z.ai กำลังยุ่ง หรือมีหลายแชตถามพร้อมกัน",
 };

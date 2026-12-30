@@ -55,7 +55,10 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
         if (e.type === "init") {
           setModel(e.model);
           if (turn.current) turn.current.sessionId = e.sessionId;
-          if (route.page === "new") history.replaceState(null, "", `#/s/${e.sessionId}`);
+          if (route.page === "new") {
+            history.replaceState(null, "", `#/s/${e.sessionId}`);
+            refreshList(); // the History has it while it still answers
+          }
         } else if (e.type === "approval") {
           setPhase({ label: t("Waiting for you: @tool", { "@tool": e.tool }), since: Date.now() });
           setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting" }]);

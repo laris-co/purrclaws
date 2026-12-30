@@ -13171,6 +13171,13 @@
        "null"
       ]
      },
+     "home": {
+      "description": "the home folder of whoever runs this server: where a chat runs that names no folder. Not for a person with role user",
+      "examples": [
+       "/home/you"
+      ],
+      "type": "string"
+     },
      "configFile": {
       "description": "absolute path of config.json",
       "type": "string"

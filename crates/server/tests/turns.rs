@@ -1141,6 +1141,7 @@ async fn a_chat_in_a_members_own_folder_is_filed_under_that_member() {
     let r = Rig::start().await;
     r.add(Script::says("fake"));
     let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    assert_eq!(r.json("/api/sessions").await, json!([]), "the list is read before, so it has to hear of the chat");
     let ev = r.turn(json!({ "prompt": "hi", "cwd": format!("{}/", cwd.display()) })).await;
     let id = session(&ev);
     assert_eq!(r.lines(&id)[1]["tag"], "purrbot:demo:alpha");

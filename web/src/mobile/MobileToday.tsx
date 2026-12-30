@@ -11,7 +11,7 @@ import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { isMine, openedHere } from "../lib/mine";
 import { TONE } from "./tone";
-import { t } from "../lib/i18n";
+import { LANG, t } from "../lib/i18n";
 
 const hello = (h: number) => (h < 5 ? t("Good night") : h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : h < 22 ? t("Good evening") : t("Good night"));
 
@@ -30,7 +30,7 @@ export function MobileToday({ sessions, loose, working, waiting, machine, onSear
   const bots = groupByBot(list).slice(0, 12);
   const opened = openedHere();
   const mine = list.filter((s) => isMine(s, opened)).slice(0, 5);
-  const day = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const day = new Date().toLocaleDateString(LANG === "th" ? "th-TH" : undefined, { weekday: "long", month: "long", day: "numeric" });
   const head = asks.length ? (asks.length === 1 ? t("@n session needs you", { "@n": asks.length }) : t("@n sessions need you", { "@n": asks.length })) : busy.length ? t("Nothing needs you") : t("All quiet");
   const names = [...new Set(busy.map((s) => bots.find((b) => b.sessions.includes(s))?.name ?? t("a bot")))];
   // tasks still to do or running, every workspace (GET /api/tasks), newest first: the "due today" row of Paper M1

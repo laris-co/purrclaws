@@ -23,7 +23,7 @@ use crate::http::{Fail, How, Who, roles};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
-use crate::sessions::{home, origin, proof, uploads, writer};
+use crate::sessions::{home, index, origin, proof, uploads, writer};
 use crate::workspaces::{config, prefs, store};
 use crate::{App, brain, engines};
 
@@ -692,6 +692,9 @@ impl Ready {
             let app = self.app.clone();
             let _ = off_thread(move || c.end(&app, end)).await;
         }
+        // before the page hears of the end: it asks for the list then
+        let session = lock(&self.out.session).clone();
+        index::touch(&self.app, session.into_iter().collect()).await;
         self.out.log("turn.end", json!({ "ms": now_ms().saturating_sub(self.at) }));
         drop((named, self.claim.take(), self.slot.take()));
         self.out.close();
@@ -833,6 +836,10 @@ impl Ready {
         })
         .await
         .unwrap_or_default();
+        // a new chat is in the list from its first word on
+        if new {
+            index::touch(&self.app, vec![id.clone()]).await;
+        }
         // told when it is kept: a page that opens the session now finds it, and its owner
         self.out.send(init).await;
         Ok(Open { session: id, model, transcript, _stops: stops })

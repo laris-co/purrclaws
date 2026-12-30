@@ -216,7 +216,7 @@ function SiteTaskCard({ task, b, bots, open, onToggle, call }: { task: Task; b: 
         <span className="flex items-center gap-1.5">
           {b && <BotAvatar of={b.cwd} size={16} />}
           <span className="min-w-0 text-[12px] leading-4 text-faint">
-            {b?.name ?? task.bot} · {t("by @who", { "@who": task.by })} · {doing ? t("started @when", { "@when": agoShort(task.startedAt ?? task.createdAt) }) : agoShort(when)}
+            {b?.name ?? task.bot} · {t("by @who", { "@who": task.by === "you" ? t("you") : task.by })} · {doing ? t("started @when", { "@when": agoShort(task.startedAt ?? task.createdAt) }) : agoShort(when)}
           </span>
         </span>
       </button>
