@@ -220,12 +220,15 @@ pub fn failed(output: &str) -> bool {
 struct Group {
     #[cfg(unix)]
     leader: Option<rustix::process::Pid>,
+    /// when the server is killed, nobody is left to drop this
+    watched: Option<purr_guard::Watched>,
 }
 
 impl Group {
     #[cfg(unix)]
     fn of(child: &tokio::process::Child) -> Self {
-        Self { leader: child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) }
+        let leader = child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32));
+        Self { leader, watched: Some(purr_guard::watch(child.id())) }
     }
     #[cfg(not(unix))]
     fn of(_child: &tokio::process::Child) -> Self {
@@ -235,6 +238,9 @@ impl Group {
         #[cfg(unix)]
         {
             self.leader = None;
+            if let Some(w) = self.watched.take() {
+                w.leave();
+            }
         }
     }
 }

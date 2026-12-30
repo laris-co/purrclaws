@@ -426,6 +426,38 @@ pub fn without_secrets(text: &str, secrets: &[&str]) -> String {
     secrets.iter().filter(|s| s.len() >= 8).fold(text.to_string(), |t, s| t.replace(s, "<key>"))
 }
 
+/// Cuts secrets out of a text that comes in pieces: a secret may be printed half in one and half in the next. An end that
+/// could be the beginning of a secret is held back until the next piece says what it is.
+#[derive(Default)]
+pub struct Cutter {
+    secrets: Vec<String>,
+    held: String,
+}
+
+impl Cutter {
+    pub fn new(secrets: impl IntoIterator<Item = String>) -> Self {
+        Self { secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(), held: String::new() }
+    }
+    /// The next piece: what may be shown now.
+    pub fn next(&mut self, piece: &str) -> String {
+        if self.secrets.is_empty() {
+            return piece.into();
+        }
+        self.held.push_str(piece);
+        let all: Vec<&str> = self.secrets.iter().map(String::as_str).collect();
+        let mut text = without_secrets(&self.held, &all);
+        let begins = |at: usize| text.get(at..).is_some_and(|end| all.iter().any(|s| s.len() > end.len() && s.starts_with(end)));
+        let longest = all.iter().map(|s| s.len()).max().unwrap_or(0);
+        let at = (text.len().saturating_sub(longest)..text.len()).find(|at| begins(*at)).unwrap_or(text.len());
+        self.held = text.split_off(at);
+        text
+    }
+    /// Nothing comes after it: what was held back.
+    pub fn rest(&mut self) -> String {
+        std::mem::take(&mut self.held)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,5 +499,23 @@ mod tests {
     fn secrets_are_cut_out() {
         assert_eq!(without_secrets("401 for key abcdefgh12", &["abcdefgh12"]), "401 for key <key>");
         assert_eq!(without_secrets("a b", &["a"]), "a b", "too short to be a key");
+    }
+
+    #[test]
+    fn a_secret_in_pieces_is_cut_out_too() {
+        let secrets = ["made-up-key-1".to_string(), "äöü-geheim".to_string(), "short".to_string()];
+        let say = |pieces: &[&str]| {
+            let mut c = Cutter::new(secrets.clone());
+            let shown: Vec<String> = pieces.iter().map(|p| c.next(p)).collect();
+            (shown.concat() + &c.rest(), shown)
+        };
+        assert_eq!(say(&["it is made-", "up-k", "ey-1, ok"]).0, "it is <key>, ok");
+        let every_letter: Vec<String> = "a made-up-key-1 and äöü-geheim!".chars().map(String::from).collect();
+        assert_eq!(say(&every_letter.iter().map(String::as_str).collect::<Vec<_>>()).0, "a <key> and <key>!");
+        // only what could still become a secret waits
+        assert_eq!(say(&["hello m", "um", " made-up-key"]).1, ["hello ", "mu", "m "]);
+        assert_eq!(say(&["made-up-", "keys"]).0, "made-up-keys");
+        assert_eq!(say(&["short made-made-up-key-1"]).0, "short made-<key>");
+        assert_eq!(Cutter::new([]).next("m"), "m");
     }
 }

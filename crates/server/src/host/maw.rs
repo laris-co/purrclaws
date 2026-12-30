@@ -125,11 +125,12 @@ pub async fn call(app: &App, name: &str, args: &[String]) -> Ran {
     let Some(bun) = which("bun", &env) else { return Ran::no(127, NO_BUN.into()) };
     let mut c = tokio::process::Command::new(bun);
     c.args(["-e", HOST, "--"]).arg(entry).args(args).current_dir(dir).env_clear().envs(&env);
-    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
     let mut child = match c.spawn() {
         Ok(p) => p,
         Err(e) => return Ran::no(126, format!("could not start bun: {e}")),
     };
+    let _watched = purr_guard::watch(child.id());
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (mut output, mut error) = (Vec::new(), Vec::new());
     let all = async { tokio::join!(child.wait(), first(stdout, &mut output), first(stderr, &mut error)).0 };

@@ -6,6 +6,8 @@
 
 fn main() -> std::process::ExitCode {
     thclaws_sdk::maybe_handle_confine_subcommand();
+    // or the guard, which ends what a killed server left running
+    purr_guard::run_if_asked();
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         None | Some("serve") => {}
@@ -25,9 +27,11 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    purr_guard::start();
     let served = runtime.block_on(purrclaws::serve(purrclaws::Settings::from_env()));
     // a walk over a slow disk must not hold the end of the program
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    purr_guard::bye();
     match served {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

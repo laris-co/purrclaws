@@ -1,0 +1,18 @@
+[package]
+name = "purr-guard"
+description = "Nothing outlives the server: a small second process that ends what a killed one left running"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process", "thread"] }
+
+# the guard is this same program, started again: the test needs a main of its own
+[[test]]
+name = "killed"
+harness = false
+
+[lints]
+workspace = true

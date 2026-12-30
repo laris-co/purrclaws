@@ -1,7 +1,7 @@
 //! The host process: one `bun` that runs omp's SDK for all turns. It is started when it is first needed, restarted when it
 //! died (a few times a minute at most), and it ends with this program: its stdin closes.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -25,6 +25,8 @@ const SOURCE: [(&str, &str); 3] = [
     ("tools.ts", include_str!("../host/tools.ts")),
 ];
 
+/// Why a host went that nobody needed.
+const IDLE: &str = "omp's host had nothing to do and was stopped";
 /// One line of the host: a picture is the longest thing it says.
 const LINE: usize = 64 << 20;
 /// What one turn may have waiting for a reader that does not read.
@@ -45,10 +47,18 @@ pub struct Patience {
     pub stop: Duration,
     /// starts in one minute
     pub starts: usize,
+    /// a host without work for so long goes (it holds some 300 MB); the next turn starts another one
+    pub idle: Duration,
 }
 impl Default for Patience {
     fn default() -> Self {
-        Self { start: Duration::from_secs(60), answer: Duration::from_secs(45), stop: Duration::from_secs(8), starts: 4 }
+        Self {
+            start: Duration::from_secs(60),
+            answer: Duration::from_secs(45),
+            stop: Duration::from_secs(8),
+            starts: 4,
+            idle: Duration::from_secs(300),
+        }
     }
 }
 
@@ -153,7 +163,7 @@ pub struct Host {
     leaving: Mutex<HashMap<u64, Instant>>,
     replies: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     /// process groups of commands that run now
-    commands: Mutex<HashSet<i32>>,
+    commands: Mutex<HashMap<i32, purr_guard::Watched>>,
     keys: Mutex<Keys>,
     next: AtomicU64,
     dead: AtomicBool,
@@ -165,6 +175,8 @@ pub struct Host {
     stop: watch::Sender<Option<String>>,
     /// when it last said anything
     heard: Mutex<Instant>,
+    /// when somebody last wanted it. Changed only under the lock of `turns`, as is the decision that it goes for want of work
+    wanted: Mutex<Instant>,
 }
 
 impl Host {
@@ -186,9 +198,26 @@ impl Host {
             lock(&self.leaving).insert(turn, Instant::now());
         }
     }
-    /// A stopped turn still sits in the host and keeps its session busy, and no other turn runs: a new host is better.
+    /// A stopped turn still sits in the host and keeps its session busy: a new host is better.
     fn holds_a_dead_turn(&self, patience: Duration) -> bool {
-        lock(&self.turns).is_empty() && lock(&self.leaving).values().any(|since| since.elapsed() > patience)
+        lock(&self.leaving).values().any(|since| since.elapsed() > patience)
+    }
+    /// Somebody is about to use it: it does not go for want of work now.
+    fn want(&self) {
+        let _turns = lock(&self.turns);
+        *lock(&self.wanted) = Instant::now();
+    }
+    /// Go, when nobody has wanted anything for so long. Either [`Host::want`] came first and it stays, or whoever wants it
+    /// next sees that it is not usable any more.
+    fn go_if_idle(&self, idle: Duration) {
+        let turns = lock(&self.turns);
+        let busy = !turns.is_empty() || !lock(&self.replies).is_empty() || !lock(&self.leaving).is_empty();
+        let mut wanted = lock(&self.wanted);
+        if busy {
+            *wanted = Instant::now();
+        } else if wanted.elapsed() >= idle {
+            self.kill(IDLE);
+        }
     }
     pub fn why(&self) -> String {
         let r = lock(&self.reason).clone();
@@ -264,7 +293,7 @@ impl Host {
             News::Cmd { pid, on } => {
                 let mut c = lock(&self.commands);
                 if on && pid > 1 {
-                    c.insert(pid)
+                    c.insert(pid, purr_guard::watch(pid as u32))
                 } else {
                     c.remove(&pid)
                 };
@@ -306,7 +335,7 @@ impl Host {
     fn bury(&self, why: String) {
         *lock(&self.reason) = self.clean(&why);
         self.dead.store(true, Ordering::Release);
-        for pid in std::mem::take(&mut *lock(&self.commands)) {
+        for (pid, _watched) in std::mem::take(&mut *lock(&self.commands)) {
             kill_group(pid);
         }
         for (_, l) in std::mem::take(&mut *lock(&self.turns)) {
@@ -342,7 +371,22 @@ fn unpack(data: &Path) -> std::io::Result<PathBuf> {
         std::fs::write(&new, source)?;
         std::fs::rename(&new, &file)?;
     }
+    sweep(data, &dir);
     Ok(dir)
+}
+
+/// Sources of earlier versions, unused for a day. A host reads its source when it starts, so one that runs does not need
+/// the files any more; another server on this folder may just be starting one.
+fn sweep(data: &Path, ours: &Path) {
+    const OLD: Duration = Duration::from_secs(24 * 3600);
+    let _ = std::fs::File::open(ours).and_then(|d| d.set_modified(std::time::SystemTime::now()));
+    for e in std::fs::read_dir(data).into_iter().flatten().flatten() {
+        let named = e.file_name().to_str().is_some_and(|n| n.strip_prefix("host-").is_some_and(|h| h.len() == 12));
+        let old = e.metadata().is_ok_and(|m| m.is_dir() && m.modified().is_ok_and(|t| t.elapsed().is_ok_and(|a| a > OLD)));
+        if named && old && e.path() != ours {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
@@ -430,6 +474,9 @@ impl Launch {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        // a group of its own: Ctrl-C is for the server, which then lets it end in order
+        #[cfg(unix)]
+        c.process_group(0);
         Ok(c)
     }
 
@@ -440,6 +487,7 @@ impl Launch {
         let mut child = command.and_then(|mut c| c.spawn()).map_err(|e| {
             format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(omp.bun.as_path(), |c| Path::new(&c[0])).display())
         })?;
+        let watched = purr_guard::watch(child.id());
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
             return Err("omp's host has no pipes".into());
         };
@@ -459,6 +507,7 @@ impl Launch {
             last_words: Mutex::default(),
             stop,
             heard: Mutex::new(Instant::now()),
+            wanted: Mutex::new(Instant::now()),
         });
         host.send(&Order::Init { sessions: self.sessions.clone(), keys: keys.clone() });
         tokio::spawn(async move {
@@ -502,7 +551,7 @@ impl Launch {
             }
         }
         tokio::spawn(listen(Arc::downgrade(&host), out));
-        tokio::spawn(watch_over(Arc::downgrade(&host), child, stopped, self.patience.answer));
+        tokio::spawn(watch_over(Arc::downgrade(&host), child, stopped, self.patience, watched));
         Ok(host)
     }
 }
@@ -548,8 +597,15 @@ async fn note(host: Weak, mut err: impl AsyncBufRead + Unpin) {
 }
 
 /// Owns the process: waits for its end, ends it when told, and when it is stuck.
-async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<Option<String>>, patience: Duration) {
-    let mut tick = tokio::time::interval(patience / 3);
+async fn watch_over(
+    host: Weak,
+    mut child: Child,
+    mut stopped: watch::Receiver<Option<String>>,
+    how: Patience,
+    _watched: purr_guard::Watched,
+) {
+    let patience = how.answer;
+    let mut tick = tokio::time::interval((patience / 3).min(how.idle));
     let mut pinged = 0u64;
     let end = loop {
         tokio::select! {
@@ -577,6 +633,7 @@ async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<O
             }
             _ = tick.tick() => {
                 let Some(h) = host.upgrade() else { continue };
+                h.go_if_idle(how.idle);
                 let busy = !lock(&h.turns).is_empty() || !lock(&h.replies).is_empty();
                 let quiet = lock(&h.heard).elapsed();
                 if !busy || quiet < patience / 3 {
@@ -596,7 +653,11 @@ async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<O
         // what it wrote last often says why
         tokio::time::sleep(Duration::from_millis(30)).await;
         let last = lock(&h.last_words).back().cloned().filter(|l| !l.starts_with("omp ")).map(|l| format!(": {l}")).unwrap_or_default();
-        tracing::warn!("{end}{last}");
+        if end.starts_with(IDLE) {
+            tracing::debug!("{end}");
+        } else {
+            tracing::warn!("{end}{last}");
+        }
         h.bury(format!("{end}{last}"));
     }
 }
@@ -605,6 +666,8 @@ async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<O
 #[derive(Default)]
 pub struct Keeper {
     now: tokio::sync::Mutex<Option<Arc<Host>>>,
+    /// hosts that hold a turn which does not end. They get no new one and go when their other turns are over
+    old: Mutex<Vec<Arc<Host>>>,
     starts: Mutex<VecDeque<Instant>>,
     closing: CancellationToken,
 }
@@ -627,14 +690,16 @@ impl Keeper {
     async fn get(&self, how: &Launch, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
         let mut now = self.now.lock().await;
         if let Some(h) = now.clone() {
-            if h.holds_a_dead_turn(how.patience.stop) {
-                h.kill("omp's host did not stop a turn and was stopped itself");
+            h.want();
+            let dead = h.holds_a_dead_turn(how.patience.stop);
+            if dead {
+                self.retire(h.clone());
             }
             // one that is about to go is no host for a new turn, and two must not write one session
             while h.alive() && !h.usable() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            if h.usable() {
+            if h.usable() && !dead {
                 h.set_keys(keys);
                 return Ok(h);
             }
@@ -655,14 +720,33 @@ impl Keeper {
         *now = Some(h.clone());
         Ok(h)
     }
-    /// The host that runs now, if one does.
-    pub fn running(&self) -> Option<Arc<Host>> {
-        self.now.try_lock().ok()?.clone().filter(|h| h.usable())
+    /// This host gets no new turn. It goes as soon as nobody listens to it: at once, when the dead turn is alone in it.
+    fn retire(&self, h: Arc<Host>) {
+        const WHY: &str = "omp's host did not stop a turn and was stopped itself";
+        if lock(&h.turns).is_empty() {
+            return h.kill(WHY);
+        }
+        lock(&self.old).push(h.clone());
+        tokio::spawn(async move {
+            while h.alive() && !lock(&h.turns).is_empty() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            h.kill(WHY);
+        });
+    }
+    /// The hosts that run now: one, unless an older one still ends its turns.
+    pub fn running(&self) -> Vec<Arc<Host>> {
+        let now = self.now.try_lock().ok().and_then(|n| n.clone()).filter(|h| h.usable());
+        let mut old = lock(&self.old);
+        old.retain(|h| h.alive());
+        now.into_iter().chain(old.iter().cloned()).collect()
     }
     /// No more hosts; the one that runs ends its turns and goes.
     pub async fn close(&self) {
         self.closing.cancel();
-        if let Some(h) = self.now.lock().await.take() {
+        let mut all = std::mem::take(&mut *lock(&self.old));
+        all.extend(self.now.lock().await.take());
+        futures::future::join_all(all.iter().filter(|h| h.alive()).map(|h| async move {
             for turn in lock(&h.turns).keys() {
                 h.send(&Order::Cancel { turn: *turn });
             }
@@ -674,7 +758,8 @@ impl Keeper {
             while h.alive() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        }
+        }))
+        .await;
     }
 }
 
@@ -709,6 +794,22 @@ mod tests {
         std::fs::write(dir.join("gate.ts"), "nothing asks").unwrap();
         assert_eq!(unpack(d.path()).unwrap(), dir);
         assert_eq!(std::fs::read_to_string(dir.join("gate.ts")).unwrap(), SOURCE[1].1);
+    }
+
+    #[test]
+    fn sources_of_earlier_versions_go_after_a_day() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |n: &str, hours: u64| {
+            let p = d.path().join(n);
+            std::fs::create_dir(&p).unwrap();
+            std::fs::write(p.join("host.ts"), "old").unwrap();
+            let then = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
+            std::fs::File::open(&p).unwrap().set_modified(then).unwrap();
+            p
+        };
+        let (old, new, other) = (at("host-0123456789ab", 25), at("host-ba9876543210", 23), at("host-notes", 99));
+        let ours = unpack(d.path()).unwrap();
+        assert_eq!([&old, &new, &other, &ours].map(|p| p.exists()), [false, true, true, true]);
     }
 
     #[tokio::test]

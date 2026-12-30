@@ -234,8 +234,8 @@ impl Engine for Omp {
 
     /// The host, when it runs, and the sessions with a turn in it. Between turns it holds none.
     async fn warm(&self) -> Vec<Warm> {
-        let host = self.inner.keeper.running().map(|h| h.holds());
-        host.map(|(version, sessions)| Warm { key: format!("omp {version}"), busy: !sessions.is_empty(), sessions }).into_iter().collect()
+        let of = |(version, sessions): (String, Vec<String>)| Warm { key: format!("omp {version}"), busy: !sessions.is_empty(), sessions };
+        self.inner.keeper.running().iter().map(|h| of(h.holds())).collect()
     }
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
