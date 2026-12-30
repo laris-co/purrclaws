@@ -90,7 +90,7 @@ export function evaluate(f: DoctorFacts): Check[] {
       const agents = f.agents?.ok ? f.agents.value : [];
       const asks = agents.filter((a) => a.status === "blocked").length;
       if (f.herdr.value.sessions.length) add("herdr", "ok", `${count(f.herdr.value.sessions.length, "session")} · ${count(agents.length, "agent")} open${asks ? ` · ${asks} waiting at a question` : ""}`);
-      else add("herdr", "info", "no session runs: wake and summon need one. They start it when they can");
+      else add("herdr", "info", "no session runs yet: wake and summon start one, where herdr is installed");
     } else if (f.herdr) failed("herdr", f.herdr);
     const missing = f.keep && !f.keep.ok && f.keep.missing;
     if (missing) add("features", "warn", "the server lacks keep (wake <session>, sleep, keep)", "it is older than this command line: git pull && docker compose up -d --build");
@@ -188,8 +188,8 @@ export async function gatherFacts(o: { purr: Purr; urlFromEnv: boolean; cliVersi
     probe<unknown>((c) => purr.sessions.keeps(c), 4000),
     probe<{ what: string; path: string; files: number; bytes: number }[]>((c) => purr.data(c), 6000),
     o.workspace === "local" ? Promise.resolve(undefined) : probe<{ name: string; bots: unknown[] }>((c) => purr.workspaces.get(o.workspace, c), 4000),
-    probe<{ sessions: unknown[] }>((c) => purr.request("GET", "/api/herdr/layout", undefined, c), 8000),
-    probe<{ status: string }[]>((c) => purr.herdr.agents({}, c), 8000),
+    probe<{ sessions: unknown[] }>((c) => purr.request("GET", "/api/herdr/layout?fresh=1", undefined, c), 8000),
+    probe<{ status: string }[]>((c) => purr.herdr.agents({ fresh: true }, c), 8000),
     probe<{ tailnet: { online: number; peers: Peer[] } | null }>((c) => purr.peers(c), 10_000),
     probe<{ address: string | null }>(async (c) => ({ address: ((await purr.pairLink(c)).link ?? "").split("/?")[0] || null }), 6000),
   ]);

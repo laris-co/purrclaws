@@ -283,6 +283,12 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     if (existsSync(p)) return { cwd: p };
     die(`no such folder: ${p}`);
   }
+  // somebody in a team, asked for without the team (purrbot ask siam, on a fresh install): before anything on this
+  // computer that has the same name, or a member with an open pane would be found as that pane's folder, without its team.
+  // In several teams: the name may still say one thing here
+  const teams = id === "local" ? (await quiet.workspaces.list().catch(() => [])).filter((w) => w.id !== "local") : [];
+  const hits = (await Promise.all(teams.map(async (w) => botIn(await purr.workspaces.get(w.id), ref)))).filter((x) => x !== null);
+  if (hits.length === 1) return hits[0];
   const oracle = await mawLocate(ref);
   const slug = wantedSlug(ref);
   if (oracle && slug && !isSlug(oracle.local_path, slug, { fallback: { owner: oracle.org.toLowerCase(), repo: squash(oracle.repo) } })) notThisOracle(ref, [oracle.local_path]);
@@ -300,13 +306,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (existsSync(p)) return { cwd: p };
   const found = await findByName(ref);
   if (found) return { cwd: found.local_path, oracle: found };
-  // nothing here has that name: somebody in a team, asked for without the team (purrbot ask siam, on a fresh install)
-  if (id === "local") {
-    const teams = (await purr.workspaces.list().catch(() => [])).filter((w) => w.id !== "local");
-    const hits = (await Promise.all(teams.map(async (w) => botIn(await purr.workspaces.get(w.id), ref)))).filter((x) => x !== null);
-    if (hits.length === 1) return hits[0];
-    if (hits.length) die(`"${ref}" is in ${hits.length} teams: ${hits.map((h) => h.ws.name).join(", ")}`, `say which one: --ws ${hits[0].ws.id}`);
-  }
+  if (hits.length) die(`"${ref}" is in ${hits.length} teams: ${hits.map((h) => h.ws.name).join(", ")}`, `say which one: --ws ${hits[0].ws.id}`);
   die(
     `no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`,
     id === "local" ? "name a folder (./repo, ~/x), an oracle maw knows, or a team bot with --ws <id>" : `purrbot bots --ws ${id} lists that team's bots`,
@@ -884,7 +884,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
         // after the model when the turn ran as a provider
         (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
         `\n· session ${r.session}\n${r.file ? `· file ${tilde(r.file)}\n` : ""}` +
-        `· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
+        `· continue: ${PROG} ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
     );
   }
   return r;
@@ -1992,7 +1992,7 @@ if (cmd === "doctor") {
       rows.push({ oracle: oracle(s.repo), repo: `${s.repo || "-"}${s.linked ? ` wt:${s.branch}` : s.branch && s.branch !== "main" ? ` @${s.branch}` : ""}`, where: `${s.hsession} ${p.pane}`, status: p.status, pid: p.pid ? String(p.pid) : "-", agentMb: p.agentMb, allMb: p.rssMb, mcp, session: p.sessionId, title: title.get(p.sessionId) ?? "", agent: p.agent! });
     }
   for (const x of ag.rows.filter((x) => x.kind !== "pane")) {
-    const repo = (x.cwd ?? "").match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? "-";
+    const repo = (x.cwd ?? "").match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? ((x.cwd ?? "").split("/").at(-1) || "-");
     rows.push({ oracle: oracle(repo), repo, where: x.kind === "background" ? "background" : "no pane", status: x.status, pid: "-", agentMb: 0, allMb: 0, mcp: 0, session: x.sessionId, title: x.title ?? "", agent: x.agent });
   }
   const order: Record<string, number> = { working: 0, busy: 0, blocked: 1, headless: 2, done: 3, idle: 4 };
@@ -2051,7 +2051,7 @@ if (cmd === "doctor") {
         if (k) { const g = kinds.get(k) ?? kinds.set(k, { mb: 0, n: 0 }).get(k)!; g.mb += x.rssMb; g.n += x.n; }
       }
       if (kinds.size) console.log(`\nby kind, in panes: ${[...kinds].map(([k, v]) => `${k} ${gb(v.mb)} (${v.n} processes)`).join(" · ")}`);
-      console.log(`\nwho eats RAM (top ${n}, by what + where; apps summed with their helpers)`);
+      if (r.top.length) console.log(`\nwho eats RAM (top ${n}, by what + where; apps summed with their helpers)`);
       printTable(r.top.slice(0, n).map((g) => [gb(g.rssMb), g.what + (g.n > 1 ? ` ×${g.n}` : ""), g.where, g.pids.slice(0, 3).join(" ") + (g.pids.length > 3 ? " …" : "")]), { head: ["RAM", "what", "where", "pid"], flex: 1 });
     }
   });
@@ -2283,7 +2283,7 @@ if (cmd === "doctor") {
   }
   const from = typeof flags.since === "string" ? flags.since : "";
   const last = Math.max(1, Number(flags.last ?? 25));
-  const t = await quiet.sessions.tail(id, { last: from ? 2000 : last }).catch((e: PurrError) => (e.kind === "http" && e.status === 404 && !e.missingRoute ? die(`no session ${id} on this server`, "purrbot sessions lists the ones here") : (cliFail(e), die(e.error))));
+  const t = await quiet.sessions.tail(id, { last: from ? 2000 : flags.follow ? Math.max(200, last) : last }).catch((e: PurrError) => (e.kind === "http" && e.status === 404 && !e.missingRoute ? die(`no session ${id} on this server`, "purrbot sessions lists the ones here") : (cliFail(e), die(e.error))));
   const evs = from ? eventsSince(events(t), from) : events(t).slice(-last);
   const now = new Date();
   const ageS = Math.max(0, Math.round((now.getTime() - t.modified) / 1000));

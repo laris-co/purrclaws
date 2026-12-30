@@ -80,6 +80,11 @@ describe("ask", () => {
     expect(JSON.parse(r.out).target.machine).toBe("elsewhere");
   });
 
+  test("a member with an open pane is still the member, not the folder of its pane", async () => {
+    const r = await run(["ask", "siam", "hello", "--dry"], { on: (p) => (p === "/api/herdr" ? [{ sessionId: "s", pane: "w1:p1", hsession: "x", status: "idle", cwd: real, workspace: "siam" }] : p === "/api/workspaces" ? [{ id: "clowder", name: "Clowder" }] : p === "/api/workspaces/clowder" ? { id: "clowder", name: "Clowder", bots: [{ id: "siam", name: "Siam", cwd: real }] } : undefined) });
+    expect(r.err).toContain('"siam" -> workspace bot Siam (clowder)');
+  });
+
   test("no server: it says how to start one, exit 1", async () => {
     const r = await cli(["ask", real, "hi"], { url: "http://127.0.0.1:9", home: join(tmp, "nobody") });
     expect([r.code, r.out]).toEqual([1, ""]);

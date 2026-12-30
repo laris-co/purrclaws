@@ -157,13 +157,14 @@ describe.skipIf(!there || !rust)("the command line on the real server", () => {
 
   test("herdr: none runs, and every command that looks at it says so", async () => {
     expect(await json("herdr")).toEqual([]);
-    expect(await json("who")).toEqual([]);
+    // what wrote lately is told, without a pane
+    expect((await json("who", "--no-sdk")).every((x: { where: string }) => x.where === "no pane")).toBe(true);
     await json("spaces");
     await json("agents", "--no-sdk");
     const { session } = await json("ask", folder(), "in a pane", "--new");
     expect(await said("online")).toContain("0 open in herdr");
     const w = await run("summon", session);
-    expect([w.code, w.err]).toEqual([1, expect.stringContaining("herdr")]);
+    expect([w.code, w.err]).toEqual([1, expect.stringContaining("Fake has no terminal of its own")]);
     expect(await said("release", session)).toContain("no herdr pane holds this session");
   });
 
