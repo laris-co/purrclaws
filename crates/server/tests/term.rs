@@ -13,6 +13,7 @@ use purr_engine::{Approver, CancellationToken, Engine, Events, Message as Msg, M
 use purrclaws::http::who::Role as Rank;
 use purrclaws::http::{Who, roles};
 use purrclaws::sessions::{transcripts, writer};
+use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -274,6 +275,40 @@ async fn admins_and_our_own_pages_only() {
     assert_eq!(info(&s).await, json!([]), "nothing was started");
     let base = s.base.clone();
     assert!(Ws::open(&s, "", &[("origin", &base)]).await.is_ok());
+}
+
+/// Somebody new with a password, signed in from another computer: their cookie.
+async fn person(s: &Server, login: &str, role: &str) -> String {
+    let body = json!({ "login": login, "role": role }).to_string();
+    let json = ("content-type", "application/json");
+    let r: Value = s.ask(Method::POST, "/api/users/invite", &[json], Some(&body)).await.json().await.unwrap();
+    let token = r["link"].as_str().unwrap().split("?invite=").nth(1).unwrap();
+    let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
+    let r = s.ask(Method::POST, "/api/auth/invite", &[json, REMOTE], Some(&body)).await;
+    assert_eq!(r.status(), 200);
+    r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_is_refused_and_a_blocked_admin_is_put_out() {
+    let s = server("echo in; cat").await;
+    let mai = person(&s, "mai", "user").await;
+    let no = Ws::open(&s, "", &[REMOTE, ("cookie", &mai)]).await.err().unwrap();
+    assert_eq!(no, (403, "admins only".into()));
+    assert_eq!(info(&s).await, json!([]), "nothing was started");
+
+    let boss = person(&s, "boss", "admin").await;
+    let mut w = Ws::open(&s, &format!("session={S1}"), &[REMOTE, ("cookie", &boss)]).await.unwrap();
+    w.shows("in").await;
+    let all: Value = s.get("/api/users").await.json().await.unwrap();
+    let id = all.as_array().unwrap().iter().find(|u| u["login"] == "boss").unwrap()["id"].as_str().unwrap().to_string();
+    let body = json!({ "status": "blocked" }).to_string();
+    let r = s.ask(Method::PUT, &format!("/api/users/{id}"), &[("content-type", "application/json")], Some(&body)).await;
+    assert_eq!(r.status(), 200);
+    assert!(w.until(|w| w.closed.is_some()).await);
+    assert_eq!(w.closed, Some(4003));
+    // what they started is there for another admin, until nobody came for orphanSeconds
+    assert_eq!((&info(&s).await[0]["running"], &info(&s).await[0]["attached"]), (&json!(true), &json!(false)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

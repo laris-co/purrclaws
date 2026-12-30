@@ -14,6 +14,7 @@
 //! | `{"type":"exit","code"}` | the program ended |
 //! | `{"type":"takenover"}`, then close 4000 | another watcher has it now |
 //! | close 4001 | the watcher read too slowly |
+//! | close 4003 | the person may not come in any more (blocked, another role) |
 //!
 //! | from the page | |
 //! |---|---|
@@ -47,6 +48,7 @@ use super::terminal_said::Said;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::http::{Who, users};
 use crate::workspaces::config;
 
 /// The last output that is kept, for whoever comes back.
@@ -63,6 +65,8 @@ const MAX_TYPED: usize = 4 * 1024 * 1024;
 /// A watcher that says nothing for this long, not even to a ping, is gone (a laptop that went to sleep).
 const SILENT: Duration = Duration::from_secs(120);
 const PING: Duration = Duration::from_secs(30);
+/// How often it is asked whether the person at a terminal may still be there.
+const STILL_IN: Duration = Duration::from_secs(1);
 /// How long an engine may take to tell a session's history: one that hangs must hold up neither other terminals nor the
 /// server's end.
 pub(super) const HISTORY: Duration = Duration::from_secs(10);
@@ -111,6 +115,8 @@ enum Out {
 enum Gone {
     TakenOver,
     Slow,
+    /// blocked, or no admin any more
+    Out,
 }
 
 struct Owner {
@@ -461,7 +467,11 @@ impl Term {
                 return;
             }
             if let (Some(w), Some(g)) = (s.owner.take(), why) {
-                self.log(app, "term.slow", json!({ "waitedMs": SLOW.as_millis() as u64 }));
+                match g {
+                    Gone::Slow => self.log(app, "term.slow", json!({ "waitedMs": SLOW.as_millis() as u64 })),
+                    Gone::Out => self.log(app, "term.signed-out", json!({})),
+                    Gone::TakenOver => {}
+                }
                 let _ = w.gone.send(g);
             }
             s.turns += 1;
@@ -621,7 +631,7 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
 }
 
 /// Run a watcher's socket until it closes.
-pub async fn watch(app: Arc<App>, order: Order, mut socket: WebSocket) {
+pub async fn watch(app: Arc<App>, who: Who, order: Order, mut socket: WebSocket) {
     let label = order.label.clone();
     let session = order.session.clone();
     let seat = match sit(&app, order).await {
@@ -648,7 +658,16 @@ pub async fn watch(app: Arc<App>, order: Order, mut socket: WebSocket) {
             term.told(&app, m);
         }
     };
-    tokio::select! { _ = sending => {}, _ = reading => {} }
+    // the socket stays open for hours: a block has to count here too, not only at the next request
+    let staying = async {
+        while users::still_in(&app, &who) {
+            tokio::time::sleep(STILL_IN).await;
+        }
+        term.leave(&app, id, Some(Gone::Out));
+        // the other side says goodbye
+        std::future::pending::<()>().await;
+    };
+    tokio::select! { _ = sending => {}, _ = reading => {}, _ = staying => {} }
     term.leave(&app, id, None);
 }
 
@@ -686,6 +705,7 @@ async fn send(mut sink: Sink, hello: Value, before: Vec<u8>, mut out: mpsc::Rece
         let (code, reason) = match why {
             None => return,
             Some(Gone::Slow) => (4001, "too slow"),
+            Some(Gone::Out) => (4003, "signed out"),
             Some(Gone::TakenOver) => {
                 last.push(text(json!({ "type": "takenover" })));
                 (4000, "taken over")
