@@ -44,7 +44,7 @@ import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, failureOf, listEngineSessions, recorded } from "./engines/engine-sessions";
 import { defaultEngine, hasClaude, pickEngine } from "./engines/registry";
 import { engineScreen } from "./engines/engine-screen";
-import { GLM_MODEL, withGlm } from "./core/glm";
+import { aboutKey, GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrEngines, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
@@ -633,13 +633,13 @@ async function turn(req: Request, body: TurnRequest) {
       engine,
       cwd,
       prompt,
-      acpTurn({ engine, label: enginePlugin.label, cmd: enginePlugin.cmd, extraEnv: enginePlugin.env, model: model ?? undefined, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null }),
+      acpTurn({ engine, label: enginePlugin.label, cmd: enginePlugin.cmd, extraEnv: enginePlugin.env, model: model ?? undefined, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null, explain: (why) => aboutKey(why, env) }),
     );
   } else if (engine === "omp") {
     // ACP (approval cards, warm 5 min) by default; PURRBOT_OMP_PRINT=1 falls back to plain omp -p
     q = process.env.PURRBOT_OMP_PRINT
       ? ompTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, append, signal: abort.signal, onStderr, log: body.sessionId ?? null })
-      : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null });
+      : ompAcpTurn({ model, cwd, env, prompt, resume: body.sessionId ?? null, permissionMode, signal: abort.signal, canUse: canUse as never, onStderr, log: body.sessionId ?? null, explain: (why) => aboutKey(why, env) });
   } else if (engine === "cli") {
     q = cliTurn({
       hub: { url: `http://127.0.0.1:${PORT}`, turn: turnIdOf(body) },

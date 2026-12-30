@@ -23,3 +23,19 @@ export function withGlm(env: Record<string, string>): Record<string, string> {
   dlog("glm.key", null, { from: key ? glmKeyFile() : "none" }); // where it came from, never what it is
   return key ? { ...env, ZAI_API_KEY: key } : env;
 }
+
+/**
+ * Why a turn failed, and what to do about it when it is the key: there is none, or Z.ai refused the one in the file. The
+ * engines' own words lead elsewhere then ("set ANTHROPIC_API_KEY", "Use /login").
+ */
+export function aboutKey(why: string, env: Record<string, string>): string {
+  const refused = Boolean(env.ZAI_API_KEY) && env.ZAI_API_KEY === glmKey() && /\b401\b/.test(why);
+  const none = !env.ZAI_API_KEY && /api key|no model selected/i.test(why);
+  if (!refused && !none) return why;
+  // in the container only the computer around it can change the file: compose.yaml says where it is there
+  const there = process.env.PURRCLAWS_GLM_KEY_ON_HOST;
+  const how = there
+    ? `On the computer that runs it, in purrclaws' folder:\n\n    (umask 077; cat > ${there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart`
+    : `It belongs in ${glmKeyFile()}`;
+  return `${why}\n\n${none ? "purrclaws has no Z.ai key yet." : "Z.ai refused purrclaws' key."} ${how}`;
+}
