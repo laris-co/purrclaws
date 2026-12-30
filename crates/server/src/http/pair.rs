@@ -71,7 +71,8 @@ fn as_base(typed: &str) -> Option<String> {
     let t = typed.trim();
     let u = url::Url::parse(&if t.contains("://") { t.to_string() } else { format!("https://{t}") }).ok()?;
     let plain = u.scheme() == "https" && u.username().is_empty() && u.password().is_none();
-    let named = u.host_str().is_some_and(|h| h.contains('.') || h.contains(':'));
+    // no longer than DNS allows: a longer one fits in no QR code, and the page would have nothing to show
+    let named = u.host_str().is_some_and(|h| h.len() <= 253 && (h.contains('.') || h.contains(':')));
     (plain && named).then(|| u.origin().ascii_serialization())
 }
 
@@ -137,10 +138,17 @@ pub fn opened_here(h: &HeaderMap) -> bool {
     !proxied(h) && h.contains_key("host") && is_own_name(h)
 }
 
+/// Did the server's own page ask, or a program (which sends no origin)? A page on another port of this computer is the
+/// same site for the cookie, and `same_origin` lets it in: it may not say where the phones go, nor unpair them.
+pub fn own_page(h: &HeaderMap) -> bool {
+    let Some(origin) = h.get("origin") else { return true };
+    origin.to_str().ok().and_then(|o| o.split_once("://")).is_some_and(|(_, at)| at.eq_ignore_ascii_case(header(h, "host")))
+}
+
 /// May this admin's request do what only the computer itself may (a new pairing token, the address for phones)? In a
 /// container that is the browser at the published port, which is on 127.0.0.1 of the computer.
 pub fn is_at_the_computer(app: &App, h: &HeaderMap, ip: &str) -> bool {
-    is_own_name(h) && !is_remote(h, ip) || app.settings.in_container() && opened_here(h)
+    is_own_name(h) && !is_remote(h, ip) || app.settings.container && opened_here(h)
 }
 
 /// Safari keeps no `Secure` cookie that came over plain http, not even from this computer (Chrome and Firefox do): its

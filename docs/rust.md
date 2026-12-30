@@ -148,12 +148,13 @@ written over. A connection that stays open asks `users::still_in` now and then (
 too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
 that `User` and look again, so a reset in the meantime wins.
 
-**In the container** (`Settings::in_container`: it listens on every address there) no browser is "this computer": the browser at
-the published port arrives from the gateway and pairs with the link that the start prints. What only the computer itself may
-do elsewhere (a new pairing token, the address for phones) it may do too, when it is an admin's and came by a loopback name
-without a proxy (`pair::is_at_the_computer`). Such a browser also gets its cookies without `Secure`, or Safari would drop them.
-The server cannot see the computer's `tailscale`, so somebody gives the address on **Pair a phone** (`pair-base` in the data
-folder) or in `PURRBOT_PAIR_BASE`. `tests/container.rs` holds what the compose install relies on.
+**In the container** (`Settings::container`: the image sets `PURRCLAWS_CONTAINER=1`; an address of `0.0.0.0` alone does not
+count) no browser is "this computer": the browser at the published port arrives from the gateway and pairs with the link
+that the start prints. What only the computer itself may do elsewhere (a new pairing token, the address for phones) it may
+do too, when it is an admin's and came by a loopback name without a proxy (`pair::is_at_the_computer`). Such a browser also
+gets its cookies without `Secure`, or Safari would drop them. The server cannot see the computer's `tailscale`, so somebody
+gives the address on **Pair a phone** (`pair-base` in the data folder) or in `PURRBOT_PAIR_BASE`. `tests/container.rs`
+holds what the compose install relies on.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
 per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).

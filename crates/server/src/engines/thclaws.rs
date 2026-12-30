@@ -63,6 +63,8 @@ mod tests {
         std::fs::write(whose.join(format!("{id}.json")), row(id, "sess-18f60f4a48b19b1a")).unwrap();
         std::fs::write(whose.join("bad.json"), row("../../x", "sess-18f60f4a48b19b1a")).unwrap();
         std::fs::write(whose.join("gone.json"), row("0a2c7690-6ea4-4078-a06f-3ce7019a103c", "../sess-1")).unwrap();
+        // what a start that was killed in the middle of the copy leaves
+        std::fs::write(old.join(format!("{id}.part")), "half a li").unwrap();
         install(&app);
         let thclaws = app.engines.get("thclaws").unwrap();
         assert_eq!(thclaws.history(id).await.unwrap().len(), 1);

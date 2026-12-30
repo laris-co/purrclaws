@@ -43,6 +43,10 @@ pub struct Settings {
     pub glm_key_file: PathBuf,
     /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
     pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
+    /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
+    /// others reach the port, any of them can send `Host: 127.0.0.1`.
+    pub container: bool,
     /// `PURRCLAWS_PORT`: the port on the computer itself, when a container's is published under another one
     pub published_port: Option<u16>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
@@ -120,6 +124,7 @@ impl Settings {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
             glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
             published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -151,18 +156,13 @@ impl Settings {
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
             glm_key_on_host: None,
+            container: false,
             published_port: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
             keeper: false,
         }
-    }
-
-    /// In the container (docker/entrypoint.sh listens on every address there): no browser is ever "this computer" for the
-    /// server, and the `tailscale` of the computer around it is out of sight.
-    pub fn in_container(&self) -> bool {
-        self.host == "0.0.0.0"
     }
 
     /// A file or folder of purrclaws' own data.

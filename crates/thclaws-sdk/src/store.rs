@@ -237,6 +237,8 @@ impl Store {
     fn copy(&self, from: &Path, new: &str) -> Result<()> {
         let to = from.with_file_name(format!("{new}.jsonl"));
         let part = to.with_extension("part");
+        // left by a program that was killed in the middle of this copy: it would stand in the way for ever
+        let _ = std::fs::remove_file(&part);
         let copy = || -> std::io::Result<()> {
             let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&part)?);
             for line in BufReader::new(std::fs::File::open(from)?).lines() {

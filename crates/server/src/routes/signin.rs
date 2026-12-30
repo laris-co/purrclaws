@@ -314,7 +314,7 @@ async fn pair_link(State(app): Server, ip: Ip, h: HeaderMap) -> Result<Json<Valu
     // tailnet
     let port = app.settings.published_port.unwrap_or(app.port());
     let mut v = json!({ "link": link, "qr": qr, "port": port, "here": pair::is_at_the_computer(&app, &h, &ip.0) });
-    if app.settings.in_container() {
+    if app.settings.container {
         v["container"] = json!(true); // the page asks for the address: nobody in here can look it up
     }
     Ok(Json(v))
@@ -330,6 +330,9 @@ struct Pairing {
 async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<Pairing>) -> Result<Response, Fail> {
     if !pair::is_at_the_computer(&app, &h, &ip.0) || !who.is_admin() {
         return Err(Fail::new(403, "only from the computer running purrclaws"));
+    }
+    if (b.base.is_some() || b.renew == Some(true)) && !pair::own_page(&h) {
+        return Err(Fail::new(403, "origin not allowed"));
     }
     if let Some(base) = &b.base {
         pair::save_base(&app, base)?;

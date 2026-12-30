@@ -40,6 +40,7 @@ const PHONE: [(&str, &str); 2] = [("host", "box.example.ts.net"), ("x-forwarded-
 async fn container(change: impl FnOnce(&mut purrclaws::Settings)) -> Server {
     Server::start_with(|s| {
         s.host = "0.0.0.0".into();
+        s.container = true;
         s.proxies = vec!["172.19.0.1".into()];
         s.published_port = Some(4750);
         s.glm_key_on_host = Some("secrets/glm_key".into());
@@ -105,7 +106,7 @@ async fn a_phone_is_paired_from_the_page_alone() {
     // the published port: the page builds its `tailscale serve` command from it
     assert_eq!(v, json!({ "link": null, "qr": null, "port": 4750, "here": true, "container": true }));
 
-    let say = |base: &'static str| json!({ "base": base });
+    let say = |base: &str| json!({ "base": base });
     assert_eq!(call(&s, "POST", "/api/pair", &[HERE], say("https://box.example.ts.net")).await.status, 401);
     let r = call(&s, "POST", "/api/pair", &phone, say("https://evil.example")).await;
     assert_eq!((r.status, r.error()), (403, "only from the computer running purrclaws"));
@@ -116,6 +117,20 @@ async fn a_phone_is_paired_from_the_page_alone() {
         assert_eq!(r.status, 400, "{bad}: {}", r.text);
     }
     assert!(call(&s, "GET", "/api/pair", &here, Value::Null).await.body["link"].is_null());
+    // no address is longer than DNS allows: a longer one fits in no QR code, and the page would have nothing to show
+    let long = format!("https://{}.example", "a".repeat(300));
+    assert_eq!(call(&s, "POST", "/api/pair", &here, say(&long)).await.status, 400);
+    // a page of another program on this computer is the same site for the cookie, not the same page: it may not say where
+    // phones go, nor unpair them
+    for origin in ["http://127.0.0.1:3000", "http://localhost:4750"] {
+        let theirs = [HERE, ("cookie", cookie.as_str()), ("origin", origin)];
+        for body in [say("https://theirs.example.com"), json!({ "renew": true })] {
+            let r = call(&s, "POST", "/api/pair", &theirs, body.clone()).await;
+            assert_eq!((r.status, r.error()), (403, "origin not allowed"), "{origin} {body}");
+        }
+    }
+    let own = [HERE, ("cookie", cookie.as_str()), ("origin", "http://127.0.0.1:4750")];
+    assert_eq!(call(&s, "POST", "/api/pair", &own, say("https://box.example.ts.net")).await.status, 200);
     // as `tailscale serve` prints it, and as people copy it
     for good in ["https://box.example.ts.net:4751/", " box.example.ts.net:4751 ", "https://box.example.ts.net:4751/#/pair"] {
         assert_eq!(call(&s, "POST", "/api/pair", &here, say(good)).await.status, 200, "{good}");
@@ -163,6 +178,19 @@ async fn outside_a_container_nothing_of_this_is_there() {
     let cookie = paired(&pair::token(&s.app, false).unwrap());
     let r = call(&s, "POST", "/api/pair", &[HERE, ("cookie", &cookie)], json!({ "renew": true })).await;
     assert_eq!(r.status, 403, "a published port of something else is not this computer");
+}
+
+/// `PURRBOT_HOST=0.0.0.0` alone is no container: where others reach that port, any of them can send `Host: 127.0.0.1`.
+#[tokio::test]
+async fn listening_on_every_address_is_not_yet_a_container() {
+    let s = Server::start_with(|s| s.host = "0.0.0.0".into()).await;
+    let cookie = paired(&pair::token(&s.app, false).unwrap());
+    let someone = [HERE, ("cookie", cookie.as_str())];
+    for body in [json!({ "renew": true }), json!({ "base": "https://theirs.example.com" })] {
+        assert_eq!(call(&s, "POST", "/api/pair", &someone, body.clone()).await.status, 403, "{body}");
+    }
+    let v = call(&s, "GET", "/api/pair", &someone, Value::Null).await.body;
+    assert!(v.get("container").is_none() && v["here"] == false, "{v}");
 }
 
 // ── the key ──
@@ -244,6 +272,7 @@ async fn the_program_takes_what_the_image_and_the_entrypoint_set() {
         ])
         .envs([
             ("PURRBOT_HOST", "0.0.0.0"),
+            ("PURRCLAWS_CONTAINER", "1"),
             ("PURRBOT_PORT", "0"), // 4747 in the container; any free one here
             ("PURRCLAWS_PORT", "4750"),
             ("PURRCLAWS_GLM_MODEL", "zai/glm-made-up"),
