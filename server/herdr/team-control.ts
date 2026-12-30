@@ -12,7 +12,9 @@ import { theSessionIndex } from "../sessions/index";
 import { dlog } from "../core/debug";
 import { herdrEnv, paneAuthPrefix } from "../core/env";
 import { ensureHerdrSession, herdrAgents, herdrAgentsAsync, herdrArgs, herdrSessions, herdrWaiting, isFresh, paneIn, runInHerdr, runInPane } from "./herdr";
+import { defaultEngine, engineViews, hasClaude, memberEngine, onClaudeCode } from "../engines/registry";
 import { keepOf, memberKey, setKeep, type Sleep } from "../sessions/keep";
+import { readPrefs } from "../workspaces/prefs";
 import { machines } from "./machines";
 import type { Workspace, WsBot } from "../workspaces/workspaces";
 import type { Purr } from "../app";
@@ -27,7 +29,15 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // prompt is idle with no session id too (none until its first message): herdr's "idle" stays idle (nsmbox, 2026-12-11)
   const here = [...(await herdrAgentsAsync()), ...herdrWaiting().map((a) => ({ ...a, status: a.status === "idle" ? "idle" : "needs you" }))];
   const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
+  // only Claude Code lives in a herdr pane. A member on thClaws or omp wakes for each message: there is nothing to open,
+  // to close or to keep awake (its page offers Chat alone), and it works while one of its turns runs
+  const canOpen = (b: WsBot) => !isLocal(b) || (hasClaude() && onClaudeCode(memberEngine(b) ?? readPrefs().engine?.[b.cwd] ?? defaultEngine()));
+  const engineLabel = (b: WsBot) => engineViews().find((e) => e.id === (b.engine ?? defaultEngine()))?.label ?? b.engine ?? "this engine";
   const liveOf = (b: WsBot) => {
+    if (isLocal(b) && !canOpen(b)) {
+      const working = purr.answeringIn(b.cwd);
+      return { bot: b.id, name: b.name, machine: b.machine ?? purr.machine, local: true, awake: working, pane: null, status: working ? "working" : null, session: null, herdr: null, liveSession: null, ws: null, ...purr.gitWhere(b.cwd) };
+    }
     if (isLocal(b)) {
       const a = here.find((x) => sameDir(x.cwd, b));
       return { bot: b.id, name: b.name, machine: b.machine ?? purr.machine, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId || null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null, ws: a?.workspace ?? null, ...purr.gitWhere(b.cwd) };
@@ -44,7 +54,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // a long-run member's state as the keeper sees it (keep.ts): awake / waking / stopped / failed
   const keepRow = (b: WsBot) => (b.sleep === "longrun" ? keepOf(memberKey(ws.id, b.id)) : null);
   if (what === "live" && method === "GET") {
-    const rows = ws.bots.map((b) => ({ ...liveOf(b), sleep: b.sleep ?? null, keep: keepRow(b) }));
+    const rows = ws.bots.map((b) => ({ ...liveOf(b), canOpen: canOpen(b), sleep: b.sleep ?? null, keep: keepRow(b) }));
     // a remote member that looks asleep may be running outside herdr's view (started by its full binary path):
     // ask the purrbot on its machine, which also checks processes in the member's folder
     const ask = new Map<string, { name: string; cwd: string; i: number }[]>();
@@ -69,6 +79,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // came back as a plain shell (herdr did not resume its claude), the member is started in it again
   const wake = async (b: WsBot, hint?: { pane?: string }) => {
     const l = liveOf(b);
+    if (!canOpen(b)) return { ...l, did: `answers on ${engineLabel(b)}, one message at a time: just write to it (only Claude Code stays open in herdr)` };
     if (l.awake) return { ...l, did: "already awake" };
     if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
     // herdr only sees an agent it recognises as claude: a bot started by its full versioned path
@@ -168,7 +179,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   };
   const sleep = async (b: WsBot) => {
     const l = liveOf(b);
-    if (!l.awake) return { ...l, did: "already asleep" };
+    if (!canOpen(b) || !l.awake) return { ...l, did: canOpen(b) ? "already asleep" : "sleeps by itself after each answer" };
     if (!l.local) return { ...l, did: await viaPeer(b, "sleep") };
     const hs = l.herdr ?? b.session ?? "";
     // other agents in the same herdr space (embedded-team + esp32 / kru32 / lora in one space): keep the space, or

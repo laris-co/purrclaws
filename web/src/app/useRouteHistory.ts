@@ -7,13 +7,13 @@ import { fromHistory, lastModel } from "../lib/transcript";
 import { viewOf } from "./routing";
 import { type AppState } from "./useAppState";
 
-type Deps = Pick<AppState, "setLoading" | "setItems" | "setModel" | "abort" | "setBusy" | "setNewCwd" | "setView" | "refreshInfo"> & {
+type Deps = Pick<AppState, "setLoading" | "setItems" | "setModel" | "abort" | "turn" | "setBusy" | "setNewCwd" | "setView" | "refreshInfo"> & {
   route: Route;
   view: View;
   sessionId: string | null;
 };
 
-export function useRouteHistory({ setLoading, setItems, setModel, abort, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo }: Deps) {
+export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo }: Deps) {
   const loadHistory = useCallback(async (id: string) => {
     // what this page already has of it is shown at once; the load below replaces it with the latest
     const cached = cachedHistory(id);
@@ -23,7 +23,9 @@ export function useRouteHistory({ setLoading, setItems, setModel, abort, setBusy
     } else setLoading(true);
     try {
       const msgs = await loadSession(id);
-      setItems(fromHistory(msgs));
+      // a first turn that failed (no key) opens its session, whose history has the question and nothing about why
+      const why = turn.current?.sessionId === id ? turn.current.failed : undefined;
+      setItems([...fromHistory(msgs), ...(why ? [{ kind: "meta" as const, id: "failed", text: why, tone: "error" as const }] : [])]);
       setModel(lastModel(msgs));
     } catch (e) {
       setItems([{ kind: "meta", id: "err", text: t("Could not load this session: @error", { "@error": (e as Error).message }), tone: "error" }]);
