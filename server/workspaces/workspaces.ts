@@ -13,9 +13,9 @@ import { engineProblem, onClaudeCode } from "../engines/registry";
 import { checkTeamFile } from "../herdr/team-check";
 import { memberKey, quietOf, sleepOf, type Sleep, type TeamMember } from "../sessions/keep";
 import { agentsMd, writeBotJson, writeFace, writeSoul } from "./homes";
-import { mergeImport, readImport, writeImport } from "./imports";
+import { mergeImport, readImport, sameTeam, writeImport } from "./imports";
 import type { NewMember } from "./charter-write";
-import { expandPath, homeByRule, readTeams, type Team } from "./teams";
+import { expandPath, homeByRule, isTeam, readTeams, type Team } from "./teams";
 
 export type WsBot = {
   id: string;
@@ -74,8 +74,8 @@ function modelAlias(m?: string) {
 }
 
 // what a team file or charter gives: the workspace's content, and the folders purrclaws makes for it (by path; the value
-// is the member's own picture, when the charter has one)
-type Read = Omit<Workspace, "id" | "name" | "importedAt"> & { homes: Map<string, string | null> };
+// is the member's own picture, when the charter has one); file: the one team of a charter that was asked for, in teams/
+type Read = Omit<Workspace, "id" | "name" | "importedAt"> & { homes: Map<string, string | null>; file?: string };
 
 const wsFile = (id: string) => join(wsDir(), `${slug(id)}.json`);
 function save(ws: Workspace) {
@@ -88,6 +88,7 @@ export function listWorkspaces(): Pick<Workspace, "id" | "name" | "kind" | "sour
   if (!existsSync(wsDir())) return [];
   return readdirSync(wsDir())
     .filter((f) => f.endsWith(".json"))
+    .sort() // a folder has no order of its own: the page's list, and which of two teams a folder belongs to, stay the same
     .map((f) => {
       try {
         const w = JSON.parse(readFileSync(join(wsDir(), f), "utf8")) as Workspace;
@@ -219,9 +220,15 @@ function fromCharter(path: string, team?: string): Read {
   const r = readTeams(path);
   if (r.error) throw new Error(r.error);
   // one team (Nat 2026-11-29: "Team Charter บอกชื่อบริษัท ... ได้ Session ... Session บอก Team Member"), or all of them
-  if (team && !r.teams.some((t) => t.name === team || t.file.replace(/\.yaml$/, "") === team)) throw new Error(`no team "${team}" in ${path}`);
-  const pick = team ? r.teams.filter((t) => t.name === team || t.file.replace(/\.yaml$/, "") === team) : r.teams;
+  const pick = team ? r.teams.filter((t) => isTeam(t, team)) : r.teams;
+  if (!pick.length) throw new Error(team ? `no team "${team}" in ${path}` : `no team in ${path}`);
   const bots: WsBot[] = [];
+  // ids are ASCII: a name without English letters leaves only the team's, and the second one like it gets a number
+  const idOf = (name: string) => {
+    let id = slug(name);
+    while (bots.some((b) => b.id === id)) id += "-2";
+    return id;
+  };
   const homes: Read["homes"] = new Map();
   for (const t of pick)
     for (const m of t.members) {
@@ -232,7 +239,7 @@ function fromCharter(path: string, team?: string): Read {
       const soul = (m.home ? m.soul : own ? readFileSync(own, "utf8") : null)?.slice(0, SOUL_MAX);
       if (m.home) homes.set(m.body, m.icon);
       bots.push({
-        id: slug(`${t.name}-${m.name}`),
+        id: idOf(`${t.name}-${m.name}`),
         name: m.display ?? m.name,
         title: m.role,
         aliases: m.aliases.length ? m.aliases : undefined,
@@ -253,7 +260,7 @@ function fromCharter(path: string, team?: string): Read {
         quietMin: m.quietMin ?? undefined,
       });
     }
-  return { kind: "team", source: { type: "charter", path }, teams: pick.map((t) => ({ name: t.name, brief: t.purpose })), bots, homes };
+  return { kind: "team", source: { type: "charter", path }, teams: pick.map((t) => ({ name: t.name, brief: t.purpose })), bots, homes, file: team ? pick[0].file : undefined };
 }
 
 const HOST = (process.env.PURRBOT_MACHINE || hostname().split(".")[0]).toLowerCase();
@@ -263,22 +270,40 @@ const aboutTeam = (ws: Workspace, b: WsBot) => ({ name: ws.teams.find((t) => t.n
 
 // Every member's AGENTS.md says who else is in the team, so a change in one member reaches the others' homes. `make`:
 // the folders purrclaws makes; any other one is only brought up to date when its text is still purrclaws' own (homes.ts).
-function writeHomes(ws: Workspace, make: Map<string, string | null> = new Map()) {
+// Answers what there is to say, by bot: a home that cannot be written (`failed`, the reason) does not keep the others from
+// theirs, one with an AGENTS.md or CLAUDE.md of its own keeps that (`own`), and one got another picture (`face`).
+type Homes = Map<string, { failed?: string; own?: boolean; face?: boolean }>;
+function writeHomes(ws: Workspace, make: Map<string, string | null> = new Map()): Homes {
+  const out: Homes = new Map();
   for (const b of ws.bots) {
     if (!isHere(b)) continue;
     const home = make.has(b.cwd);
-    if (home) mkdirSync(b.cwd, { recursive: true });
     if (!home && !existsSync(b.cwd)) continue;
-    const ours = writeSoul(b.cwd, agentsMd(b, aboutTeam(ws, b)), { make: home });
-    if (home && ours) writeFace(b.cwd, b.name, make.get(b.cwd));
+    try {
+      if (home) mkdirSync(b.cwd, { recursive: true });
+      const ours = writeSoul(b.cwd, agentsMd(b, aboutTeam(ws, b)), { make: home });
+      out.set(b.id, { own: !ours, face: home && ours && writeFace(b.cwd, b.name, make.get(b.cwd)) });
+    } catch (e) {
+      out.set(b.id, { failed: (e as Error).message });
+    }
   }
+  return out;
+}
+const tilde = (p: string) => (p.startsWith(`${homedir()}/`) ? `~${p.slice(homedir().length)}` : p);
+const notWritten = (b: WsBot, why: string) => `${b.name}: its home ${tilde(b.cwd)} could not be written, so its engine does not know who it is (${why})`;
+// for somebody who changed one bot: that is saved, and this is what did not work
+function homeOrThrow(b: WsBot, homes: Homes) {
+  const h = homes.get(b.id);
+  if (h?.failed) throw new Error(`saved, but ${notWritten(b, h.failed)}`);
 }
 
 /** the id of a workspace imported under `name`; a name with no English letters takes the file's */
 export const idFor = (name: string, path: string) => slug(name, slug((path.split("/").pop() ?? "").replace(/\.(ya?ml|json|zip)$/, ""), "workspace"));
 
-export type ImportRequest = { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save?: boolean; team?: string };
-/** an import into a workspace that came from the same source before: what it changed, and what it left alone */
+/** `workspace`: read it again into this one, which came from the same source, whatever the team is called there now */
+export type ImportRequest = { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save?: boolean; team?: string; workspace?: string };
+/** `changes`: into a workspace that came from the same source before, what it changed and what it left alone; and for any
+ *  import, what could not be done */
 export type Imported = Workspace & { changes?: string[] };
 
 // Import (or preview, when save is false). The members' folders are made for a team file (they are sandboxes) and for a
@@ -286,23 +311,34 @@ export type Imported = Workspace & { changes?: string[] };
 export function importWorkspace(req: ImportRequest): Imported {
   const path = slash(req.path.replace(/^~(?=\/|$)/, homedir()));
   if (!existsSync(path)) throw new Error(`not found: ${path}`);
+  const into = req.workspace ? readWorkspace(req.workspace) : null;
+  if (req.workspace && !into) throw new Error("no such workspace");
+  if (into && (into.source.type !== req.type || slash(into.source.path) !== path)) throw new Error(`${into.name} came from ${into.source.path || "nowhere: it was made by hand"}, not from ${path}`);
+  // read again: the team it was, under the name it has in the charter now
+  const had = into ? readImport(into.id) : null;
+  const team = req.type !== "charter" ? undefined : had?.team ? (sameTeam(readTeams(path).teams, had)?.name ?? had.team) : req.team;
   // a charter with a mistake in it is not read at all: half of it would take a member's soul or engine away
-  const wrong = req.type === "charter" ? checkTeamFile(path, req.team).lines.filter((l) => l.level === "error") : [];
-  if (wrong.length) throw new Error(wrong.map((l) => `${l.where}: ${l.text}`).join("; "));
-  const { homes, ...base } = req.type === "charter" ? fromCharter(path, req.team) : req.type === "openbot" ? fromOpenBot(path) : fromFleet(path);
-  if (!base.bots.length) throw new Error("no bots in that source");
+  const said = req.type === "charter" ? checkTeamFile(path, team).lines : [];
+  const wrong = said.filter((l) => l.level === "error");
+  const inWords = (lines: typeof said) => lines.map((l) => `${l.where}: ${l.text}`).join("; ");
+  if (wrong.length) throw new Error(inWords(wrong));
+  const { homes, file, ...base } = req.type === "charter" ? fromCharter(path, team) : req.type === "openbot" ? fromOpenBot(path) : fromFleet(path);
+  if (!base.bots.length) throw new Error(`no bots in that source${said.length ? `: ${inWords(said)}` : ""}`);
   // an engine this server does not have: that member could never answer, so nothing is imported until it is right
   for (const b of base.bots) {
     const bad = engineProblem(b.engine);
     if (bad) throw new Error(`${b.name}: ${bad}`);
   }
-  const name = req.name?.trim() || (req.type === "charter" ? (req.team ? base.teams[0]?.name : path.split("/").pop()) : base.teams[0]?.name) || "Imported team";
-  const next: Workspace = { id: idFor(name, path), name, importedAt: new Date().toISOString(), ...base };
-  const team = req.type === "charter" && req.team ? base.teams[0]?.name : undefined;
-  const prev = readWorkspace(next.id);
-  const again = prev && prev.source.type === next.source.type && slash(prev.source.path) === path && (req.type !== "charter" || prev.teams[0]?.name === next.teams[0]?.name) ? prev : null;
-  const merged = again ? mergeImport(again, next, readImport(next.id)?.members ?? {}) : null;
+  const given = base.teams[0]?.name;
+  // the workspace has its team's name until somebody gave it one of its own at the import
+  const name = into ? (had?.team && into.name === had.team && given ? given : into.name) : req.name?.trim() || (req.type === "charter" ? (team ? given : path.split("/").pop()) : given) || "Imported team";
+  const next: Workspace = { id: into?.id ?? idFor(name, path), name, importedAt: new Date().toISOString(), ...base };
+  const prev = into ?? readWorkspace(next.id);
+  const base0 = had ?? (prev ? readImport(prev.id) : null); // what the source said the last time
+  const again = into ?? (prev && prev.source.type === next.source.type && slash(prev.source.path) === path && (req.type !== "charter" || prev.teams[0]?.name === given || (file && base0?.file === file)) ? prev : null);
+  const merged = again ? mergeImport(again, next, base0?.members ?? {}) : null;
   const ws = merged?.ws ?? next;
+  const changes = merged?.changes ?? [];
   if (req.save) {
     // another team under this name: its file is set aside, not lost
     if (prev && !again) {
@@ -310,10 +346,23 @@ export function importWorkspace(req: ImportRequest): Imported {
       renameSync(wsFile(prev.id), join(wsDir(), "replaced", `${prev.id}-${next.importedAt.replace(/[:.]/g, "-")}.json`));
     }
     save(ws);
-    writeImport({ workspace: ws.id, team, source: ws.source, at: ws.importedAt, members: merged?.members ?? Object.fromEntries(ws.bots.map((b) => [b.id, b])) });
-    writeHomes(ws, homes);
+    writeImport({ workspace: ws.id, team: team && given, file, source: ws.source, at: ws.importedAt, members: merged?.members ?? Object.fromEntries(ws.bots.map((b) => [b.id, b])) });
+    const written = writeHomes(ws, homes);
+    for (const b of ws.bots) {
+      const h = written.get(b.id);
+      if (h?.failed) changes.push(notWritten(b, h.failed));
+      else if (h?.face) changes.push(`${b.name}: a new picture`);
+      else if (h?.own && b.soul && b.soul !== again?.bots.find((x) => x.id === b.id)?.soul && homes.has(b.cwd)) changes.push(`${b.name}: the AGENTS.md (or CLAUDE.md) in ${tilde(b.cwd)} is somebody's own text and stays, so this soul is not in it`);
+    }
   }
-  return merged ? { ...ws, changes: merged.changes } : ws;
+  return merged || changes.length ? { ...ws, changes } : ws;
+}
+
+/** the team in its charter that a workspace is of now, also when it got another name there since it was read */
+export function charterTeam(ws: Workspace): Team | undefined {
+  const teams = readTeams(ws.source.path).teams;
+  const had = readImport(ws.id);
+  return had?.team ? sameTeam(teams, had) : teams.find((t) => t.name === ws.teams[0]?.name);
 }
 
 export const sessionTag = (ws: string, bot: string) => `purrbot:${ws}:${bot}`;
@@ -365,7 +414,7 @@ export function updateBot(wsId: string, botId: string, patch: Partial<Pick<WsBot
   }
   if (bot.cwd) bot.cwd = bot.cwd.replace(/^~/, homedir());
   save(ws);
-  writeHomes(ws);
+  homeOrThrow(bot, writeHomes(ws));
   return bot;
 }
 
@@ -405,7 +454,7 @@ export function createBot(req: NewBot) {
   if (ws) {
     ws.bots.push(bot);
     save(ws);
-    writeHomes(ws, new Map([[cwd, null]]));
+    homeOrThrow(bot, writeHomes(ws, new Map([[cwd, null]])));
   } else if (soul) writeSoul(cwd, agentsMd(bot));
   const seg = cwd.split("/").reverse().find((x) => x.endsWith("-oracle"));
   return { bot, workspace: ws?.id ?? "local", folder: cwd, key: seg ? `oracle:${seg}` : cwd };
@@ -436,6 +485,8 @@ function memberWhere(cwd: string, ok: (b: WsBot) => boolean): { workspace: strin
   }
   return null;
 }
+// anybody at all: this folder is somebody's own
+export const isHome = (cwd: string) => memberWhere(cwd, () => true) !== null;
 // ... one whose team file says how it sleeps; ... one that brings an engine to a turn in its folder (engine:, sleep:)
 export const memberIn = (cwd: string) => memberWhere(cwd, (b) => Boolean(b.sleep));
 export const memberAt = (cwd: string) => memberWhere(cwd, (b) => Boolean(b.engine || b.sleep));
@@ -495,27 +546,38 @@ export function folderIdentity(cwd: string): { name?: string; title?: string; so
   return out;
 }
 
+/** the folder a new member of a charter gets here: its own, or a home by the team's rule. null: it lives on another
+ *  machine, or its own folder is not here. A folder that somebody of this team lives in already is refused. */
+export function placeFor(wsId: string, team: Pick<Team, "name" | "bodies">, m: NewMember): { cwd: string; own: boolean } | null {
+  const ws = getWorkspace(wsId);
+  if (!ws) throw new Error("no such workspace");
+  if (m.machine && m.machine.toLowerCase() !== HOST) return null;
+  const own = m.body?.trim() ? slash(expandPath(m.body.trim())) : null;
+  if (own && !own.startsWith("/")) throw new Error(`the folder must be an absolute path (/... or ~/...): ${own}`);
+  const cwd = own ?? homeByRule(team, m.name);
+  const there = ws.bots.find((b) => slash(b.cwd) === cwd);
+  if (there) throw new Error(`${ws.name} already has a member in ${cwd}: ${there.name}`);
+  return !cwd || (own && !existsSync(own)) ? null : { cwd, own: Boolean(own) };
+}
+
 /**
  * A member that was just written into the charter (charter-write.ts) joins the team at once, with the id the charter will
  * give it: once its branch is merged they are one. Its home is made when the team has a rule for homes; a folder of its
  * own must be here already (null: it is not, so the member joins when the charter is read on its machine).
  */
 export function joinMember(wsId: string, team: Pick<Team, "name" | "bodies">, m: NewMember): WsBot | null {
-  const ws = getWorkspace(wsId);
-  if (!ws) throw new Error("no such workspace");
-  if (m.machine && m.machine.toLowerCase() !== HOST) return null;
-  const own = m.body?.trim() ? slash(expandPath(m.body.trim())) : null;
-  const cwd = own ?? homeByRule(team, m.name);
-  if (!cwd || (own && !existsSync(own))) return null;
-  if (ws.bots.some((b) => slash(b.cwd) === cwd)) throw new Error(`${ws.name} already has a member in ${cwd}`);
+  const place = placeFor(wsId, team, m);
+  const ws = getWorkspace(wsId)!;
+  if (!place) return null;
+  const { cwd, own } = place;
   let id = slug(`${team.name}-${m.name}`);
   while (ws.bots.some((b) => b.id === id)) id += "-2";
-  const who = own ? folderIdentity(own) : {};
+  const who = own ? folderIdentity(cwd) : {};
   const t = (v?: string) => v?.trim() || undefined;
   const bot: WsBot = { id, name: who.name ?? m.name, title: t(m.role) ?? who.title, team: team.name, soul: t(m.soul)?.slice(0, SOUL_MAX) ?? who.soul, engine: t(m.engine), model: t(m.model), token: t(m.token), cwd, member: m.name };
   ws.bots.push(bot);
   save(ws);
-  writeHomes(ws, own && !m.soul?.trim() ? undefined : new Map([[cwd, null]]));
+  homeOrThrow(bot, writeHomes(ws, own && !m.soul?.trim() ? undefined : new Map([[cwd, null]])));
   return bot;
 }
 

@@ -2,14 +2,15 @@
 // losing what somebody changed in the app. Every charter here is written into a temp folder with homes beside it: no
 // member of these tests has a folder in this machine's home.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkTeamFile } from "../../../server/herdr/team-check";
 import { listImports } from "../../../server/workspaces/imports";
 import { readTeams, soulText } from "../../../server/workspaces/teams";
 import { readCharter, startCharter, takeCharter } from "../../../server/workspaces/charter-start";
-import { createBot, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, memberAt, updateBot } from "../../../server/workspaces/workspaces";
+import { addMemberText, charterAddMember } from "../../../server/workspaces/charter-write";
+import { charterTeam, createBot, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, memberAt, placeFor, updateBot } from "../../../server/workspaces/workspaces";
 
 const SHIPPED = join(import.meta.dir, "..", "..", "..", "charter");
 let root = "", charter = "", team = "";
@@ -48,6 +49,16 @@ describe("reading", () => {
     expect([ada.engine, ada.model]).toEqual(["thclaws", "zai/glm-test"]);
     expect([bo.engine, bo.model]).toEqual(["thclaws", null]);
     expect([cy.engine, cy.model]).toEqual(["omp", "zai/team"]);
+  });
+
+  test("what a person may write by hand: a number as a name, names on one line, a list with a dash too many, a file with nothing in it", () => {
+    teamFile(`name: 42\npurpose: 2027\nbodies: ${team}/{name}\nmembers:\n  - name: 7\n  - name: ada\n    machine: 5\n  -\n  - just words\n`);
+    config("ada", "aliases: เอดา, Ada of Cats\nsoul: [one, two]\n");
+    config("7", "# nothing here yet\n");
+    const [t] = readTeams(charter).teams;
+    // a number that went on into a workspace file made the server refuse its own answer: the team could not be opened
+    expect([t.name, t.purpose]).toEqual(["42", undefined]);
+    expect(t.members.map((m) => [m.name, m.aliases, m.soul, m.machine])).toEqual([["7", [], null, null], ["ada", ["เอดา", "Ada of Cats"], null, null]]);
   });
 
   test("a fleet charter stays as it was: soul: is a repo there, no home is made, the soul is its CLAUDE.md", () => {
@@ -129,6 +140,46 @@ describe("the checker", () => {
     expect(texts(charter, "Dogs")).toEqual([`error teams/: no team "Dogs" in ${charter}`]);
     expect(checkTeamFile(root).lines[0].text).toContain("not a charter: no teams/ in");
   });
+
+  test("a dash with nothing behind it, a text that is a list, a folder that is no whole path, a name with a slash: said, never a crash", () => {
+    teamFile(`name: Cats\nbodies: ${team}/{name}\nmembers:\n  - name: ada\n  -\n  - name: ../oops\n  - role: nobody\n`);
+    config("ada", "soul: [one, two]\nmodel: 5\n");
+    expect(texts()).toEqual([
+      "error oracles/ada/config.yaml soul: must be text",
+      "error oracles/ada/config.yaml model: must be text",
+      "error teams/cats.yaml members[1]: must be a map (name:, role:, ...)",
+      "error teams/cats.yaml members[2] ../oops: a member's name is a folder's name too: no / in it, and not only dots",
+      "error teams/cats.yaml members[3]: needs a name",
+    ]);
+    teamFile("name: Cats\nbodies: team/{name}\nmembers:\n  - name: bo\n");
+    expect(texts()).toEqual(['error teams/cats.yaml members[0] bo: its folder "team/bo" is not an absolute path (/... or ~/...)']);
+    // every key of a member is optional, so a file without any is no mistake
+    teamFile(TWO());
+    config("ada", "");
+    config("bo", "# later\n");
+    expect(texts()).toEqual([]);
+  });
+
+  test("the fleet's teams/ is no mistake: a file that is no team, a team with nobody yet, one member in two teams", () => {
+    teamFile("projects:\n  - one\n", "a-list");
+    teamFile("name: Later\nmembers: []\n", "later");
+    teamFile(`name: Dogs\nbodies: ${team}/{name}\nmembers:\n  - name: bo\n  - name: rex\n`, "dogs");
+    expect(texts()).toEqual(["warning teams/a-list.yaml members: no members: list", "warning teams/later.yaml members: must be a list with somebody in it"]);
+    const all = importWorkspace({ type: "charter", path: charter, name: "Fleet" });
+    expect(all.bots.map((b) => b.id)).toEqual(["cats-ada", "cats-bo", "dogs-bo", "dogs-rex"]);
+    // somebody asks for that team: then it is one
+    expect(texts(charter, "Later")).toEqual(["error teams/later.yaml members: must be a list with somebody in it"]);
+    expect(texts(charter, "Dogs")).toEqual([]);
+    // two members with one folder between them, in two teams: they would share their chats
+    config("rex", `body: ${home("ada")}\n`);
+    expect(texts().at(0)).toStartWith("warning teams/dogs.yaml members[1] rex: has the same folder as ada in teams/cats.yaml");
+  });
+
+  test("a copied team file that kept the name would be read as one team with the first", () => {
+    teamFile(TWO(), "dogs");
+    expect(texts()).toEqual(['error teams/dogs.yaml name: "Cats" is the name of teams/cats.yaml too: give one of them another']);
+    expect(() => importWorkspace({ type: "charter", path: charter, team: "Cats" })).toThrow("is the name of teams/cats.yaml too");
+  });
 });
 
 describe("homes", () => {
@@ -180,6 +231,73 @@ describe("homes", () => {
     expect(readFileSync(join(root, "cy", "AGENTS.md"), "utf8")).toContain("You are Cy.");
     expect(agents("ada")).toContain("- Cy");
   });
+
+  test("a home that cannot be written is said and does not keep the others from theirs", () => {
+    put(home("ada"), "a file where the folder should be");
+    const ws = importWorkspace({ type: "charter", path: charter, team: "Cats", save: true });
+    expect(ws.changes).toHaveLength(1);
+    expect(ws.changes![0]).toMatch(/^Ada: its home .*\/ada could not be written, so its engine does not know who it is \(EEXIST/);
+    expect(agents("bo")).toContain("You are Bo");
+    // somebody who edits that member hears it too; an edit of another one works
+    expect(() => updateBot("cats", "cats-bo", { title: "Tests" })).not.toThrow();
+    rmSync(home("ada"));
+    expect(importWorkspace({ type: "charter", path: charter, workspace: "cats", save: true }).changes).toEqual([]);
+    expect(agents("ada")).toContain("- bo: Tests");
+  });
+
+  test("a new soul that cannot reach a home, because somebody wrote in its AGENTS.md, is said; moved away, it is written again", () => {
+    importWorkspace({ type: "charter", path: charter, team: "Cats", save: true });
+    writeFileSync(join(home("bo"), "AGENTS.md"), "written by hand\n");
+    config("bo", "engine: omp\nsoul: You are Bo, and you test.\n");
+    const read = () => importWorkspace({ type: "charter", path: charter, workspace: "cats", save: true }).changes;
+    expect(read()).toEqual(["bo: a new soul", `bo: the AGENTS.md (or CLAUDE.md) in ${home("bo")} is somebody's own text and stays, so this soul is not in it`]);
+    expect(agents("bo")).toBe("written by hand\n");
+    expect(read()).toEqual([]); // said once
+    renameSync(join(home("bo"), "AGENTS.md"), join(home("bo"), "mine.md"));
+    expect(read()).toEqual([]);
+    expect(agents("bo")).toContain("and you test");
+  });
+
+  test("another name or picture in the charter reaches the home; one that somebody chose on the page stays", () => {
+    const read = () => importWorkspace({ type: "charter", path: charter, team: "Cats", save: true }).changes;
+    const own = (f: string) => join(home("ada"), ".purrbot", f), json = () => JSON.parse(readFileSync(own("bot.json"), "utf8"));
+    put(join(charter, "oracles", "ada", "icon.jpg"), "a face");
+    read();
+    config("ada", "display: Ada Lovelace\nengine: thclaws\nmodel: zai/glm-test\naliases: [เอดา]\nsoul: |\n  You are Ada.\n\n  You never guess.\n");
+    renameSync(join(charter, "oracles", "ada", "icon.jpg"), join(charter, "oracles", "ada", "icon.png"));
+    writeFileSync(join(charter, "oracles", "ada", "icon.png"), "another face");
+    expect(read()).toEqual(['Ada Lovelace: name "Ada" → "Ada Lovelace"', "Ada Lovelace: a new picture"]);
+    expect(json()).toMatchObject({ name: "Ada Lovelace", icon: "icon.png" });
+    expect(readdirSync(join(home("ada"), ".purrbot")).sort()).toEqual(["bot.json", "icon.png"]);
+    expect(readFileSync(own("icon.png"), "utf8")).toBe("another face");
+    expect(read()).toEqual([]);
+    // the page's own picture (PUT /api/bots/icon writes it there) and a name in the file by hand
+    writeFileSync(own("icon.png"), "chosen on the page");
+    writeFileSync(own("bot.json"), JSON.stringify({ ...json(), name: "Countess" }));
+    writeFileSync(join(charter, "oracles", "ada", "icon.png"), "a third face");
+    expect(read()).toEqual([]);
+    expect(readFileSync(own("icon.png"), "utf8")).toBe("chosen on the page");
+    expect(json().name).toBe("Countess");
+    // taken away on the page: it does not come back with the next start
+    const { icon: _, ...without } = json();
+    writeFileSync(own("bot.json"), JSON.stringify(without));
+    rmSync(own("icon.png"));
+    expect(read()).toEqual([]);
+    expect(existsSync(own("icon.png"))).toBe(false);
+  });
+
+  test("names without English letters: everybody has an id of their own, and keeps it when the list gets another order", () => {
+    const file = (names: string[]) => teamFile(`name: Cats\nbodies: ${team}/{name}\nmembers:\n${names.map((n) => `  - name: ${n}\n    role: ${n} works\n`).join("")}`);
+    file(["สยาม", "มณี"]);
+    const first = importWorkspace({ type: "charter", path: charter, team: "Cats", save: true });
+    expect(first.bots.map((b) => [b.id, b.name])).toEqual([["cats", "สยาม"], ["cats-2", "มณี"]]);
+    updateBot("cats", "cats", { soul: "I am สยาม." });
+    updateBot("cats", "cats-2", { soul: "I am มณี." });
+    file(["โกนจา", "มณี", "สยาม"]);
+    const again = importWorkspace({ type: "charter", path: charter, workspace: "cats", save: true });
+    expect(again.changes).toEqual(["โกนจา joined"]);
+    expect(again.bots.map((b) => [b.id, b.name, b.soul, b.cwd])).toEqual([["cats-2-2", "โกนจา", undefined, home("โกนจา")], ["cats-2", "มณี", "I am มณี.", home("มณี")], ["cats", "สยาม", "I am สยาม.", home("สยาม")]]);
+  });
 });
 
 describe("the first start", () => {
@@ -230,6 +348,137 @@ describe("the first start", () => {
     put(join(mine(), "notes.txt"), "a person's own folder");
     expect(start()[0]).toContain("is not a charter (no teams/ in it): move it away, or set PURRBOT_CHARTER_HOME");
     expect(() => takeCharter(charter, mine())).toThrow();
+  });
+
+  test("a start that was stopped half way is finished by the next one", () => {
+    // stopped while it copied: half of it, under the name for a half one
+    put(join(mine(), ".purrclaws-part", "teams", "cats.yaml"), "name: Ca");
+    expect(start().at(-1)).toBe("Cats: 2 members on thclaws, omp, new here");
+    expect(readdirSync(mine()).sort()).toEqual([".git", "oracles", "teams"]);
+    expect(git(mine(), "status", "--porcelain")).toBe("");
+    // stopped while the finished copy moved up: some of it is there already
+    rmSync(join(root, "config"), { recursive: true });
+    mkdirSync(join(mine(), ".purrclaws-ready"));
+    renameSync(join(mine(), "teams"), join(mine(), ".purrclaws-ready", "teams"));
+    expect(start().at(-1)).toBe("Cats: 2 members on thclaws, omp, new here");
+    expect(readdirSync(mine()).sort()).toEqual([".git", "oracles", "teams"]);
+    // stopped between the team and the record of its import: the charter is still this team's
+    rmSync(join(root, "config", "workspaces", "imports"), { recursive: true });
+    expect(start().at(-1)).toBe("Cats: 2 members on thclaws, omp, nothing changed");
+    expect(listImports()).toMatchObject([{ workspace: "cats", team: "Cats", file: "cats.yaml" }]);
+  });
+
+  test("a copy whose first commit did not happen gets it, also below a folder that is a repository", () => {
+    git(root, "init", "-q");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "a home folder in git");
+    put(join(mine(), "teams", "cats.yaml"), TWO());
+    git(mine(), "init", "-q");
+    start();
+    expect(git(mine(), "log", "--format=%s")).toBe("The team charter that came with purrclaws");
+  });
+
+  test("a machine without git has the team too; what is missing is said", () => {
+    const put = `const { startCharter } = await import(${JSON.stringify(join(SHIPPED, "..", "server", "workspaces", "charter-start.ts"))}); console.log(JSON.stringify(startCharter()));`;
+    const r = Bun.spawnSync([process.execPath, "-e", put], { env: { PATH: "/nowhere", HOME: root, PURRBOT_DATA_DIR: join(root, "config"), PURRBOT_CHARTER: charter }, stdout: "pipe", stderr: "pipe" });
+    const lines = JSON.parse(r.stdout.toString()) as string[];
+    expect(lines[0]).toBe(`${mine()}: made from ${charter}`);
+    expect(lines[1]).toStartWith(`${mine()} has no history, so nobody can add a member on the page: git did not start: `);
+    expect(lines[2]).toBe("Cats: 2 members on thclaws, omp, new here");
+  });
+
+  test.skipIf(process.getuid?.() === 0)("a home folder nobody may write in: the server starts, and the next start makes up for it", () => {
+    mkdirSync(team);
+    chmodSync(team, 0o555);
+    expect(start().at(-1)).toMatch(/^Cats: 2 members on thclaws, omp, new here; Ada: its home .* could not be written.*EACCES.*; bo: its home /);
+    chmodSync(team, 0o755);
+    expect(start()).toEqual(["Cats: 2 members on thclaws, omp, nothing changed"]);
+    expect(agents("ada")).toContain("You never guess.");
+  });
+});
+
+describe("another name", () => {
+  const dir = () => join(root, "charter"), file = (n: string) => join(dir(), "teams", `${n}.yaml`);
+  const start = () => startCharter({ PURRBOT_CHARTER: charter, PURRBOT_CHARTER_HOME: dir() });
+  const called = (name: string) => TWO().replace("name: Cats", `name: ${name}`);
+  beforeEach(() => void start());
+
+  test("for the team: the same workspace with its new name, once and not a second team beside it", () => {
+    updateBot("cats", "cats-bo", { soul: "My own Bo." });
+    writeFileSync(file("cats"), called("แก๊งแมว"));
+    expect(start()).toEqual(['แก๊งแมว: 2 members on thclaws, omp; the team is called "แก๊งแมว" now (it was "Cats")']);
+    expect(listWorkspaces()).toMatchObject([{ id: "cats", name: "แก๊งแมว", bots: 2 }]);
+    expect(getWorkspace("cats")!.bots.map((b) => [b.id, b.team])).toEqual([["cats-ada", "แก๊งแมว"], ["cats-bo", "แก๊งแมว"]]);
+    expect(bot("bo").soul).toBe("My own Bo.");
+    expect(agents("ada")).toContain("## The team: แก๊งแมว");
+    expect(start()).toEqual(["แก๊งแมว: 2 members on thclaws, omp, nothing changed"]);
+    // the page before it is read again: it is still this team's file, not a missing one
+    writeFileSync(file("cats"), called("Third"));
+    expect(charterTeam(getWorkspace("cats")!)).toMatchObject({ name: "Third", file: "cats.yaml" });
+    expect(importWorkspace({ type: "charter", path: dir(), workspace: "cats", save: true })).toMatchObject({ id: "cats", name: "Third" });
+  });
+
+  test("for the file, and for both at once", () => {
+    renameSync(file("cats"), file("tomcats"));
+    expect(start()).toEqual(["Cats: 2 members on thclaws, omp, nothing changed"]);
+    renameSync(file("tomcats"), file("gang"));
+    writeFileSync(file("gang"), called("The gang"));
+    expect(start()).toEqual(['The gang: 2 members on thclaws, omp; the team is called "The gang" now (it was "Cats")']);
+    expect(listImports()).toMatchObject([{ workspace: "cats", team: "The gang", file: "gang.yaml" }]);
+    // a mistake in it does not make another team of these members take its place
+    writeFileSync(file("gang"), "name: [The gang\n");
+    writeFileSync(file("other"), called("Other"));
+    expect(start()).toEqual([expect.stringMatching(/^The gang: not read, so the team is as it was\. teams\/gang\.yaml: YAML does not parse/), "Other: 2 members on thclaws, omp, new here"]);
+  });
+
+  test("a name somebody gave the workspace at the import stays; a deleted team stays away under any name", () => {
+    importWorkspace({ type: "charter", path: dir(), team: "Cats", name: "Mine", save: true });
+    writeFileSync(file("cats"), called("New"));
+    start();
+    expect(listWorkspaces().map((w) => [w.id, w.name])).toEqual([["cats", "New"], ["mine", "Mine"]]);
+    deleteWorkspace("cats");
+    writeFileSync(file("cats"), called("Newer"));
+    expect(start()).toEqual(["New: its workspace was deleted here, so it stays away", 'Mine: 2 members on thclaws, omp; the team is called "Newer" now (it was "New")']);
+  });
+
+  test("reading again is for a workspace of that source", () => {
+    expect(() => importWorkspace({ type: "charter", path: dir(), workspace: "nope" })).toThrow("no such workspace");
+    expect(() => importWorkspace({ type: "charter", path: charter, workspace: "cats" })).toThrow(`Cats came from ${dir()}, not from ${charter}`);
+  });
+});
+
+describe("a new member", () => {
+  const add = (m: Parameters<typeof charterAddMember>[2]) => charterAddMember(charter, "cats.yaml", m);
+  beforeEach(() => {
+    git(charter, "init", "-q", "-b", "main");
+    git(charter, "add", "-A");
+    git(charter, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "ours");
+    importWorkspace({ type: "charter", path: charter, team: "Cats", save: true });
+  });
+
+  test("a name YAML could take for something else, and a soul with a pasted control character, are read back as they are", () => {
+    for (const name of ["123", "1e5", "0x1f", "null", "true"]) {
+      const { branch } = add({ name, soul: "You\u0007 are\u2028here.", engine: "omp" });
+      git(charter, "checkout", "-q", branch);
+      expect(checkTeamFile(charter).lines).toEqual([]);
+      expect(readTeams(charter).teams[0].members.at(-1)).toMatchObject({ name, engine: "omp", soul: "You  are here." });
+      expect(() => addMemberText(readFileSync(join(charter, "teams", "cats.yaml"), "utf8"), { name })).toThrow(`${name} is already a member`);
+      git(charter, "checkout", "-q", "main");
+    }
+  });
+
+  test("a place that is taken is refused before anything is written", () => {
+    const [t] = readTeams(charter).teams;
+    expect(() => placeFor("cats", t, { name: "bo" })).toThrow(`Cats already has a member in ${home("bo")}: bo`);
+    expect(() => placeFor("cats", t, { name: "cy", body: "some/where" })).toThrow("must be an absolute path");
+    expect(placeFor("cats", t, { name: "cy", machine: "elsewhere" })).toBeNull();
+    expect(placeFor("cats", t, { name: "cy", body: join(root, "not-here") })).toBeNull();
+    expect(joinMember("cats", t, { name: "cy" })).toMatchObject({ id: "cats-cy", cwd: home("cy") });
+  });
+
+  test("a charter without a commit says what to do", () => {
+    rmSync(join(charter, ".git"), { recursive: true });
+    git(charter, "init", "-q");
+    expect(() => add({ name: "cy" })).toThrow(`${charter} has no commit yet, so there is nothing to start a branch from: git -C ${charter} add -A && git -C ${charter} commit -m`);
   });
 });
 

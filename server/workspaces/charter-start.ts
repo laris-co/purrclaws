@@ -10,11 +10,11 @@
 // starts read the teams again; what somebody changed in the app stays (imports.ts). A team whose workspace somebody
 // deleted stays deleted, and a server that already has teams of its own is left alone. Nothing here may stop the server:
 // a charter that cannot be read is said in the log and on the Team page, and the team stays as it was.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { git, identity } from "../core/git";
-import { listImports } from "./imports";
+import { join, resolve } from "node:path";
+import { git, hasCommit, identity } from "../core/git";
+import { listImports, sameTeam } from "./imports";
 import { expandPath, readTeams, setCharterInUse } from "./teams";
 import { getWorkspace, idFor, importWorkspace, listWorkspaces } from "./workspaces";
 
@@ -31,19 +31,49 @@ function copyTree(from: string, to: string) {
   }
 }
 
-/** the charter folder this server uses for `from`: itself, or its copy, made when it is not there yet */
-export function takeCharter(from: string, copy: string): { dir: string; made: boolean } {
-  if (!isCharter(from)) throw new Error(`PURRBOT_CHARTER is ${from}, which has no teams/ folder: point it at a charter (charter/README.md)`);
-  if (existsSync(join(from, ".git"))) return { dir: from, made: false };
-  const empty = !existsSync(copy) || !readdirSync(copy).length;
-  if (empty) copyTree(from, copy);
-  else if (!isCharter(copy)) throw new Error(`${copy} is there already and is not a charter (no teams/ in it): move it away, or set PURRBOT_CHARTER_HOME to another folder`);
-  if (!existsSync(join(copy, ".git"))) {
-    git(copy, ["init", "-q", "-b", "main"]);
-    git(copy, ["add", "-A"]);
-    git(copy, [...identity(copy), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "The team charter that came with purrclaws"]);
+// A server may be stopped in the middle of its first start, and half a charter must never be taken for the whole one. So
+// the copy is made in PART, with its first commit; READY is the name it gets when it is complete; then it moves up. All
+// of it inside the folder, which may be a disk of its own. The Rust server does the same with the same names: a start
+// that one of them did not finish, the other one does.
+const PART = ".purrclaws-part";
+const READY = ".purrclaws-ready";
+function makeCopy(from: string, to: string) {
+  const part = join(to, PART), ready = join(to, READY);
+  if (!existsSync(ready)) {
+    rmSync(part, { recursive: true, force: true }); // ours, and half
+    copyTree(from, part);
+    commitAll(part);
+    renameSync(part, ready);
   }
-  return { dir: copy, made: empty };
+  for (const f of readdirSync(ready)) renameSync(join(ready, f), join(to, f));
+  rmdirSync(ready);
+}
+
+// the folder's own repository with everything in it committed; null, or why there is none (a machine without git). A
+// team can be read without it: what needs it says so when somebody asks (Add a member, the commit beside the files)
+function commitAll(dir: string): string | null {
+  // its own .git: a home folder can be a repository too, and git looks upwards
+  if (existsSync(join(dir, ".git")) && hasCommit(dir)) return null;
+  try {
+    git(dir, ["init", "-q", "-b", "main"]);
+    git(dir, ["add", "-A"]);
+    git(dir, [...identity(dir), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "The team charter that came with purrclaws"]);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+/** the charter folder this server uses for `from`: itself, or its copy, made when it is not there yet; `trouble`: what is
+ *  wrong with that folder, which does not keep its teams from being read */
+export function takeCharter(from: string, copy: string): { dir: string; made: boolean; trouble: string | null } {
+  if (!isCharter(from)) throw new Error(`PURRBOT_CHARTER is ${from}, which has no teams/ folder: point it at a charter (charter/README.md)`);
+  if (existsSync(join(from, ".git"))) return { dir: from, made: false, trouble: null };
+  const made = existsSync(join(copy, READY)) || !existsSync(copy) || readdirSync(copy).every((f) => f === PART);
+  if (made) makeCopy(from, copy);
+  else if (!isCharter(copy)) throw new Error(`${copy} is there already and is not a charter (no teams/ in it): move it away, or set PURRBOT_CHARTER_HOME to another folder`);
+  const why = commitAll(copy);
+  return { dir: copy, made, trouble: why && `${copy} has no history, so nobody can add a member on the page: ${why}` };
 }
 
 /** read the charter's teams into their workspaces, as a start does; what happened, one line each */
@@ -51,42 +81,52 @@ export function readCharter(dir: string): string[] {
   const teams = readTeams(dir).teams;
   const all = listImports();
   const mine = all.filter((r) => r.source.type === "charter" && r.source.path === dir);
+  // a team of this charter without a record of its import: the start that brought it was cut off before it wrote one
+  for (const w of listWorkspaces()) {
+    if (w.source.type !== "charter" || w.source.path !== dir || all.some((r) => r.workspace === w.id)) continue;
+    const its = getWorkspace(w.id)?.teams ?? [];
+    mine.push({ workspace: w.id, team: its.length === 1 ? its[0].name : undefined, source: w.source, at: w.importedAt, members: {} });
+  }
   if (!mine.length && (all.length || listWorkspaces().length)) return [`${dir}: not read, this server has teams already (Workspaces > Import a team brings it in)`];
   const out: string[] = [];
-  const bring = (team: string | undefined, name: string) => {
+  const bring = (what: { workspace: string; team?: string } | { team: string; name: string }, called: string) => {
     try {
-      const ws = importWorkspace({ type: "charter", path: dir, team, name, save: true });
+      const ws = importWorkspace({ type: "charter", path: dir, save: true, ...what });
       const engines = [...new Set(ws.bots.map((b) => b.engine).filter(Boolean))].join(", ");
-      out.push(`${ws.name}: ${ws.bots.length} ${ws.bots.length === 1 ? "member" : "members"}${engines ? ` on ${engines}` : ""}${ws.changes ? (ws.changes.length ? `; ${ws.changes.join("; ")}` : ", nothing changed") : ", new here"}`);
+      const news = ws.changes ?? [];
+      out.push(`${ws.name}: ${ws.bots.length} ${ws.bots.length === 1 ? "member" : "members"}${engines ? ` on ${engines}` : ""}${"name" in what ? ", new here" : news.length ? "" : ", nothing changed"}${news.map((n) => `; ${n}`).join("")}`);
     } catch (e) {
-      out.push(`${name}: not read, so the team is as it was. ${(e as Error).message}`);
+      out.push(`${called}: not read, so the team is as it was. ${(e as Error).message}`);
     }
   };
   for (const r of mine) {
     const ws = getWorkspace(r.workspace);
     if (!ws) out.push(`${r.team ?? r.workspace}: its workspace was deleted here, so it stays away`);
-    else bring(r.team, ws.name);
+    else bring({ workspace: ws.id, team: r.team }, ws.name);
   }
   // a team file that was not there before
-  if (!mine.some((r) => !r.team))
+  if (!mine.some((r) => !r.team)) {
+    const known = new Set(mine.map((r) => sameTeam(teams, r)?.file));
     for (const t of teams) {
-      if (mine.some((r) => r.team === t.name)) continue;
+      if (known.has(t.file)) continue;
       let name = t.name;
       for (let n = 2; getWorkspace(idFor(name, dir)); n++) name = `${t.name} ${n}`;
-      bring(t.name, name);
+      bring({ team: t.name, name }, name);
     }
+  }
   if (!out.length) out.push(`${dir}: no team in it that can be read (POST /api/workspaces/check says what is wrong)`);
   return out;
 }
 
 /** at the server's start (app.ts), before it listens: the first page a person opens has the team */
 export function startCharter(env: Record<string, string | undefined> = process.env): string[] {
-  if (!env.PURRBOT_CHARTER) return [];
+  if (!env.PURRBOT_CHARTER?.trim()) return [];
+  const at = (s: string) => resolve(expandPath(s.trim()));
   try {
-    const from = expandPath(env.PURRBOT_CHARTER).replace(/\/+$/, "");
-    const { dir, made } = takeCharter(from, expandPath(env.PURRBOT_CHARTER_HOME || join(homedir(), "charter")).replace(/\/+$/, ""));
+    const from = at(env.PURRBOT_CHARTER);
+    const { dir, made, trouble } = takeCharter(from, at(env.PURRBOT_CHARTER_HOME?.trim() || join(homedir(), "charter")));
     setCharterInUse(dir);
-    return [...(made ? [`${dir}: made from ${from}, a git repository of its own`] : []), ...readCharter(dir)];
+    return [...(made ? [`${dir}: made from ${from}${trouble ? "" : ", a git repository of its own"}`] : []), ...(trouble ? [trouble] : []), ...readCharter(dir)];
   } catch (e) {
     return [(e as Error).message];
   }

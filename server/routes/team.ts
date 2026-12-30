@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { charterAddMember, type NewMember } from "../workspaces/charter-write";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv } from "../core/env";
+import { git } from "../core/git";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrWaiting } from "../herdr/herdr";
 import { or, parsers } from "../http/http";
 import { clearIcon, identityOf, serveIcon, setIcon } from "../workspaces/identity";
@@ -17,7 +18,7 @@ import { expandDir } from "../core/paths";
 import { checkTeamFile } from "../herdr/team-check";
 import { teamControl, type TeamWhat } from "../herdr/team-control";
 import { readTeams, type Member } from "../workspaces/teams";
-import { addExistingBot, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, updateBot, type Workspace } from "../workspaces/workspaces";
+import { addExistingBot, charterTeam, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, placeFor, updateBot, type Workspace } from "../workspaces/workspaces";
 import { engineProblem } from "../engines/registry";
 import { commonModels } from "../models/common";
 import { teamModels } from "../models/team";
@@ -81,9 +82,10 @@ export const teamRoutes = (purr: Purr) =>
         name: t.Optional(t.String({ examples: ["Demo team"] })),
         save: t.Optional(t.Boolean({ description: "false or absent: only a preview, nothing is written." })),
         team: t.Optional(t.String({ description: "A charter: import only this team.", examples: ["demo"] })),
+        workspace: t.Optional(t.String({ description: "Read it again into this workspace, which came from the same path: its team, whatever it is called there now (400 for another source).", examples: ["demo-team"] })),
       }),
       response: { 200: "Workspace", 400: "ErrorBody" },
-      detail: { summary: "Import a team", description: "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept, and the members' folders are made (a team file's, and the homes a charter gives). The same source again brings its changes in; what somebody changed in the app stays, and `changes` says both." },
+      detail: { summary: "Import a team", description: "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept, and the members' folders are made (a team file's, and the homes a charter gives). The same source again brings its changes in; what somebody changed in the app stays, and `changes` says both. It also says what could not be done, like a home that cannot be written." },
     }, ({ body }) => or(400, () => importWorkspace({ ...body, type: body.type ?? "fleet" })))
     // the "compile check" of a dropped team file (team-check.ts): its kind, errors (no import) and warnings
     .post("/workspaces/check", {
@@ -274,7 +276,7 @@ export const teamRoutes = (purr: Purr) =>
         return { repo: f, head: "team file", files: [{ path: name, text: readFileSync(f, "utf8") }] };
       }
       const root = ws.source.path;
-      const team = readTeams(root).teams.find((t) => t.name === ws.teams[0]?.name);
+      const team = charterTeam(ws);
       // the team's file is gone, or its YAML is broken: what the checker says about it is the answer
       if (!team) return status(404, { error: checkTeamFile(root, ws.teams[0]?.name).lines.map((l) => `${l.where}: ${l.text}`).join("; ") || "team not found in the charter" });
       const files: { path: string; text: string }[] = [];
@@ -284,7 +286,12 @@ export const teamRoutes = (purr: Purr) =>
       };
       add(join("teams", team.file));
       for (const m of team.members) add(join("oracles", m.name, "config.yaml"));
-      const head = Bun.spawnSync(["git", "-C", root, "log", "-1", "--format=%h %ad %s", "--date=format:%Y-%m-%d %H:%M"], { stdout: "pipe" }).stdout.toString().trim();
+      let head: string;
+      try {
+        head = git(root, ["log", "-1", "--format=%h %ad %s", "--date=format:%Y-%m-%d %H:%M"]);
+      } catch (e) {
+        head = (e as Error).message; // no git here, no commit yet, a repository of another user: said where the commit would be
+      }
       return { repo: root, head, files, check: checkTeamFile(root, team.name).lines };
     })
     .post("/workspaces/:ws/charter/members", {
@@ -308,11 +315,12 @@ export const teamRoutes = (purr: Purr) =>
       if (!ws) return status(404, noWorkspace);
       if (ws.source.type !== "charter") return status(400, { error: "not a charter workspace" });
       const m: NewMember = { ...body, name: body.name ?? "" };
-      const team = readTeams(ws.source.path).teams.find((t) => t.name === ws.teams[0]?.name);
+      const team = charterTeam(ws);
       if (!team) return status(400, { error: `team ${ws.teams[0]?.name} not in ${ws.source.path}` });
       const bad = engineProblem(m.engine);
       if (bad) return status(400, { error: bad });
       return or(400, () => {
+        placeFor(ws.id, team, m); // refused before anything is written into the charter
         const r = charterAddMember(ws.source.path, team.file, m, `purrclaws on ${purr.machine}`);
         const added = joinMember(ws.id, team, m);
         dlog("charter.add", null, { ws: ws.id, name: m.name, branch: r.branch, commit: r.commit });
@@ -341,8 +349,7 @@ export const teamRoutes = (purr: Purr) =>
         const ws = r.workspace ? getWorkspace(String(r.workspace)) : null;
         if (ws?.source.type === "charter") {
           try {
-            const team = ws.teams[0]?.name;
-            const file = readTeams(ws.source.path).teams.find((t) => t.name === team)?.file;
+            const file = charterTeam(ws)?.file;
             const name = String(r.folder).split("/").pop() ?? r.bot.id;
             if (file) return { ...r, charter: charterAddMember(ws.source.path, file, { name, role: r.bot.title, body: String(r.folder), machine: purr.machine, engine: r.bot.engine, model: r.bot.model, soul: r.bot.soul, token: r.bot.token }, `purrclaws New bot on ${purr.machine}`) };
           } catch (e) {

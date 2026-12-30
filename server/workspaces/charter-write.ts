@@ -5,16 +5,18 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "fs";
 import { dirname, join, relative } from "path";
 import { homedir } from "os";
-import { git, identity } from "../core/git";
+import { git, hasCommit, identity } from "../core/git";
 
 export type NewMember = { name: string; role?: string; body?: string; machine?: string; engine?: string; model?: string; soul?: string; token?: string };
 
 // one value as YAML writes it on its own line: plain when it can only be a word or a path, quoted when it could be
 // anything else to YAML (a number, a yes, a brace)
 const scalar = (v: string) => (/^[A-Za-z/~][\w./@-]*$/.test(v) && !/^(true|false|null|yes|no|on|off|y|n|~)$/i.test(v) ? v : JSON.stringify(v));
+// a pasted control character in a block of text makes the whole file unreadable (another program's line separators too)
+const readable = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
 // the member's own file (oracles/<name>/config.yaml)
 export function memberConfig(m: NewMember, by: string, date: string): string {
-  const soul = m.soul?.trim().split("\n").map((l) => (l.trim() ? `  ${l.trimEnd()}` : "")).join("\n");
+  const soul = m.soul && readable(m.soul).trim().split("\n").map((l) => (l.trim() ? `  ${l.trimEnd()}` : "")).join("\n");
   return [
     `# ${m.name}: added by ${by} on ${date}`,
     ...(["body", "machine", "engine", "model"] as const).flatMap((k) => (m[k]?.trim() ? [`${k}: ${scalar(m[k]!.trim())}`] : [])),
@@ -30,14 +32,14 @@ export function addMemberText(yaml: string, m: NewMember): string {
   const lines = yaml.split("\n");
   const at = lines.findIndex((l) => /^members:\s*(#.*)?$/.test(l));
   if (at < 0) throw new Error("the team file has no members: block");
-  if (lines.some((l) => new RegExp(`^\\s*-\\s*name:\\s*${m.name}\\s*(#.*)?$`).test(l))) throw new Error(`${m.name} is already a member`);
+  if (lines.some((l) => new RegExp(`^\\s*-\\s*name:\\s*["']?${m.name}["']?\\s*(#.*)?$`).test(l))) throw new Error(`${m.name} is already a member`);
   let end = at;
   for (let i = at + 1; i < lines.length; i++) {
     if (/^\s{2,}\S/.test(lines[i]) || /^\s*-\s/.test(lines[i])) end = i;
     else if (lines[i].trim() === "" || /^\s*#/.test(lines[i])) continue;
     else break;
   }
-  const add = [`  - name: ${m.name}`, ...(m.role ? [`    role: ${JSON.stringify(m.role)}`] : [])];
+  const add = [`  - name: ${scalar(m.name)}`, ...(m.role ? [`    role: ${JSON.stringify(m.role)}`] : [])];
   lines.splice(end + 1, 0, ...add);
   return lines.join("\n");
 }
@@ -48,6 +50,7 @@ export function charterAddMember(charter: string, teamFile: string, m: NewMember
   const linkPath = join(charter, "teams", teamFile);
   const real = realpathSync(linkPath);
   const repo = git(dirname(real), ["rev-parse", "--show-toplevel"]);
+  if (!hasCommit(repo)) throw new Error(`${repo} has no commit yet, so there is nothing to start a branch from: git -C ${repo} add -A && git -C ${repo} commit -m "The team charter"`);
   const rel = relative(repo, real);
   const date = new Date().toISOString().slice(0, 10);
   const branch = `purrbot/add-${m.name}-${date}`;

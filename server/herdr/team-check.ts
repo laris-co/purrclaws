@@ -10,7 +10,7 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { engineProblem, engineViews, hasClaude, onClaudeCode } from "../engines/registry";
 import { quietOf, sleepOf } from "../sessions/keep";
-import { configPath, readTeams, soulText } from "../workspaces/teams";
+import { configPath, isMap, isTeam, nameOf, readTeams, stem, type Yaml } from "../workspaces/teams";
 
 export type CheckLine = { level: "error" | "warning"; where: string; text: string };
 export type TeamCheck = {
@@ -37,8 +37,6 @@ const unzipList = (zip: string) =>
     .filter((s) => s && !s.endsWith("/") && !s.startsWith("__MACOSX/") && !basename(s).startsWith("._"));
 
 type Add = (where: string, text: string) => void;
-type Yaml = Record<string, unknown>;
-const isMap = (x: unknown): x is Yaml => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 
 // what one place in a file says about how somebody runs (`at` names a key there): a word it cannot be is an error
 function checkWords(o: Yaml, at: (key: string) => string, err: Add) {
@@ -46,6 +44,10 @@ function checkWords(o: Yaml, at: (key: string) => string, err: Add) {
   if (engine) err(at("engine"), engine);
   if (o.sleep !== undefined && !sleepOf(o.sleep)) err(at("sleep"), `"${o.sleep}" is not adhoc, short or longrun`);
   if (o.quiet !== undefined && !quietOf(o.quiet)) err(at("quiet"), `"${o.quiet}" is not minutes (240, "90m", "4h")`);
+}
+// a list or a number where a text belongs is read as nothing: the member would lose its soul or its model without a word
+function checkTexts(o: Yaml, at: (key: string) => string, err: Add) {
+  for (const k of ["soul", "model", "display", "body", "machine"]) if (o[k] !== undefined && o[k] !== null && typeof o[k] !== "string") err(at(k), "must be text");
 }
 // what a member ends up with, its team's defaults included: a model of the other kind of engine, and a long run on one
 // that cannot live in a herdr pane, do not do what the file says
@@ -100,10 +102,11 @@ export function checkTeamFile(input: string, team?: string): TeamCheck {
 function checkCharter(dir: string, team: string | undefined, out: TeamCheck, err: Add, warn: Add, done: () => TeamCheck): TeamCheck {
   if (!existsSync(join(dir, "teams"))) return err("folder", `not a charter: no teams/ in ${dir}`), done();
   out.type = "charter";
-  // one file's YAML, or why there is none (a link to a file this machine does not have is no mistake of the charter)
+  // one file's YAML, or why there is none (a link to a file this machine does not have is no mistake of the charter). A
+  // file with nothing in it yet, or with comments only, says nothing: every key of a member is optional
   const parse = (rel: string): { doc: Yaml; problem?: undefined } | { doc?: undefined; problem: string; missing?: boolean } => {
     try {
-      const d = Bun.YAML.parse(readFileSync(join(dir, rel), "utf8"));
+      const d = Bun.YAML.parse(readFileSync(join(dir, rel), "utf8")) ?? {};
       return isMap(d) ? { doc: d } : { problem: "is not a YAML map" };
     } catch (e) {
       const missing = (e as { code?: string }).code === "ENOENT";
@@ -111,8 +114,10 @@ function checkCharter(dir: string, team: string | undefined, out: TeamCheck, err
     }
   };
   const read = readTeams(dir).teams;
-  const folders = new Map<string, string>(); // two members in one folder would share their sessions
+  const folders = new Map<string, { name: string; file: string }>(); // two members in one folder would share their sessions
+  const called = new Map<string, string>(); // two teams of one name (a copied file) would be read as one team
   const broken: [string, string][] = [];
+  const nobody: [string, string][] = []; // the fleet's teams/ has a file that is no team, and a team with nobody in it yet
   for (const f of readdirSync(join(dir, "teams")).filter((x) => x.endsWith(".yaml")).sort()) {
     const file = `teams/${f}`;
     const got = parse(file);
@@ -122,42 +127,51 @@ function checkCharter(dir: string, team: string | undefined, out: TeamCheck, err
       continue;
     }
     const doc = got.doc;
-    if (team && doc.name !== team && f.replace(/\.yaml$/, "") !== team) continue;
-    out.teams++;
-    checkWords(doc, (k) => `${file} ${k}`, err);
+    if (team && !isTeam({ name: nameOf(doc), file: f }, team)) continue;
     if (!Array.isArray(doc.members) || !doc.members.length) {
-      err(`${file} members`, doc.members === undefined ? "no members: list" : "must be a list with somebody in it");
+      nobody.push([`${file} members`, doc.members === undefined ? "no members: list" : "must be a list with somebody in it"]);
       continue;
     }
+    out.teams++;
+    const title = nameOf(doc) || stem(f);
+    if (called.has(title)) err(`${file} name`, `"${title}" is the name of ${called.get(title)} too: give one of them another`);
+    else called.set(title, file);
+    checkWords(doc, (k) => `${file} ${k}`, err);
     const names = new Set<string>();
     doc.members.forEach((m: unknown, i: number) => {
-      const name = isMap(m) && typeof m.name === "string" ? m.name.trim() : "";
+      const name = isMap(m) ? nameOf(m) : "";
       const line = `${file} members[${i}]${name ? ` ${name}` : ""}`;
       if (!isMap(m)) return err(line, "must be a map (name:, role:, ...)");
       if (!name) return err(line, "needs a name");
       if (names.has(name)) return err(line, "is in the list twice");
+      if (/[/\\]/.test(name) || /^\.+$/.test(name)) return err(line, "a member's name is a folder's name too: no / in it, and not only dots");
       names.add(name);
       out.bots++;
       checkWords(m, (k) => `${line} ${k}`, err);
+      checkTexts(m, (k) => `${line} ${k}`, err);
       const own = configPath(dir, doc, name);
       const config = own?.startsWith(`${dir}/`) ? own.slice(dir.length + 1) : null;
       const cfg = config ? parse(config) : null;
       if (cfg?.problem) return err(config!, cfg.problem);
       const at = config ?? line;
-      if (cfg?.doc) checkWords(cfg.doc, (k) => `${at} ${k}`, err);
-      const whole = read.find((t) => t.file === f)?.members[i]; // the member with everything that was said about it
+      if (cfg?.doc) (checkWords(cfg.doc, (k) => `${at} ${k}`, err), checkTexts(cfg.doc, (k) => `${at} ${k}`, err));
+      const whole = read.find((t) => t.file === f)?.members.find((x) => x.name === name); // with everything that was said about it
       checkFit({ engine: whole?.engine ?? undefined, model: whole?.model ?? undefined, sleep: whole?.sleep ?? undefined }, (k) => `${at} ${k}`, warn);
       if ((whole?.soul?.length ?? 0) > SOUL_MAX) warn(`${at} soul`, `${whole!.soul!.length} characters; cut to ${SOUL_MAX}`);
       if (!whole?.body) return warn(line, "has no folder, so it is left out: give the team a rule (bodies: ~/team/{name}) or this member a body:");
+      if (!whole.body.startsWith("/")) return err(line, `its folder "${whole.body}" is not an absolute path (/... or ~/...)`);
       const other = folders.get(whole.body);
-      if (other) err(line, `has the same folder as ${other}: ${whole.body}`);
-      else folders.set(whole.body, name);
+      if (!other) folders.set(whole.body, { name, file });
+      else if (other.file === file) err(line, `has the same folder as ${other.name}: ${whole.body}`);
+      else if (other.name !== name) warn(line, `has the same folder as ${other.name} in ${other.file}, so they share their chats: ${whole.body}`); // the same name: one member of two teams
     });
     if (doc.lead && !names.has(String(doc.lead))) warn(`${file} lead`, `"${doc.lead}" is not a member`);
   }
-  // a file that cannot be read stops the import of the whole charter, or of a team that is nowhere else in it
+  // a file that cannot be read stops the import of the whole charter, or of a team that is nowhere else in it; one that
+  // gives no team is a mistake only when it is the team somebody asked for, or when there is no other
   for (const [file, why] of broken) (team && out.teams ? warn : err)(file, why);
-  if (!out.teams && !broken.length) err("teams/", team ? `no team "${team}" in ${dir}` : "no team file (teams/<team>.yaml)");
+  for (const [where, why] of nobody) (team || !out.teams ? err : warn)(where, why);
+  if (!out.teams && !broken.length && !nobody.length) err("teams/", team ? `no team "${team}" in ${dir}` : "no team file (teams/<team>.yaml)");
   return done();
 }
 

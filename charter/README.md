@@ -14,7 +14,7 @@ They are Thailand's five old cat breeds: the Siamese, the Suphalak, the Korat, t
 
 ## Where it is
 
-`PURRBOT_CHARTER` points at a charter. If that folder is a git repository of its own, it is used where it is. If it is not (the one in the image is read-only and has no history), the first start copies it to `~/charter`, makes the copy a repository, and uses the copy from then on. **`~/charter` is yours**: a newer image never writes over it. `PURRBOT_CHARTER_HOME` names another place for the copy.
+`PURRBOT_CHARTER` points at a charter. If that folder is a git repository of its own, it is used where it is. If it is not (the one in the image is read-only and has no history), the first start copies it to `~/charter`, makes the copy a repository, and uses the copy from then on. **`~/charter` is yours**: a newer image never writes over it. `PURRBOT_CHARTER_HOME` names another place for the copy. A first start that was stopped half way is finished by the next one.
 
 Each member gets a home, `~/team/<name>`, with who it is in `AGENTS.md` (`CLAUDE.md` is a link to the same file). Its chats run there.
 
@@ -26,9 +26,11 @@ Each member gets a home, `~/team/<name>`, with who it is in `AGENTS.md` (`CLAUDE
 
 What a new chat gets is the new engine and soul. A chat that is there already stays on the engine it began with.
 
+The team can get another name too: change `name:` in its file, and it is the same team with its new name, its chats and its rooms. It is known by its file; if you rename the file, by its name; if you rename both at once, by who is in it.
+
 A mistake in a file (an engine this server does not have, YAML that does not parse) changes nothing: the team stays as it was, and the Team page and the log say what is wrong and where.
 
-**Add a member** on the Team page writes the new member into the charter as a commit on a branch of its own, and the member is in the team at once. To make it part of the charter: `git -C ~/charter merge <the branch the page named>`.
+**Add a member** on the Team page writes the new member into the charter as a commit on a branch of its own, and the member is in the team at once. To make it part of the charter: `git -C ~/charter merge <the branch the page named>`. Several of them can be merged one after the other: `.gitattributes` tells git to keep the lines of both.
 
 ## Who wins, the charter or the app?
 
@@ -40,7 +42,7 @@ A member can also be changed in the app (its page → Bot settings). purrclaws r
 - **A member you added in the app** stays. When the charter gets a member with the same folder, they are one.
 - **You deleted the whole team in the app:** it stays deleted. *Workspaces → Import a team → Team charter repo* brings it back.
 
-The same goes for `AGENTS.md` in a member's home. While it is still exactly what purrclaws wrote, it follows the soul. Once you or the member wrote in it, purrclaws never touches it again. A folder that had an `AGENTS.md` or a `CLAUDE.md` before keeps it.
+The same goes for `AGENTS.md` in a member's home. While it is still exactly what purrclaws wrote, it follows the soul. Once you or the member wrote in it, purrclaws never touches it again: a new soul in the charter is then not in it, and the log and **Read it again** say so. To let purrclaws write it again, move your file away and read the charter again. A folder that had an `AGENTS.md` or a `CLAUDE.md` before keeps it.
 
 Nothing is thrown away: folders, chats and rooms of a member that left are still there.
 
@@ -50,11 +52,11 @@ Nothing is thrown away: folders, chats and rooms of a member that left are still
 
 | key | what it says |
 |---|---|
-| `name`, `purpose` | the team, and what it is for |
+| `name`, `purpose` | the team (any language), and what it is for |
 | `lead` | which member leads |
 | `bodies` | where the members' folders are. `~/team/{name}` gives each a home that purrclaws makes |
 | `engine`, `model` | for members that name none |
-| `members` | a list: `name` (small letters), `role`, and if you like any key of the table below |
+| `members` | a list: `name` (its folder's name too: small letters, no `/`), `role`, and if you like any key of the table below |
 
 `oracles/<name>/config.yaml`, one member. Every key is optional.
 

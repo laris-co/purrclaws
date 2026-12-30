@@ -8,8 +8,19 @@ export function git(cwd: string, args: string[]): string {
     throw new Error(`git did not start: ${(e as Error).message}`);
   }
   const what = args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "-c") ?? "";
-  if (r.exitCode !== 0) throw new Error(`git ${what}: ${r.stderr.toString().trim().split("\n").pop()}`);
+  // all it said, on one line: the reason stands first and what to do about it last (a repository of another user:
+  // "detected dubious ownership ... git config --global --add safe.directory ...")
+  if (r.exitCode !== 0) throw new Error(`git ${what}: ${r.stderr.toString().trim().replace(/\s*\n\s*/g, " ").slice(0, 600) || (r.signalCode ? `stopped (${r.signalCode})` : `ended with ${r.exitCode}`)}`);
   return r.stdout.toString().trim();
+}
+
+/** does this repository have a commit? One without has no HEAD: no branch can be made from it, no commit shown */
+export function hasCommit(cwd: string): boolean {
+  try {
+    return Boolean(git(cwd, ["rev-parse", "--quiet", "--verify", "HEAD"]));
+  } catch {
+    return false;
+  }
 }
 
 /** who commits, for a machine where git knows nobody (a container): a person's own name always goes first */
