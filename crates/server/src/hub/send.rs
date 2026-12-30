@@ -9,6 +9,7 @@ use tokio::time::Instant;
 
 use super::{Hub, Tree, cut, lock, on_one_line, short};
 use crate::http::Fail;
+use crate::sessions::live;
 use crate::sessions::writer::Writer;
 use crate::workspaces::store::{Workspace, WsBot};
 
@@ -82,7 +83,11 @@ impl Hub {
         loop {
             match self.hands.writer(id).await {
                 Some(w) if w.by == "chat" => {}
-                Some(w) => return self.hands.type_into(id, &(line.typed)(&w)).await.map(|_| Done::Typed),
+                Some(w) => match self.hands.type_into(id, &(line.typed)(&w)).await {
+                    // it reads nothing while it works: like a chat turn, it is waited for
+                    Err(why) if why == live::WORKS => {}
+                    r => return r.map(|_| Done::Typed),
+                },
                 None => {
                     let cwd = match cwd {
                         Some(c) => c.to_string(),
@@ -107,7 +112,15 @@ impl Hub {
     pub async fn reply(&self, to: &ReplyTo, text: &str) -> bool {
         let done = match to {
             ReplyTo::Session(id) => self.deliver(id, None, &Line::plain(text), Some(PATIENCE)).await.map(drop),
-            ReplyTo::Pane { hsession, pane } => self.hands.type_into_pane(hsession.as_deref(), pane, cut(text, 12_000)).await,
+            ReplyTo::Pane { hsession, pane } => {
+                let until = Instant::now() + PATIENCE;
+                loop {
+                    match self.hands.type_into_pane(hsession.as_deref(), pane, cut(text, 12_000)).await {
+                        Err(why) if why == live::WORKS && Instant::now() < until => tokio::time::sleep(LOOK).await,
+                        r => break r,
+                    }
+                }
+            }
         };
         let (session, pane) = match to {
             ReplyTo::Session(id) => (Some(id.as_str()), None),
@@ -185,14 +198,14 @@ impl Hub {
 
         let sent = |how, note: Option<String>| Sent { session: t.id.clone(), branch: t.branch.clone(), how, note };
         let writer = if t.id.is_empty() { None } else { self.hands.writer(&t.id).await };
+        let queued = || sent("queued", Some("answering now; goes in when it is done".into()));
         let out = match &writer {
-            Some(w) if w.by == "chat" => sent("queued", Some("answering now; goes in when it is done".into())),
-            Some(w) => {
-                return match self.hands.type_into(&t.id, &(line.typed)(w)).await {
-                    Ok(()) => sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
-                    Err(why) => sent("error", Some(format!("could not type into its pane: {why}"))),
-                };
-            }
+            Some(w) if w.by == "chat" => queued(),
+            Some(w) => match self.hands.type_into(&t.id, &(line.typed)(w)).await {
+                Ok(()) => return sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
+                Err(why) if why == live::WORKS => queued(),
+                Err(why) => return sent("error", Some(format!("could not type into its pane: {why}"))),
+            },
             None => sent("turn", None),
         };
         // the turn runs on without the asker, who may be gone when it ends

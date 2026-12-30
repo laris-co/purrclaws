@@ -13,3 +13,4 @@ pub mod team_control;
 pub mod terminal_order;
 mod terminal_said;
 pub mod terminals;
+pub mod wezterm;
