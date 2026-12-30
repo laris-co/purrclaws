@@ -1,0 +1,3670 @@
+{
+ "GET /api/agents": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "minutes": {
+     "description": "headless turns: transcripts written in the last N minutes (default 15)",
+     "examples": [
+      15
+     ],
+     "type": "number"
+    },
+    "stalledMin": {
+     "description": "a working pane whose transcript is older than this is STALLED (default 10)",
+     "type": "number"
+    },
+    "staleHours": {
+     "description": "an agent whose transcript is older than this is stale (default 12)",
+     "type": "number"
+    },
+    "sdk": {
+     "description": "\"0\" skips titles and the programmatic check (Agent SDK)",
+     "examples": [
+      "0"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/approvals": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "only this session's cards",
+     "examples": [
+      "11111111-2222-3333-4444-555555555555"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/approvals/:id": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "allow": {
+     "examples": [
+      true
+     ],
+     "type": "boolean"
+    },
+    "always": {
+     "description": "allow this tool for the rest of the session (in memory)",
+     "type": "boolean"
+    },
+    "reason": {
+     "description": "why not, told to Claude on a deny",
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/approvals/ask": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "turn": {
+     "description": "the running turn's id (PURRBOT_TURN)",
+     "examples": [
+      "turn-demo-1"
+     ],
+     "type": "string"
+    },
+    "tool": {
+     "examples": [
+      "Write"
+     ],
+     "type": "string"
+    },
+    "input": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {}
+     },
+     "description": "the tool's input"
+    },
+    "toolUseId": {
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/audit": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "description": "lines, newest first (default 200, at most 2000)",
+     "examples": [
+      30
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/auth": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the folder; empty or left out = home, ~ expanded",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/auth/invite": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "token": {
+     "maxLength": 200,
+     "type": "string"
+    },
+    "password": {
+     "maxLength": 400,
+     "type": "string"
+    }
+   },
+   "required": [
+    "token",
+    "password"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "POST /api/auth/login": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "login": {
+     "maxLength": 200,
+     "type": "string"
+    },
+    "password": {
+     "maxLength": 400,
+     "type": "string"
+    }
+   },
+   "required": [
+    "login",
+    "password"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "POST /api/auth/logout": {},
+ "POST /api/auth/passkey/options": {},
+ "POST /api/auth/passkey/verify": {
+  "body": {
+   "additionalProperties": true,
+   "type": "object",
+   "properties": {
+    "id": {
+     "maxLength": 1000,
+     "type": "string"
+    },
+    "response": {
+     "additionalProperties": true,
+     "type": "object",
+     "properties": {
+      "clientDataJSON": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "clientDataJSON"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "response"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "GET /api/auth/signin/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "maxLength": 40,
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "GET /api/auth/signin/:id/callback": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "maxLength": 40,
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "query": {
+   "additionalProperties": true,
+   "type": "object",
+   "properties": {
+    "code": {
+     "maxLength": 4000,
+     "type": "string"
+    },
+    "state": {
+     "maxLength": 200,
+     "type": "string"
+    },
+    "error": {
+     "maxLength": 300,
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "DELETE /api/bot-memory": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "type": "string"
+    },
+    "bot": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  }
+ },
+ "GET /api/bot-memory": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "limit": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  }
+ },
+ "POST /api/bots": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "Required (400 when empty).",
+     "examples": [
+      "Alpha"
+     ],
+     "type": "string"
+    },
+    "id": {
+     "description": "English letters; names the folder (<id>-oracle). Default: from the name.",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "examples": [
+      "Reviewer"
+     ],
+     "type": "string"
+    },
+    "soul": {
+     "description": "At most 2000 characters are kept.",
+     "examples": [
+      "You review pull requests of demo-app, short and kind."
+     ],
+     "type": "string"
+    },
+    "model": {
+     "examples": [
+      "sonnet"
+     ],
+     "type": "string"
+    },
+    "token": {
+     "description": "A maw token NAME, never the key.",
+     "type": "string"
+    },
+    "cwd": {
+     "description": "An absolute folder. Default: ~/.purrbot-bots/<workspace or local>/<id>-oracle.",
+     "type": "string"
+    },
+    "workspace": {
+     "description": "A workspace id; none or `local`: a bot of this computer.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "team": {
+     "type": "string"
+    },
+    "chief": {
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "DELETE /api/bots/icon": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "description": "The bot's key.",
+     "examples": [
+      "oracle:alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "folder": {
+     "description": "The bot's folder (~ allowed).",
+     "examples": [
+      "/home/you/Code/alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "scope": {
+     "description": "`local`: this machine only; anything else: the repo's .purrbot/.",
+     "examples": [
+      "repo"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/bots/icon": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "description": "The bot's key.",
+     "examples": [
+      "oracle:alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "folder": {
+     "description": "The bot's folder (~ allowed).",
+     "examples": [
+      "/home/you/Code/alpha-oracle"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "PUT /api/bots/icon": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "key": {
+     "description": "The bot's key.",
+     "examples": [
+      "oracle:alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "folder": {
+     "description": "The bot's folder (~ allowed).",
+     "examples": [
+      "/home/you/Code/alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "scope": {
+     "description": "`local`: this machine only; anything else: the repo's .purrbot/.",
+     "examples": [
+      "repo"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "none"
+ },
+ "POST /api/bots/identities": {
+  "body": {
+   "description": "At most 500 are looked at.",
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "examples": [
+       "oracle:alpha-oracle"
+      ],
+      "type": "string"
+     },
+     "folder": {
+      "description": "The bot's folder (~ allowed); none: only this computer's prefs.",
+      "examples": [
+       "/home/you/Code/alpha-oracle"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "key"
+    ]
+   }
+  },
+  "parse": "strict"
+ },
+ "GET /api/brain": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "PUT /api/brain": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "on": {
+     "description": "recall on for chat; absent is off",
+     "examples": [
+      true
+     ],
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "POST /api/brain/build": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "stream": {
+     "description": "any non-empty value streams the build as NDJSON (application/x-ndjson)",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "description": "the bot's name; default: the folder name",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "examples": [
+      "Release manager"
+     ],
+     "type": "string"
+    },
+    "model": {
+     "examples": [
+      "sonnet"
+     ],
+     "type": "string"
+    },
+    "workspace": {
+     "description": "its team: the team name and up to 12 teammates go into the seed note",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/brain/graph": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/brain/node": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "i": {
+     "description": "the memory's index in the brain (BrainGraph.ids)",
+     "examples": [
+      42
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/brain/overview": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/brain/search": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "q": {
+     "description": "the question, cut to 1000 chars",
+     "examples": [
+      "how do we roll back a release?"
+     ],
+     "type": "string"
+    },
+    "k": {
+     "description": "hits wanted, clamped to 1..20; default 5",
+     "examples": [
+      8
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/config": {},
+ "PUT /api/config": {
+  "body": {
+   "description": "Settings to save. Plugin switches are not changed here (PUT /api/plugin-library/:id).",
+   "examples": [
+    {
+     "defaultModel": "opus",
+     "engine": "cli",
+     "orphanSeconds": 30,
+     "providers": [
+      {
+       "id": "zai",
+       "name": "Z.ai GLM",
+       "baseUrl": "https://api.example.com/anthropic",
+       "keyRef": "zai/api-key",
+       "models": {
+        "default": "glm-5.4"
+       }
+      }
+     ]
+    }
+   ],
+   "type": "object",
+   "properties": {
+    "claudePath": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "defaultModel": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "defaultAuth": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "defaultArgs": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "charterPath": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "teamFilePath": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "orphanSeconds": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "kept only when 5-3600",
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "defaultPermission": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "userPermission": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "none: kept as it is",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "engine": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "pool | oneshot | cli | omp; anything else is dropped",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "providers": {
+     "description": "rows that fail the checks (id, https door, pass name) are dropped, at most 20 kept",
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "baseUrl": {
+        "type": "string"
+       },
+       "keyRef": {
+        "type": "string"
+       },
+       "models": {
+        "type": "object",
+        "patternProperties": {
+         "^.*$": {
+          "nullable": true,
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "~elyTyp": 7
+         }
+        }
+       }
+      },
+      "required": []
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/data": {},
+ "GET /api/data/export": {},
+ "POST /api/data/import": {
+  "body": {
+   "description": "An export file (GET /api/data/export), as it is.",
+   "type": "object",
+   "properties": {
+    "workspaces": {
+     "description": "Workspaces as GET /api/data/export wrote them.",
+     "type": "array",
+     "items": {}
+    },
+    "rooms": {
+     "type": "array",
+     "items": {}
+    },
+    "tasks": {
+     "type": "array",
+     "items": {}
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/debug": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "only this session's events (and those of no session)",
+     "examples": [
+      "11111111-2222-3333-4444-555555555555"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/debug/client": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "description": "logged as app.<kind> (letters, digits, . and -, 40 chars)",
+     "examples": [
+      "fetch.failed"
+     ],
+     "type": "string"
+    },
+    "session": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "examples": [
+        "11111111-2222-3333-4444-555555555555"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "data": {
+     "description": "free-form detail",
+     "examples": [
+      {
+       "url": "/api/sessions",
+       "status": 502,
+       "ms": 120
+      }
+     ]
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/debug/handlers": {},
+ "GET /api/debug/routes": {},
+ "GET /api/engines": {},
+ "GET /api/engines/:id/models": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "examples": [
+      "thclaws"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "GET /api/events": {},
+ "GET /api/file": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "an image file (png, jpeg, gif, webp, avif, svg); \"~\" expanded",
+     "examples": [
+      "/home/you/Code/demo-app/shot.png"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/github": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "paths": {
+     "description": "local paths (at most 200 are looked up)",
+     "examples": [
+      [
+       "/home/you/Code/demo-app/README.md"
+      ]
+     ],
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/herdr": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "fresh": {
+     "description": "exactly \"1\" skips the cache and waits for a new read",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/herdr/layout": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "the asking Claude Code session id",
+     "examples": [
+      "11111111-2222-3333-4444-555555555555"
+     ],
+     "type": "string"
+    },
+    "cwd": {
+     "description": "the folder whose oracle repo marks bot workspaces",
+     "examples": [
+      "/home/you/Code/demo-oracle"
+     ],
+     "type": "string"
+    },
+    "fresh": {
+     "description": "exactly \"1\" skips the cache and waits for a new read",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/herdr/map": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "fresh": {
+     "description": "exactly \"1\" skips the cache and waits for a new read",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/herdr/move": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "sessionIds": {
+     "description": "only uuids are kept, at most 50",
+     "type": "array",
+     "items": {
+      "description": "Claude Code session id",
+      "examples": [
+       "11111111-2222-3333-4444-555555555555"
+      ],
+      "type": "string"
+     }
+    },
+    "workspace": {
+     "description": "the purrbot workspace to file under first (\"local\" = none preferred)",
+     "examples": [
+      "demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/herdr/show": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "hsession": {
+     "description": "the herdr session (letters, digits, . _ -); required, an empty or bad one is 400",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "workspace": {
+     "description": "workspace id to focus",
+     "examples": [
+      "w1A"
+     ],
+     "type": "string"
+    },
+    "pane": {
+     "description": "pane to focus (wins over workspace)",
+     "examples": [
+      "w1A:p2"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/herdr/targets": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "the asking Claude Code session id",
+     "examples": [
+      "11111111-2222-3333-4444-555555555555"
+     ],
+     "type": "string"
+    },
+    "fresh": {
+     "description": "exactly \"1\" skips the cache and waits for a new read",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/info": {},
+ "GET /api/keep": {},
+ "POST /api/local/:act": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "act": {
+     "description": "wake or sleep.",
+     "examples": [
+      "wake"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "act"
+   ]
+  },
+  "query": {
+   "type": "object",
+   "properties": {
+    "by": {
+     "description": "`keeper` when the keeper itself asks.",
+     "examples": [
+      "keeper"
+     ],
+     "type": "string"
+    },
+    "pane": {
+     "description": "The pane the keeper last saw this member in.",
+     "examples": [
+      "w1:p2"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "Required (400 without it).",
+     "examples": [
+      "Alpha"
+     ],
+     "type": "string"
+    },
+    "cwd": {
+     "description": "Required (400 without it).",
+     "examples": [
+      "/home/you/Code/alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "session": {
+     "description": "The herdr session to wake it in.",
+     "type": "string"
+    },
+    "token": {
+     "description": "A token NAME; anything that is not a name is dropped.",
+     "type": "string"
+    },
+    "tokenRef": {
+     "description": "A pass entry NAME; anything that is not a name is dropped.",
+     "type": "string"
+    },
+    "stateDir": {
+     "description": "An absolute folder, else dropped.",
+     "type": "string"
+    },
+    "discord": {
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "POST /api/local/status": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "members": {
+     "description": "At most 100 are looked at.",
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "examples": [
+         "Alpha"
+        ],
+        "type": "string"
+       },
+       "cwd": {
+        "examples": [
+         "/home/you/Code/alpha-oracle"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "cwd"
+      ]
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/machines": {},
+ "GET /api/machines/:machine/pane/:pane": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "lines": {
+     "description": "how many lines from the end (at most 200)",
+     "examples": [
+      60
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/me": {},
+ "GET /api/me/passkeys": {},
+ "DELETE /api/me/passkeys/:id": {},
+ "POST /api/me/passkeys/options": {},
+ "POST /api/me/passkeys/verify": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "maxLength": 60,
+     "type": "string"
+    },
+    "credential": {
+     "additionalProperties": true,
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "response": {
+       "additionalProperties": true,
+       "type": "object",
+       "properties": {
+        "clientDataJSON": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "clientDataJSON"
+       ]
+      }
+     },
+     "required": [
+      "id",
+      "response"
+     ]
+    }
+   },
+   "required": [
+    "credential"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "POST /api/me/password": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "current": {
+     "maxLength": 400,
+     "type": "string"
+    },
+    "password": {
+     "maxLength": 400,
+     "type": "string"
+    },
+    "revokeTokens": {
+     "description": "also revoke every API token",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "password"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "GET /api/me/tokens": {},
+ "POST /api/me/tokens": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "maxLength": 60,
+     "examples": [
+      "laptop CLI"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "DELETE /api/me/tokens/:id": {},
+ "GET /api/models": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the folder; empty or left out = home, ~ expanded",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "auth": {
+     "description": "server | folder | token:<name> | provider:<id>; anything else = server",
+     "examples": [
+      "server"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/omp/models": {},
+ "POST /api/orchestra/reply": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "a full session id",
+     "examples": [
+      "11111111-2222-3333-4444-555555555555"
+     ],
+     "type": "string"
+    },
+    "text": {
+     "description": "the answer, cut to 12000 chars",
+     "examples": [
+      "[reply from alpha] The tests pass."
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "session",
+    "text"
+   ]
+  },
+  "parse": "strict"
+ },
+ "POST /api/orchestra/send": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "the workspace (team) id",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "the bot: id, name, alias, or a name without \"-oracle\" / \" oracle\"",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "to": {
+     "description": "\"main\" (default), \"all\", or one session id",
+     "examples": [
+      "main"
+     ],
+     "type": "string"
+    },
+    "text": {
+     "description": "the line; trimmed, at most 8000 chars (4000 for \"all\")",
+     "examples": [
+      "Please rebase on main and run the tests."
+     ],
+     "type": "string"
+    },
+    "replyTo": {
+     "description": "where answers go; one of session, turn, or pane (+ hsession)",
+     "type": "object",
+     "properties": {
+      "session": {
+       "description": "a session id: the answer comes back as a new turn there",
+       "examples": [
+        "11111111-2222-3333-4444-555555555555"
+       ],
+       "type": "string"
+      },
+      "turn": {
+       "description": "a running turn's id (PURRBOT_TURN): its session gets the answer",
+       "type": "string"
+      },
+      "pane": {
+       "description": "a herdr pane: the answer is typed into it",
+       "examples": [
+        "w1:p2"
+       ],
+       "type": "string"
+      },
+      "hsession": {
+       "description": "the herdr session of that pane",
+       "examples": [
+        "demo"
+       ],
+       "type": "string"
+      }
+     },
+     "required": []
+    },
+    "from": {
+     "description": "the sender's name in the line",
+     "examples": [
+      "Alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot",
+    "text"
+   ]
+  },
+  "parse": "strict"
+ },
+ "POST /api/orchestra/sync": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "the workspace (team) id",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "the bot: id, name, alias, or a name without \"-oracle\" / \" oracle\"",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "ask": {
+     "description": "what every worktree is asked; default: a 3-line status",
+     "examples": [
+      "What is left before the release?"
+     ],
+     "type": "string"
+    },
+    "minutes": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "deadline in minutes, default 6",
+       "examples": [
+        6
+       ],
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  },
+  "parse": "strict"
+ },
+ "GET /api/orchestra/sync/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "the 6-char sync id",
+     "examples": [
+      "k3x9qa"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "POST /api/orchestra/sync/:id/report": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "the 6-char sync id",
+     "examples": [
+      "k3x9qa"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "session": {
+     "description": "the worktree's session id or its prefix",
+     "examples": [
+      "11111111"
+     ],
+     "type": "string"
+    },
+    "text": {
+     "description": "the report, cut to 2000 chars",
+     "examples": [
+      "Done: login page. Stuck: none. Next: tests."
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "session",
+    "text"
+   ]
+  },
+  "parse": "strict"
+ },
+ "GET /api/orchestra/tree": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "the workspace (team) id",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "the bot: id, name, alias, or a name without \"-oracle\" / \" oracle\"",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  }
+ },
+ "GET /api/pair": {},
+ "POST /api/pair": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "renew": {
+     "description": "true = a new token, which unpairs every device",
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/peer": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "machine": {
+     "description": "machine name, compared lower-cased",
+     "examples": [
+      "beta"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/peers": {},
+ "GET /api/plugin-library": {},
+ "PUT /api/plugin-library/:id": {
+  "body": {
+   "examples": [
+    {
+     "on": true,
+     "settings": {
+      "broker": "mqtt://broker.example.com"
+     }
+    }
+   ],
+   "type": "object",
+   "properties": {
+    "on": {
+     "description": "turn the plugin on or off",
+     "type": "boolean"
+    },
+    "settings": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "nullable": true,
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "~elyTyp": 7
+      }
+     },
+     "description": "REPLACES all settings; keys must be the plugin's fields; empty or null values are dropped"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "POST /api/plugin-library/:id/action/:action": {},
+ "GET /api/plugins": {},
+ "POST /api/plugins/:name": {
+  "body": {
+   "examples": [
+    {
+     "args": [
+      "status",
+      "--json"
+     ]
+    }
+   ],
+   "type": "object",
+   "properties": {
+    "args": {
+     "description": "the command line arguments, each turned into a string",
+     "type": "array",
+     "items": {}
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/pool": {},
+ "GET /api/pool/omp": {},
+ "POST /api/pool/release": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "sessions": {
+     "description": "session ids; anything not a uuid is ignored",
+     "type": "array",
+     "items": {
+      "examples": [
+       "11111111-2222-3333-4444-555555555555"
+      ],
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/prefs": {},
+ "PUT /api/prefs": {
+  "body": {
+   "description": "Prefs to save. Fields left out keep their saved value.",
+   "examples": [
+    {
+     "pinnedFolders": [
+      "/home/you/Code/demo-app"
+     ],
+     "model": {
+      "/home/you/Code/demo-app": "opus"
+     }
+    }
+   ],
+   "type": "object",
+   "properties": {
+    "pinnedSessions": {
+     "description": "session ids pinned in the sidebar",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "pinnedFolders": {
+     "description": "folders pinned in the sidebar",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "auth": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "string"
+      }
+     },
+     "description": "credentials per folder: server | folder | token:<name> | provider:<id>"
+    },
+    "model": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "string"
+      }
+     },
+     "description": "model per folder"
+    },
+    "args": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "string"
+      }
+     },
+     "description": "Claude Code arguments per folder"
+    },
+    "bots": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "icon": {
+         "type": "string"
+        },
+        "color": {
+         "type": "string"
+        }
+       },
+       "required": []
+      }
+     },
+     "description": "per-bot name, icon and colour kept on this computer"
+    },
+    "hiddenSessions": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "archivedSessions": {
+     "description": "folded away in the sidebar; nothing is deleted",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "engine": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "string"
+      }
+     },
+     "description": "engine per folder: pool | oneshot | cli | omp"
+    },
+    "perm": {
+     "type": "object",
+     "patternProperties": {
+      "^.*$": {
+       "type": "string"
+      }
+     },
+     "description": "permission per folder: default | acceptEdits | bypassPermissions"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/proof": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "description": "newest rows to read (default 200)",
+     "examples": [
+      50
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/proof/run": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "token": {
+     "description": "a maw token name to try as well ([A-Za-z0-9_-], up to 40); anything else is ignored",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/proof/started": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "dir": {
+     "description": "an absolute folder, compared by realpath",
+     "examples": [
+      "/home/you/Code/demo-app/web"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/repos": {},
+ "POST /api/reset": {
+  "body": {
+   "examples": [
+    {
+     "workspaces": true,
+     "prefs": true,
+     "uploads": false
+    }
+   ],
+   "type": "object",
+   "properties": {
+    "workspaces": {
+     "description": "move the workspaces folder aside",
+     "type": "boolean"
+    },
+    "prefs": {
+     "description": "move prefs.json and icons aside",
+     "type": "boolean"
+    },
+    "uploads": {
+     "description": "move the uploads cache aside",
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/roles": {},
+ "GET /api/rooms": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "Only this workspace's; none = every workspace.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/rooms": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "The workspace id (required: 400 without it).",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "members": {
+     "description": "Bot ids of that workspace; others are dropped. At least one.",
+     "examples": [
+      [
+       "alpha",
+       "beta"
+      ]
+     ],
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "name": {
+     "description": "Default: the members' names joined.",
+     "examples": [
+      "Release room"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/rooms/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The room id.",
+     "examples": [
+      "a1b2c3d4"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "PUT /api/rooms/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The room id.",
+     "examples": [
+      "a1b2c3d4"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "A new name; empty keeps the old one.",
+     "type": "string"
+    },
+    "members": {
+     "description": "The new members (bot ids of the room's workspace); an empty pick keeps the old ones.",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "POST /api/rooms/:id/messages": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The room id.",
+     "examples": [
+      "a1b2c3d4"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "description": "The message (an empty one is a 400).",
+     "examples": [
+      "@alpha can you look at the failing test?"
+     ],
+     "type": "string"
+    },
+    "from": {
+     "description": "A bot of the room's workspace posting itself (its id or name); else the message is from `you`.",
+     "examples": [
+      "beta"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/session-states": {},
+ "GET /api/sessions": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "description": "rows at most (default 50)",
+     "examples": [
+      50
+     ],
+     "type": "number"
+    },
+    "dir": {
+     "description": "one folder (\"~\" expanded): its own list, probe sessions included",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/sessions/:id": {},
+ "GET /api/sessions/:id/ask": {},
+ "POST /api/sessions/:id/ask": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "choose": {
+     "description": "the option's number as the menu shows it. On a question with several answers this one alone is ticked and sent",
+     "examples": [
+      2
+     ],
+     "type": "number"
+    },
+    "several": {
+     "minItems": 1,
+     "description": "a question with several answers (its options have `on`): the numbers of all boxes that shall be ticked when it is sent, and of no others",
+     "examples": [
+      [
+       1,
+       3
+      ]
+     ],
+     "type": "array",
+     "items": {
+      "type": "number"
+     }
+    },
+    "text": {
+     "description": "words for the choice that takes them (`text`: \"Type something else\")",
+     "type": "string"
+    },
+    "cancel": {
+     "description": "true: press Esc instead",
+     "type": "boolean"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/sessions/:id/file": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "the workspace to look in first; \"local\" = none preferred",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/sessions/:id/fork": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "description": "the copy's title, at most 120 chars",
+     "examples": [
+      "discord alpha"
+     ],
+     "type": "string"
+    },
+    "origin": {
+     "description": "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)",
+     "examples": [
+      "human"
+     ],
+     "type": "string"
+    },
+    "via": {
+     "description": "the client, for the record",
+     "examples": [
+      "web"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "POST /api/sessions/:id/fork-herdr": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "hsession": {
+     "description": "herdr session on this machine",
+     "examples": [
+      "default"
+     ],
+     "type": "string"
+    },
+    "target": {
+     "description": "<machine>:<herdr session>; another machine is refused (409)",
+     "examples": [
+      "alpha:default"
+     ],
+     "type": "string"
+    },
+    "show": {
+     "description": "false = do not raise WezTerm",
+     "type": "boolean"
+    },
+    "origin": {
+     "description": "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)",
+     "examples": [
+      "human"
+     ],
+     "type": "string"
+    },
+    "via": {
+     "description": "the client, for the record",
+     "examples": [
+      "web"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/sessions/:id/health": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "lines": {
+     "description": "how many screen lines to return (default 0)",
+     "anyOf": [
+      {
+       "minimum": 0,
+       "maximum": 200,
+       "type": "number"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "~elyTyp": 1
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/sessions/:id/keep": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the session's folder; else the saved one",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/sessions/:id/keep": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "sleep": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "adhoc, short or longrun; null or missing = back to the folder's choice; another word -> 400",
+       "examples": [
+        "longrun"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "quietMin": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "longrun only: fall asleep after this many quiet minutes; 0 or missing = never",
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "cwd": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the session's folder; else the saved one, else the SDK's",
+       "examples": [
+        "/home/you/Code/demo-app"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "hsession": {
+     "description": "longrun only: the herdr session to wake it in",
+     "examples": [
+      "default"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/sessions/:id/meta": {},
+ "POST /api/sessions/:id/open-herdr": {},
+ "POST /api/sessions/:id/release": {},
+ "POST /api/sessions/:id/rename": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "description": "trimmed, at most 200 chars; empty -> 400",
+     "examples": [
+      "Fix the login page"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/sessions/:id/send": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "text": {
+     "description": "trimmed; empty -> 400",
+     "examples": [
+      "run the tests again"
+     ],
+     "type": "string"
+    },
+    "origin": {
+     "description": "human (a person, from the web or the iOS app) or agent; none or anything else: agent (origin.ts)",
+     "examples": [
+      "human"
+     ],
+     "type": "string"
+    },
+    "via": {
+     "description": "the client, for the record",
+     "examples": [
+      "web"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "GET /api/sessions/:id/status": {},
+ "POST /api/sessions/:id/summon": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "hsession": {
+     "description": "herdr session to use (started headless when not running)",
+     "examples": [
+      "default"
+     ],
+     "type": "string"
+    },
+    "show": {
+     "description": "false = do not raise WezTerm",
+     "type": "boolean"
+    },
+    "quietMin": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "fall asleep after this many quiet minutes; 0 = never; missing = keep the saved value",
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "GET /api/sessions/:id/writer": {},
+ "GET /api/sessions/table": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "limit": {
+     "description": "rows at most (default 1000, the most the snapshot holds)",
+     "examples": [
+      1000
+     ],
+     "type": "number"
+    },
+    "refresh": {
+     "description": "1: wait for a fresh read instead of the snapshot",
+     "examples": [
+      "1"
+     ],
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "1"
+      },
+      {
+       "type": "string",
+       "const": "true"
+      }
+     ]
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/spaces": {},
+ "GET /api/tasks": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "Only this workspace's; none = every workspace.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/tasks": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "The workspace id (required: 400 without it).",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "The bot's id or name (required: 400 without it).",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "description": "Required (400 when empty); cut at 200 characters.",
+     "examples": [
+      "Write the release notes for demo-app"
+     ],
+     "type": "string"
+    },
+    "detail": {
+     "examples": [
+      "From the commits since the last tag."
+     ],
+     "type": "string"
+    },
+    "by": {
+     "description": "Who gives it: default `you`, or a bot's name.",
+     "examples": [
+      "beta"
+     ],
+     "type": "string"
+    },
+    "run": {
+     "description": "Truthy: run it right away (the answer is then already `doing`).",
+     "examples": [
+      true
+     ],
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "number"
+      }
+     ]
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/tasks/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The task id.",
+     "examples": [
+      "e5f6a7b8"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "PUT /api/tasks/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The task id.",
+     "examples": [
+      "e5f6a7b8"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "title": {
+     "description": "Empty keeps the old title.",
+     "type": "string"
+    },
+    "detail": {
+     "type": "string"
+    },
+    "bot": {
+     "description": "Give it to another bot of the workspace (its id).",
+     "examples": [
+      "beta"
+     ],
+     "type": "string"
+    },
+    "status": {
+     "description": "`doing` is ignored: only a run sets it.",
+     "examples": [
+      "todo"
+     ],
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "todo"
+      },
+      {
+       "type": "string",
+       "const": "doing"
+      },
+      {
+       "type": "string",
+       "const": "done"
+      },
+      {
+       "type": "string",
+       "const": "failed"
+      }
+     ]
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "POST /api/tasks/:id/run": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The task id.",
+     "examples": [
+      "e5f6a7b8"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
+ "GET /api/tasks/stats": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "workspace": {
+     "description": "Only this workspace's; none = every workspace.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/teams": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "A charter repo (~ allowed); default: this machine's.",
+     "examples": [
+      "/home/you/Code/demo-team"
+     ],
+     "type": "string"
+    },
+    "live": {
+     "description": "Any value: match each member to a live agent.",
+     "examples": [
+      "1"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/term": {},
+ "GET /api/timings": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "since": {
+     "description": "only turns that ended at or after this time (ms since epoch)",
+     "examples": [
+      1765800000000
+     ],
+     "type": "number"
+    },
+    "oracle": {
+     "description": "only folders whose name holds this text",
+     "examples": [
+      "lisa"
+     ],
+     "type": "string"
+    },
+    "limit": {
+     "description": "newest turns to answer (default 500)",
+     "examples": [
+      100
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/turn": {
+  "body": {
+   "description": "One chat turn: start a new session or resume one.",
+   "type": "object",
+   "properties": {
+    "prompt": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "what to say; trimmed, empty is a 400 \"empty prompt\"",
+       "examples": [
+        "List the files in this folder"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "cwd": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the folder (\"~\" expanded, default home); not a folder is a 400. A subfolder's new session runs at its repo root",
+       "examples": [
+        "/home/you/Code/demo-app"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "sessionId": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "resume this session; another writer on it is a 409",
+       "examples": [
+        "11111111-2222-3333-4444-555555555555"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "model": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "none or \"default\": purrbot names one",
+       "examples": [
+        "sonnet"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "auth": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "credentials: server | folder | token:<name> | provider:<id>; none: the workspace bot's token, else Settings",
+       "examples": [
+        "token:alpha"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "args": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "extra Claude Code flags, quoted like a shell; a managed or bad flag is a 400",
+       "examples": [
+        "--model sonnet"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "debug": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "OTEL and claude --debug lines into /api/debug; the pool engine runs one-shot",
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "attachments": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "description": "A staged upload for a turn: png/jpeg/gif/webp and PDF go inline, anything else is named by path. At most 10.",
+        "type": "object",
+        "properties": {
+         "path": {
+          "description": "where /api/upload put the file (only staged files are read)",
+          "examples": [
+           "/home/you/.cache/purrbot/uploads/20261211093000-ab12c-shot.png"
+          ],
+          "type": "string"
+         },
+         "mediaType": {
+          "examples": [
+           "image/png"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "path",
+         "mediaType"
+        ]
+       }
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "workspace": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "with bot: that workspace bot's soul, model, token and hub note",
+       "examples": [
+        "demo-app"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "bot": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the workspace bot this turn is",
+       "examples": [
+        "alpha"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "permissionMode": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "default (ask) | acceptEdits | bypassPermissions; anything else is default. None: the folder's choice, then Settings",
+       "examples": [
+        "acceptEdits"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "turnId": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the caller's id for the turn (first 64 chars), so Stop finds it before the session id exists",
+       "examples": [
+        "turn-demo-1"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "engine": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli",
+       "examples": [
+        "cli"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "origin": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "who is typing: human (the web composer, the iOS app, a person on Discord) or agent (the CLI, the SDK, rooms, helpers). None or anything else: agent. Recorded per session (GET /api/sessions origin)",
+       "examples": [
+        "human"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "via": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the client, for the record ([a-z0-9:_-], up to 40)",
+       "examples": [
+        "web"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "trace": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the caller's id for this message across every hop (Oracle Chat's queue, this turn, the answer): [A-Za-z0-9._:-], up to 64. None: purrbot makes one and returns it in init",
+       "examples": [
+        "oc-20261216-ab12cd"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "from": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "who the message is from, by name, for timings ([\\w.@:-], up to 40); a user's turn is always the user's login",
+       "examples": [
+        "iss"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "queuedAt": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "ms since epoch the caller queued this message (wait = start - queuedAt in timings)",
+       "examples": [
+        1765860000000
+       ],
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": [],
+   "$id": "TurnRequest"
+  },
+  "parse": "strict"
+ },
+ "POST /api/turn/stop": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "turnId": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "the turnId the turn was started with (tried first)",
+       "examples": [
+        "turn-demo-1"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    },
+    "sessionId": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "examples": [
+        "11111111-2222-3333-4444-555555555555"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": []
+  },
+  "parse": "strict"
+ },
+ "POST /api/upload": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "the file's name (cleaned, last 80 chars)",
+     "examples": [
+      "shot.png"
+     ],
+     "type": "string"
+    },
+    "type": {
+     "description": "its media type",
+     "examples": [
+      "image/png"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "none"
+ },
+ "GET /api/users": {},
+ "DELETE /api/users/:id": {},
+ "PUT /api/users/:id": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "role": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "admin"
+      },
+      {
+       "type": "string",
+       "const": "user"
+      }
+     ]
+    },
+    "status": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "pending"
+      },
+      {
+       "type": "string",
+       "const": "approved"
+      },
+      {
+       "type": "string",
+       "const": "blocked"
+      }
+     ]
+    },
+    "name": {
+     "maxLength": 80,
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "POST /api/users/invite": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "login": {
+     "maxLength": 80,
+     "examples": [
+      "mai"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "maxLength": 80,
+     "type": "string"
+    },
+    "role": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "admin"
+      },
+      {
+       "type": "string",
+       "const": "user"
+      }
+     ]
+    }
+   },
+   "required": [
+    "login"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "GET /api/users/settings": {},
+ "PUT /api/users/settings": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "userPermission": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "anyOf": [
+        {
+         "type": "string",
+         "const": "default"
+        },
+        {
+         "type": "string",
+         "const": "acceptEdits"
+        }
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": [
+    "userPermission"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "GET /api/users/signin": {},
+ "PUT /api/users/signin": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "mode": {
+     "description": "owner | nopassword | everything",
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "owner"
+      },
+      {
+       "type": "string",
+       "const": "nopassword"
+      },
+      {
+       "type": "string",
+       "const": "everything"
+      }
+     ]
+    },
+    "admins": {
+     "maxItems": 50,
+     "type": "array",
+     "items": {
+      "maxLength": 200,
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "GET /api/where": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "absolute folders, repeat the key: ?cwd=a&cwd=b (at most 200)",
+     "type": "array",
+     "items": {
+      "examples": [
+       "/home/you/Code/demo-app"
+      ],
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  }
+ },
+ "GET /api/working": {},
+ "GET /api/workspaces": {},
+ "DELETE /api/workspaces/:ws": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  }
+ },
+ "GET /api/workspaces/:ws": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  }
+ },
+ "* /api/workspaces/:ws/:what": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "what": {
+     "description": "live (GET), wake-all, sleep-all, start, room-in or room-out (POST).",
+     "examples": [
+      "live"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "what"
+   ]
+  },
+  "query": {
+   "type": "object",
+   "properties": {
+    "by": {
+     "description": "`keeper` when the keeper itself asks.",
+     "examples": [
+      "keeper"
+     ],
+     "type": "string"
+    },
+    "pane": {
+     "description": "The pane the keeper last saw this member in.",
+     "examples": [
+      "w1:p2"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/workspaces/:ws/add": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "An existing absolute folder on this computer (~ allowed).",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "description": "Else the folder's .purrbot/bot.json name, its CLAUDE.md heading, or the folder name.",
+     "examples": [
+      "Demo App"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "examples": [
+      "Reviewer"
+     ],
+     "type": "string"
+    },
+    "soul": {
+     "description": "At most 2000 characters are kept.",
+     "examples": [
+      "You review pull requests of demo-app, short and kind."
+     ],
+     "type": "string"
+    },
+    "model": {
+     "examples": [
+      "sonnet"
+     ],
+     "type": "string"
+    },
+    "token": {
+     "description": "A maw token NAME, never the key.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "cwd"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "PUT /api/workspaces/:ws/bots/:bot": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "The bot id.",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "Not empty.",
+     "type": "string"
+    },
+    "cwd": {
+     "description": "Not empty.",
+     "type": "string"
+    },
+    "title": {
+     "examples": [
+      "Reviewer"
+     ],
+     "type": "string"
+    },
+    "soul": {
+     "description": "At most 2000 characters are kept.",
+     "examples": [
+      "You review pull requests of demo-app, short and kind."
+     ],
+     "type": "string"
+    },
+    "model": {
+     "examples": [
+      "sonnet"
+     ],
+     "type": "string"
+    },
+    "token": {
+     "description": "A maw token NAME, never the key.",
+     "type": "string"
+    },
+    "aliases": {
+     "description": "A list, or one string split at commas and new lines; at most 12.",
+     "examples": [
+      "alfa, a"
+     ],
+     "anyOf": [
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      {
+       "type": "string"
+      }
+     ]
+    },
+    "mainSession": {
+     "nullable": true,
+     "anyOf": [
+      {
+       "description": "A session id; null or anything else clears it.",
+       "examples": [
+        "11111111-2222-3333-4444-555555555555"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "~elyTyp": 7
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "* /api/workspaces/:ws/bots/:bot/:act": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "The bot id.",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "act": {
+     "description": "wake or sleep.",
+     "examples": [
+      "wake"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot",
+    "act"
+   ]
+  },
+  "query": {
+   "type": "object",
+   "properties": {
+    "by": {
+     "description": "`keeper` when the keeper itself asks.",
+     "examples": [
+      "keeper"
+     ],
+     "type": "string"
+    },
+    "pane": {
+     "description": "The pane the keeper last saw this member in.",
+     "examples": [
+      "w1:p2"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ "POST /api/workspaces/:ws/bots/:bot/trust": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    },
+    "bot": {
+     "description": "The bot id.",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws",
+    "bot"
+   ]
+  }
+ },
+ "GET /api/workspaces/:ws/charter": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  }
+ },
+ "GET /api/workspaces/:ws/charter/file": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  }
+ },
+ "POST /api/workspaces/:ws/charter/members": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "ws": {
+     "description": "The workspace id.",
+     "examples": [
+      "demo-team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "ws"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "Lowercase letters, digits and - (400 otherwise).",
+     "examples": [
+      "alpha"
+     ],
+     "type": "string"
+    },
+    "role": {
+     "examples": [
+      "Reviewer"
+     ],
+     "type": "string"
+    },
+    "body": {
+     "description": "Its folder; when it exists here the member joins this workspace too.",
+     "examples": [
+      "/home/you/Code/alpha-oracle"
+     ],
+     "type": "string"
+    },
+    "machine": {
+     "examples": [
+      "alpha-box"
+     ],
+     "type": "string"
+    },
+    "token": {
+     "description": "A Claude token NAME.",
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "POST /api/workspaces/check": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "The dropped file (~ allowed).",
+     "examples": [
+      "/home/you/Downloads/team.zip"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "lenient"
+ },
+ "POST /api/workspaces/import": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "description": "Default: fleet (a team file).",
+     "examples": [
+      "fleet"
+     ],
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "fleet"
+      },
+      {
+       "type": "string",
+       "const": "charter"
+      },
+      {
+       "type": "string",
+       "const": "openbot"
+      }
+     ]
+    },
+    "path": {
+     "description": "The team file, OpenBot import (.json or .zip) or charter repo (~ allowed).",
+     "examples": [
+      "/home/you/Code/demo-app/team.yaml"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "examples": [
+      "Demo team"
+     ],
+     "type": "string"
+    },
+    "save": {
+     "description": "false or absent: only a preview, nothing is written.",
+     "type": "boolean"
+    },
+    "team": {
+     "description": "A charter: import only this team.",
+     "examples": [
+      "demo"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "POST /api/workspaces/new": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "description": "Required (400 when empty); at most 80 characters.",
+     "examples": [
+      "Demo team"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
+ "* /mcp": {
+  "parse": "none"
+ },
+ "GET /openapi": {},
+ "GET /openapi/json": {}
+}
