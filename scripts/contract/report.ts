@@ -52,7 +52,7 @@ function came(r: Result): string {
   const say = r.differences.map((d) => d.say ?? "").find(Boolean) ?? "404 or 501";
   const [, method, path, stopped] = /^not to its end: (\S+) (\S+) answered (\d{3} .*)$/s.exec(say) ?? [];
   if (stopped) return routeOf(method, path) === r.route ? stopped : say;
-  const [, status, rest] = /recorded, (\d{3}) came(?: with)?(.*)$/s.exec(say) ?? [];
+  const [, status, rest] = /(?:recorded|is wanted), (\d{3}) came(?: with)?(.*)$/s.exec(say) ?? [];
   return status ? `${status}${rest}` : say;
 }
 const row = (id: string) => id.split("#")[0];

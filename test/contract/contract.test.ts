@@ -148,6 +148,12 @@ describe("a result", () => {
     expect(state("shell/origin-null", right)).toBe("allowed");
     expect(state("shell/origin-null", { ...right, status: 200 })).toBe("differs");
   });
+  test("what is neither the old answer nor the wanted one is told against the wanted one", () => {
+    const told = (id: string, now: unknown) => results(ran(id, now))[0].differences;
+    const right = { ...was("shell/origin-null"), status: 403, body: { error: "origin not allowed" } };
+    expect(told("shell/origin-null", { ...right, body: { error: "no" } })).toEqual([{ at: "body.error", was: "origin not allowed", now: "no" }]);
+    expect(told("shell/origin-null", { ...right, status: 401 })[0].say).toStartWith("status 403 is wanted, 401 came with ");
+  });
   test("a place without \"instead\" is free, also inside an answer that is given whole", () => {
     const { instead } = allowed().find((a) => a.case === "system/info-as-user")! as { instead: { body: Record<string, unknown> } };
     const says = (o: object) => state("system/info-as-user", { ...instead, body: { ...instead.body, ...o } });

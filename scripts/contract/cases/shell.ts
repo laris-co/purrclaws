@@ -1,4 +1,4 @@
-import { people as P } from "../people";
+import { people as P, tailnet } from "../people";
 import { Group, type Row } from "../runner";
 import { LOGIN } from "./seed";
 
@@ -41,7 +41,7 @@ export const shell = new Group("shell", "The page and its files, methods, other 
   .get("sign-in-page", "/", { as: "nobody", pick: text })
   .get("sign-in-page-after-a-stale-cookie", "/team", { as: "old-cookie", pick: (b) => (String(b).includes("<h2") ? "the sign-in page" : b) })
   .get("waiting-page", "/", { as: "noi", pick: text })
-  .get("not-allowed-page", "/", { headers: { "x-forwarded-for": "203.0.113.9", "tailscale-user-login": "kit" }, pick: text })
+  .get("not-allowed-page", "/", { headers: tailnet("kit"), pick: text })
   .get("invite-page", "/", { as: "nobody", query: { invite: P.fay.invite }, pick: text })
   .get("invite-page-too-old", "/", { as: "nobody", query: { invite: P.old.invite }, pick: text })
   // ── the API document ──

@@ -68,7 +68,7 @@ const isMissing = (was: any, now: any): boolean => {
 };
 
 /** where the status is another one, the rest of that answer is too: the status and what came with it say enough */
-function shorter(ds: Difference[], now: unknown): Difference[] {
+function shorter(ds: Difference[], was: unknown, now: unknown): Difference[] {
   // (a status inside a body, a row of the audit log say, is a value like any other)
   const isAnswers = (at: string) => { const steps = stepsOf(at); return steps.at(-1) === "status" && !steps.includes("body") && !steps.includes("events"); };
   const other = ds.filter((d) => isAnswers(d.at) && typeof d.was === "number" && typeof d.now === "number").map((d) => d.at.replace(/\.?status$/, ""));
@@ -77,7 +77,8 @@ function shorter(ds: Difference[], now: unknown): Difference[] {
     const whole = other.find((o) => d.at === (o ? `${o}.status` : "status"));
     if (whole === undefined) return d;
     const { status, headers, ...rest } = (whole ? (valueAt(now, whole) ?? {}) : now) as Record<string, unknown>;
-    return { at: whole, say: `status ${d.was} was recorded, ${status} came${Object.keys(rest).length ? ` with ${JSON.stringify(Object.values(rest)[0]).slice(0, 160)}` : ""}` };
+    const how = valueAt(was, d.at) === d.was ? "was recorded" : "is wanted";
+    return { at: whole, say: `status ${d.was} ${how}, ${status} came${Object.keys(rest).length ? ` with ${JSON.stringify(Object.values(rest)[0]).slice(0, 160)}` : ""}` };
   });
 }
 
@@ -87,13 +88,13 @@ function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "
   const wanted = allowed().filter((a) => fits(a.case, id));
   const free = wanted.filter((a) => !("instead" in a));
   const isFree = (at: string) => free.some((a) => !a.at || at === a.at || at.startsWith(`${a.at}.`) || at.startsWith(`${a.at}[`));
-  const under = (at: string, d: string) => (!at || !d ? at || d : d.startsWith("[") ? at + d : `${at}.${d}`);
-  // what is right now stands in for what was recorded, where the answer has it
-  const has = (a: Allowed) => "instead" in a && compare(a.instead, valueAt(now, a.at ?? "")).every((d) => isFree(under(a.at ?? "", d.at)));
-  const right = wanted.filter(has).reduce((r, a) => put(r, a.at ?? "", a.instead), was);
-  const left = compare(right, now).filter((d) => !isFree(d.at));
+  // where the answer is no longer the old one it has to be what is wanted
+  const changed = (a: Allowed) => "instead" in a && compare(valueAt(was, a.at ?? ""), valueAt(now, a.at ?? "")).length > 0;
+  const against = (right: unknown) => compare(right, now).filter((d) => !isFree(d.at));
+  const old = against(was), left = against(wanted.filter(changed).reduce((r, a) => put(r, a.at ?? "", a.instead), was));
   if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(wanted.map((a) => a.why))].join("; ") };
-  return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left, now) };
+  // an answer that is neither is told against the one it is nearer to
+  return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left.length <= old.length ? left : old, was, now) };
 }
 /** an address no route has: its answer is the 404 itself, so a 404 there is never a route that is still to come */
 const nowhere = (r: Result): Result => (r.state === "missing" && r.route === "* /api/*" && !r.differences.some((d) => / 501( |$)/.test(d.say ?? "")) ? { ...r, state: "differs" } : r);

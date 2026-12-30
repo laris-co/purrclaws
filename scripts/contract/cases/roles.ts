@@ -1,3 +1,4 @@
+import { tailnet } from "../people";
 import { routes } from "../routes";
 import { Group, type Row } from "../runner";
 import { byId, GONE, LOGIN, LONG, MAIS } from "./seed";
@@ -38,7 +39,7 @@ export const roles = new Group("roles", "Who may call which route", [6])
   .table("a-blocked-person", few, { as: "kit" })
   .table("waiting-for-approval", few, { as: "noi" })
   .table("through-a-tunnel", few, { as: "tunnel", note: "a Cloudflare tunnel passes any header on: a tailnet login in it counts for nothing" })
-  .table("a-new-tailnet-login", [["GET", "/api/me"], ["GET", "/api/config"], ["GET", "/api/users", undefined, { as: "local", headers: {} }]], { headers: { "x-forwarded-for": "203.0.113.9", "tailscale-user-login": "new@example.com" }, note: "is written down as waiting" })
+  .table("a-new-tailnet-login", [["GET", "/api/me"], ["GET", "/api/config"], ["GET", "/api/users", undefined, { as: "local", headers: {} }]], { headers: tailnet("new@example.com"), note: "is written down as waiting" })
   .table("a-user-and-sessions-of-others", [
     ["GET", s(LOGIN)], ["GET", s(LOGIN, "/meta")], ["GET", s(LOGIN, "/writer")], ["GET", s(LOGIN, "/status")], ["GET", s(LOGIN, "/health")], ["POST", s(LOGIN, "/rename"), { title: "mine" }],
     ["GET", "/api/approvals", undefined, { query: { session: LOGIN } }], ["POST", `/api/approvals/${LONG}`, { allow: true }], ["POST", "/api/turn/stop", { sessionId: LOGIN }],
