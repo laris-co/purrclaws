@@ -1,0 +1,722 @@
+//! The host process: one `bun` that runs omp's SDK for all turns. It is started when it is first needed, restarted when it
+//! died (a few times a minute at most), and it ends with this program: its stdin closes.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+use purr_engine::{CancellationToken, without_secrets};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::wire::{End, Keys, News, Order, What};
+
+/// The host's source: it ships inside this program and is written to the data folder when a host starts.
+const SOURCE: [(&str, &str); 3] = [
+    ("host.ts", include_str!("../host/host.ts")),
+    ("gate.ts", include_str!("../host/gate.ts")),
+    ("tools.ts", include_str!("../host/tools.ts")),
+];
+
+/// One line of the host: a picture is the longest thing it says.
+const LINE: usize = 64 << 20;
+/// What one turn may have waiting for a reader that does not read.
+const BACKLOG: usize = 64 << 20;
+
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// How long things may take. Shorter in tests.
+#[derive(Debug, Clone, Copy)]
+pub struct Patience {
+    /// from the start of the host until omp is loaded
+    pub start: Duration,
+    /// a host that says nothing at all for this long while turns run is stuck: it is stopped
+    pub answer: Duration,
+    /// from Stop until the turn must have ended
+    pub stop: Duration,
+    /// starts in one minute
+    pub starts: usize,
+}
+impl Default for Patience {
+    fn default() -> Self {
+        Self { start: Duration::from_secs(60), answer: Duration::from_secs(45), stop: Duration::from_secs(8), starts: 4 }
+    }
+}
+
+/// omp on this computer.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub bun: PathBuf,
+    /// the folder of @oh-my-pi/pi-coding-agent
+    pub package: PathBuf,
+    /// `omp 19.9.0`
+    pub version: String,
+}
+
+/// How to start a host.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    /// our own folder: omp's settings and caches, the host's source
+    pub data: PathBuf,
+    /// omp's own folder of sessions
+    pub sessions: PathBuf,
+    /// another program instead of bun with our source: tests
+    pub instead: Option<Vec<OsString>>,
+    pub patience: Patience,
+}
+
+/// What a turn hears.
+#[derive(Debug)]
+pub enum Heard {
+    What(What),
+    Ask {
+        ask: u64,
+        tool: String,
+        /// what the question calls it, when that is not just the tool
+        name: Option<String>,
+        kind: purr_engine::ToolKind,
+        input: Value,
+        call: String,
+    },
+    Done(End),
+    /// the host is gone, or the turn said more than anybody read: why
+    Lost(String),
+}
+
+struct Line {
+    tx: mpsc::UnboundedSender<(usize, Heard)>,
+    /// bytes that wait for the reader
+    waiting: Arc<AtomicUsize>,
+    session: String,
+}
+
+/// A turn's ear on the host. Dropping it stops the turn there.
+pub struct Ear {
+    pub turn: u64,
+    host: Arc<Host>,
+    rx: mpsc::UnboundedReceiver<(usize, Heard)>,
+    waiting: Arc<AtomicUsize>,
+    pub ended: bool,
+}
+impl Ear {
+    pub async fn hear(&mut self) -> Heard {
+        match self.rx.recv().await {
+            Some((n, h)) => {
+                self.waiting.fetch_sub(n, Ordering::Relaxed);
+                h
+            }
+            None => Heard::Lost(self.host.why()),
+        }
+    }
+    pub fn tell(&self, o: &Order) {
+        self.host.send(o);
+    }
+    pub fn cancel(&self) {
+        self.host.send(&Order::Cancel { turn: self.turn });
+    }
+    /// The turn does not stop in the host. When it is alone there, the host goes now; else as soon as it is alone
+    /// ([`Host::holds_a_dead_turn`]).
+    pub fn give_up(&self) {
+        let mut turns = lock(&self.host.turns);
+        self.host.let_go(&mut turns, self.turn);
+        if turns.is_empty() {
+            drop(turns);
+            self.host.kill("omp's host did not stop a turn and was stopped itself");
+        }
+    }
+}
+impl Drop for Ear {
+    fn drop(&mut self) {
+        self.host.let_go(&mut lock(&self.host.turns), self.turn);
+        if !self.ended {
+            self.cancel();
+        }
+    }
+}
+
+/// A running host.
+pub struct Host {
+    /// omp's version, as it says itself
+    version: OnceLock<String>,
+    orders: mpsc::UnboundedSender<Vec<u8>>,
+    turns: Mutex<HashMap<u64, Line>>,
+    /// turns nobody listens to any more, whose session the host has not closed yet, and since when
+    leaving: Mutex<HashMap<u64, Instant>>,
+    replies: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
+    /// process groups of commands that run now
+    commands: Mutex<HashSet<i32>>,
+    keys: Mutex<Keys>,
+    next: AtomicU64,
+    dead: AtomicBool,
+    /// why it is dead
+    reason: Mutex<String>,
+    /// the last lines it wrote to stderr
+    last_words: Mutex<VecDeque<String>>,
+    /// tells the owner of the process to stop it
+    stop: watch::Sender<Option<String>>,
+    /// when it last said anything
+    heard: Mutex<Instant>,
+}
+
+impl Host {
+    pub fn alive(&self) -> bool {
+        !self.dead.load(Ordering::Acquire)
+    }
+    /// Alive, and not about to be stopped.
+    fn usable(&self) -> bool {
+        self.alive() && self.stop.borrow().is_none()
+    }
+    /// omp's version, and the sessions that run now.
+    pub fn holds(&self) -> (String, Vec<String>) {
+        let sessions = lock(&self.turns).values().map(|l| l.session.clone()).collect();
+        (self.version.get().cloned().unwrap_or_default(), sessions)
+    }
+    fn let_go(&self, turns: &mut HashMap<u64, Line>, turn: u64) {
+        // one the host has closed is not in there any more
+        if turns.remove(&turn).is_some() && self.alive() {
+            lock(&self.leaving).insert(turn, Instant::now());
+        }
+    }
+    /// A stopped turn still sits in the host and keeps its session busy, and no other turn runs: a new host is better.
+    fn holds_a_dead_turn(&self, patience: Duration) -> bool {
+        lock(&self.turns).is_empty() && lock(&self.leaving).values().any(|since| since.elapsed() > patience)
+    }
+    pub fn why(&self) -> String {
+        let r = lock(&self.reason).clone();
+        if r.is_empty() { "omp's host stopped".into() } else { r }
+    }
+    fn clean(&self, s: &str) -> String {
+        let k = lock(&self.keys);
+        without_secrets(s, &k.0.values().map(String::as_str).collect::<Vec<_>>())
+    }
+    /// The keys a turn needs now; sent only when they changed.
+    pub fn set_keys(&self, keys: &Keys) {
+        let mut k = lock(&self.keys);
+        if *k != *keys {
+            *k = keys.clone();
+            self.send(&Order::Keys { keys: keys.clone() });
+        }
+    }
+    fn send(&self, o: &Order) {
+        match serde_json::to_vec(o) {
+            Ok(mut line) => {
+                line.push(b'\n');
+                let _ = self.orders.send(line); // a dead host has told its turns already
+            }
+            Err(e) => tracing::error!("an order for omp's host could not be written: {e}"),
+        }
+    }
+    /// A new turn's number and its ear. Give the order with [`Ear::tell`].
+    pub fn listen(self: &Arc<Self>, session: &str) -> Ear {
+        let turn = self.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::unbounded_channel();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        lock(&self.turns).insert(turn, Line { tx, waiting: waiting.clone(), session: session.into() });
+        if !self.alive() {
+            lock(&self.turns).remove(&turn); // it died in between: hear() says why
+        }
+        Ear { turn, host: self.clone(), rx, waiting, ended: false }
+    }
+    /// A question with one answer.
+    pub async fn ask(&self, order: impl FnOnce(u64) -> Order, wait: Duration) -> Result<Value, String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        lock(&self.replies).insert(id, tx);
+        if !self.alive() {
+            lock(&self.replies).remove(&id);
+            return Err(self.why());
+        }
+        self.send(&order(id));
+        let r = tokio::time::timeout(wait, rx).await;
+        lock(&self.replies).remove(&id);
+        match r {
+            Ok(Ok(r)) => r.map_err(|e| self.clean(&e)),
+            Ok(Err(_)) => Err(self.why()),
+            Err(_) => Err(format!("omp's host did not answer in {} s", wait.as_secs())),
+        }
+    }
+    /// Stop the process; its turns hear `why`.
+    pub fn kill(&self, why: &str) {
+        self.stop.send_if_modified(|s| {
+            let first = s.is_none();
+            if first {
+                *s = Some(why.to_string());
+            }
+            first
+        });
+    }
+
+    fn take(&self, n: News, size: usize) {
+        *lock(&self.heard) = Instant::now();
+        let (turn, heard) = match n {
+            News::Ev { turn, what } => (turn, Heard::What(what)),
+            News::Ask { turn, ask, tool, name, kind, input, call } => (turn, Heard::Ask { ask, tool, name, kind, input, call }),
+            News::Done(e) => (e.turn, Heard::Done(e)),
+            News::Cmd { pid, on } => {
+                let mut c = lock(&self.commands);
+                if on && pid > 1 {
+                    c.insert(pid)
+                } else {
+                    c.remove(&pid)
+                };
+                return;
+            }
+            News::Reply { id, ok, error } => {
+                if let Some(tx) = lock(&self.replies).remove(&id) {
+                    let _ = tx.send(error.map_or(Ok(ok), Err));
+                }
+                return;
+            }
+            News::Closed { turn } => {
+                let mut turns = lock(&self.turns); // first, as in let_go
+                turns.remove(&turn);
+                lock(&self.leaving).remove(&turn);
+                return;
+            }
+            News::Ready { .. } | News::Broken { .. } => return,
+        };
+        let mut turns = lock(&self.turns);
+        let Some(line) = turns.get(&turn) else {
+            // nobody listens any more: a question gets its no at once
+            if let Heard::Ask { ask, .. } = heard {
+                self.send(&Order::Answer { ask, ok: false, why: Some("the turn was stopped".into()) });
+            }
+            return;
+        };
+        if line.waiting.fetch_add(size, Ordering::Relaxed) + size > BACKLOG {
+            // one turn that floods must not fill the memory of all: it ends here
+            let _ = line.tx.send((0, Heard::Lost("this turn said more than could be shown, so it was stopped".into())));
+            self.let_go(&mut turns, turn);
+            self.send(&Order::Cancel { turn });
+            return;
+        }
+        let _ = line.tx.send((size, heard));
+    }
+
+    /// The process is gone: everybody who waits hears it, and what it started stops.
+    fn bury(&self, why: String) {
+        *lock(&self.reason) = self.clean(&why);
+        self.dead.store(true, Ordering::Release);
+        for pid in std::mem::take(&mut *lock(&self.commands)) {
+            kill_group(pid);
+        }
+        for (_, l) in std::mem::take(&mut *lock(&self.turns)) {
+            let _ = l.tx.send((0, Heard::Lost(self.why())));
+        }
+        for (_, tx) in std::mem::take(&mut *lock(&self.replies)) {
+            let _ = tx.send(Err(self.why()));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn kill_group(pid: i32) {
+    if let Some(p) = rustix::process::Pid::from_raw(pid) {
+        let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
+    }
+}
+#[cfg(not(unix))]
+fn kill_group(_pid: i32) {}
+
+/// Write the host's source into `data/host-<hash>`: a new version never overwrites one that still runs.
+fn unpack(data: &Path) -> std::io::Result<PathBuf> {
+    let hash = SOURCE.iter().fold(Sha256::new(), |h, (n, s)| h.chain_update(n).chain_update(s)).finalize();
+    let name: String = hash.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let dir = data.join(format!("host-{name}"));
+    private_dir(&dir)?;
+    for (name, source) in SOURCE {
+        let file = dir.join(name);
+        if std::fs::read_to_string(&file).is_ok_and(|have| have == source) {
+            continue;
+        }
+        let new = dir.join(format!(".{name}.{}", std::process::id()));
+        std::fs::write(&new, source)?;
+        std::fs::rename(&new, &file)?;
+    }
+    Ok(dir)
+}
+
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Pictures of a session lie beside omp's sessions (`blobs/`), where a terminal's omp looks for them too.
+fn share_pictures(agent: &Path, sessions: &Path) -> std::io::Result<()> {
+    let Some(theirs) = sessions.parent().map(|p| p.join("blobs")) else { return Ok(()) };
+    std::fs::create_dir_all(&theirs)?;
+    std::fs::create_dir_all(sessions)?;
+    #[cfg(unix)]
+    {
+        let ours = agent.join("blobs");
+        if ours.symlink_metadata().is_err() {
+            std::os::unix::fs::symlink(&theirs, &ours)?;
+        }
+    }
+    Ok(())
+}
+
+/// Not for omp and not for the commands it runs: keys (omp would quietly use one it finds) and what steers omp, bun or
+/// this server.
+fn is_ours(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["PI_", "OMP_", "BUN_", "NODE_", "PURRBOT_", "PURRCLAWS_", "ANTHROPIC_", "OPENAI_", "CLAUDE_"].iter().any(|p| n.starts_with(p))
+        || ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIALS"].iter().any(|s| n.ends_with(s))
+        || n.contains("API_KEY")
+}
+
+pub(crate) fn environment() -> Vec<(OsString, OsString)> {
+    std::env::vars_os().filter(|(k, _)| !is_ours(&k.to_string_lossy())).collect()
+}
+
+/// The next line without its end; `None` at the end of the stream; an error when it is longer than `max`.
+async fn next_line(r: &mut (impl AsyncBufRead + Unpin), max: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    let n = r.take(max as u64 + 1).read_until(b'\n', &mut line).await?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+        Ok(Some(line))
+    } else if line.len() > max {
+        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "a line without an end"))
+    } else {
+        Ok(None) // it died in the middle of a word
+    }
+}
+
+impl Launch {
+    fn command(&self, omp: &Program) -> std::io::Result<Command> {
+        private_dir(&self.data)?;
+        let agent = self.data.join("agent");
+        private_dir(&agent)?;
+        share_pictures(&agent, &self.sessions)?;
+        let mut c = match &self.instead {
+            Some(cmd) => {
+                let mut c = Command::new(&cmd[0]);
+                c.args(&cmd[1..]);
+                c
+            }
+            None => {
+                let dir = unpack(&self.data)?;
+                let mut c = Command::new(&omp.bun);
+                // no .env of a folder is read, and the folder it stands in has no bunfig.toml
+                c.arg("--no-env-file").arg(dir.join("host.ts")).arg(&omp.package);
+                c
+            }
+        };
+        c.env_clear()
+            .envs(environment())
+            .env("PI_CODING_AGENT_DIR", &agent)
+            .env("PI_NO_TITLE", "1")
+            .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", self.data.join("bun"))
+            .current_dir(&agent)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        Ok(c)
+    }
+
+    async fn start(&self, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
+        // a process, on purpose: omp is TypeScript and cannot be linked; this one serves every turn
+        let (how, with) = (self.clone(), omp.clone());
+        let command = tokio::task::spawn_blocking(move || how.command(&with)).await.unwrap_or_else(|e| Err(e.into()));
+        let mut child = command.and_then(|mut c| c.spawn()).map_err(|e| {
+            format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(omp.bun.as_path(), |c| Path::new(&c[0])).display())
+        })?;
+        let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+            return Err("omp's host has no pipes".into());
+        };
+        let (orders, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (stop, stopped) = watch::channel(None);
+        let host = Arc::new(Host {
+            version: OnceLock::new(),
+            orders,
+            turns: Mutex::default(),
+            leaving: Mutex::default(),
+            replies: Mutex::default(),
+            commands: Mutex::default(),
+            keys: Mutex::new(keys.clone()),
+            next: AtomicU64::new(1),
+            dead: AtomicBool::new(false),
+            reason: Mutex::default(),
+            last_words: Mutex::default(),
+            stop,
+            heard: Mutex::new(Instant::now()),
+        });
+        host.send(&Order::Init { sessions: self.sessions.clone(), keys: keys.clone() });
+        tokio::spawn(async move {
+            while let Some(line) = queue.recv().await {
+                if stdin.write_all(&line).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+            // the queue closes when the last Host is dropped: stdin closes, the host sees it and goes
+        });
+        let mut out = BufReader::with_capacity(1 << 16, stdout);
+        // read from the start: omp may say more while it loads than the pipe holds, and would stand still
+        let noting = tokio::spawn(note(Arc::downgrade(&host), BufReader::new(stderr)));
+        let hello = async {
+            loop {
+                match next_line(&mut out, LINE).await {
+                    Ok(Some(l)) => match serde_json::from_slice::<News>(&l) {
+                        Ok(News::Ready { version, ms }) => return Ok((version, ms)),
+                        Ok(News::Broken { error }) => return Err(error),
+                        _ => {}
+                    },
+                    Ok(None) => return Err("it stopped while omp was loading".into()),
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+        };
+        match tokio::time::timeout(self.patience.start, hello).await {
+            Ok(Ok((version, ms))) => {
+                tracing::debug!("omp {version} loaded in {ms} ms");
+                let _ = host.version.set(version);
+            }
+            bad => {
+                let why = match bad {
+                    Ok(Err(e)) => e,
+                    _ => format!("omp did not load in {} s", self.patience.start.as_secs()),
+                };
+                let _ = child.kill().await;
+                let _ = tokio::time::timeout(Duration::from_millis(500), noting).await;
+                let last = lock(&host.last_words).back().map(|l| format!(" ({})", l.trim())).unwrap_or_default();
+                return Err(host.clean(&format!("omp's host did not start: {why}{last}")));
+            }
+        }
+        tokio::spawn(listen(Arc::downgrade(&host), out));
+        tokio::spawn(watch_over(Arc::downgrade(&host), child, stopped, self.patience.answer));
+        Ok(host)
+    }
+}
+
+type Weak = std::sync::Weak<Host>;
+
+/// Everything the host says, to whom it belongs. This never waits for a turn: a slow reader holds up nobody else.
+async fn listen(host: Weak, mut out: impl AsyncBufRead + Unpin) {
+    loop {
+        let line = next_line(&mut out, LINE).await;
+        let Some(h) = host.upgrade() else { return };
+        match line {
+            Ok(Some(l)) => match serde_json::from_slice::<News>(&l) {
+                Ok(n) => h.take(n, l.len()),
+                Err(e) => tracing::warn!("omp's host said something unknown: {e}"),
+            },
+            Ok(None) => return h.kill("omp's host stopped"),
+            Err(e) => return h.kill(&format!("omp's host said {e}")),
+        }
+    }
+}
+
+async fn note(host: Weak, mut err: impl AsyncBufRead + Unpin) {
+    loop {
+        let l = match next_line(&mut err, 1 << 20).await {
+            Ok(Some(l)) => l,
+            // too long to keep; but somebody has to go on reading, or the host stands still
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
+            _ => return,
+        };
+        let Some(h) = host.upgrade() else { return };
+        let line: String = h.clean(&String::from_utf8_lossy(&l)).chars().take(500).collect();
+        if line.trim().is_empty() {
+            continue;
+        }
+        tracing::warn!("omp's host: {line}");
+        let mut w = lock(&h.last_words);
+        w.push_back(line);
+        if w.len() > 20 {
+            w.pop_front();
+        }
+    }
+}
+
+/// Owns the process: waits for its end, ends it when told, and when it is stuck.
+async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<Option<String>>, patience: Duration) {
+    let mut tick = tokio::time::interval(patience / 3);
+    let mut pinged = 0u64;
+    let end = loop {
+        tokio::select! {
+            r = child.wait() => break match r {
+                Ok(s) => format!("omp's host stopped ({s})"),
+                Err(e) => format!("omp's host is lost: {e}"),
+            },
+            r = stopped.changed() => {
+                let why = stopped.borrow().clone();
+                if r.is_err() {
+                    // nobody holds the host any more: its stdin is closed; it has a moment to go by itself
+                    if tokio::time::timeout(Duration::from_secs(3), child.wait()).await.is_err() {
+                        let _ = child.kill().await;
+                    }
+                    return;
+                }
+                let why = why.unwrap_or_default();
+                // it may be on its way out already: then its own end says more
+                let gone = tokio::time::timeout(Duration::from_millis(200), child.wait()).await;
+                let _ = child.kill().await;
+                break match gone {
+                    Ok(Ok(s)) => format!("{why} ({s})"),
+                    _ => why,
+                };
+            }
+            _ = tick.tick() => {
+                let Some(h) = host.upgrade() else { continue };
+                let busy = !lock(&h.turns).is_empty() || !lock(&h.replies).is_empty();
+                let quiet = lock(&h.heard).elapsed();
+                if !busy || quiet < patience / 3 {
+                    pinged = 0;
+                    continue;
+                }
+                if pinged > 0 && quiet >= patience {
+                    let _ = child.kill().await;
+                    break format!("omp's host did not answer for {} s and was stopped", quiet.as_secs());
+                }
+                pinged += 1;
+                h.send(&Order::Ping { id: 0 });
+            }
+        }
+    };
+    if let Some(h) = host.upgrade() {
+        // what it wrote last often says why
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let last = lock(&h.last_words).back().cloned().filter(|l| !l.starts_with("omp ")).map(|l| format!(": {l}")).unwrap_or_default();
+        tracing::warn!("{end}{last}");
+        h.bury(format!("{end}{last}"));
+    }
+}
+
+/// The one host there is, started when needed.
+#[derive(Default)]
+pub struct Keeper {
+    now: tokio::sync::Mutex<Option<Arc<Host>>>,
+    starts: Mutex<VecDeque<Instant>>,
+    closing: CancellationToken,
+}
+
+impl Keeper {
+    /// The running host, or a new one.
+    pub async fn host(self: &Arc<Self>, how: &Launch, omp: Program, keys: Keys) -> Result<Arc<Host>, String> {
+        let (me, how) = (self.clone(), how.clone());
+        // in a task of its own: a turn that is stopped while omp loads must not take the start with it. The next turn
+        // waits for the same start, and it counts once
+        let start = tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = me.closing.cancelled() => Err("the server is going down".into()),
+                h = me.get(&how, &omp, &keys) => h,
+            }
+        });
+        start.await.unwrap_or_else(|e| Err(format!("omp's host did not start: {e}")))
+    }
+    async fn get(&self, how: &Launch, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
+        let mut now = self.now.lock().await;
+        if let Some(h) = now.clone() {
+            if h.holds_a_dead_turn(how.patience.stop) {
+                h.kill("omp's host did not stop a turn and was stopped itself");
+            }
+            // one that is about to go is no host for a new turn, and two must not write one session
+            while h.alive() && !h.usable() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if h.usable() {
+                h.set_keys(keys);
+                return Ok(h);
+            }
+            *now = None;
+        }
+        {
+            let mut s = lock(&self.starts);
+            while s.front().is_some_and(|t| t.elapsed() > Duration::from_secs(60)) {
+                s.pop_front();
+            }
+            if s.len() >= how.patience.starts {
+                let wait = 60 - s.front().map_or(0, |t| t.elapsed().as_secs().min(59));
+                return Err(format!("omp's host stopped {} times in a minute: it is started again in {wait} s", s.len()));
+            }
+            s.push_back(Instant::now());
+        }
+        let h = how.start(omp, keys).await?;
+        *now = Some(h.clone());
+        Ok(h)
+    }
+    /// The host that runs now, if one does.
+    pub fn running(&self) -> Option<Arc<Host>> {
+        self.now.try_lock().ok()?.clone().filter(|h| h.usable())
+    }
+    /// No more hosts; the one that runs ends its turns and goes.
+    pub async fn close(&self) {
+        self.closing.cancel();
+        if let Some(h) = self.now.lock().await.take() {
+            for turn in lock(&h.turns).keys() {
+                h.send(&Order::Cancel { turn: *turn });
+            }
+            let started = Instant::now();
+            while h.alive() && !lock(&h.turns).is_empty() && started.elapsed() < Duration::from_millis(1500) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            h.kill("the server is going down");
+            while h.alive() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_key_and_nothing_that_steers_us_goes_to_omp() {
+        for n in [
+            "ZAI_API_KEY",
+            "GITHUB_TOKEN",
+            "PI_CODING_AGENT_DIR",
+            "omp_profile",
+            "PURRBOT_PORT",
+            "MY_PASSWORD",
+            "BUN_OPTIONS",
+            "ANTHROPIC_BASE_URL",
+        ] {
+            assert!(is_ours(n), "{n}");
+        }
+        for n in ["PATH", "HOME", "LANG", "GOPATH", "SSH_AUTH_SOCK", "KEYBOARD"] {
+            assert!(!is_ours(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn the_source_is_written_once_and_repaired() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = unpack(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("host.ts")).unwrap(), SOURCE[0].1);
+        std::fs::write(dir.join("gate.ts"), "nothing asks").unwrap();
+        assert_eq!(unpack(d.path()).unwrap(), dir);
+        assert_eq!(std::fs::read_to_string(dir.join("gate.ts")).unwrap(), SOURCE[1].1);
+    }
+
+    #[tokio::test]
+    async fn lines() {
+        let mut r = BufReader::new(&b"one\ntwo\nhal"[..]);
+        assert_eq!(next_line(&mut r, 10).await.unwrap().unwrap(), b"one");
+        assert_eq!(next_line(&mut r, 10).await.unwrap().unwrap(), b"two");
+        assert!(next_line(&mut r, 10).await.unwrap().is_none());
+        assert!(next_line(&mut BufReader::new(&b"0123456789abc\n"[..]), 10).await.is_err());
+    }
+}

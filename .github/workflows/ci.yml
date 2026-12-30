@@ -37,5 +37,5 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bunx tsc --noEmit -p .
-      - run: bun test test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws
+      - run: bun test test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws crates/omp-sdk/host
       - run: bun --bun vite build
