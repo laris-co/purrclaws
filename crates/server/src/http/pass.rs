@@ -54,8 +54,9 @@ pub struct Bearer {
     pub session: Option<String>,
     /// the turn it was made for
     pub turn: Option<String>,
-    /// the herdr pane it lives in
+    /// the herdr pane it lives in, and the herdr session of that pane
     pub pane: Option<String>,
+    pub hsession: Option<String>,
 }
 
 #[derive(Debug)]

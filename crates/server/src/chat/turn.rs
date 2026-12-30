@@ -586,7 +586,7 @@ fn a_pass(app: &App, cwd: &str, ws: Option<&str>, bot: Option<&store::WsBot>, se
         bot: bot.map(|b| b.id),
         session: session.map(String::from),
         turn: Some(turn.into()),
-        pane: None,
+        ..Default::default()
     };
     pass::issue(app, pass::Kind::Turn, bearer)
 }

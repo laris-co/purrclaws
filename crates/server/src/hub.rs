@@ -36,7 +36,11 @@ pub use sync::{Ack, Delivered, Report, Sync, Via, Where};
 pub struct State {
     syncs: Mutex<IndexMap<String, sync::Running>>,
     queues: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// a session that was asked in its terminal or pane, and who asked: it brings its answer there itself
+    asked: Mutex<IndexMap<(String, String), ()>>,
 }
+/// So many open questions are kept.
+const ASKED: usize = 1000;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -235,6 +239,19 @@ fn checkouts(w: &Workspace, bot: &WsBot, rows: Vec<Row>) -> Checkouts {
 impl Hub {
     pub fn of(app: &Arc<App>) -> Self {
         Self { app: app.clone(), hands: Arc::new(hands::Real(app.clone())) }
+    }
+
+    /// Was this session asked something by that one, in its terminal or pane?
+    pub fn was_asked(&self, session: &str, by: &str) -> bool {
+        lock(&self.app.hub.asked).contains_key(&(session.to_string(), by.to_string()))
+    }
+    fn note_ask(&self, session: &str, reply_to: Option<&ReplyTo>) {
+        let Some(ReplyTo::Session(by)) = reply_to else { return };
+        let mut all = lock(&self.app.hub.asked);
+        all.insert((session.into(), by.clone()), ());
+        while all.len() > ASKED {
+            all.shift_remove_index(0);
+        }
     }
 
     /// Every checkout of the bot's repository that has a session.

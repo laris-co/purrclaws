@@ -265,6 +265,10 @@ async fn checked(
             Ok((Request::from_parts(parts, body), None, None))
         };
     };
+    // before a word of the request is read
+    if let Some(p) = who.and_then(|w| w.pass.as_ref()).filter(|p| !p.opens(&method, &pattern)) {
+        return Err(Fail::new(403, p.refusal()));
+    }
     let route = schema::route(&method, &pattern);
     let mut input = Input::default();
     let given: Vec<(String, String)> = url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
@@ -294,11 +298,9 @@ async fn checked(
         body = Body::from(bytes);
     }
     let rule = roles::rule_for(&method, &pattern);
-    match who.and_then(|w| w.pass.as_ref()) {
-        // the short list is the whole check: none of these routes has a rule for a person
-        Some(p) if p.opens(&method, &pattern) => {}
-        Some(p) => return Err(Fail::new(403, p.refusal())),
-        None => roles::allowed(who, rule)?,
+    // what holds a pass was checked above: none of its few routes has a rule for a person
+    if who.is_none_or(|w| w.pass.is_none()) {
+        roles::allowed(who, rule)?;
     }
     let asked = input.query.get("limit").and_then(Value::as_u64).map(|n| n as usize);
     if let (Some(w), Some(rule)) = (who, rule)
