@@ -41,6 +41,9 @@ pub struct Settings {
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
+    /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
+    /// https, or this computer: the key goes there with every call
+    pub zai_base_url: Option<String>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -76,6 +79,14 @@ fn addresses(name: &str) -> Vec<String> {
     all.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
 }
 
+/// An address the model key may go to, without the slash at the end.
+fn model_address(text: &str) -> Option<String> {
+    let url = reqwest::Url::parse(text).ok()?;
+    let here = matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]");
+    let clean = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
+    (clean && (url.scheme() == "https" || (url.scheme() == "http" && here))).then(|| text.trim_end_matches('/').to_string())
+}
+
 impl Settings {
     pub fn from_env() -> Self {
         let home = PathBuf::from(var("HOME").unwrap_or_else(|| "/".into()));
@@ -106,6 +117,13 @@ impl Settings {
                 None => container_gateway().into_iter().collect(),
             },
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
+            zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
+                let taken = model_address(&u);
+                if taken.is_none() {
+                    eprintln!("ZAI_BASE_URL is left out: the GLM key goes only to an https:// address, or to http://127.0.0.1");
+                }
+                taken
+            }),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -135,6 +153,7 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            zai_base_url: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
@@ -170,6 +189,15 @@ mod tests {
         assert_eq!(s.expand("~"), Path::new("/home/ann"));
         assert_eq!(s.expand("~/Code/x"), Path::new("/home/ann/Code/x"));
         assert_eq!(s.expand(" /srv/y "), Path::new("/srv/y"));
+    }
+
+    #[test]
+    fn the_model_key_goes_out_encrypted_or_stays_here() {
+        assert_eq!(model_address("https://api.z.ai/api/paas/v4/").as_deref(), Some("https://api.z.ai/api/paas/v4"));
+        assert_eq!(model_address("http://127.0.0.1:8080/v4").as_deref(), Some("http://127.0.0.1:8080/v4"));
+        for bad in ["http://api.z.ai/v4", "http://127.0.0.1.example.com", "https://me:pw@api.z.ai", "ftp://127.0.0.1", "api.z.ai", ""] {
+            assert_eq!(model_address(bad), None, "{bad}");
+        }
     }
 
     #[test]

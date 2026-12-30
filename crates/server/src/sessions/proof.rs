@@ -22,10 +22,10 @@ use crate::core::files;
 use crate::http::Who;
 use crate::workspaces::config;
 
-/// Where a model's calls go: its provider's address, as far as the model's name says.
-pub fn dest(model: &str) -> String {
+/// Where a model's calls go: its provider's address, as far as the model's name says. `glm`: where this server asks for GLM.
+pub fn dest(model: &str, glm: &str) -> String {
     match model.split_once('/').map(|(p, _)| p) {
-        Some("zai") => "api.z.ai (Z.ai)".into(),
+        Some("zai") => format!("{glm} (Z.ai)"),
         Some("fake") => "nowhere (a script for tests)".into(),
         Some(p) => format!("{p} (the engine's own provider)"),
         None => "the engine's own provider".into(),
@@ -72,7 +72,7 @@ pub struct Started<'a> {
 pub fn log(app: &App, s: &Started<'_>) {
     let creds: Vec<&str> = s.key.name.into_iter().filter(|_| s.model.starts_with("zai/")).collect();
     let mut row = json!({
-        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model),
+        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model, &env::glm_host(app)),
         "creds": creds, "model": s.model, "claudeCode": s.version, "provider": s.key.provider, "keyRef": s.key.key_ref, "session": s.session, "cwd": s.cwd,
     });
     if let Some(a) = s.asked {
@@ -161,7 +161,7 @@ pub async fn run(app: &Arc<App>) -> (bool, String) {
                     e.label(),
                     s.text,
                     if said.is_empty() { "no words" } else { said.trim() },
-                    dest(&model),
+                    dest(&model, &env::glm_host(app)),
                     t.elapsed().as_secs_f64(),
                     session.get(..8).unwrap_or(&session)
                 ));

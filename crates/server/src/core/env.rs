@@ -465,8 +465,12 @@ pub async fn turn_env(app: &App, cwd: &Path, auth: &Auth) -> Result<Vars, Fail> 
 
 /// The host this server's own turns go to; `None` when it has no key.
 pub fn gateway(app: &App) -> Option<String> {
-    app.glm_key()?;
-    Some(app.env.var("ZAI_BASE_URL").and_then(|u| host_of(&u)).unwrap_or_else(|| GLM_HOST.into()))
+    app.glm_key().map(|_| glm_host(app))
+}
+
+/// Where GLM is asked: Z.ai, unless `ZAI_BASE_URL` names another address.
+pub fn glm_host(app: &App) -> String {
+    app.settings.zai_base_url.as_deref().and_then(host_of).unwrap_or_else(|| GLM_HOST.into())
 }
 
 /// GET /api/auth: what a turn in this folder can run on. Names and hosts, never a value. Only what an engine here can

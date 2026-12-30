@@ -3,10 +3,13 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { startModel } from "./model";
 import { ROOT } from "./paths";
 import { newWorld, removeWorld, type World } from "./seed";
 
-export type Running = { base: string; port: number; home: string; dir: string; pid: number; log: () => string; stop: () => Promise<void>; /** how it ended, if it did so by itself */ ended: () => Promise<string | null> };
+/** where a server is and what it lives in. `model`: the scripted model it asks, host and port */
+export type Place = { base: string; port: number; home: string; dir: string; model?: string };
+export type Running = Place & { pid: number; log: () => string; stop: () => Promise<void>; /** how it ended, if it did so by itself */ ended: () => Promise<string | null> };
 export type StartOptions = { name?: string; layer?: string; env?: Record<string, string>; port?: number; keep?: boolean };
 
 /** the version the golden answers are recorded with (an engine's error words differ between versions) */
@@ -54,6 +57,11 @@ export function environment(w: World, port: number, more: Record<string, string>
     ...more,
   };
 }
+
+let model: ReturnType<typeof startModel> | null = null;
+/** the scripted model (model.ts), one for all servers of this run, for one that asks the model itself. The Bun server never
+ *  does: its engines are the stand-ins on its PATH */
+const scripted = (): Record<string, string> => ({ ZAI_BASE_URL: `${(model ??= startModel()).base}/api/coding/paas/v4` });
 
 /** the servers of this run: whoever stops the run stops them too, and takes their homes away */
 const alive = new Map<ReturnType<typeof Bun.spawn>, { world: World; keep?: boolean }>();
@@ -105,13 +113,13 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   // a program named without its folder is one of whoever runs this: the server's own PATH holds only the home's tools
   const program = command[0].includes("/") ? command[0] : (Bun.which(command[0]) ?? command[0]);
   const argv = ours ? [bun, join(ROOT, "server.ts")] : [program, ...command.slice(1)];
-  const world = await newWorld(o.name ?? "serve", bun, o.layer);
+  const world = await newWorld(o.name ?? "serve", bun, o.layer, !ours);
   const port = o.port ?? (await freePort());
   const logFile = join(world.dir, "server.log");
   const fd = openSync(logFile, "w");
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(argv, { cwd: ours ? ROOT : process.cwd(), env: environment(world, port, o.env), stdin: "ignore", stdout: fd, stderr: fd });
+    proc = Bun.spawn(argv, { cwd: ours ? ROOT : process.cwd(), env: environment(world, port, ours ? o.env : { ...(o.env?.ZAI_BASE_URL ? {} : scripted()), ...o.env }), stdin: "ignore", stdout: fd, stderr: fd });
   } catch (e) {
     removeWorld(world);
     throw new Error(`could not start ${argv[0]}: ${(e as Error).message}`);
@@ -162,5 +170,5 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
     if (r?.status !== 200 || !list?.some((p) => p.on && p.status?.state === "starting")) break;
     await Bun.sleep(25);
   }
-  return { base, port, home: world.home, dir: world.dir, pid: proc.pid, log, stop, ended };
+  return { base, port, home: world.home, dir: world.dir, ...(model && !ours ? { model: new URL(model.base).host } : {}), pid: proc.pid, log, stop, ended };
 }

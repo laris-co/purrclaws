@@ -139,6 +139,8 @@ async function fileOf(id: string): Promise<string | null> {
   for await (const f of new Bun.Glob(`*/*_${id}.jsonl`).scan({ cwd: sessionsRoot, absolute: true })) return f;
   return null;
 }
+/** omp's folder for the sessions of `cwd`. The first time it is asked, omp moves folders it named in an older way: so ask it
+ *  before a file is looked for, a path found earlier leads nowhere afterwards. */
 const folderFor = (cwd: string) => sdk.SessionManager.getDefaultSessionDirAsync(cwd, path.dirname(sessionsRoot)) as Promise<string>;
 
 // ── a turn ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -233,6 +235,7 @@ async function run(m: Run, live: Live): Promise<void> {
     if (fence && cwd !== fence && !cwd.startsWith(fence + path.sep)) return end({ stop: "failed", error: "the folder of this turn is outside the person's own folder" });
 
     if (m.resume) {
+      await folderFor(cwd);
       const file = await fileOf(m.session);
       if (!file) return end({ stop: "failed", error: `omp has no session ${m.session}` });
       store = await sdk.SessionManager.open(file, undefined, undefined, { initialCwd: cwd, throwIfMissing: true, suppressBreadcrumb: true });
@@ -378,7 +381,8 @@ async function fork(session: string, to: string) {
   const from = await sdk.SessionManager.open(file, undefined, undefined, { throwIfMissing: true, suppressBreadcrumb: true });
   const cwd = from.getCwd();
   await from.close();
-  const m = await sdk.SessionManager.forkFrom(file, cwd, await folderFor(cwd), undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
+  const folder = await folderFor(cwd);
+  const m = await sdk.SessionManager.forkFrom((await fileOf(session)) ?? file, cwd, folder, undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
   await m.ensureOnDisk();
   await m.close();
   return to;
