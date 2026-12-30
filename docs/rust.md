@@ -77,7 +77,7 @@ shell command would start a second server.
    somebody else writes (409 with `writer`), a second chat of the same person (429).
 2. **Picks the engine**: the session's own, always; else the turn's, the team member's, the folder's, Settings', thClaws. A
    session never moves to another engine: asking for one is a 409.
-3. **Runs it in a task of its own.** Leaving the page only detaches the reader. A reader that takes nothing for 30 s is let
+3. **Runs it in a task of its own**, from the first check on. Leaving the page only detaches the reader. A reader that takes nothing for 30 s is let
    go too, so nothing heaps up in memory. Stop (`POST /api/turn/stop`) or the server's own end cancels it.
 4. **Writes the transcript** as it goes (`sessions/transcripts.rs` has the format): `~/.purrbot/projects/<folder>/<session>.jsonl`,
    one line per message, whatever the engine. A talk that began in a terminal is copied in when it goes on here.

@@ -288,6 +288,9 @@ async fn a_turn_streams_and_is_kept() {
     assert_eq!((o.origin.as_str(), o.via.as_deref(), o.by.as_deref()), ("human", Some("web"), Some("local")));
     assert_eq!(r.app().chat.session_of_turn("t1").as_deref(), Some(id.as_str()));
 
+    // the page looks a session up in this list as soon as it has one
+    assert!(r.json("/api/info").await["terminals"].is_array());
+
     // the next message goes on in the same file
     let ev = r.turn(json!({ "prompt": "again", "sessionId": id })).await;
     assert_eq!(session(&ev), id);
