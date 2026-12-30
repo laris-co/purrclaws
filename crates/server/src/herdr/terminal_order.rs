@@ -87,7 +87,8 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     if asked.is_some_and(|h| h.starts_with('-') || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))) {
         return Err(Fail::bad("bad herdr session"));
     }
-    let live = panes::agents(app, false).await;
+    // also a pane whose program has no session to name yet
+    let live = [panes::agents(app, false).await, panes::waiting(app).await].concat();
     let found = live.iter().find(|a| a.pane == pane && asked.is_none_or(|h| h == a.hsession)).map(|a| a.hsession.as_str());
     // a pane that is not in the list (yet): the session that was asked for, never the same number in another one
     let hs = found.or(asked).unwrap_or_default();
@@ -99,13 +100,20 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     if q.get("takeover").is_some() {
         argv.push("--takeover".into());
     }
+    let label = argv.join(" ");
+    // on the PATH, or where herdr's installer puts it
+    if app.settings.real_engines
+        && let Some(p) = herdr_sdk::Home::program()
+    {
+        argv[0] = p.to_string_lossy().into_owned();
+    }
     let mut env = base_env();
     // herdr's program finds its server by these
     env.extend(["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"].iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))));
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
-    Ok(Order { key, lane, session: None, cwd, label: argv.join(" "), argv, env, cols, rows, full_screen: true })
+    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true })
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
