@@ -8,10 +8,11 @@
 
 mod tools;
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::to_bytes;
-use axum::extract::{Request, State};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
@@ -49,7 +50,12 @@ async fn mcp(State(app): State<Arc<App>>, who: Who, req: Request) -> Response {
         return Fail::new(401, "MCP needs Authorization: Bearer <your purrbot API token>").into_response();
     };
     match *req.method() {
-        Method::POST => post(tools::Caller::new(app, auth, who.is_admin()), req).await.unwrap_or_else(|r| *r),
+        Method::POST => {
+            let ip = req.extensions().get::<ConnectInfo<SocketAddr>>().copied();
+            let mut headers = pair::way_here(req.headers());
+            headers.insert(header::AUTHORIZATION, auth);
+            post(tools::Caller::new(app, headers, ip, who.is_admin()), req).await.unwrap_or_else(|r| *r)
+        }
         // no session to end
         Method::DELETE => match version_ok(req.headers()) {
             Ok(()) => StatusCode::OK.into_response(),

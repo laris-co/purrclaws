@@ -108,8 +108,12 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-pub async fn page() -> Html<&'static str> {
-    Html(PAGE.as_str())
+/// That one script, and nothing of the page goes anywhere else.
+const PAGE_MAY: &str = "default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@scalar/; style-src 'unsafe-inline'; font-src data:; \
+     img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+pub async fn page() -> Response {
+    ([(header::CONTENT_SECURITY_POLICY, PAGE_MAY)], Html(PAGE.as_str())).into_response()
 }
 
 /// The document. Made once: it does not change while the server runs.
