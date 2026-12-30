@@ -45,6 +45,49 @@ async fn a_turn_thinks_acts_and_answers() {
     assert!(o.cost_usd > 0.0 && o.api_ms.is_some());
 }
 
+/// thClaws holds the last words of a message back until it is over; they still come before the calls of that message.
+#[tokio::test]
+async fn words_come_before_the_calls_they_announce() {
+    let (e, _) = engine();
+    let p = place();
+    std::fs::write(p.root.join("me.txt"), "I am the file").unwrap();
+    let said = "think first I look at the file, then I write another one ;; say I read it and then I write. Both of them now. ;; ";
+    let script = [
+        said.to_string() + &call("Read", json!({"path": "me.txt"})) + " ;; " + &call("Write", json!({"path": "b.txt", "content": "x"})),
+        "say done".into(),
+    ];
+    // whoever is asked has heard of the call already
+    struct Waits(Arc<std::sync::Mutex<Vec<String>>>);
+    #[async_trait::async_trait]
+    impl Approver for Waits {
+        async fn ask(&self, call: Ask) -> Answer {
+            for _ in 0..100 {
+                if self.0.lock().unwrap().contains(call.tool_use_id.as_ref().unwrap()) {
+                    return Answer::Allow;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Answer::Deny("the page never heard of this call".into())
+        }
+    }
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut run = e.run(turn(&p.root, &script.join("\n")), Arc::new(Waits(heard.clone())), CancellationToken::new());
+    let mut ev = Vec::new();
+    while let Some(e) = run.next().await {
+        if let Event::ToolStart { id, .. } = &e {
+            heard.lock().unwrap().push(id.clone());
+        }
+        ev.push(e);
+    }
+    check(&ev);
+    let first = ev.iter().position(|e| matches!(e, Event::ToolStart { .. })).unwrap();
+    assert_eq!(text(&ev[..first]), "I read it and then I write. Both of them now.");
+    let thought: String = ev[..first].iter().filter_map(|e| if let Event::Thinking(t) = e { Some(t.as_str()) } else { None }).collect();
+    assert_eq!(thought, "first I look at the file, then I write another one");
+    assert!(ends(&ev).iter().all(|e| e.0), "{ev:?}");
+    assert_eq!(text(&ev[first..]), "done");
+}
+
 #[tokio::test]
 async fn a_no_reaches_the_model_with_its_reason() {
     let (e, _) = engine();

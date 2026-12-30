@@ -1,7 +1,7 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
 import { GitFork, Lock, Square, SquareTerminal } from "lucide-react";
-import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
+import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopReading, stopTurn } from "../lib/api";
 import { engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { SleepPicker } from "../chat/SleepPicker";
@@ -345,8 +345,9 @@ export function AppRoutes(p: Props) {
             onEngine={current?.engine || engineOwner || liveWriter ? undefined : setEngine}
             onStop={() => {
               const cur = turn.current;
-              if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});
-              abort.current?.abort();
+              if (!cur || cur.stopped) return abort.current?.abort(); // pressed again: do not wait
+              cur.stopped = true;
+              void stopReading({ turnId: cur.id, sessionId: cur.sessionId }, abort.current);
             }}
           />
         </>

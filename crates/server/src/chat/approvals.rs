@@ -27,8 +27,8 @@ pub struct Card {
     pub tool: String,
     pub input: Value,
     pub at: u64,
-    /// a person's turn that asks for something only an admin may allow
-    #[serde(skip)]
+    /// a person's turn that asks for something only an admin may allow: their page says so and shows no button
+    #[serde(rename = "forAdmin", skip_serializing_if = "std::ops::Not::not")]
     pub admin_only: bool,
 }
 

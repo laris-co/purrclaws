@@ -12,9 +12,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const kit = async ({ page, api, base, outDir }, name) => {
   const look = process.env.LOOK ? `?look=${process.env.LOOK}` : "";
   /** a page loaded anew at this place of the app (another place on the same address alone would not load it again) */
-  const go = async (hash, p = page) => {
+  const go = async (hash, p = page, at = base) => {
     await p.goto("about:blank");
-    await p.goto(`${base}/${look}#${hash}`, { waitUntil: "load" });
+    await p.goto(`${at}/${look}#${hash}`, { waitUntil: "load" });
   };
   const seen = [];
   const see = (what, ok, more = "") => {

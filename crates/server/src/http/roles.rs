@@ -387,14 +387,9 @@ pub fn filter(app: &App, f: Filter, who: &Who, v: Value, asked: Option<usize>) -
             }
             Value::Object(o)
         }
-        (Filter::OwnCards, v) => match own_by(v, "session") {
-            Value::Array(a) => Value::Array(
-                a.into_iter()
-                    .filter(|c| chat::approvals::card(app, c["id"].as_str().unwrap_or_default()).is_some_and(|c| !c.admin_only))
-                    .collect(),
-            ),
-            other => other,
-        },
+        // also the ones an admin answers (`forAdmin`): who comes back to a chat that waits is told what for. The Bun server
+        // left those out, and the page said "Working" for as long as nobody answered
+        (Filter::OwnCards, v) => own_by(v, "session"),
         (Filter::HealthOfTranscript, Value::Object(mut o)) => {
             // a check read from the screen or from herdr names the pane, which is the admin's: only what the transcript
             // says stays, and the level follows

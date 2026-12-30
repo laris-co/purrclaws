@@ -93,7 +93,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
           if (e.type === "user") setPhase({ label: t("Reading the result"), since: Date.now() });
         } else if (e.type === "result") {
           // the line is parts joined by " · ": the time, the turns, then the tools that were refused, when there are any
-          const parts = [`${(e.ms / 1000).toFixed(1)} s`, e.turns === 1 ? t("1 turn") : t("@n turns", { "@n": e.turns })];
+          const parts = [...(turn.current?.stopped ? [t("Stopped")] : []), `${(e.ms / 1000).toFixed(1)} s`, e.turns === 1 ? t("1 turn") : t("@n turns", { "@n": e.turns })];
           if (e.denied?.length) parts.push(t("denied: @tools", { "@tools": [...new Set(e.denied)].join(", ") }));
           setItems((it) => [
             ...it,
@@ -112,10 +112,15 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
           ctrl.signal,
         );
       } catch (err) {
-        if ((err as Error).name !== "AbortError")
+        if ((err as Error).name !== "AbortError") {
+          if (turn.current) turn.current.failed = (err as Error).message;
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
-        else setItems((it) => [...it, { kind: "meta", id: `s${Date.now()}`, text: t("Stopped") }]);
+        } else setItems((it) => [...it, { kind: "meta", id: `s${Date.now()}`, text: t("Stopped") }]);
       } finally {
+        // a first message that ended without its result (the connection went, or Stop took too long): the address names its
+        // session already, and the next message belongs to it, not to another new one
+        const its = turn.current?.sessionId;
+        if (route.page === "new" && its && location.hash.startsWith(`#/s/${its}`)) setRoute((r) => (r.page === "session" && r.id === its ? r : { page: "session", id: its }));
         setPhase(null);
         setBusy(false);
         busyRef.current = false;

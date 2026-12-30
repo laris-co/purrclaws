@@ -11,7 +11,7 @@ import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-react";
 import { t } from "../lib/i18n";
-import { getApprovals, getWorkspace, getWorkspaces, getWriter, listSessions, loadSession, loadSessionIfChanged, runTurn, stopTurn, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
+import { getApprovals, getWorkspace, getWorkspaces, getWriter, listSessions, loadSession, loadSessionIfChanged, runTurn, stopReading, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
 import { addBlocks, fromHistory, type Item, withCards } from "../lib/transcript";
 import { Transcript } from "../chat/Transcript";
 import { Lightbox } from "../components/Lightbox";
@@ -270,7 +270,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
           className="min-h-[44px] flex-1 resize-none rounded-xl border border-line bg-bg px-3 py-2.5 text-[14px] leading-5 outline-none focus:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]"
         />
         {busy || away ? (
-          <button type="button" aria-label={t("Stop")} onClick={() => (stopTurn({ turnId: turnId.current ?? undefined, sessionId: sid.current }).catch(() => {}), stop.current?.abort())} className="grid size-11 place-items-center rounded-xl border border-line hover:bg-raise">
+          <button type="button" aria-label={t("Stop")} onClick={() => void stopReading({ turnId: turnId.current ?? undefined, sessionId: sid.current }, stop.current)} className="grid size-11 place-items-center rounded-xl border border-line hover:bg-raise">
             <Square size={15} />
           </button>
         ) : (

@@ -112,6 +112,18 @@ export const setBrain = (cwd: string, on: boolean) => ok(api.api.brain.put({ cwd
 export const buildBrain = (b: { cwd: string; name?: string; title?: string; model?: string; workspace?: string }) => ok(api.api.brain.build.post(b));
 // Stop a running chat turn (leaving the page does not stop it; this does)
 export const stopTurn = (b: { turnId?: string; sessionId?: string | null }) => ok(api.api.turn.stop.post(b));
+// Stop a turn this page reads. The server ends the stream itself, behind all that was written, and by then the session is
+// free: the next message can go out at once. A page that let go first would send it into a session that is still busy. When
+// that takes too long the page lets go after all. Pressed before the server knows the turn, it is asked again.
+export const stopReading = async (b: { turnId?: string; sessionId?: string | null }, reading: AbortController | null, patience = 4000) => {
+  const letGo = setTimeout(() => reading?.abort(), patience);
+  reading?.signal.addEventListener("abort", () => clearTimeout(letGo));
+  try {
+    for (let n = 0; n < 8 && !(await stopTurn(b)).stopped; n++) await new Promise((r) => setTimeout(r, 200));
+  } catch {
+    reading?.abort();
+  }
+};
 export const answerApproval = (id: string, allow: boolean, always = false, reason?: string) => ok(api.api.approvals({ id }).post({ allow, always, ...(reason ? { reason } : {}) }));
 export const getApprovals = (session: string) => ok(api.api.approvals.get({ query: { session } }));
 export const getAuth = (cwd: string) => ok(api.api.auth.get({ query: { cwd } }));

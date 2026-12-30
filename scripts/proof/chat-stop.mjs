@@ -22,30 +22,37 @@ export default async (all) => {
     await c.begin(dir, engine);
     await c.say("Without any tool: tell me a very long story, at least 3000 words, about a lighthouse keeper named Tamarind. Begin at once.");
     await k.until(async () => (await c.answer()).length > 250);
-    // the next message right behind Stop, as a person does who changed their mind
-    const ms = await stop();
+    const id = c.id();
     const half = await c.answer();
-    see(`${engine}: Stop ends a long answer at once`, ms < 1500 && half.length < 9000, `${ms} ms, ${half.length} letters were there`);
+    const ms = await stop();
+    see(`${engine}: Stop ends a long answer at once`, ms < 1500, `${ms} ms, ${half.length} letters were there`);
     await sleep(1500);
-    see(`${engine}: what it wrote so far stays`, (await c.answer()).startsWith(half.slice(0, 80)) && half.length > 200);
-    const name = await c.ask("What was the keeper's name? One word.");
-    see(`${engine}: the next message continues the talk`, /tamarind/i.test(name), name);
+    see(`${engine}: what it wrote so far stays`, (await c.answer()).startsWith(half.slice(0, 200)) && (await c.answer()).length < 9000, `${(await c.answer()).length} letters`);
+    // without tools: a model that lost the talk looks for it in the files of its folder, and finds it
+    const name = await c.ask("Without any tool: what was the keeper's name? One word.");
+    see(`${engine}: the next message continues the talk`, /tamarind/i.test(name) && c.id() === id, name);
 
     // a command, and a program that it starts
-    const secs = 611 + n;
-    await c.say(`Run exactly this with your shell tool, in the foreground: sh -c 'sleep ${secs}; echo late'`);
+    const secs = 311 + n;
+    await c.say(`Run exactly this with your shell tool, in the foreground, with a timeout of 400 seconds: sh -c 'sleep ${secs}; echo late'`);
     const card = await c.card();
+    if (!card) throw new Error(`no card: ${await c.answer()}`);
     await card.allow.click();
     const runs = () => k.sh(`pgrep -x -a sleep | grep -w ${secs} || true`);
     see(`${engine}: the command runs`, await k.until(runs, 20_000), await runs());
     await sleep(800);
     if (n === 0) await all.shot("running");
-    const ms2 = await stop();
-    const gone = await k.until(async () => !(await runs()), 5000, 50);
-    see(`${engine}: Stop ends the command, and its program is gone`, gone && ms2 < 3000, `${ms2} ms`);
-    // sent without a pause: the page must not lose it
-    const word = await c.ask("Do not run it again. What is the name of the lighthouse keeper, and how many seconds should that command have slept? Short.");
-    see(`${engine}: and the talk goes on`, /tamarind/i.test(word) && word.includes(String(secs)), word);
+    // the next message right behind Stop, as a person does who changed their mind
+    const at = Date.now();
+    await c.stop();
+    await c.say("Without any tool: what is the name of the lighthouse keeper, and how many seconds should that command have slept? Short.");
+    const gone = await k.until(async () => !(await runs()), 8000, 50);
+    see(`${engine}: Stop ends the command, and its program is gone`, gone && Date.now() - at < 3000, `${Date.now() - at} ms`);
+    await k.until(async () => /tamarind/i.test(await c.answer()) && !(await c.busy()), 60_000);
+    const word = await c.answer();
+    see(`${engine}: a message sent right behind Stop is answered, in the same talk`, /tamarind/i.test(word) && word.includes(String(secs)) && c.id() === id, word);
+    const said = (await k.api(`/api/sessions/${id}`)).filter((m) => m.role === "user" && m.blocks.some((b) => b.type === "text")).length;
+    see(`${engine}: all four messages are in one session`, said === 4, said);
     if (n === 0) await all.shot("goes-on");
   }
   k.done();

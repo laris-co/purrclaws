@@ -179,6 +179,10 @@ impl Ready {
         // what the model said since its last whole message, for a turn that is cut off in the middle
         let mut said = String::new();
         let mut results: Vec<(String, bool, String)> = Vec::new();
+        // calls the page has not heard of yet. thClaws holds the last three words of a message back (a key could be cut in
+        // two there) and says them behind the calls of that message; the page would show them behind the tools' answers. So
+        // a call is told when its message is over: a tool begins, or anything comes that is no words
+        let mut called: Vec<Event> = Vec::new();
         let mut total = None;
         let (before, message) = (agent.history_snapshot().len(), content.clone());
         let (stop, error) = {
@@ -188,8 +192,18 @@ impl Ready {
                     biased;
                     _ = self.stop.cancelled() => break (Stop::Cancelled, None),
                     _ = self.inner.closing.cancelled() => break (Stop::Cancelled, None),
+                    _ = calls.begun.notified() => {
+                        called.drain(..).for_each(|e| self.say(e));
+                        continue;
+                    }
                     e = events.next() => e,
                 };
+                if !matches!(
+                    e,
+                    Some(Ok(AgentEvent::Text(_) | AgentEvent::Thinking(_) | AgentEvent::ToolCallStart { .. } | AgentEvent::Progress(_)))
+                ) {
+                    called.drain(..).for_each(|e| self.say(e));
+                }
                 match e {
                     None => break (Stop::Failed, Some("thClaws ended without an answer".to_string())),
                     Some(Err(e)) => break (Stop::Failed, Some(model::words(&e.to_string(), &self.model, &key))),
@@ -206,7 +220,7 @@ impl Ready {
                     Some(Ok(AgentEvent::Thinking(t))) => self.say(Event::Thinking(t)),
                     Some(Ok(AgentEvent::ToolCallStart { id, name, input })) => {
                         if calls.start(&id, &name, &input) {
-                            self.say(Event::ToolStart { id, name, input });
+                            called.push(Event::ToolStart { id, name, input });
                         }
                     }
                     Some(Ok(AgentEvent::ToolCallResult { id, name, output, .. })) => {
@@ -244,6 +258,7 @@ impl Ready {
         };
         // and what a tool still does on a thread of its own ends too
         self.stop.cancel();
+        called.drain(..).for_each(|e| self.say(e));
         let why = if stop == Stop::Cancelled { "the turn was stopped before this ended" } else { "the turn ended before this did" };
         for id in calls.still_open() {
             self.say(Event::ToolEnd { id, ok: false, output: why.into(), images: vec![] });
