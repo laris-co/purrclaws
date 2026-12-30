@@ -29,6 +29,8 @@ export async function start(kind: Kind, binary: string, w: { home: string; bin: 
     PURRCLAWS_FAKE_ENGINE: "1", PURRCLAWS_ROOT: ROOT, PURRCLAWS_DIST: join(ROOT, "dist"), PURRCLAWS_GLM_KEY_FILE: join(w.home, "glm.key"),
   };
   await Bun.write(env.PURRCLAWS_GLM_KEY_FILE, "made-up-for-the-bench");
+  // as the image starts the Rust server (Dockerfile)
+  if (kind === "rust") Object.assign(env, { MALLOC_ARENA_MAX: "8" });
   const log = join(w.home, "..", `${name}.log`), fd = openSync(log, "w");
   const argv = kind === "bun" ? [process.execPath, join(ROOT, "server.ts")] : [binary];
   const t = performance.now();
@@ -69,7 +71,11 @@ const pss = (pid: number) => {
   try {
     const m = /^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"));
     return m ? Number(m[1]) / 1024 : 0;
-  } catch {
+  } catch (e) {
+    // one that ended counts nothing. One that may not be looked into would count nothing too, and that is no number:
+    // the Rust server shuts its /proc to everybody but root
+    const why = (e as NodeJS.ErrnoException).code;
+    if (why === "EACCES" || why === "EPERM") throw new Error(`the memory of process ${pid} is closed: run the bench as root (in a container also with --cap-add SYS_PTRACE)`);
     return 0;
   }
 };

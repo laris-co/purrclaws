@@ -12,7 +12,7 @@ import { mkdirSync } from "node:fs";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, refusal, running, textOf } from "./tools";
+import { bash, endsInTime, fenced, killGroup, refusal, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
