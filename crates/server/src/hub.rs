@@ -262,7 +262,7 @@ impl Hub {
     }
 
     async fn node(&self, cwd: &str, main: bool, branch: Option<String>, rows: &[Row]) -> Node {
-        let last = async { if main { None } else { self.hands.last_words(&rows[0].id, cwd).await } };
+        let last = async { if main { None } else { self.hands.last_words(&rows[0].id).await } };
         let branch = async { if branch.is_some() { branch } else { git::branch(cwd).await } };
         let writers = futures::future::join_all(rows.iter().take(6).map(|r| self.hands.writer(&r.id)));
         let (git, branch, last, writers) = tokio::join!(git::state(cwd), branch, last, writers);
