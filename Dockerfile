@@ -27,12 +27,12 @@ ADD --checksum=sha256:17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec441
 
 FROM release-${TARGETARCH} AS release
 
-# ── what an agent finds on the machine ──────────────────────────────────────────────────────────────────────────────
+# ── what an agent finds on the machine (poppler-utils: thClaws reads a PDF with its pdftotext) ─────────────────────
 FROM ubuntu:24.04 AS tools
 ENV LANG=C.UTF-8
 RUN --mount=type=cache,sharing=locked,target=/var/lib/apt/lists --mount=type=cache,sharing=locked,target=/var/cache/apt \
     apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl direnv git jq less openssh-client procps python3 ripgrep tzdata unzip
+      ca-certificates curl direnv git jq less openssh-client poppler-utils procps python3 ripgrep tzdata unzip
 
 # ── bun: runs omp, the plugins and (for now) the server, and builds the page ────────────────────────────────────────
 FROM tools AS bun
