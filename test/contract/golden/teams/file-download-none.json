@@ -1,0 +1,17 @@
+{
+  "case": "teams/file-download-none",
+  "route": "GET /api/workspaces/:ws/charter/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/night-notes/charter/file"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this workspace has no team file"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "0.1.0",
+  "description": "Says hello. A plugin of the test home: it speaks the plugin protocol by hand.",
+  "entry": "index.ts",
+  "fields": [
+    {
+      "key": "greeting",
+      "label": "Greeting",
+      "placeholder": "Hello"
+    },
+    {
+      "key": "secret",
+      "label": "Secret",
+      "type": "pass",
+      "note": "the NAME of a pass entry"
+    },
+    {
+      "key": "9bad",
+      "label": "left out: not a key"
+    }
+  ],
+  "actions": [
+    {
+      "id": "greet",
+      "label": "Say it",
+      "note": "Answers with the greeting."
+    },
+    {
+      "id": "break",
+      "label": "Fail"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "case": "tasks/new-no-team",
+  "route": "POST /api/tasks",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks",
+    "body": {
+      "title": "x",
+      "bot": "notes"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

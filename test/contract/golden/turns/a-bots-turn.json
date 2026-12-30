@@ -1,0 +1,100 @@
+{
+  "case": "turns/a-bots-turn",
+  "routes": [
+    "POST /api/turn",
+    "GET /api/bot-memory"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"What do you do?\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"origin\":\"human\"}",
+    "GET /api/bot-memory?ws=demo-team&bot=alpha-oracle&limit=1"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<bot-chat>",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
+        "trace": "t-<uuid a-bots-turn.1>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "Ls"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Ls",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "text": "",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "สวัสดี first: What do you do?\n"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "สวัสดี first: What do you do?\n"
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<bot-chat>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "what the bot remembers of it": {
+      "status": 200,
+      "body": [
+        {
+          "at": 1796695206000,
+          "login": "mai",
+          "name": "Mai",
+          "role": "user",
+          "session": "a1000000-0000-4000-8000-000000000003",
+          "gist": "The shop opens at nine."
+        }
+      ]
+    }
+  }
+}

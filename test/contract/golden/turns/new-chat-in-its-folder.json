@@ -1,0 +1,27 @@
+{
+  "case": "turns/new-chat-in-its-folder",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/github.com/demo-org/alpha-oracle&limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "<chat>",
+        "summary": "Hello there",
+        "lastModified": "<now>",
+        "firstPrompt": "Hello there",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": "<now>",
+        "engine": "thclaws",
+        "origin": "human",
+        "humanAt": "<now>"
+      }
+    ]
+  }
+}

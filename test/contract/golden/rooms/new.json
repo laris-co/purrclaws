@@ -1,0 +1,38 @@
+{
+  "case": "rooms/new",
+  "note": "named after its members; ids that are no bot of the team, and doubles, are dropped",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "body": {
+      "workspace": "demo-team",
+      "members": [
+        "beta-app",
+        "nobody",
+        "alpha-oracle",
+        "beta-app"
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<room>",
+      "name": "Beta, Alpha",
+      "workspace": "demo-team",
+      "members": [
+        "beta-app",
+        "alpha-oracle"
+      ],
+      "sessions": {},
+      "seen": {},
+      "busy": null,
+      "createdAt": "<now>",
+      "messages": []
+    }
+  }
+}

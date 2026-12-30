@@ -1,0 +1,20 @@
+{
+  "case": "sessions/ask-answer-nothing",
+  "route": "POST /api/sessions/:id/ask",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/ask",
+    "body": {
+      "choose": 1
+    }
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "the pane is not waiting at a menu (anymore)"
+    }
+  }
+}

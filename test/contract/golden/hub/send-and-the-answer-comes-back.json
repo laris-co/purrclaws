@@ -1,0 +1,37 @@
+{
+  "case": "hub/send-and-the-answer-comes-back",
+  "routes": [
+    "POST /api/orchestra/send"
+  ],
+  "asked": [
+    "GET /api/timings",
+    "POST /api/orchestra/send {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"to\":\"a1000000-0000-4000-8000-000000000004\",\"text\":\"Is it done?\",\"replyTo\":{\"session\":\"a1000000-0000-4000-8000-000000000001\"},\"from\":\"Beta\"}",
+    "GET /api/timings",
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000004",
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001"
+  ],
+  "answer": {
+    "sent": {
+      "status": 200,
+      "body": {
+        "sent": [
+          {
+            "session": "a1000000-0000-4000-8000-000000000004",
+            "branch": "login-fix",
+            "how": "turn"
+          }
+        ]
+      }
+    },
+    "what the asked session read": [
+      "[⌘J from Beta, session a1000000 via purrbot on testbox → you] Is it done?",
+      "(To tell Alpha's main session: purrbot send alpha-oracle \"<text>\" --ws demo-team · another bot: purrbot send <bot-id> \"<text>\" --ws demo-team · their answer comes back to you as a new turn.)",
+      "(How: purrbot runs this as one turn in your session. Just answer here in plain text: purrbot hands your reply to the asker. Do not send it yourself.)"
+    ],
+    "what came back to the one who asked": [
+      "[reply from Alpha] สวัสดี again: [⌘J from Beta, session a1000000 via purrbot on testbox → you] Is it done?",
+      "(To tell Alpha's main session: purrbot send alpha-oracle \"<text>\" --ws demo-team · another bot: purrbot send <bot-id> \"<text>\" --ws demo-team · their answer comes back to you as a new turn.)",
+      "(How: purrbot runs this as one turn in your session. Just answer here in plain text: purrbot hands your reply to the asker. Do not send it yourself.)"
+    ]
+  }
+}

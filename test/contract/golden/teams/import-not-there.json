@@ -1,0 +1,20 @@
+{
+  "case": "teams/import-not-there",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "path": "{home}/Downloads/nothing.yaml"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found: <home>/Downloads/nothing.yaml"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "case": "system/pair-token",
+  "route": "POST /api/pair",
+  "request": {
+    "method": "POST",
+    "path": "/api/pair",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "token": "contract-pair-token-made-up-0001",
+      "port": "<port>"
+    }
+  }
+}

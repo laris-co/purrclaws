@@ -1,0 +1,15 @@
+{
+  "case": "rooms/list-of-nobody",
+  "route": "GET /api/rooms",
+  "request": {
+    "method": "GET",
+    "path": "/api/rooms?workspace=nobody"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "case": "turns/new-chat-proof",
+  "route": "GET /api/proof",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof?limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "at": "<now>",
+        "engine": "thclaws",
+        "engineName": "<the engine, in its own words>",
+        "process": null,
+        "viaP": false,
+        "sdkStdio": null,
+        "dest": "api.z.ai (Z.ai)",
+        "creds": [
+          "ZAI_API_KEY"
+        ],
+        "model": "zai/glm-5.4",
+        "claudeCode": "<the engine, in its own words>",
+        "provider": null,
+        "keyRef": null,
+        "session": "<chat>",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "asked": "<home>/Code/github.com/demo-org/alpha-oracle/web",
+        "trace": "t-contract-1",
+        "queuedAt": "<now>",
+        "startedAt": "<now>",
+        "firstTokenAt": "<now>",
+        "endedAt": "<now>",
+        "durationMs": "<ms>",
+        "apiMs": null,
+        "costUsd": 0,
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        },
+        "numTurns": 1,
+        "ok": true,
+        "error": null,
+        "origin": "human",
+        "via": "web",
+        "from": "iss",
+        "login": "local"
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "case": "plugins/on",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/hello",
+    "body": {
+      "on": true,
+      "settings": {
+        "greeting": "  Good evening ",
+        "secret": "providers/demo"
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "hello",
+      "on": true,
+      "settings": {
+        "greeting": "Good evening",
+        "secret": "providers/demo"
+      }
+    }
+  }
+}

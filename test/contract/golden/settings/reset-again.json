@@ -1,0 +1,23 @@
+{
+  "case": "settings/reset-again",
+  "route": "POST /api/reset",
+  "request": {
+    "method": "POST",
+    "path": "/api/reset",
+    "body": {
+      "workspaces": true,
+      "prefs": true,
+      "uploads": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "backup": null,
+      "moved": []
+    }
+  }
+}

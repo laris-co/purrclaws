@@ -1,0 +1,42 @@
+{
+  "case": "settings/auth-folder-allowed",
+  "note": "the folder's .envrc names a token and a gateway: names and hosts only, never a value",
+  "route": "GET /api/auth",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth?cwd={home}/Code/github.com/demo-org/alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "tokens": [
+        "alpha",
+        "beta"
+      ],
+      "providers": [
+        {
+          "id": "demo",
+          "name": "Demo models",
+          "host": "models.example.com"
+        },
+        {
+          "id": "nokey",
+          "name": "No key here",
+          "host": "nokey.example.com"
+        }
+      ],
+      "folder": {
+        "status": "allowed",
+        "token": "alpha",
+        "hasClaudeAuth": true,
+        "gateway": "gateway.example.com"
+      },
+      "server": {
+        "gateway": null
+      }
+    }
+  }
+}

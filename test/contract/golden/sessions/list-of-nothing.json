@@ -1,0 +1,15 @@
+{
+  "case": "sessions/list-of-nothing",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

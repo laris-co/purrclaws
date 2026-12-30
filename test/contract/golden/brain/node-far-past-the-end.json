@@ -1,0 +1,17 @@
+{
+  "case": "brain/node-far-past-the-end",
+  "route": "GET /api/brain/node",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=99"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<no such file>"
+    }
+  }
+}

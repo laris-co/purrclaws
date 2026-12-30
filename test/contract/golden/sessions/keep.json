@@ -1,0 +1,95 @@
+{
+  "case": "sessions/keep",
+  "note": "its own choice, else its team file's for the member in that folder, else the folder's engine",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 200,
+      "body": {
+        "sleep": "short",
+        "chosen": "short",
+        "fallback": "adhoc",
+        "keep": {
+          "sleep": "short",
+          "since": "2026-12-06T02:10:00.000Z",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+        },
+        "team": null,
+        "live": null
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000002/keep": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": null,
+        "fallback": "adhoc",
+        "keep": null,
+        "team": null,
+        "live": null
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000002/keep?cwd={home}/.purrbot-bots/gamma-oracle": {
+      "status": 200,
+      "body": {
+        "sleep": "short",
+        "chosen": null,
+        "fallback": "short",
+        "keep": null,
+        "team": {
+          "workspace": "demo-team",
+          "name": "Demo team",
+          "member": "Gamma",
+          "sleep": "short",
+          "keep": null
+        },
+        "live": null
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/keep?cwd={home}/Code/github.com/demo-org/beta-app": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": "adhoc",
+        "fallback": "longrun",
+        "keep": {
+          "sleep": "adhoc",
+          "since": "2026-12-09T02:10:00.000Z"
+        },
+        "team": {
+          "workspace": "demo-team",
+          "name": "Demo team",
+          "member": "Beta",
+          "sleep": "longrun",
+          "keep": {
+            "sleep": "longrun",
+            "since": "2026-12-05T00:00:00.000Z",
+            "cwd": "<home>/Code/github.com/demo-org/beta-app",
+            "hsession": "demo",
+            "quietMin": 240,
+            "state": "stopped",
+            "note": "put to sleep from the team page: Wake or Start team brings it back",
+            "at": "2026-12-05T01:00:00.000Z",
+            "tries": [],
+            "member": {
+              "ws": "demo-team",
+              "bot": "beta-app",
+              "name": "Beta"
+            }
+          }
+        },
+        "live": null
+      }
+    },
+    "GET /api/sessions/e5000000-0000-4000-8000-00000000dead/keep": {
+      "status": 200,
+      "body": {
+        "sleep": "adhoc",
+        "chosen": null,
+        "fallback": "adhoc",
+        "keep": null,
+        "team": null,
+        "live": null
+      }
+    }
+  }
+}

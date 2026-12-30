@@ -1,0 +1,4 @@
+export DEMO_FLAVOUR=mint
+export CLAUDE_TOKEN_NAME=alpha
+export ANTHROPIC_BASE_URL=https://gateway.example.com/anthropic
+export ANTHROPIC_AUTH_TOKEN=contract-envrc-token-made-up-0008

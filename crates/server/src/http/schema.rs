@@ -131,6 +131,9 @@ type Wrong = (String, String);
 fn wrong(s: &Value, v: &Value, at: &mut Vec<String>) -> Option<Wrong> {
     let here = |at: &[String], m: String| Some((at.join("."), m));
     if let Some(any) = s["anyOf"].as_array() {
+        // Elysia's t.Numeric: "a number, or a string that is one". The numbers among the strings were read before this
+        let numeric = s["~elyTyp"] == 1 && any.first().is_some_and(|x| x["type"] == "number");
+        let any = if numeric { &any[..1] } else { &any[..] };
         if any.iter().any(|x| wrong(x, v, &mut at.clone()).is_none()) {
             return None;
         }

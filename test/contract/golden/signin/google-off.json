@@ -1,0 +1,20 @@
+{
+  "case": "signin/google-off",
+  "route": "GET /api/auth/signin/:id",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth/signin/signin-google"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "page": "No such sign-in",
+      "says": "No sign-in plugin signin-google is ready here. Back to sign-in"
+    }
+  }
+}

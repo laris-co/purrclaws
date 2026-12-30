@@ -1,0 +1,43 @@
+{
+  "about": "The made-up people of the test home, with their passwords and tokens in clear. Nothing here opens anything real.",
+  "ada": {
+    "login": "ada",
+    "password": "ada-made-up-password",
+    "token": "pbt_contract-ada-admin-made-up",
+    "cookie": "contract-ada-cookie-made-up"
+  },
+  "mai": {
+    "login": "mai",
+    "password": "mai-made-up-password",
+    "token": "pbt_contract-mai-user-made-up",
+    "cookie": "contract-mai-cookie-made-up",
+    "passkey": {
+      "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+      "privateKey": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "_pQTCn_trt886Zsbpr1L5DZgkm-IC-7vRAxF3dLUYc8",
+        "y": "UX5jzTyyBAi38Gi9VXwEnO1-64D8Puz66URCfuyUpbI",
+        "d": "0ir4EuB1lWlqOk1l2IRtQ5SyGw9tMKguUs5Hh05pASg"
+      }
+    }
+  },
+  "kit": {
+    "login": "kit",
+    "password": "kit-made-up-password",
+    "token": "pbt_contract-kit-blocked-made-up",
+    "cookie": "contract-kit-cookie-made-up"
+  },
+  "noi": {
+    "login": "noi@example.com"
+  },
+  "fay": {
+    "login": "fay",
+    "invite": "pbi_contract-fay-invite-made-up"
+  },
+  "old": {
+    "login": "old",
+    "invite": "pbi_contract-old-invite-made-up"
+  },
+  "pair": "contract-pair-token-made-up-0001"
+}

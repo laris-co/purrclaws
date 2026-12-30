@@ -1,0 +1,23 @@
+{
+  "case": "system/pool-release",
+  "route": "POST /api/pool/release",
+  "request": {
+    "method": "POST",
+    "path": "/api/pool/release",
+    "body": {
+      "sessions": [
+        "a1000000-0000-4000-8000-000000000001",
+        "not-an-id"
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "released": []
+    }
+  }
+}

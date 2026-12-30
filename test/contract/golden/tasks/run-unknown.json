@@ -1,0 +1,17 @@
+{
+  "case": "tasks/run-unknown",
+  "route": "POST /api/tasks/:id/run",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks/ffffffff/run"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such task"
+    }
+  }
+}

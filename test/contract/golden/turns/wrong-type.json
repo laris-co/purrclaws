@@ -1,0 +1,22 @@
+{
+  "case": "turns/wrong-type",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": 5
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.prompt: must be string",
+      "on": "body",
+      "property": "prompt"
+    }
+  }
+}

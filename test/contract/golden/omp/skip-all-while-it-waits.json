@@ -1,0 +1,103 @@
+{
+  "case": "omp/skip-all-while-it-waits",
+  "note": "the folder is set to Skip all in the prefs: a waiting card is answered with yes",
+  "routes": [
+    "PUT /api/prefs",
+    "GET /api/approvals"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write meanwhile.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "PUT /api/prefs {\"perm\":{\"{home}/Code/notes\":\"bypassPermissions\"}}",
+    "PUT /api/prefs {\"perm\":{}}"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<uuid skip-all-while-it-waits.1>",
+      "model": "omp",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
+      "trace": "t-<uuid skip-all-while-it-waits.2>"
+    },
+    {
+      "type": "phase",
+      "phase": "tool",
+      "tool": "write"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "tool_use",
+          "id": "<call skip-all-while-it-waits.3>",
+          "name": "write",
+          "input": {
+            "path": "meanwhile.txt",
+            "content": "made by the stand-in\n"
+          }
+        }
+      ]
+    },
+    {
+      "type": "approval",
+      "id": "<uuid skip-all-while-it-waits.4>",
+      "tool": "write",
+      "input": {
+        "path": "meanwhile.txt",
+        "content": "made by the stand-in\n"
+      },
+      "toolUseId": "<call skip-all-while-it-waits.3>"
+    },
+    {
+      "type": "approval_done",
+      "id": "<uuid skip-all-while-it-waits.4>",
+      "allow": true
+    },
+    {
+      "type": "user",
+      "blocks": [
+        {
+          "type": "tool_result",
+          "toolUseId": "<call skip-all-while-it-waits.3>",
+          "isError": false,
+          "text": "wrote meanwhile.txt",
+          "images": []
+        }
+      ]
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "Done: wrote meanwhile.txt."
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Done: wrote meanwhile.txt."
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<uuid skip-all-while-it-waits.1>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 100,
+        "out": 7,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

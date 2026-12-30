@@ -1,0 +1,17 @@
+{
+  "case": "tasks/unknown",
+  "route": "GET /api/tasks/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks/ffffffff"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such task"
+    }
+  }
+}

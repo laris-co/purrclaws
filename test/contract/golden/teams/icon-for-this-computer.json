@@ -1,0 +1,23 @@
+{
+  "case": "teams/icon-for-this-computer",
+  "route": "PUT /api/bots/icon",
+  "request": {
+    "method": "PUT",
+    "path": "/api/bots/icon?key=oracle:nameless&folder=&scope=local",
+    "headers": {
+      "content-type": "image/png"
+    },
+    "raw": "<70 bytes>"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "source": "local",
+      "name": "No icon",
+      "iconUrl": "/api/bots/icon?key=oracle%3Anameless&folder=&v=<now>"
+    }
+  }
+}

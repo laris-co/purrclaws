@@ -1,0 +1,15 @@
+{
+  "case": "herdr/agents-in-herdr",
+  "route": "GET /api/herdr",
+  "request": {
+    "method": "GET",
+    "path": "/api/herdr"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

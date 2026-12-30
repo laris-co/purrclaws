@@ -1,0 +1,24 @@
+{
+  "case": "shell/waiting-page",
+  "route": "* /*",
+  "as": "Noi, a tailnet login that waits for approval",
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "answer": {
+    "status": 403,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": [
+      "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>purrbot · Waiting for approval</title>",
+      "<style>body{font:16px/1.5 system-ui;background:#16130f;color:#f4ead8;display:grid;place-items:center;min-height:100vh;margin:0}",
+      ".c{max-width:360px;width:100%;padding:24px;box-sizing:border-box;text-align:center}input{width:100%;box-sizing:border-box;margin:6px 0;padding:10px 12px;border-radius:10px;border:1px solid #4a4033;background:#221d17;color:inherit;font:inherit}",
+      "button,a.b{display:block;box-sizing:border-box;width:100%;margin:8px 0 0;padding:10px;border-radius:10px;border:0;background:#e0a458;color:#1d1b2e;font:600 16px system-ui;cursor:pointer;text-decoration:none}button.alt,a.b{background:#2a241c;color:#f4ead8;border:1px solid #4a4033}",
+      "code{background:#2a241c;padding:2px 6px;border-radius:6px}.e{color:#ff9b8a;min-height:1.5em}hr{border:0;border-top:1px solid #3a3229;margin:20px 0}small{opacity:.7}</style>",
+      "<body><div class=c><div style=\"font-size:44px\">🐱</div><h2 style=\"margin:.3em 0\">Waiting for approval</h2><p>Hello <b>noi@example.com</b>. The admin of this purrbot has been asked to let you in.</p><p>This page opens purrbot by itself once you are approved.</p><script>setInterval(async()=>{const r=await fetch('/api/me');if(r.ok){const d=await r.json();if(d.status==='approved')location.reload()}},5000)</script></div>"
+    ]
+  }
+}

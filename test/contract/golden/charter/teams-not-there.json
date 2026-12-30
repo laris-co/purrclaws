@@ -1,0 +1,20 @@
+{
+  "case": "charter/teams-not-there",
+  "route": "GET /api/teams",
+  "request": {
+    "method": "GET",
+    "path": "/api/teams?path={home}/not-there"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "charter": "<home>/not-there",
+      "host": "testbox",
+      "teams": [],
+      "error": "no charter repo at <home>/not-there"
+    }
+  }
+}

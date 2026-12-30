@@ -1,0 +1,18 @@
+{
+  "case": "sessions/rename-broken-json",
+  "route": "POST /api/sessions/:id/rename",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/rename",
+    "raw": "{"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "case": "sessions/list-of-another-folder",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/github.com/demo-org/beta-app"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000006",
+        "summary": "thclaws session",
+        "lastModified": 1796263201000,
+        "firstPrompt": "",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796263200000,
+        "engine": "thclaws",
+        "origin": "unknown"
+      },
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000002",
+        "summary": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of the",
+        "lastModified": 1796176812000,
+        "firstPrompt": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of them. Count every box in the back room, then the front room, then the shelves near ",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "createdAt": 1796176800000,
+        "engine": "omp",
+        "origin": "unknown"
+      }
+    ]
+  }
+}

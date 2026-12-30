@@ -1,0 +1,21 @@
+{
+  "case": "plugins/maw-not-allowed",
+  "route": "POST /api/plugins/:name",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugins/other",
+    "body": {}
+  },
+  "answer": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": false,
+      "code": 403,
+      "output": "",
+      "error": "plugin \"other\" is not allowed (PURRBOT_PLUGINS)"
+    }
+  }
+}

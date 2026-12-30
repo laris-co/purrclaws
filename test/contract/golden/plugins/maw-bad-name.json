@@ -1,0 +1,18 @@
+{
+  "case": "plugins/maw-bad-name",
+  "route": "POST /api/plugins/:name",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugins/a%20b",
+    "body": {}
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "the server's answer did not fit its schema (response.ok: required)"
+    }
+  }
+}

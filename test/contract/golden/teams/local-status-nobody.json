@@ -1,0 +1,16 @@
+{
+  "case": "teams/local-status-nobody",
+  "route": "POST /api/local/status",
+  "request": {
+    "method": "POST",
+    "path": "/api/local/status",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}
