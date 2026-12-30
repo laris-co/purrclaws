@@ -1,12 +1,12 @@
-// purrbot for iPhone / iPad (Nat 2026-11-29: "build mobile app"). One screen: purrbot's own web app in a WKWebView,
-// at a server the user adds by scanning (or pasting) the link that `purrbot pair` prints. The link carries the pairing
-// token once; purrbot answers with a cookie that the web view keeps, so later launches open straight in.
+// purrclaws for iPhone / iPad, from purrbot's app. The web app in a WKWebView, and a few native screens beside it, at a
+// server the user adds by scanning (or pasting) the link under "Pair a phone". The link carries the pairing token once;
+// the server answers with a cookie that the web view keeps, so later launches open straight in.
 // Several servers can be kept (e.g. this Mac and an agent box) and switched from the menu.
 import SwiftUI
 import AVFoundation
 
 @main
-struct PurrbotApp: App {
+struct PurrclawsApp: App {
     @StateObject private var store = ServerStore()
     init() {
         // play sound even with the iPad's silent switch on, mixed with other apps' audio (the web view's chime and music)
@@ -20,7 +20,7 @@ struct PurrbotApp: App {
             RootView()
                 .environmentObject(store)
                 .preferredColorScheme(.dark)
-                .onOpenURL { url in store.handle(url) }   // purrbot://pair?link=<https link>
+                .onOpenURL { url in store.handle(url) }   // purrclaws://pair?link=<https link>
         }
     }
 }
@@ -30,22 +30,28 @@ struct Server: Codable, Identifiable, Equatable {
     var name: String
     var base: URL          // https://host.ts.net:4748
     var pairLink: URL?     // kept only until the first load has set the cookie
-    /// the pairing token (Keychain), for the native screens' API calls; nil for a server that is not purrbot
+    /// the pairing token (Keychain), for the native screens' API calls; nil for a server that is not purrclaws
     var token: String? { Keychain.get(id.uuidString) }
-    /// native screens: with the pairing token, or with none on the tailnet (purrbot trusts the owner's tailnet login)
+    /// native screens: with the pairing token, or with none on the tailnet (the server trusts the owner's tailnet login)
     var client: PurrClient? { PurrClient(base: base, token: token ?? "") }
 }
 
 final class ServerStore: ObservableObject {
     @Published var servers: [Server] = []
     @Published var current: UUID?
-    /// purrbot://open?session=<id>&cwd=<folder>[&terminal=1]: open one session straight away (links, testing)
+    /// purrclaws://open?session=<id>&cwd=<folder>[&terminal=1]: open one session straight away (links, testing)
     struct OpenRequest: Identifiable { let id = UUID(); let session: String; let cwd: String; let terminal: Bool; var machine: String? = nil; var pane: String? = nil }
     @Published var open: OpenRequest?
-    private let key = "purrbot.servers"
+    private let key = "purrclaws.servers"
     init() {
         if let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
         current = UUID(uuidString: UserDefaults.standard.string(forKey: key + ".current") ?? "") ?? servers.first?.id
+        // `install.sh <device> <address>` names a server when it builds: the first start opens it, without a scan. Once
+        // for each address, so a server that somebody forgot does not come back by itself.
+        if let given = Bundle.main.object(forInfoDictionaryKey: "PurrclawsServer") as? String, !given.isEmpty,
+           UserDefaults.standard.string(forKey: key + ".given") != given, add(link: given) {
+            UserDefaults.standard.set(given, forKey: key + ".given")
+        }
     }
     var active: Server? { servers.first { $0.id == current } ?? servers.first }
     func save() {
@@ -78,16 +84,16 @@ final class ServerStore: ObservableObject {
     func remove(_ id: UUID) { Keychain.delete(id.uuidString); servers.removeAll { $0.id == id }; if current == id { current = servers.first?.id }; save() }
     func handle(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        if url.scheme == "purrbot", url.host == "pane", let m = q.first(where: { $0.name == "machine" })?.value, let p = q.first(where: { $0.name == "pane" })?.value {
+        if url.scheme == "purrclaws", url.host == "pane", let m = q.first(where: { $0.name == "machine" })?.value, let p = q.first(where: { $0.name == "pane" })?.value {
             open = OpenRequest(session: "", cwd: "", terminal: false, machine: m, pane: p); return
         }
-        if url.scheme == "purrbot", url.host == "machines" { open = OpenRequest(session: "", cwd: "", terminal: false, machine: "*"); return }
-        if url.scheme == "purrbot", url.host == "open", let s = q.first(where: { $0.name == "session" })?.value {
+        if url.scheme == "purrclaws", url.host == "machines" { open = OpenRequest(session: "", cwd: "", terminal: false, machine: "*"); return }
+        if url.scheme == "purrclaws", url.host == "open", let s = q.first(where: { $0.name == "session" })?.value {
             open = OpenRequest(session: s, cwd: q.first(where: { $0.name == "cwd" })?.value ?? "", terminal: q.contains { $0.name == "terminal" && $0.value == "1" },
                                pane: q.first(where: { $0.name == "pane" })?.value)   // a session live in a local herdr pane
             return
         }
-        if url.scheme == "purrbot", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value {
+        if url.scheme == "purrclaws", let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "link" })?.value {
             add(link: link)
         } else if url.scheme == "https" { add(link: url.absoluteString) }
     }
@@ -100,7 +106,7 @@ struct RootView: View {
         ZStack {
             Color(red: 0.086, green: 0.075, blue: 0.059).ignoresSafeArea()
             if let s = store.active, let c = s.client {
-                MainTabs(server: s, client: c, showAdd: $showAdd).id(s.id)   // purrbot: native screens + the web app as a tab
+                MainTabs(server: s, client: c, showAdd: $showAdd).id(s.id)   // purrclaws: native screens + the web app as a tab
             } else if let s = store.active {
                 WebScreen(server: s, showAdd: $showAdd).id(s.id)              // any other server (e.g. the agent box): its web page
             } else {
@@ -135,10 +141,10 @@ struct Welcome: View {
     var body: some View {
         VStack(spacing: 18) {
             Image("Mascot").resizable().scaledToFit().frame(width: 120, height: 120).clipShape(RoundedRectangle(cornerRadius: 28))
-            Text("purrbot").font(.system(size: 40, weight: .bold))
-            Text("Your Claude Code bots, from anywhere on your tailnet.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+            Text("purrclaws").font(.system(size: 40, weight: .bold))
+            Text("Your bots on thClaws and omp, from anywhere on your tailnet.").multilineTextAlignment(.center).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
-                Label("On your computer, open purrbot and pick Pair a phone (or run  purrbot pair)", systemImage: "1.circle.fill")
+                Label("On your computer, open purrclaws and pick Pair a phone", systemImage: "1.circle.fill")
                     .fixedSize(horizontal: false, vertical: true)
                 Label("Scan its QR code here, or paste the link", systemImage: "2.circle.fill")
                     .fixedSize(horizontal: false, vertical: true)

@@ -311,7 +311,11 @@ struct Ready {
 
 async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id: String, stop: CancellationToken) -> Result<Ready, Fail> {
     let prompt = given(&order.prompt).ok_or_else(|| Fail::bad("empty prompt"))?.to_string();
-    let asked = app.settings.expand(order.cwd.as_deref().unwrap_or_default());
+    // the team member this turn is for: it brings its soul, engine and model, and its folder when the caller names none
+    let workspace = given(&order.workspace).map(String::from);
+    let bot = workspace.as_deref().zip(given(&order.bot)).and_then(|(ws, b)| store::bot(app, ws, b));
+    let its_own = bot.as_ref().map(|b| b.cwd.as_str());
+    let asked = app.settings.expand(given(&order.cwd).or(its_own).unwrap_or_default());
     let asked = std::path::absolute(&asked).unwrap_or(asked);
     if !asked.is_dir() {
         return Err(Fail::bad(format!("no such folder: {}", asked.display())));
@@ -350,6 +354,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         }
         // a person's turn stays in their own folder, never lifted to the repository's root
         None if person => home::Home { cwd: asked.clone(), sub: String::new() },
+        // a member's new chat stays in its own folder too: who it is stands there (AGENTS.md), and a home folder that is a
+        // git repository (dotfiles) is a root above every member's home
+        None if session.is_none() && store::is_home(app, &asked.to_string_lossy()) => home::Home { cwd: asked.clone(), sub: String::new() },
         None => home::turn_home(app, &asked, session.as_deref()),
     };
     let cwd = home.cwd.clone();
@@ -359,8 +366,6 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     }
 
     let model_arg = model_argument(order.args.as_deref())?;
-    let workspace = given(&order.workspace).map(String::from);
-    let bot = workspace.as_deref().zip(given(&order.bot)).and_then(|(ws, b)| store::bot(app, ws, b));
 
     // the engine: the session's own, always; else the turn's, the team member's, the folder's, Settings'
     let (own, before) = engine_of(app, known.as_ref(), session.as_deref()).await;
