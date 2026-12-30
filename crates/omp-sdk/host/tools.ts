@@ -186,9 +186,9 @@ export function fenced(pi: any, t: { root: string; cwd: string; also: string[]; 
   });
 }
 
-/** Why the model's service refused, in words for the person. omp says it as `400 {the whole JSON}` and, on a line below, names
- *  a file in ~/.omp/logs where it kept the request: the talk, and the server's own path. The file is `dump`, for the host to
- *  take away. */
+/** Why the model's service refused. omp says it as `400 {the whole JSON}` and, on a line below, names a file in ~/.omp/logs
+ *  where it kept the request: the talk, and the server's own path. The file is `dump`, for the host to take away. What stays
+ *  is the status and what the service said, as `400 {"message":…}`: the server words it, the same for every engine. */
 export function refusal(message: string): { text: string; dump?: string } {
   const lines = message.split("\n"), dump = lines.find((l) => l.startsWith("raw-http-request="))?.slice("raw-http-request=".length).trim();
   const text = lines.filter((l) => !l.startsWith("raw-http-request")).join("\n").trim();
@@ -198,5 +198,5 @@ export function refusal(message: string): { text: string; dump?: string } {
     const v = body && JSON.parse(body);
     said = v?.error?.message ?? v?.message ?? v?.msg;
   } catch {}
-  return { text: typeof said === "string" && said.trim() ? `The model's service did not take the request (${status}): ${said.trim()}` : text, ...(dump ? { dump } : {}) };
+  return { text: typeof said === "string" && said.trim() ? `${status} ${JSON.stringify({ message: said.trim() })}` : text, ...(dump ? { dump } : {}) };
 }

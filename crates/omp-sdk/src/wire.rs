@@ -26,6 +26,13 @@ impl std::fmt::Debug for Keys {
     }
 }
 
+/// One message of the talk before, words only.
+#[derive(Debug, Clone, Serialize)]
+pub struct Said {
+    pub role: purr_engine::Role,
+    pub text: String,
+}
+
 /// A key or a pass that stands for one: it cannot be printed either.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
@@ -46,6 +53,9 @@ pub struct Run {
     pub resume: bool,
     pub cwd: PathBuf,
     pub prompt: String,
+    /// what was said in it so far, for a session omp has no file of
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub before: Vec<Said>,
     pub attachments: Vec<Attachment>,
     pub model: String,
     pub plan: bool,
@@ -221,6 +231,7 @@ mod tests {
             resume: false,
             cwd: "/x".into(),
             prompt: "hi".into(),
+            before: vec![Said { role: purr_engine::Role::User, text: "hello".into() }],
             attachments: vec![Attachment { path: "/a.png".into(), media_type: "image/png".into() }],
             model: "zai/glm-5.4".into(),
             plan: true,
@@ -233,6 +244,7 @@ mod tests {
         let v = serde_json::to_value(run).unwrap();
         assert_eq!((&v["t"], &v["turn"], &v["attachments"][0]["mediaType"]), (&json!("run"), &json!(7), &json!("image/png")));
         assert!(v.get("fence").is_none() && v["key"] == "sekret-of-ann");
+        assert_eq!(v["before"], json!([{ "role": "user", "text": "hello" }]));
     }
 
     #[test]
