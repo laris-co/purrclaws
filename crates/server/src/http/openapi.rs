@@ -232,7 +232,7 @@ mod tests {
         let p = Ported::new(&app);
         assert!(p.has("GET", "/api/config").await && p.has("PUT", "/api/config").await && p.has("GET", "/api/engines/{id}/models").await);
         assert!(!p.has("DELETE", "/api/config").await && !p.has("GET", "/api/nothing").await);
-        assert!(!app.settings.data("config.json").exists());
+        assert!(!app.settings.data.join("config.json").exists());
     }
 
     #[test]

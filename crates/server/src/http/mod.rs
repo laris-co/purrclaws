@@ -9,6 +9,7 @@ pub mod model;
 pub mod openapi;
 pub mod pages;
 pub mod pair;
+pub mod pass;
 pub mod passkeys;
 pub mod peers;
 pub mod roles;

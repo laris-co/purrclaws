@@ -119,11 +119,19 @@ pub fn who_is(app: &App, headers: &HeaderMap, ip: &str, who: Option<&Who>) -> (S
         let role = if w.role == Role::Admin { "admin" } else { "user" };
         return (format!("{}:{} ({role})", if w.how == How::Tailnet { "tailnet" } else { "user" }, w.login), from);
     }
+    if let Some(w) = who.filter(|w| w.how == How::Pass) {
+        return (w.name.clone(), json!(ip));
+    }
+    if app.settings.fenced && who.is_none() && !pair::from_our_proxy(app, ip) {
+        let inside = ip.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback());
+        return (if inside { "a command inside, with no pass" } else { "a stranger" }.into(), json!(ip));
+    }
     if let Some(l) = pair::tailnet_login(app, headers, ip) {
         return (format!("tailnet:{l}"), from);
     }
     let words = match who.map(|w| w.how) {
         Some(How::Pair) => "paired device",
+        Some(How::Local) => "this machine",
         _ if !pair::from_our_proxy(app, ip) => "a stranger",
         _ if pair::is_remote(headers, ip) => "tailnet (unpaired)",
         _ => "this machine",
@@ -238,7 +246,7 @@ pub fn write_sign_in(app: &App, who: Option<&str>, from: &str, plugin: &str, res
 /// The newest lines first (at most 2000, from the last 4 MB).
 pub fn read(app: &App, limit: usize) -> Vec<Value> {
     use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(app.settings.data("audit.jsonl")) else { return vec![] };
+    let Ok(mut f) = files::open(&app.settings.data("audit.jsonl")) else { return vec![] };
     let size = f.metadata().map(|m| m.len()).unwrap_or(0);
     let _ = f.seek(SeekFrom::Start(size.saturating_sub(4_000_000)));
     let mut bytes = Vec::new();

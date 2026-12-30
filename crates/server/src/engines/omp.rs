@@ -9,15 +9,26 @@ use std::sync::{Arc, Weak};
 use omp_sdk::{Door, Omp, Pass};
 
 use crate::App;
+use crate::core::den;
 use crate::http::model;
+
+/// Where the image has the omp host's source, root's and read-only (the Dockerfile puts it there). Behind the fence it
+/// runs from here: in the data folder of omp, which every command of an agent writes, a changed file or a `bunfig.toml`
+/// would be code inside the host, and the host asks you the cards of every omp chat.
+const HOST_SOURCE: &str = "/usr/local/lib/purrclaws/omp-host";
 
 pub fn install(app: &Arc<App>) {
     let at: Weak<App> = Arc::downgrade(app);
     let key = at.clone();
-    let mut omp = Omp::new(app.settings.data("omp"), move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
+    let mut omp = Omp::new(app.settings.open("omp"), move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
         .sessions_in(app.settings.home.join(".omp/agent/sessions"))
         .key_hint(super::key_hint(&app.settings))
-        .through(door(at));
+        .through(door(at))
+        // from inside the den, so that no command of an agent looks into it, not even while it starts (`den::private`)
+        .started_by(|c| den::private(|| c.spawn()));
+    if den::is_on() {
+        omp = omp.source_in(HOST_SOURCE);
+    }
     // the same variable as the Bun server's
     if let Some(m) = std::env::var("PURRCLAWS_GLM_MODEL").ok().filter(|m| m.contains('/')) {
         omp = omp.default_model(m);

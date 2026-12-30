@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::homes;
 use super::prefs::{self, BotLook};
 use crate::App;
+use crate::core::den::{DenPath, Place};
 use crate::core::files;
 use crate::http::Fail;
 
@@ -54,15 +55,40 @@ pub(super) fn inside(dir: &Path, file: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(file).ok().filter(|p| p.is_file())?;
     real.starts_with(std::fs::canonicalize(dir).ok()?).then_some(real)
 }
+// a picture of ours: prefs.json has its whole path, and the data folder may have moved since
+fn ours(app: &App, icon: &str) -> Option<DenPath> {
+    let p = app.settings.data("icons").join(Path::new(icon).file_name()?);
+    files::metadata(&p).is_ok_and(|m| m.is_file()).then_some(p)
+}
+
+/// A bot's picture: a file of its repository, or one that was chosen for this computer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Picture {
+    Theirs(PathBuf),
+    Here(DenPath),
+}
+impl Place for Picture {
+    fn path(&self) -> &Path {
+        match self {
+            Self::Theirs(p) => p,
+            Self::Here(p) => p.path(),
+        }
+    }
+    fn work<T>(&self, work: impl FnOnce() -> T) -> T {
+        match self {
+            Self::Theirs(p) => p.work(work),
+            Self::Here(p) => p.work(work),
+        }
+    }
+}
 
 /// The picture of a bot, if it has one.
-pub fn path(app: &App, key: &str, folder: &str) -> Option<PathBuf> {
+pub fn path(app: &App, key: &str, folder: &str) -> Option<Picture> {
     let repo = repo_look(folder).and_then(|l| l.icon).filter(|i| !i.is_empty());
     if let Some(p) = repo.and_then(|i| inside(&repo_dir(folder), &repo_dir(folder).join(i))) {
-        return Some(p);
+        return Some(Picture::Theirs(p));
     }
-    let local = local_look(app, key)?.icon?;
-    inside(&app.settings.data("icons"), Path::new(&local))
+    ours(app, &local_look(app, key)?.icon?).map(Picture::Here)
 }
 
 // encodeURIComponent
@@ -78,8 +104,9 @@ pub fn identity(app: &App, key: &str, folder: &str) -> Identity {
         _ => return Identity::default(),
     };
     // the picture's time is in its address, so the page may keep it for a year
-    let version =
-        |p: PathBuf| p.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
+    let version = |p: Picture| {
+        files::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default()
+    };
     let icon_url = path(app, key, folder).map(|p| {
         let v = (version(p).as_secs_f64() * 1000.0).round();
         format!("/api/bots/icon?key={}&folder={}&v={v}", encode(key), encode(folder))
@@ -108,11 +135,11 @@ pub fn set(app: &App, key: &str, folder: &str, local: bool, content_type: &str, 
         let name: String = Sha256::digest(key.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
         let file = dir.join(format!("{name}.{ext}"));
         files::write(&file, image, false)?;
-        let old = local_look(app, key).and_then(|l| l.icon).and_then(|i| inside(&dir, Path::new(&i)));
-        if let Some(old) = old.filter(|o| std::fs::canonicalize(&file).is_ok_and(|f| f != *o)) {
-            let _ = std::fs::remove_file(old); // the one it had, of another type
+        let old = local_look(app, key).and_then(|l| l.icon).and_then(|i| ours(app, &i));
+        if let Some(old) = old.filter(|o| o.file_name() != file.file_name()) {
+            let _ = files::remove(&old); // the one it had, of another type
         }
-        change_local(app, key, |l| l.icon = Some(file.to_string_lossy().into_owned()))?;
+        change_local(app, key, |l| l.icon = Some(file.path().to_string_lossy().into_owned()))?;
     } else {
         if folder.is_empty() || !Path::new(folder).is_dir() {
             return Err(Fail::bad(format!("no such folder: {folder}")));
@@ -131,9 +158,9 @@ pub fn set(app: &App, key: &str, folder: &str, local: bool, content_type: &str, 
 pub fn clear(app: &App, key: &str, folder: &str, local: bool) -> Result<Identity, Fail> {
     let _one = app.teams.one_writer();
     if local {
-        let old = local_look(app, key).and_then(|l| l.icon).and_then(|i| inside(&app.settings.data("icons"), Path::new(&i)));
+        let old = local_look(app, key).and_then(|l| l.icon).and_then(|i| ours(app, &i));
         if let Some(old) = old {
-            std::fs::remove_file(old)?;
+            files::remove(&old)?;
         }
         if local_look(app, key).is_some() {
             change_local(app, key, |l| l.icon = None)?;
@@ -177,7 +204,7 @@ mod tests {
         // another type takes the place of the first
         set(&app, "oracle:a", &f, false, "image/webp", b"webp").unwrap();
         assert!(!folder.join(".purrbot/icon.png").exists());
-        assert_eq!(content_type(&path(&app, "x", &f).unwrap()), "image/webp");
+        assert_eq!(content_type(path(&app, "x", &f).unwrap().path()), "image/webp");
         assert_eq!(homes::bot_json(&folder)["own"], json!([1]), "what an agent wrote there stays");
         assert_eq!(clear(&app, "oracle:a", &f, false).unwrap().icon_url, None);
         assert!(!folder.join(".purrbot/icon.webp").exists());

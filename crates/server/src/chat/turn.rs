@@ -19,7 +19,7 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
-use crate::http::{Fail, How, Who, roles, users};
+use crate::http::{Fail, How, Who, pass, roles, users};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
@@ -282,6 +282,8 @@ struct Ready {
     asker: Arc<Asker>,
     engine: Arc<dyn Engine>,
     turn: Turn,
+    /// what its commands may ask this server; it ends with the turn
+    pass: Option<pass::Held>,
     /// the name of the key it runs on
     key: proof::KeyName,
     stop: CancellationToken,
@@ -557,6 +559,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         turn.env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         turn.env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
     }
+    // what its commands may ask this server: the hub, as this member of this team, in this session
+    let whose = || pass::bearer_in(app, &cwd_text, workspace.as_deref(), bot.as_ref(), session.as_deref());
+    let pass = if person { None } else { pass::issue(app, pass::Kind::Turn, || pass::Bearer { turn: Some(turn_id.clone()), ..whose() }) };
+    turn.env.extend(pass.iter().map(|p| (pass::VAR.to_string(), p.token().to_string())));
     let trace = clock.trace.clone();
     let out =
         Arc::new(Out { app: app.clone(), tx: Mutex::default(), clock: Mutex::new(Some(clock)), session: Mutex::new(session.clone()) });
@@ -576,6 +582,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     });
     Ok(Ready {
         turn,
+        pass,
         key,
         app: app.clone(),
         out,
@@ -724,7 +731,7 @@ impl Ready {
         let session = lock(&self.out.session).clone();
         index::touch(&self.app, session.into_iter().collect()).await;
         self.out.log("turn.end", json!({ "ms": now_ms().saturating_sub(self.at) }));
-        drop((named, self.claim.take(), self.slot.take()));
+        drop((named, self.claim.take(), self.slot.take(), self.pass.take()));
         self.out.close();
     }
 
@@ -812,6 +819,7 @@ impl Ready {
         }
         *lock(&self.out.session) = Some(id.clone());
         *lock(&self.asker.session) = Some(id.clone());
+        self.pass.iter().for_each(|p| p.pass.session_is(&id));
         let stops = self.app.chat.run(&self.app, &id, &self.stop, None);
         self.app.chat.turn_is_in(&self.turn_id, &id);
         let model = model.or_else(|| self.turn.model.clone()).unwrap_or_else(|| self.engine.label().to_string());

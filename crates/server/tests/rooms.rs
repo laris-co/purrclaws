@@ -255,7 +255,7 @@ async fn messages_at_the_same_moment_are_all_kept() {
     let made = (0..40).map(|n| post(&d.s, "/api/tasks", json!({ "workspace": "demo-team", "bot": "beta", "title": format!("job {n}") })));
     futures::future::join_all(made).await;
     assert_eq!(get(&d.s, "/api/tasks/stats").await["todo"], 40);
-    let left: Vec<_> = std::fs::read_dir(d.s.app.settings.data("rooms")).unwrap().flatten().map(|e| e.file_name()).collect();
+    let left: Vec<_> = std::fs::read_dir(d.s.app.settings.data.join("rooms")).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "no half-written file stays: {left:?}");
 }
 
@@ -379,7 +379,7 @@ async fn what_ran_when_the_server_stopped_has_failed_and_says_so() {
 #[tokio::test]
 async fn a_broken_task_file_is_never_written_over() {
     let d = desk(0, |_, _| Ok("ok".into())).await;
-    let f = d.s.app.settings.data("tasks.json");
+    let f = d.s.app.settings.data.join("tasks.json");
     let half = r#"[{"id":"a","title":"keep me""#;
     std::fs::write(&f, half).unwrap();
     assert_eq!(get(&d.s, "/api/tasks").await, json!([]));
@@ -410,7 +410,7 @@ async fn the_map_says_what_is_where() {
     let rows: Vec<_> = m.as_array().unwrap().iter().map(|r| r["files"].as_u64().unwrap()).collect();
     assert_eq!(rows, [1, 1, 0, 0, 2]);
     assert_eq!((&m[4]["bytes"], &m[2]["bytes"]), (&json!(8), &json!(0)));
-    assert_eq!(m[2]["path"], json!(d.s.app.settings.data("tasks.json")));
+    assert_eq!(m[2]["path"], json!(d.s.app.settings.data.join("tasks.json")));
 }
 
 #[tokio::test]
@@ -420,8 +420,8 @@ async fn an_export_is_a_download_with_no_secret_in_it() {
     post(&d.s, "/api/tasks", json!({ "workspace": "demo-team", "bot": "alpha", "title": "x" })).await;
     let app = &d.s.app;
     let pair = purrclaws::http::pair::token(app, false).unwrap();
-    std::fs::write(app.settings.data("users.json"), r#"[{"id":"u1","login":"ann","password":"SECRET-hash"}]"#).unwrap();
-    std::fs::write(app.settings.data("workspaces/broken.json"), "{ not JSON SECRET").unwrap();
+    std::fs::write(app.settings.data.join("users.json"), r#"[{"id":"u1","login":"ann","password":"SECRET-hash"}]"#).unwrap();
+    std::fs::write(app.settings.data.join("workspaces/broken.json"), "{ not JSON SECRET").unwrap();
     std::fs::write(&app.settings.glm_key_file, "SECRET-key").unwrap();
     let r = d.s.get("/api/data/export").await;
     assert_eq!(r.headers()["content-type"], "application/json");

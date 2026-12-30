@@ -1,11 +1,14 @@
 //! Start over: the server's own files are moved aside, never deleted. Sessions and repositories stay where they are.
 
 use std::io::ErrorKind;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use nix::fcntl::OFlag;
 use serde::{Deserialize, Serialize};
 
 use crate::App;
+use crate::core::den::{self, Place};
 use crate::http::Fail;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -26,22 +29,22 @@ pub struct Moved {
 pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
     let s = &app.settings;
     let all = [
-        (what.workspaces, s.data("workspaces"), "workspaces"),
-        (what.prefs, s.data("prefs.json"), "prefs.json"),
-        (what.prefs, s.data("icons"), "icons"),
+        (what.workspaces, s.data("workspaces").path().to_path_buf(), "workspaces"),
+        (what.prefs, s.data("prefs.json").path().to_path_buf(), "prefs.json"),
+        (what.prefs, s.data("icons").path().to_path_buf(), "icons"),
         (what.uploads, s.uploads.clone(), "uploads"),
     ];
-    let all: Vec<_> = all.into_iter().filter(|(on, from, _)| *on && from.exists()).collect();
+    let all: Vec<_> = all.into_iter().filter(|(on, from, _)| *on && den::inside(|| from.exists())).collect();
     if all.is_empty() {
         return Ok(Moved { backup: None, moved: vec![] });
     }
-    let backup = new_folder(&s.data("backups"))?;
+    let backup = den::inside(|| new_folder(s.data("backups").path()))?;
     let mut moved = Vec::new();
     for (_, from, name) in all {
         // no team, face, pin or choice is saved while its file is on the way out
         let _teams = (name != "uploads").then(|| app.teams.one_writer());
         let _saving = (name == "prefs.json").then(|| app.saving());
-        match shift(&from, &backup.join(name)) {
+        match shift(&from, &backup.join(name), name == "uploads") {
             Ok(()) => moved.push(name),
             // another reset was faster
             Err(e) if e.kind() == ErrorKind::NotFound => {}
@@ -49,7 +52,7 @@ pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
         }
     }
     if moved.is_empty() {
-        let _ = std::fs::remove_dir(&backup);
+        let _ = den::inside(|| std::fs::remove_dir(&backup));
         return Ok(Moved { backup: None, moved });
     }
     Ok(Moved { backup: Some(backup), moved })
@@ -69,39 +72,56 @@ fn new_folder(backups: &Path) -> std::io::Result<PathBuf> {
     Ok(at)
 }
 
-/// Move a file or folder. The uploads may be on another disk, or be a disk of their own (a volume), where a rename cannot
-/// go: then it goes piece by piece, and each piece is removed only after its own copy. Whatever goes wrong or is written in
-/// the meantime, every file is in one of the two places.
-fn shift(from: &Path, to: &Path) -> std::io::Result<()> {
-    match std::fs::rename(from, to) {
-        Err(e) if matches!(e.kind(), ErrorKind::CrossesDevices | ErrorKind::ResourceBusy) => {}
-        // docker made the folder under its volume, and root owns that one: what is in the volume is still ours
-        Err(e) if e.kind() == ErrorKind::PermissionDenied && from.is_dir() => {}
-        done => return done,
+/// Move a file or folder into the backup. The uploads may be on another disk, or be a disk of their own (a volume), where a
+/// rename cannot go: then it goes piece by piece, and each piece is removed only after its own copy. Whatever goes wrong or
+/// is written in the meantime, every file is in one of the two places.
+///
+/// `theirs`: the source is in a folder the agents write (the uploads). Behind the fence such a source is only ever opened as
+/// anybody would, never from inside the den: a folder or a file swapped for a link while this walks would otherwise lead into
+/// the data folder, and your people and keys would be moved along. The backup is in the data folder, so it opens inside.
+fn shift(from: &Path, to: &Path, theirs: bool) -> std::io::Result<()> {
+    if !(theirs && den::is_on()) {
+        match den::inside(|| std::fs::rename(from, to)) {
+            Err(e) if matches!(e.kind(), ErrorKind::CrossesDevices | ErrorKind::ResourceBusy) => {}
+            // docker made the folder under its volume, and root owns that one: what is in the volume is still ours
+            Err(e) if e.kind() == ErrorKind::PermissionDenied && from.is_dir() => {}
+            done => return done,
+        }
     }
-    let kind = from.symlink_metadata()?;
+    let kind = source(theirs, || from.symlink_metadata())?;
     if kind.is_dir() {
-        std::fs::create_dir_all(to)?;
-        for e in std::fs::read_dir(from)? {
-            let e = e?;
-            match shift(&e.path(), &to.join(e.file_name())) {
+        den::inside(|| std::fs::create_dir_all(to))?;
+        let all = source(theirs, || std::fs::read_dir(from)?.map(|e| Ok(e?.file_name())).collect::<std::io::Result<Vec<_>>>())?;
+        for name in all {
+            match shift(&from.join(&name), &to.join(&name), theirs) {
                 Err(gone) if gone.kind() == ErrorKind::NotFound => {}
                 done => done?,
             }
         }
-        std::fs::set_permissions(to, kind.permissions())?;
+        den::inside(|| std::fs::set_permissions(to, kind.permissions()))?;
         // a mount point stays, empty; so does a folder that got a new file just now
-        let _ = std::fs::remove_dir(from);
+        let _ = source(theirs, || std::fs::remove_dir(from));
         return Ok(());
     }
     if kind.is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
+        let at = source(theirs, || std::fs::read_link(from))?;
+        den::inside(|| std::os::unix::fs::symlink(at, to))?;
     } else if kind.is_file() {
-        std::fs::copy(from, to)?;
+        // the open file is read as any other; a link or a pipe that took its place since is refused or gives nothing
+        let flags = (OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits();
+        let mut read = source(theirs, || std::fs::OpenOptions::new().read(true).custom_flags(flags).open(from))?;
+        let mode = read.metadata()?.permissions();
+        let mut written = den::inside(|| std::fs::File::create(to))?;
+        std::io::copy(&mut read, &mut written)?;
+        written.set_permissions(mode)?;
     } else {
         return Ok(()); // a pipe or a socket holds nothing
     }
-    std::fs::remove_file(from)
+    source(theirs, || std::fs::remove_file(from))
+}
+/// Work on the source: in the data folder, unless it is the agents' own.
+fn source<T>(theirs: bool, work: impl FnOnce() -> T) -> T {
+    if theirs { work() } else { den::inside(work) }
 }
 
 #[cfg(test)]
@@ -116,16 +136,16 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "x").unwrap();
         };
-        put(s.data("workspaces/a.json"));
-        put(s.data("prefs.json"));
+        put(s.data.join("workspaces/a.json"));
+        put(s.data.join("prefs.json"));
         put(s.uploads.join("one.png"));
         assert_eq!(reset(&app, What::default()).unwrap(), Moved { backup: None, moved: vec![] });
         let r = reset(&app, What { workspaces: true, prefs: true, uploads: true }).unwrap();
         assert_eq!(r.moved, ["workspaces", "prefs.json", "uploads"], "no icons were there");
         let b = r.backup.unwrap();
         assert!(b.join("workspaces/a.json").is_file() && b.join("prefs.json").is_file() && b.join("uploads/one.png").is_file());
-        assert!(!s.uploads.exists() && !s.data("workspaces").exists());
-        put(s.data("prefs.json"));
+        assert!(!s.uploads.exists() && !s.data.join("workspaces").exists());
+        put(s.data.join("prefs.json"));
         let again = reset(&app, What { prefs: true, ..Default::default() }).unwrap().backup.unwrap();
         assert_ne!(again, b, "a second one in the same second has its own folder");
     }
@@ -143,7 +163,7 @@ mod tests {
         std::fs::set_permissions(from.join("b"), std::fs::Permissions::from_mode(0o700)).unwrap();
         let to = d.path().join("z");
         assert_eq!(std::fs::rename(&from, &to).unwrap_err().kind(), ErrorKind::CrossesDevices);
-        shift(&from, &to).unwrap();
+        shift(&from, &to, true).unwrap();
         assert_eq!(std::fs::read_to_string(to.join("l")).unwrap(), "x");
         assert_eq!(std::fs::metadata(to.join("b")).unwrap().permissions().mode() & 0o777, 0o700, "private stays private");
         assert!(!from.exists());
