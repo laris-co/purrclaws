@@ -1,0 +1,40 @@
+
+▲ Ask
+Ask input was cancelled
+
+ ⏱ 29.5s · 324 tok · <$0.01 this turn
+
+
+ Use your ask tool to ask me one question with one answer: which fruit do I like: Apple, Mango.
+
+
+ The previous ask was cancelled by the user. Now they ask a new one: single question, one answer: Apple, Mango.
+
+╭─── ? Ask ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Which fruit do you like?                                                                                           │
+│  ✓ Mango — juicy, tropical, honey-sweet when ripe.                                                                  │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ You like Mango.
+ ⏱ 10.6s · 620 tok · $0.01 this turn
+
+
+ Run the shell command: touch one.txt && ls. Then answer with one word.
+
+
+╭─── Touching one.txt and listing ────────────────────────────────────────────────────────────────────────────────────╮
+│ touch one.txt  ✎                                                                                                    │
+│   && ls                                                                                                             │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Touching one.txt and listing                                                📄 ONE: Run shell command touch one.txt
+╭─ Allow tool: bash ──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Command: touch one.txt && ls                                                                                        │
+│ ❯ Approve                                                                                                           │
+│   Approve bash for this session                                                                                     │
+│   Deny                                                                                                              │
+├─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · Ctrl+⏎/Ctrl+Q approve · ⎋ deny · Ctrl+O details · type to deny and steer                    │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ⠙ 2s > ◉ GLM-5.4 > 📁 ~/demo/web > $0.10 ▶─1%─────────────────────────────────────────────╎─┃──────────────────────1M─
+╰─

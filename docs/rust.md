@@ -54,6 +54,33 @@ takes its place in the tree along: `let here = debug::here();`, then `here.withi
   are in `session-names.json`.
 - To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
 
+## A session between its messages
+
+A session sleeps between two messages unless somebody sets it to **long run**: then its own engine runs it in a herdr pane
+(`thclaws --cli --resume <id>`, `omp --resume <id>`), the same session, no copy.
+
+- **One writer.** `sessions/writer.rs::of` says who writes a session now: a chat turn, a terminal, a pane, or nobody. Ask it
+  before anything writes. While a session is on its way into a pane it is held with `Claim::quiet`, as a turn holds it.
+- **Waking** (`sessions/live.rs::wake`) types one line into a pane. The model key is not in it: the line names a named pipe of
+  this user, and the server writes the folder's variables and the key into it for the first reader, once
+  (`core/handover.rs`). The program then has the key in its environment, as in a terminal: whoever sits there can read it.
+  The folder's permission goes along as a flag, always: without it thClaws and omp run every command unasked.
+- **The keeper** (`sessions/keeper.rs`) looks every 30 s and wakes long runs again after a restart of herdr, the server or the
+  machine: a minute after herdr came up, in their old pane when herdr brought it back, three times in 15 minutes at most. A
+  pane that was closed while herdr kept running is a person's decision: that session stays asleep. An omp that herdr brought
+  back by itself has no key and no permission flag, so it is closed and opened properly. `PURRBOT_KEEPER=0` switches it off;
+  `keep.json` holds the choices. Its rules are tested with a played herdr and clock (`World`).
+- **Questions.** `herdr/ask_menu.rs` reads the question a pane waits at off its screen, `herdr/ask_answer.rs` presses the
+  answer: every step is seen on the screen before the next one, and nothing is sent that the pane does not show. The screens
+  they were written for are in `test/fixtures/ask-menu`; a new version of thClaws or omp that draws differently shows no
+  question rather than a wrong one. Record its screen there first.
+- **Messages to a live session** are typed into its pane, never into a question, and for thClaws never while it works: it
+  would read them as the answer to its next question.
+- **What was said in a pane** is added to our transcript when the agent there pauses or its pane closes
+  (`sessions/catch_up.rs`), so the chat page shows it.
+- **Health** (`sessions/health.rs`) says why a session does not answer, each check with the line it was decided on. Z.ai's
+  error codes and what they mean here are in its tests.
+
 ## Plugins
 
 A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that

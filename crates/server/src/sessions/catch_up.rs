@@ -1,0 +1,232 @@
+//! What was said in a pane belongs to the talk: thClaws and omp write it into their own files, and the page reads our
+//! transcript. So when one of them pauses in its pane, and when its pane closes, the messages that are new there are added
+//! to ours. Only for a session that has a transcript of ours: the others are shown from the engine's own file anyway.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use purr_engine::{Message, Part, Role};
+use serde_json::{Value, json};
+use tokio::time::{MissedTickBehavior, interval};
+
+use super::{from_line, index, transcripts};
+use crate::App;
+use crate::chat::{Claim, blocks};
+use crate::core::debug::now_ms;
+use crate::herdr::panes;
+
+const LOOK: Duration = Duration::from_secs(3);
+/// Every so many looks at all live ones: a short turn can begin and end between two looks.
+const ALL: u32 = 5;
+/// So much of the end of our transcript is compared.
+const END: usize = 400;
+const SAME: usize = 6;
+
+/// Follow the panes until the server stops. It looks only while a page listens or a session is awake that we woke.
+pub fn start(app: &Arc<App>) {
+    if !app.settings.watch {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let closing = app.closing.clone();
+        tokio::select! { () = closing.cancelled() => {}, () = follow(&app) => {} }
+    });
+}
+
+async fn follow(app: &Arc<App>) {
+    let mut last: BTreeMap<String, String> = BTreeMap::new();
+    let mut tick = interval(LOOK);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut n = 0u32;
+    loop {
+        tick.tick().await;
+        if app.bus.listening() == 0 && !app.lives.any_awake() {
+            last.clear();
+            continue;
+        }
+        n = n.wrapping_add(1);
+        let now: BTreeMap<String, String> = panes::agents(app, false).await.into_iter().map(|a| (a.session_id, a.status)).collect();
+        let ids: BTreeSet<&String> = last.keys().chain(now.keys()).collect();
+        for id in ids {
+            // while it works its file is half of the answer
+            let pauses = now.get(id).is_none_or(|s| s != "working");
+            if pauses && (last.get(id) != now.get(id) || n.is_multiple_of(ALL)) {
+                session(app, id).await;
+            }
+        }
+        last = now;
+    }
+}
+
+/// Add what its engine has and we have not. How many messages that were.
+pub async fn session(app: &Arc<App>, id: &str) -> usize {
+    let (at, sid) = (app.clone(), id.to_string());
+    let read = tokio::task::spawn_blocking(move || {
+        let t = index::transcript_of(&at, &sid)?;
+        Some((t.engine.clone(), Known::read(&transcripts::last_lines(&t.file, END))))
+    });
+    let Ok(Some((engine, known))) = read.await else { return 0 };
+    let Some(e) = app.engines.get(&engine) else { return 0 };
+    let Some(all) = e.history(id).await else { return 0 };
+    let new = known.new_of(all);
+    if new.is_empty() {
+        return 0;
+    }
+    // one writer: a turn holds the session, or we do; an agent in a pane never writes our file
+    let Some(_hold) = Claim::quiet(app, id) else { return 0 };
+    let (at, sid, count) = (app.clone(), id.to_string(), new.len());
+    let done = tokio::task::spawn_blocking(move || write(&at, &engine, &sid, new)).await;
+    match done.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+        Ok(()) => {
+            app.log.add("session.caught-up", Some(id), json!({ "messages": count }));
+            count
+        }
+        Err(e) => {
+            app.log.add("session.catch-up.failed", Some(id), json!({ "message": e.to_string() }));
+            0
+        }
+    }
+}
+
+fn write(app: &App, engine: &str, id: &str, new: Vec<Message>) -> std::io::Result<()> {
+    let e = transcripts::find(app, id).ok_or_else(|| std::io::Error::other("no transcript"))?;
+    let (mut w, _) = transcripts::Writer::open(app, engine, &e.cwd, id)?;
+    for m in new {
+        let content: Value = m.parts.iter().map(blocks::of_part).collect();
+        let at = m.at.unwrap_or_else(now_ms);
+        match m.role {
+            Role::User => w.user(content, at)?,
+            Role::Assistant => w.assistant(content, m.model.as_deref(), at)?,
+        }
+    }
+    Ok(())
+}
+
+/// What our transcript ends with.
+#[derive(Default)]
+struct Known {
+    /// its last messages, each as who said it, its words and its calls; those with neither are left out
+    marks: Vec<String>,
+    /// the time of its last line
+    at: u64,
+}
+
+fn mark(role: &str, parts: impl Iterator<Item = String>) -> Option<String> {
+    let said: String = parts.collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    (!said.is_empty()).then(|| format!("{role} {said}"))
+}
+fn mark_of(m: &Message) -> Option<String> {
+    let word = |p: &Part| match p {
+        Part::Text(t) => t.clone(),
+        Part::ToolUse { id, .. } | Part::ToolResult { id, .. } => format!(" [{id}] "),
+        _ => String::new(),
+    };
+    mark(if m.role == Role::User { "user" } else { "assistant" }, m.parts.iter().map(word))
+}
+
+impl Known {
+    fn read(lines: &[Vec<u8>]) -> Self {
+        let mut out = Self::default();
+        for l in lines.iter().filter_map(|l| from_line::<Value>(l)) {
+            // why a turn failed is our own line: no engine has it
+            let Some(role) = l["type"].as_str().filter(|t| ["user", "assistant"].contains(t) && l["isApiErrorMessage"] != true) else {
+                continue;
+            };
+            out.at = out.at.max(l["at"].as_u64().unwrap_or(0));
+            let word = |b: &Value| match b["type"].as_str() {
+                Some("text") => b["text"].as_str().unwrap_or_default().to_string(),
+                Some("tool_use") => format!(" [{}] ", b["id"].as_str().unwrap_or_default()),
+                Some("tool_result") => format!(" [{}] ", b["tool_use_id"].as_str().unwrap_or_default()),
+                _ => String::new(),
+            };
+            out.marks.extend(mark(role, l["message"]["content"].as_array().into_iter().flatten().map(word)));
+        }
+        out
+    }
+
+    /// The messages of the engine's history that come after what we have: after the last place where it says what our
+    /// transcript ends with, the longest such end first (an answer like "Done." is said more than once).
+    fn new_of(&self, all: Vec<Message>) -> Vec<Message> {
+        let theirs: Vec<(usize, String)> = all.iter().enumerate().filter_map(|(i, m)| Some((i, mark_of(m)?))).collect();
+        // most of the time ours is simply how theirs begins
+        let ours = self.marks.len();
+        if ours > 0 && theirs.len() >= ours && theirs[..ours].iter().map(|(_, m)| m).eq(&self.marks) {
+            return all.into_iter().skip(theirs[ours - 1].0 + 1).collect();
+        }
+        let end = &self.marks[self.marks.len().saturating_sub(SAME)..];
+        let from = (1..=end.len()).rev().find_map(|n| {
+            let tail = &end[end.len() - n..];
+            let at = theirs.windows(n).rposition(|w| w.iter().map(|(_, m)| m).eq(tail))?;
+            Some(theirs[at + n - 1].0 + 1)
+        });
+        match from {
+            Some(from) => all.into_iter().skip(from).collect(),
+            None if self.marks.is_empty() => all,
+            // a history that was cut or rewritten: only what is surely newer
+            None => all.into_iter().filter(|m| m.at.is_some_and(|t| t > self.at)).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(role: Role, text: &str, at: u64) -> Message {
+        Message { id: String::new(), role, model: None, at: Some(at), parts: vec![Part::Text(text.into())] }
+    }
+    fn call(id: &str, result: bool) -> Message {
+        let part = if result {
+            Part::ToolResult { id: id.into(), ok: true, output: "x".into(), images: vec![] }
+        } else {
+            Part::ToolUse { id: id.into(), name: "Bash".into(), input: json!({}) }
+        };
+        Message {
+            id: String::new(),
+            role: if result { Role::User } else { Role::Assistant },
+            model: None,
+            at: None,
+            parts: vec![Part::Thinking("hm".into()), part],
+        }
+    }
+    fn ours(all: &[Message]) -> Known {
+        let line = |m: &Message| {
+            let content: Value = m.parts.iter().map(blocks::of_part).collect();
+            let role = if m.role == Role::User { "user" } else { "assistant" };
+            json!({ "type": role, "at": m.at, "message": { "role": role, "content": content } }).to_string().into_bytes()
+        };
+        Known::read(&all.iter().map(line).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn only_what_is_new() {
+        use Role::{Assistant as A, User as U};
+        let all = vec![
+            said(U, "do it", 1),
+            call("c1", false),
+            call("c1", true),
+            said(A, "Done.", 2),
+            said(U, "do it", 3),
+            call("c2", false),
+            call("c2", true),
+            said(A, "Done.", 4),
+        ];
+        for have in 0..=all.len() {
+            let new = ours(&all[..have]).new_of(all.clone());
+            assert_eq!(new.len(), all.len() - have, "{have}");
+        }
+        // of a long talk only the end is read
+        for from in 1..4 {
+            assert_eq!(ours(&all[from..6]).new_of(all.clone()).len(), 2, "{from}");
+        }
+        // an engine that changed its history: by time
+        assert_eq!(ours(&[said(U, "else", 3)]).new_of(all.clone()).len(), 1);
+        // a line of ours about a turn that failed is not the engine's
+        let mut k = ours(&all[..4]);
+        let failed = json!({ "type": "assistant", "isApiErrorMessage": true, "at": 9, "message": { "content": [{ "type": "text", "text": "429" }] } });
+        k.marks.extend(Known::read(&[failed.to_string().into_bytes()]).marks);
+        assert_eq!(k.new_of(all).len(), 4);
+    }
+}

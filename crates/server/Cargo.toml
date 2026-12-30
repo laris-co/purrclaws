@@ -42,6 +42,7 @@ icu_segmenter = "1.5"
 ignore = "0.4"
 indexmap.workspace = true
 mime_guess = "2"
+nix = { version = "0.32", default-features = false, features = ["fs"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 portable-pty = "0.9"

@@ -314,7 +314,7 @@ async fn status(herdr: &Herdr, engine: &str, pane: &Pane, agent: Option<&Agent>)
     if word == Status::Blocked || agent.is_some_and(|a| a.screen_detection_skipped) {
         return word;
     }
-    match herdr.read(&pane.pane_id, Read::visible()).await {
+    match herdr.read(&pane.pane_id, screen::what_to_read(engine)).await {
         // herdr says "done" for an idle one that nobody looked at yet; the screen cannot know that
         Ok(s) => match screen::status(engine, &s.text) {
             Some(Status::Idle) if word == Status::Done => word,
@@ -596,7 +596,7 @@ mod tests {
         herdr.on("agent.list", |_| fake::recorded()["agent.list blocked"].clone());
         // herdr knows nothing of thClaws: its screen tells
         herdr.on("pane.read", |p| {
-            screen_of(if p["source"] == "visible" { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+            screen_of(if p["lines"] != 1000 { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
         });
         let live = agents(&app, true).await;
         assert_eq!(live.iter().map(|a| a.status.as_str()).collect::<Vec<_>>(), ["blocked", "blocked"]);
@@ -686,7 +686,7 @@ mod tests {
     #[tokio::test]
     async fn sessions_leave_herdr() {
         let (app, _d, herdr) = demo();
-        herdr.on("pane.read", |p| screen_of(if p["source"] == "visible" { "  ⠙ Thinking (2s)" } else { THCLAWS }));
+        herdr.on("pane.read", |p| screen_of(if p["lines"] != 1000 { "  ⠙ Thinking (2s)" } else { THCLAWS }));
         // the recorded omp does not say that it reports by itself: then its screen counts, and it is no omp screen
         let ids = ["sess-18f605085b7412b7", OMP, "nobody"].map(String::from);
         let r = move_from_herdr(&app, &ids).await;
