@@ -27,7 +27,7 @@ jobs:
         with:
           prefix-key: v1
           # one cache for all: a pull request reads the one of main. Each writing its own (1.2 GB) pushed the others out
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'steady-tests' }}
       # plugins are TypeScript programs that bun runs: the tests of the plugin host start some
       - uses: oven-sh/setup-bun@v2
         with:
