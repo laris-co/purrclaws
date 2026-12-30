@@ -199,4 +199,43 @@ mod tests {
         std::fs::write(&f, &text).unwrap();
         assert_eq!(last_in(&f).as_deref(), Some("It is done."));
     }
+    #[tokio::test]
+    async fn a_line_typed_into_a_pane() {
+        use herdr_sdk::fake::{self, FakeHerdr};
+        let (app, d) = App::for_test();
+        let herdr = FakeHerdr::start(&d.path().join(".config/herdr"), "demo");
+        // thClaws in w1:p1, a shell in w1:p2, omp in w2:p1; herdr knows only omp for an agent
+        herdr.on("pane.process_info", |p| {
+            let what = match p["pane_id"].as_str() {
+                Some("w1:p1") => "pane.process_info thclaws",
+                Some("w2:p1") => "pane.process_info omp",
+                _ => "pane.process_info",
+            };
+            fake::recorded()[what].clone()
+        });
+        let screen = "thClaws 0.162.0 (fbb282e) — model: zai/glm-5.4 · permissions: ask · session: sess-18f605085b7412b7\n❯ ";
+        herdr.on("pane.read", move |_| fake::result(json!({ "read": { "text": screen } })));
+        herdr.on("pane.get", |p| {
+            let omp = if p["pane_id"] == "w2:p1" { json!("omp") } else { Value::Null };
+            fake::result(json!({ "pane": { "pane_id": p["pane_id"], "agent": omp, "agent_status": "idle" } }))
+        });
+        herdr.on("agent.prompt", |p| {
+            let what = if p["target"] == "w2:p1" { "agent.prompt" } else { "error agent.prompt 2" };
+            fake::recorded()[what].clone()
+        });
+        let hands = Real(app);
+        let typed = |pane: &'static str, text: &'static str| hands.type_into_pane(Some("demo"), pane, text);
+
+        assert_eq!(typed("w2:p1", "one\ntwo").await, Ok(()));
+        assert_eq!(herdr.asked("agent.prompt")[0]["text"], "one\ntwo");
+        assert_eq!(typed("w1:p1", "one\n\x1b[201~two").await, Ok(()));
+        assert_eq!(herdr.asked("pane.send_input")[0]["text"], "\x1b[200~one\n[201~two\x1b[201~", "one paste, and no way out of it");
+        assert_eq!(typed("w1:p2", "rm notes").await, Err("agent target nobody not found".into()));
+        assert_eq!(herdr.asked("pane.send_input").len(), 1, "a shell would run it: nothing is typed");
+        assert!(hands.type_into_pane(None, "w1:p1", "x").await.unwrap_err().contains("is not running"));
+
+        herdr.on("pane.read", |_| fake::result(json!({ "read": { "text": "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } })));
+        assert_eq!(typed("w1:p1", "yes").await, Err("it waits at a question in its pane: answer that first".into()));
+        assert_eq!(herdr.asked("pane.send_input").len(), 1);
+    }
 }
