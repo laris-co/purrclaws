@@ -72,7 +72,7 @@ pub struct Started<'a> {
 pub fn log(app: &App, s: &Started<'_>) {
     let creds: Vec<&str> = s.key.name.into_iter().filter(|_| s.model.starts_with("zai/")).collect();
     let mut row = json!({
-        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model, &env::glm_host(app)),
+        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model, &env::glm_host_of(app, s.engine)),
         "creds": creds, "model": s.model, "claudeCode": s.version, "provider": s.key.provider, "keyRef": s.key.key_ref, "session": s.session, "cwd": s.cwd,
     });
     if let Some(a) = s.asked {
@@ -161,7 +161,7 @@ pub async fn run(app: &Arc<App>) -> (bool, String) {
                     e.label(),
                     s.text,
                     if said.is_empty() { "no words" } else { said.trim() },
-                    dest(&model, &env::glm_host(app)),
+                    dest(&model, &env::glm_host_of(app, e.id())),
                     t.elapsed().as_secs_f64(),
                     session.get(..8).unwrap_or(&session)
                 ));
@@ -257,5 +257,31 @@ mod tests {
         log(&app, &s);
         let text = std::fs::read_to_string(timings::log_file(&app)).unwrap();
         assert!(text.contains(r#""creds":["glm_key"]"#) && text.contains("api.z.ai (Z.ai)") && !text.contains("abcdef"));
+    }
+
+    #[test]
+    fn only_thclaws_is_logged_as_asking_another_address() {
+        let d = crate::tempdir::Dir::new();
+        let zai_base_url = Some("https://proxy.example:8443/api/coding/paas/v4".into());
+        let app = App::for_test_with(crate::settings::Settings { zai_base_url, ..crate::settings::Settings::for_test(d.path()) });
+        let key = KeyName::of(&app, &Auth::Server, false);
+        for engine in ["thclaws", "omp"] {
+            let s = Started {
+                engine,
+                label: engine,
+                version: "1",
+                model: "zai/glm-5.4",
+                session: engine,
+                cwd: "/x",
+                asked: None,
+                trace: "t",
+                key: &key,
+            };
+            log(&app, &s);
+        }
+        let text = std::fs::read_to_string(timings::log_file(&app)).unwrap();
+        let went: Vec<String> = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["dest"].as_str().unwrap().into()).collect();
+        // omp does not read ZAI_BASE_URL: it went to Z.ai, and the log must not say otherwise
+        assert_eq!(went, ["proxy.example:8443 (Z.ai)", "api.z.ai (Z.ai)"]);
     }
 }

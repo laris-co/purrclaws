@@ -936,7 +936,8 @@ impl Ready {
             if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
                 let _ = t.failed(why);
             }
-            let (e, model, to) = (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host(&self.app)));
+            let (e, model, to) =
+                (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host_of(&self.app, self.engine.id())));
             let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &to)).await;
         }
         // whoever hears the result may ask for the list at once: it must not wait for the watcher to see the file

@@ -468,9 +468,14 @@ pub fn gateway(app: &App) -> Option<String> {
     app.glm_key().map(|_| glm_host(app))
 }
 
-/// Where GLM is asked: Z.ai, unless `ZAI_BASE_URL` names another address.
+/// Where thClaws asks for GLM: Z.ai, unless `ZAI_BASE_URL` names another address.
 pub fn glm_host(app: &App) -> String {
     app.settings.zai_base_url.as_deref().and_then(host_of).unwrap_or_else(|| GLM_HOST.into())
+}
+
+/// Where a turn on this engine asks for GLM. omp does not read `ZAI_BASE_URL`: it always asks Z.ai.
+pub fn glm_host_of(app: &App, engine: &str) -> String {
+    if engine == "thclaws" { glm_host(app) } else { GLM_HOST.into() }
 }
 
 /// GET /api/auth: what a turn in this folder can run on. Names and hosts, never a value. Only what an engine here can

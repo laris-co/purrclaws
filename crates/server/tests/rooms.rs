@@ -134,6 +134,19 @@ async fn a_room_is_made_read_back_whole_and_listed_as_a_summary() {
     assert_eq!(unnamed["name"], "Beta, Alpha");
 }
 
+// (one thread, and no await between the two posts: the chain's task cannot run in between, as on a busy machine)
+#[tokio::test]
+async fn a_second_message_does_not_get_into_the_first_turn() {
+    let d = desk(2, |_, _| Ok("ok".into())).await;
+    let id = room(&d.s, &["alpha"]).await;
+    rooms::post(&d.s.app, &id, None, "the first words").unwrap();
+    rooms::post(&d.s.app, &id, None, "the second words").unwrap();
+    quiet(&d.s, &id, 4).await;
+    assert_eq!(d.script.who(), ["alpha", "alpha"]);
+    assert!(d.script.prompt(0).contains("the first words") && !d.script.prompt(0).contains("the second words"), "{}", d.script.prompt(0));
+    assert!(d.script.prompt(1).contains("the second words"), "{}", d.script.prompt(1));
+}
+
 #[tokio::test]
 async fn what_a_room_refuses() {
     let d = desk(0, |_, _| Ok("ok".into())).await;

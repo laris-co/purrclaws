@@ -117,6 +117,10 @@ puts both into the engine's `Turn` and refuses (409) when that engine cannot run
 key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
 
+`ZAI_BASE_URL` in the server's own environment sends thClaws' calls, and the key with them, to another address: an `https://` one,
+or `http://` on this computer. Anything else is left out, with a line in the server's output. omp does not read it and always
+asks Z.ai, and the proof log says for each turn which of the two it was.
+
 ## The hub
 
 `hub.rs` and `hub/`: a bot's checkouts as a tree, a line to its sessions (`send`), and a report from all its worktrees
