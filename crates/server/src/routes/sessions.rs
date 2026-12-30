@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::Routes;
 use crate::App;
 use crate::http::{B, Fail, Q, SessionId};
-use crate::sessions::{cut, fork, history, index, names, origin, table, writer};
+use crate::sessions::{cut, fork, history, index, names, origin, table, tail, writer};
 use crate::workspaces::{github, store};
 
 pub fn routes() -> Routes {
@@ -24,6 +24,7 @@ pub fn routes() -> Routes {
         .route("/api/sessions/table", get(whole_table))
         .route("/api/sessions/{id}", get(messages))
         .route("/api/sessions/{id}/meta", get(meta))
+        .route("/api/sessions/{id}/tail", get(end))
         .route("/api/sessions/{id}/rename", post(rename))
         .route("/api/sessions/{id}/fork", post(copy))
         .route("/api/sessions/{id}/file", post(file))
@@ -82,6 +83,15 @@ async fn messages(State(app): State<Arc<App>>, SessionId(id): SessionId, h: Head
 async fn meta(State(app): State<Arc<App>>, SessionId(id): SessionId) -> Result<Json<Value>, Fail> {
     let r = index::get(&app, &id).await.ok_or_else(|| Fail::not_found("no such session"))?;
     Ok(Json(json!({ "cwd": r.cwd, "title": r.title() })))
+}
+
+#[derive(Deserialize)]
+struct Last {
+    last: Option<f64>,
+}
+async fn end(State(app): State<Arc<App>>, SessionId(id): SessionId, Q(q): Q<Last>) -> Result<Json<Value>, Fail> {
+    let last = q.last.map_or(tail::LAST, |n| n.max(0.0) as usize);
+    tail::of(&app, &id, last).await.map(Json).ok_or_else(|| Fail::not_found("no such session"))
 }
 
 #[derive(Deserialize)]

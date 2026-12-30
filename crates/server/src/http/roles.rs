@@ -118,6 +118,7 @@ const TABLE: &[Row] = &[
     ("GET /api/sessions/table", Access::User, Guard::WholeList, Filter::OwnTable, false, "my sessions only, with project and folder"),
     ("GET /api/sessions/:id", Access::User, Guard::OwnSession, Filter::None, false, "read my session"),
     ("GET /api/sessions/:id/meta", Access::User, Guard::OwnSession, Filter::None, false, "my session's title"),
+    ("GET /api/sessions/:id/tail", Access::User, Guard::OwnSession, Filter::None, false, "the end of my session, with times"),
     ("GET /api/sessions/:id/writer", Access::User, Guard::OwnSession, Filter::None, false, "who writes my session"),
     ("GET /api/sessions/:id/status", Access::User, Guard::OwnSession, Filter::None, false, "what runs my session"),
     ("POST /api/sessions/:id/rename", Access::User, Guard::OwnSession, Filter::None, false, "rename my session"),

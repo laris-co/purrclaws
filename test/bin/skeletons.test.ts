@@ -56,7 +56,7 @@ const world = () => ({
       PID(56),
     ),
     "w6:p2": idle(PID(60)),
-    "w7:p1": running(PID(70), [{ pid: PID(71), name: "bun", argv: ["/usr/local/bin/bun", "/r/purrbot/server.ts"] }]),
+    "w7:p1": running(PID(70), [{ pid: PID(71), name: "purrclaws", argv: ["/usr/local/bin/purrclaws"] }]),
   } as Record<string, unknown>,
 });
 type World = ReturnType<typeof world>;

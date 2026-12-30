@@ -13,7 +13,7 @@
 //
 //   import { Purr } from "<purrbot>/sdk";
 //   const purr = new Purr();                                   // $PURRBOT_URL, else http://127.0.0.1:4747
-//   const live = await purr.herdr.agents();                    // the Claude Code panes open in herdr
+//   const live = await purr.herdr.agents();                    // the agents open in herdr
 //   for await (const e of purr.turn({ prompt: "hi", cwd: "/path/to/repo" })) if (e.type === "delta") process.stdout.write(e.text);
 //
 // A call that fails throws a PurrError: the server refused it (kind "http", with its status and its own words), no
@@ -24,6 +24,7 @@ import type { App } from "../server/app";
 import type { TurnEvent, TurnRequest, UploadedFile } from "../server/models/chat";
 import type { BrainBuildEvent } from "../server/models/brain";
 import type { DebugEvent } from "../server/core/debug";
+import type { SessionTail } from "./types";
 
 export const DEFAULT_URL = "http://127.0.0.1:4747";
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -297,7 +298,7 @@ export class Purr {
 
   // ── the server ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** what this server is: machine, version, its claude, its config file, gateway, terminals */
+  /** what this server is: machine, version, its default engine (`claude`), its config file, the model key's place, charter, terminals */
   info(o?: CallOptions) {
     return this.call(o, (f) => this.api.info.get(f));
   }
@@ -370,7 +371,7 @@ export class Purr {
   stop(target: string | Body<Api["turn"]["stop"]["post"]>, o?: CallOptions) {
     return this.call(o, (f) => this.api.turn.stop.post(typeof target === "string" ? { sessionId: target } : target, f));
   }
-  /** the server's log, live: one session's events and the server-wide ones (SDK messages, the proof, claude --debug).
+  /** the server's log, live: one session's events and the server-wide ones (what the turn did, step by step).
    *  Plain fetch: Server-Sent Events, one `data: <DebugEvent>` frame each */
   debug(session?: string, o?: CallOptions): AsyncGenerator<DebugEvent> {
     return this.events<DebugEvent>(`/api/debug${qs({ session })}`, o);
@@ -386,7 +387,7 @@ export class Purr {
   // ── herdr ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly herdr = {
-    /** the Claude Code agents open in herdr panes, every herdr session. fresh: past the server's 3 s cache */
+    /** the agents open in herdr panes, every herdr session. fresh: past the server's 3 s cache */
     agents: (q: { fresh?: boolean } = {}, o?: CallOptions) => this.call(o, (f) => this.api.herdr.get({ query: { fresh: q.fresh ? "1" : undefined }, ...f })),
     /** close the sessions' idle panes so purrbot continues them, and file each under its team bot */
     move: (req: Body<Api["herdr"]["move"]["post"]>, o?: CallOptions) => this.call(o, (f) => this.api.herdr.move.post(req, f)),
@@ -395,8 +396,8 @@ export class Purr {
   // ── agents ────────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly agents = {
-    /** every agent on this machine: herdr panes of any kind (claude, omp, codex), Claude Code background sessions and
-     * headless turns, each flagged STALLED / BLOCKED / GHOST / WAITING / DEADREC / stale. sdk:false skips the titles */
+    /** every agent on this machine: herdr panes of any kind and
+     * sessions without one, each flagged STALLED / BLOCKED / GHOST / WAITING / stale. sdk:false skips the titles */
     list: (q: Omit<Query<Api["agents"]["get"]>, "sdk"> & { sdk?: boolean } = {}, o?: CallOptions) =>
       this.call(o, (f) =>
         this.api.agents.get({ query: { minutes: q.minutes, stalledMin: q.stalledMin, staleHours: q.staleHours, sdk: q.sdk === false ? "0" : undefined }, ...f }),
@@ -410,7 +411,7 @@ export class Purr {
   };
 
   readonly pool = {
-    /** let parked warm processes of these sessions go (purrbot unfocus calls it before `claude --resume` in herdr,
+    /** let parked warm processes of these sessions go (purrbot unfocus calls it before a session opens in herdr,
      * so the woken pane is the only process on its session); released: the ones that were parked */
     release: (sessions: string[], o?: CallOptions) => this.call(o, (f) => this.api.pool.release.post({ sessions }, f)),
   };
@@ -418,10 +419,15 @@ export class Purr {
   // ── sessions ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly sessions = {
-    /** Claude Code (and omp) sessions, newest first; dir: one folder's own list */
+    /** the sessions of every engine, newest first; dir: one folder's own list */
     list: (q: Query<Api["sessions"]["get"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions.get({ query: q, ...f })),
     /** one session's messages, with the recalls saved for them */
     history: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).get(f)),
+    /** the end of a session with the time of each message, and where its transcript is; last: messages at most (25) */
+    // a route of the Rust server only, so the treaty (typed by the Bun one) does not know it
+    tail: (id: string, q: { last?: number } = {}, o?: CallOptions) => this.request<SessionTail>("GET", `/api/sessions/${encodeURIComponent(id)}/tail${qs(q)}`, undefined, o),
+    /** its folder and title; 404 when there is no such session */
+    meta: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).meta.get(f)),
     /** who writes it now: a purrbot chat turn, a terminal, a herdr pane, or nobody (null) */
     writer: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).writer.get(f)),
     /** type a message into the terminal or herdr pane that runs the session (maw hey). 409 "not live" when none does */
@@ -438,7 +444,7 @@ export class Purr {
     fork: (id: string, req: Body<ReturnType<Api["sessions"]>["fork"]["post"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).fork.post(req, f)),
     /** file the session under the team bot of the oracle in its path */
     file: (id: string, req: Body<ReturnType<Api["sessions"]>["file"]["post"]> = {}, o?: CallOptions) => this.call(o, (f) => this.api.sessions({ id }).file.post(req, f)),
-    /** the same session into a herdr pane (claude --resume), kept awake as a long run */
+    /** the same session into a herdr pane (its engine's own screen), kept awake as a long run */
     summon: (id: string, req: Body<ReturnType<Api["sessions"]>["summon"]["post"]> = {}, o?: CallOptions) =>
       this.call(o, (f) => this.api.sessions({ id }).summon.post(req, f)),
     /** close the herdr pane that holds it (refused while it works); the session stays */
@@ -518,7 +524,7 @@ export class Purr {
   // ── engines ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   readonly engines = {
-    /** claude -p, the SDK pool and one-shot, omp, then every engine plugin (on or off) and whether it is ready */
+    /** thClaws, omp, then every engine plugin (on or off) and whether it is ready */
     list: (o?: CallOptions) => this.call(o, (f) => this.api.engines.get(f)),
     /** an engine plugin's models, as provider/id; 409 when the plugin is off */
     models: (id: string, o?: CallOptions) => this.call(o, (f) => this.api.engines({ id }).models.get(f)),

@@ -1,180 +1,168 @@
-// The transcript path the CLI prints and looks for, run end to end: the real purrbot against a stand-in for the server
-// and Claude Code. `purrbot ask <folder>` prints where the turn's transcript is (--json: "file"; --trace and ask's last
-// lines: "· file …"), and talk and peek look for it there. Claude Code files a session under the real path of the folder
-// it ran in, so a folder reached through a link (on macOS /tmp is a link to /private/tmp) gave a path that did not
-// exist (issue #51).
-//
-// The stand-in listens on a free port of its own, and the child's PURRBOT_URL names it, so a live server is never called.
-// It answers /api/turn with the init and result events and files the transcript where Claude Code would: under the name
-// of the folder it ran in, in ~/.claude/projects. The child's HOME and purrbot folders are under the temp folder, so
-// nothing here reads or writes this user's own files.
-import { afterAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+// ask, talk and peek run end to end: the real command line against a stand-in for the server (stand-in.ts). Which folder
+// a name means, which session goes on, what is printed, and how a turn that failed ends.
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { cli, fileOf, said, standIn, tempDir, used, user, type StandIn } from "./stand-in";
+setDefaultTimeout(60_000); // every test here starts the command line
 
-const root = join(import.meta.dir, "..", "..");
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "purr-trace-")));
+const tmp = tempDir("ask");
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 // a folder, and the same folder through a link
 const real = join(tmp, "real");
 const link = join(tmp, "link");
 mkdirSync(real);
 symlinkSync(real, link);
-const home = join(tmp, "home"); // the child's HOME
-mkdirSync(home);
-beforeEach(() => rmSync(join(home, ".claude"), { recursive: true, force: true })); // no transcript of an earlier test is left over
 const session = "11111111-2222-4333-8444-555555555555";
-// Claude Code's own rule for a transcript's place, written out here rather than taken from session-home.ts
-const filedIn = (folder: string) => join(home, ".claude", "projects", folder.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
-const file = (f: string) => (mkdirSync(dirname(f), { recursive: true }), writeFileSync(f, "{}\n"));
+const init = { type: "init", sessionId: session, model: "test-model", claudeCode: "thClaws 0.0.0", cwd: real };
+const result = (more: object = {}) => ({ type: "result", subtype: "success", isError: false, sessionId: session, ms: 5, turns: 1, costUsd: 0, denied: [], ...more });
+const fine = [init, { type: "delta", text: "ok" }, result()];
+const talks = { [session]: { cwd: real, modified: 5, messages: [user("hi"), said("ok")] } };
 
-/**
- * One turn at the stand-in. ran: where Claude Code ran, a real path on its own machine, so its transcript is filed under
- * that name (its init message reports it, unless report is false). server: the folder the server ran in, as its proof log
- * names it (default: the folder the CLI asked for, a member's own folder; null: no proof for this session).
- */
-type Turn = { ran: string; report?: boolean; server?: string | null; member?: boolean; tools?: { name: string; input: Record<string, unknown> }[]; approval?: boolean };
-type Run = { code: number; out: string; err: string; turns: number };
-
-async function purr(args: string[], t: Turn, talkedBefore = false): Promise<Run> {
-  const serverCwd = t.server === null ? null : (t.server ?? (t.member ? t.ran : args[1]));
-  let peerUrl = "";
-  let turns = 0;
-  const answer = (req: Request): Response => {
-    const p = new URL(req.url).pathname;
-    if (p === "/api/workspaces/team") return Response.json({ id: "team", name: "team", bots: t.member ? [{ id: "m", name: "member", cwd: t.ran, machine: "elsewhere" }] : [] });
-    if (p === "/api/peer") return Response.json({ local: false, url: peerUrl });
-    if (p === "/api/herdr" || p === "/api/sessions") return Response.json([]);
-    if (p === "/api/proof") return Response.json(serverCwd === null ? [] : [{ session, cwd: serverCwd, engine: "cli", dest: "stand-in", model: "test-model", creds: [] }]);
-    if (p === "/api/turn") {
-      turns++;
-      file(filedIn(t.ran));
-      const events = [
-        { type: "init", sessionId: session, model: "test-model", claudeCode: "0.0.0", ...(t.report === false ? {} : { cwd: t.ran }) },
-        ...(t.tools ?? []).map((x, i) => ({ type: "assistant", blocks: [{ type: "tool_use", id: `tu${i}`, name: x.name, input: x.input }] })),
-        ...(t.approval ? [{ type: "approval", id: "ap1", tool: "Bash", input: { command: "ls" } }, { type: "approval_done", id: "ap1", allow: false }] : []),
-        { type: "delta", text: "ok" },
-        { type: "result", subtype: "success", sessionId: session, ms: 5, turns: 1 },
-      ];
-      return new Response(events.map((e) => JSON.stringify(e) + "\n").join(""), { headers: { "content-type": "application/x-ndjson" } });
-    }
-    return Response.json({ error: `the stand-in has no ${req.method} ${p}` }, { status: 404 });
-  };
-  const serve = () => Bun.serve({ hostname: "localhost", port: 0, fetch: answer }); // loopback only, a free port
-  const mine = serve();
-  const peer = serve();
-  peerUrl = peer.url.origin;
-  const cliConfig = join(home, "cli.json");
-  // talk remembers its session per folder: an earlier talk in this folder used this session
-  writeFileSync(cliConfig, JSON.stringify({ talk: talkedBefore ? { [`local|${args[1]}`]: session } : {} }));
-  if (talkedBefore) file(filedIn(t.ran));
-  const env: Record<string, string | undefined> = {
-    ...process.env,
-    HOME: home,
-    PURRBOT_URL: mine.url.origin,
-    PURRBOT_DATA_DIR: join(home, "data"),
-    PURRBOT_HOME: join(home, "purrbot"),
-    PURRBOT_CLI_CONFIG: cliConfig,
-    NO_COLOR: "1",
-  };
-  delete env.CLAUDE_CONFIG_DIR; // transcripts go to the default place, ~/.claude/projects, under the throwaway HOME
-  const p = Bun.spawn([process.execPath, join(root, "bin", "purrbot.ts"), ...args], { cwd: root, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const kill = setTimeout(() => p.kill(), 30_000);
-  const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
-  clearTimeout(kill);
-  mine.stop(true);
-  peer.stop(true);
-  // the turn reached the stand-in (a dry run sends nothing): none of this went to a real server
-  expect(turns, `the stand-in got ${turns} turn(s)\n${err}`).toBe(args[0] === "ask" && !args.includes("--dry") ? 1 : 0);
-  return { code, out, err, turns };
+let homes = 0;
+async function run(args: string[], s: StandIn = {}, config?: object) {
+  const server = standIn({ talks, turn: () => fine, ...s });
+  const r = await cli(args, { url: server.url, home: join(tmp, `home${++homes}`), config });
+  server.stop();
+  return { ...r, seen: server.seen, turns: server.seen.filter((x) => x.path === "/api/turn").map((x) => x.body) };
 }
-const json = (r: Run) => {
-  expect(r.code, r.err).toBe(0);
-  return JSON.parse(r.out);
-};
-const shown = (f: string) => f.replace(home, "~"); // ask's text output writes the home folder as ~
 
-// in these the folder is asked for through the link, the server runs in that folder (its proof names the link), and
-// Claude Code reports and files the real path
-test("--json: the file is named after the real folder, not the link, and it is there", async () => {
-  const o = json(await purr(["ask", link, "hi", "--json"], { ran: real }));
-  expect(o.ok).toBe(true);
-  expect(o.target.cwd).toBe(link); // asked for through the link: still that folder
-  expect(o.file).toBe(filedIn(real));
-  expect(existsSync(o.file)).toBe(true);
-}, 60_000);
-
-test("--trace: the file line names the same real folder", async () => {
-  const r = await purr(["ask", link, "hi", "--trace"], { ran: real });
-  expect(r.code, r.err).toBe(0);
-  expect(r.out).toBe("ok");
-  expect(r.err).toContain(`· file ${shown(filedIn(real))}\n`);
-  expect(r.err).not.toContain(shown(filedIn(link)));
-}, 60_000);
-
-test("an init event without a cwd: the folder the server ran in is resolved on this machine", async () => {
-  expect(json(await purr(["ask", link, "hi", "--json"], { ran: real, report: false })).file).toBe(filedIn(real));
-  // no proof for this session either: the asked folder itself
-  expect(json(await purr(["ask", link, "hi", "--json"], { ran: real, report: false, server: null })).file).toBe(filedIn(real));
-}, 60_000);
-
-test("the folder the server ran in comes before the asked one (a subfolder ask starts at the repo root)", async () => {
-  const repoRoot = join(tmp, "repo-root");
-  mkdirSync(join(repoRoot, "sub"), { recursive: true });
-  expect(json(await purr(["ask", join(repoRoot, "sub"), "hi", "--json"], { ran: repoRoot, report: false, server: repoRoot })).file).toBe(filedIn(repoRoot));
-}, 60_000);
-
-test("a member on another machine: its own path is printed; that folder is not resolved here", async () => {
-  // on that machine the folder is real; here the same path is a link to another folder
-  expect(json(await purr(["ask", "m", "hi", "--json", "--ws", "team"], { ran: link, member: true })).file).toBe(filedIn(link));
-}, 60_000);
-
-test("talk continues the session it remembers for that folder", async () => {
-  const o = json(await purr(["talk", link, "hi", "--dry", "--json"], { ran: real }, true));
-  expect(o.dry).toBe(true);
-  expect(o.how).toBe("continue talk session");
-  expect(o.session).toBe(session);
-}, 60_000);
-
-test("peek finds the session through the link", async () => {
-  await purr(["ask", link, "hi", "--json"], { ran: real }); // a turn files the transcript where Claude Code does
-  const o = json(await purr(["peek", link, "--json"], { ran: real }));
-  expect(o.session).toBe(session);
-  expect(o.file).toBe(filedIn(real));
-  expect(existsSync(o.file)).toBe(true);
-}, 60_000);
-
-// issue #74: the tool lines named each tool call and nothing else, so what the bot searched or ran was not seen.
-// Since then they are hidden by default (only the answer), and --tools shows them
-test("ask --tools: each tool line carries a short hint of its input", async () => {
-  const long = "cat " + "x".repeat(200);
-  const r = await purr(["ask", real, "hi", "--tools"], {
-    ran: real,
-    tools: [
-      { name: "mcp__relic5__relic_search", input: { query: "พี่ปาน ว่าง", limit: 15 } },
-      { name: "Bash", input: { command: long, description: "read" } },
-      { name: "ToolSearch", input: {} },
-    ],
+describe("ask", () => {
+  test("--json: one object, with the transcript's place as the server says it", async () => {
+    const r = await run(["ask", link, "hi", "--json"]);
+    expect(r.code, r.err).toBe(0);
+    const o = JSON.parse(r.out);
+    expect(o).toMatchObject({ ok: true, reply: "ok", session, file: fileOf(session), engine: "thClaws 0.0.0", how: "new session" });
+    expect(o.target.cwd).toBe(link); // asked for through the link: still that folder
+    expect(r.turns).toEqual([expect.objectContaining({ prompt: "hi", cwd: link, origin: "agent", via: "cli" })]);
+    expect("sessionId" in r.turns[0]).toBe(false);
   });
-  expect(r.code, r.err).toBe(0);
-  expect(r.err).toContain("· mcp__relic5__relic_search  พี่ปาน ว่าง\n");
-  expect(r.err).toContain(`· Bash  ${long.slice(0, 80)}…\n`); // cut to 80 characters
-  expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
-}, 60_000);
 
-test("default ask: no tool lines, only the answer", async () => {
-  const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }] });
-  expect(r.code, r.err).toBe(0);
-  expect(r.err).not.toContain("· Bash");
-  expect(r.out).toContain("ok");
-}, 60_000);
+  test("the answer alone on stdout; the session, its file and how to go on on stderr", async () => {
+    const r = await run(["ask", real, "hi"], { turn: () => [init, { type: "assistant", blocks: [{ type: "tool_use", id: "t", name: "Bash", input: { command: "ls" } }] }, ...fine.slice(1)] });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toBe("ok");
+    expect(r.err).toContain(`· session ${session} · thClaws 0.0.0 · test-model\n`);
+    expect(r.err).toContain(`· file ${fileOf(session)}\n`);
+    expect(r.err).toContain(`· continue: purrbot ask ${real} "..." --session ${session}\n`);
+    expect(r.err).not.toContain("· Bash"); // hidden by default
+  });
 
-// issue #78: a tool waiting for a person looked like a frozen turn, and Bun's 360 s idle fetch cut then killed the CLI
-test("default ask: a tool waiting for approval is said, and so is the answer", async () => {
-  const r = await purr(["ask", real, "hi"], { ran: real, tools: [{ name: "Bash", input: { command: "ls" } }], approval: true });
-  expect(r.code, r.err).toBe(0);
-  expect(r.err).not.toContain("· Bash  ls\n"); // the tool line is hidden by default; the wait is still said
-  expect(r.err).toContain("· waiting for approval (Bash): Allow or Deny in purrbot, or ask again with --skip\n");
-  expect(r.err).toContain("· denied\n");
-}, 60_000);
+  // issue #74: the tool lines named each tool call and nothing else, so what the bot searched or ran was not seen
+  test("--tools: each tool line carries a short hint of its input", async () => {
+    const long = "cat " + "x".repeat(200);
+    const calls = [["mcp__relic5__relic_search", { query: "พี่ปาน ว่าง", limit: 15 }], ["Bash", { command: long, description: "read" }], ["ToolSearch", {}]];
+    const r = await run(["ask", real, "hi", "--tools"], { turn: () => [init, ...calls.map(([name, input], i) => ({ type: "assistant", blocks: [{ type: "tool_use", id: `t${i}`, name, input }] })), ...fine.slice(1)] });
+    expect(r.err).toContain("· mcp__relic5__relic_search  พี่ปาน ว่าง\n");
+    expect(r.err).toContain(`· Bash  ${long.slice(0, 80)}…\n`); // cut to 80 characters
+    expect(r.err).toContain("· ToolSearch\n"); // nothing to show: the name alone
+  });
+
+  // issue #78: a tool waiting for a person looked like a frozen turn
+  test("a tool that waits for a person is said, and so is the answer", async () => {
+    const r = await run(["ask", real, "hi"], { turn: () => [init, { type: "approval", id: "ap1", tool: "Bash", input: { command: "ls" } }, { type: "approval_done", id: "ap1", allow: false }, ...fine.slice(1)] });
+    expect(r.err).toContain("· waiting for approval (Bash): Allow or Deny in purrbot, or ask again with --skip\n");
+    expect(r.err).toContain("· denied\n");
+  });
+
+  test("a member of a team, asked by name without its team; a member of another machine, asked on that machine", async () => {
+    const team = (bot: object) => (p: string) =>
+      p === "/api/workspaces" ? [{ id: "local", name: "This computer" }, { id: "clowder", name: "Clowder" }] : p === "/api/workspaces/clowder" ? { id: "clowder", name: "Clowder", bots: [{ id: "siam", name: "Siam", cwd: real, ...bot }] } : undefined;
+    const here = await run(["ask", "siam", "hello", "--json"], { on: team({}) });
+    expect(here.code, here.err).toBe(0);
+    expect(here.turns[0]).toMatchObject({ workspace: "clowder", bot: "siam", cwd: real });
+    const there = standIn({ talks, turn: () => fine });
+    const r = await run(["ask", "siam", "hello", "--json"], { on: (p) => (p === "/api/peer" ? { local: false, url: there.url } : team({ machine: "elsewhere" })(p)) });
+    there.stop();
+    expect(r.code, r.err).toBe(0);
+    expect(r.turns).toEqual([]); // not here
+    expect(there.seen.find((x) => x.path === "/api/turn")?.body.cwd).toBe(real);
+    expect(JSON.parse(r.out).target.machine).toBe("elsewhere");
+  });
+
+  test("no server: it says how to start one, exit 1", async () => {
+    const r = await cli(["ask", real, "hi"], { url: "http://127.0.0.1:9", home: join(tmp, "nobody") });
+    expect([r.code, r.out]).toEqual([1, ""]);
+    expect(r.err).toContain("purrbot: no purrclaws server answers at http://127.0.0.1:9");
+  });
+
+  test("--direct is gone: a usage error, not a turn", async () => {
+    const r = await run(["ask", real, "hi", "--direct"]);
+    expect([r.code, r.turns.length]).toEqual([2, 0]);
+  });
+});
+
+// a turn that ran and failed is no success, whatever it said before (#49)
+describe("a turn that fails", () => {
+  const why = "Z.ai refused the key (401): put a valid one in secrets/glm_key";
+  const failing = { turn: () => [init, { type: "delta", text: "Let me" }, { type: "error", message: why }, result({ subtype: "error_during_execution", isError: true })] };
+
+  test("--json: exit 3, ok false, the reason", async () => {
+    const r = await run(["ask", real, "hi", "--json"], failing);
+    expect(r.code).toBe(3);
+    expect(r.err).toBe(""); // --json is quiet: the object carries it all
+    expect(JSON.parse(r.out)).toMatchObject({ ok: false, error: why, subtype: "error_during_execution", reply: "Let me", session });
+  });
+  test("in text, --trace and --ndjson: exit 3 and the reason on stderr", async () => {
+    for (const how of [[], ["--trace"], ["--ndjson"]]) {
+      const r = await run(["ask", real, "hi", ...how], failing);
+      expect(r.code, how.join()).toBe(3);
+      expect(r.err, how.join()).toContain(why);
+    }
+  });
+  test("one that never began is refused: exit 1", async () => {
+    const r = await run(["ask", real, "hi"], { turn: () => [{ type: "error", message: "no such folder" }] });
+    expect([r.code, r.err.includes("purrbot: no such folder")]).toEqual([1, true]);
+    const busy = await run(["ask", real, "hi", "--no-wait", "--session", session], { on: (p) => (p === "/api/turn" ? Response.json({ error: "this session is being written by chat" }, { status: 409 }) : undefined) });
+    expect([busy.code, busy.err.includes("being written by chat")]).toEqual([1, true]);
+  });
+  test("one that somebody stopped: exit 1", async () => {
+    const r = await run(["ask", real, "hi", "--json"], { turn: () => [init, result({ subtype: "error_during_execution", isError: true })] });
+    expect([r.code, JSON.parse(r.out).ok]).toEqual([1, false]);
+  });
+  test("a wrong use: exit 2", async () => {
+    const r = await run(["ask", real, "--json"]);
+    expect([r.code, JSON.parse(r.out).usage]).toEqual([2, true]);
+  });
+});
+
+describe("which session goes on", () => {
+  test("talk: the one it remembers for that folder, while the server still has it", async () => {
+    const remembered = { talk: { [`local|${link}`]: session } };
+    const r = await run(["talk", link, "hi", "--dry", "--json"], {}, remembered);
+    expect(JSON.parse(r.out)).toMatchObject({ dry: true, how: "continue talk session", session });
+    const gone = await run(["talk", link, "hi", "--dry", "--json"], { talks: {} }, remembered);
+    expect(JSON.parse(gone.out)).toMatchObject({ how: "new session", session: "" });
+  });
+  // #155: every turn of it failed, so there is no conversation in it
+  test("--resume passes over a session that never got an answer", async () => {
+    const dead = "22222222-2222-4333-8444-555555555555";
+    const r = await run(["ask", real, "hi", "--resume", "--json"], { talks: { ...talks, [dead]: { cwd: real, modified: 9, messages: [user("hi"), said("401", { failed: true })] } } });
+    expect(r.code, r.err).toBe(0);
+    expect(r.turns[0].sessionId).toBe(session);
+  });
+});
+
+describe("peek", () => {
+  const at = Date.now();
+  const long = { [session]: { cwd: real, modified: at, messages: [user("first", { at: at - 9000 }), used("Bash", { command: "ls" }, { at: at - 8000 }), user("second", { at: at - 7000 }), said("two\nlines", { at: at - 6000 }), said("429", { at, failed: true })] } };
+  test("a folder's newest session, through the link; times of this computer", async () => {
+    const r = await run(["peek", link], { talks: long });
+    expect(r.code, r.err).toBe(0);
+    const clock = (t: number) => new Date(t).toISOString().slice(11, 19);
+    expect(r.out).toContain(`· session ${session} · thclaws · 1.2 KB · ${fileOf(session)}\n`);
+    expect(r.out).toContain(`${clock(at - 9000)} USER  first\n${clock(at - 8000)}   ->  Bash {"command":"ls"}\n`);
+    expect(r.out).toContain("SAY   two lines\n");
+    expect(r.out).toContain("FAIL  429\n");
+  });
+  test("--last, --since and --json", async () => {
+    const kinds = async (...how: string[]) => (JSON.parse((await run(["peek", session, "--json", ...how], { talks: long })).out).events as { kind: string }[]).map((e) => e.kind).join(" ");
+    expect(await kinds("--last", "2")).toBe("SAY FAIL");
+    expect(await kinds("--since", "second")).toBe("USER SAY FAIL");
+    expect(await kinds()).toBe("USER -> USER SAY FAIL");
+  });
+  test("a session nobody knows: exit 1 with the next step", async () => {
+    const r = await run(["peek", "99999999-2222-4333-8444-555555555555"]);
+    expect([r.code, r.err.includes("no session 99999999"), r.err.includes("purrbot sessions lists")]).toEqual([1, true, true]);
+  });
+});

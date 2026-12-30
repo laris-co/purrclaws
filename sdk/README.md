@@ -17,7 +17,7 @@ const purr = new Purr(); // $PURRBOT_URL, else http://127.0.0.1:4747
 const info = await purr.info();
 console.log(info.machine, info.version);
 
-// the Claude Code agents open in herdr panes
+// the agents open in herdr panes
 for (const a of await purr.herdr.agents()) console.log(a.pane, a.status, a.cwd);
 
 // every agent on this machine, whatever holds it (herdr panes of any kind, background sessions, headless turns), flagged

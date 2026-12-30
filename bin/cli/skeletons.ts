@@ -77,10 +77,12 @@ export function shortCmd(p: Proc): string {
   return s.length > 72 ? `${s.slice(0, 71)}…` : s;
 }
 
-// the purrbot server itself (bun …/purrbot/server.ts, or purrbot serve): closing its space would stop purrbot
+// the server itself (`purrclaws`, `purrclaws serve`, `cargo run -p purrclaws`): closing its space would stop it
 const isPurrbotServer = (p: Proc) => {
   const w = words(p);
-  return w.some((a) => /purrbot/i.test(a) && /(^|\/)server\.ts$/.test(a)) || (w.some((a) => /(^|\/)purrbot(\.ts)?$/.test(a)) && w.includes("serve"));
+  const at = w.findIndex((a) => /(^|\/)purrclaws$/.test(a));
+  // its other first words are commands of this command line
+  return at >= 0 && (w[at + 1] === undefined || w[at + 1] === "serve");
 };
 
 /** what one pane runs, from `herdr pane process-info` (null: herdr did not say, so it is never called idle) */
@@ -143,7 +145,7 @@ export function listSkeletons(
     for (const [i, w] of ws.entries()) {
       const space = spaces[i];
       const panes = ps.filter((p) => p.workspace_id === w.workspace_id);
-      // any agent at all (claude, codex, one still at its first-run prompt) means the space is in use
+      // any agent at all (thClaws, omp, one still at its first-run prompt) means the space is in use
       if (!panes.length || space.agents.length) continue;
       const sk: Skeleton = {
         hsession: hs,

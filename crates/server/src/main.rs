@@ -1,4 +1,4 @@
-//! `purrclaws`: starts the server.
+//! `purrclaws`: starts the server. With any other word it is the command line (`purrclaws ask …`, `purrclaws help`).
 //!
 //! thClaws runs inside this program, and it runs shell commands in a sandbox by starting this very program again with
 //! `__confine` as its first argument. That call must be answered before anything else happens, or every shell command
@@ -13,9 +13,9 @@ fn main() -> std::process::ExitCode {
             println!("purrclaws {}", purrclaws::VERSION);
             return std::process::ExitCode::SUCCESS;
         }
-        Some(other) => {
-            eprintln!("purrclaws: unknown command {other}\n  purrclaws serve      start the server (the default)\n  purrclaws --version");
-            return std::process::ExitCode::from(2);
+        Some(_) => {
+            eprintln!("purrclaws: {}", purrclaws::command::run(std::env::args().skip(1).collect()));
+            return std::process::ExitCode::FAILURE;
         }
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {

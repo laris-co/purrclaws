@@ -4,6 +4,7 @@
 //! - [`routes`]: the routes, one file per group
 //! - [`chat`]: turns, permission cards, the fence around a person who is not an admin
 //! - [`engines`]: what runs a turn: thClaws inside this program, omp through its own SDK
+//! - [`command`]: `purrclaws ask …`, the command line in `bin/`
 //! - [`sessions`], [`workspaces`], [`herdr`], [`host`], [`brain`], [`hub`]: what the routes work on
 //!
 //! Every function that needs the server takes `&App`. Files are the truth (the same ones the Bun server used); what is in
@@ -11,6 +12,7 @@
 
 pub mod brain;
 pub mod chat;
+pub mod command;
 pub mod core;
 pub mod engines;
 pub mod herdr;

@@ -54,6 +54,7 @@
     {"case": "brain/build-without-maw", "at": "body.points", "why": "how the notes are cut is the server's own business (#23)"},
     {"case": "brain/build-without-maw", "at": "body.log", "why": "what the build prints is the server's own (#23)"},
     {"case": "brain/build-streamed-without-maw", "at": "events", "why": "a brain is built inside the server, maw is not needed: its own lines, then done (#23)"},
+    {"case": "roles/the-table", "at": "body.routes[route=GET /api/sessions/:id/tail]", "why": "the end of a session with times, for the command line: the old one read Claude Code's transcripts itself (#13)"},
     {"case": "roles/the-table", "at": "body.routes[route=POST /api/brain/build/stop]", "why": "a build can be stopped: a route the old backend did not have (#23)"},
     {"case": "settings/auth*", "at": "body.tokens", "instead": [], "why": "what a turn can run on is what thClaws or omp can use: Claude logins are gone (#20)"},
     {"case": "settings/auth*", "at": "body.providers", "instead": [], "why": "what a turn can run on is what thClaws or omp can use: only providers on Z.ai are offered, and the test home has none (#20)"},
