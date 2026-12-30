@@ -11,6 +11,7 @@ use super::rooms::{self, Room, RoomMsg, is_id};
 use super::store;
 use super::tasks::{self, Status, Task};
 use crate::App;
+use crate::core::den;
 use crate::http::Fail;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,7 +42,7 @@ pub fn map(app: &App) -> Vec<Kept> {
     ]
     .into_iter()
     .map(|(what, path)| {
-        let (files, bytes) = size(&path);
+        let (files, bytes) = den::at(&path, || size(&path));
         Kept { what, path: path.to_string_lossy().into_owned(), files, bytes }
     })
     .collect()

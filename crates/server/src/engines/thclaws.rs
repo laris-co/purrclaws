@@ -16,7 +16,7 @@ pub fn install(app: &App) {
         .key_file(file)
         .key_hint(hint)
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
-        .folders_file(app.settings.data("thclaws-folders"));
+        .folders_file(app.settings.open("thclaws-folders"));
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);
     }

@@ -237,7 +237,7 @@ pub struct Query {
 /// The timed turns of the log, newest first. Reads the log: call it off the async threads.
 pub fn read(app: &App, q: &Query) -> Vec<Value> {
     use std::io::{BufRead, BufReader};
-    let Ok(f) = std::fs::File::open(log_file(app)) else { return vec![] };
+    let Ok(f) = files::open(&log_file(app)) else { return vec![] };
     let want = q.oracle.as_ref().map(|o| o.to_lowercase()).filter(|o| !o.is_empty());
     // what the end row does not say: the session and the model its start row names
     let mut starts: HashMap<String, (Value, Value)> = HashMap::new();

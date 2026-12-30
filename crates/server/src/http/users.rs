@@ -138,7 +138,7 @@ impl User {
     }
     pub fn as_who(&self, how: How, session: Option<SessionHow>) -> Who {
         let (id, login, name) = (self.id.clone(), self.login.clone(), self.name.clone());
-        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()) }
+        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()), pass: None }
     }
 }
 
@@ -199,7 +199,7 @@ impl<T: DeserializeOwned + Default> Cache<T> {
     /// The file's value; the empty one when there is no file; an error when it cannot be read or understood.
     fn load(&self, path: &Path) -> Result<Arc<T>, String> {
         let cannot = |e: &dyn std::fmt::Display| format!("{} cannot be read: {e}", path.display());
-        let m = match std::fs::metadata(path) {
+        let m = match files::metadata(path) {
             Ok(m) => m,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Arc::default()),
             Err(e) => return Err(cannot(&e)),
@@ -215,7 +215,7 @@ impl<T: DeserializeOwned + Default> Cache<T> {
         {
             return Ok(value.clone());
         }
-        let bytes = std::fs::read(path).map_err(|e| cannot(&e))?;
+        let bytes = files::read(path).map_err(|e| cannot(&e))?;
         let value: Arc<T> = Arc::new(serde_json::from_slice(&bytes).map_err(|e| cannot(&e))?);
         *last = Some((version, value.clone()));
         Ok(value)

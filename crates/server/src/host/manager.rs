@@ -343,7 +343,8 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
     // no model key: a plugin that needs one names it in a "pass" field
     let mut env = env::clean(app);
     env.retain(|k, _| !k.starts_with("PURRBOT_SECRET_"));
-    let data = app.settings.data("plugin-data").join(&m.id);
+    // it writes there itself, so that folder is not behind the fence
+    let data = app.settings.open("plugin-data").join(&m.id);
     // the plugin runs in its own folder: a path from here has to be a whole one
     let data = std::path::absolute(&data).unwrap_or(data);
     // its own three and its secrets: what an engine's agent gets on top of a turn's variables too

@@ -195,7 +195,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
                 let r = next.run(req).await;
                 handled = Some(t1.elapsed().as_secs_f64() * 1000.0);
                 match (&who, rule) {
-                    (Some(w), Some(rule)) if !w.is_admin() && rule.filter != roles::Filter::None => {
+                    (Some(w), Some(rule)) if !w.is_admin() && w.pass.is_none() && rule.filter != roles::Filter::None => {
                         filtered(&app, rule.filter, w, asked, r).await
                     }
                     _ => r,
@@ -255,7 +255,9 @@ async fn checked(
     let path = parts.uri.path().to_string();
     let Some(pattern) = parts.extensions.get::<MatchedPath>().map(|m| colon(m.as_str())) else {
         // the web page, or an API path nothing answers: for anybody who got in
-        return if path.starts_with("/api/") && !same_origin(app, &parts.headers) {
+        return if let Some(p) = who.and_then(|w| w.pass.as_ref()) {
+            Err(Fail::new(403, p.refusal()))
+        } else if path.starts_with("/api/") && !same_origin(app, &parts.headers) {
             Err(Fail::new(403, "origin not allowed"))
         } else if path.starts_with("/otel/") && !who.is_some_and(Who::is_admin) {
             Err(Fail::new(403, "admins only"))
@@ -292,10 +294,16 @@ async fn checked(
         body = Body::from(bytes);
     }
     let rule = roles::rule_for(&method, &pattern);
-    roles::allowed(who, rule)?;
+    match who.and_then(|w| w.pass.as_ref()) {
+        // the short list is the whole check: none of these routes has a rule for a person
+        Some(p) if p.opens(&method, &pattern) => {}
+        Some(p) => return Err(Fail::new(403, p.refusal())),
+        None => roles::allowed(who, rule)?,
+    }
     let asked = input.query.get("limit").and_then(Value::as_u64).map(|n| n as usize);
     if let (Some(w), Some(rule)) = (who, rule)
         && !w.is_admin()
+        && w.pass.is_none()
     {
         roles::guard(app, rule.guard, w, &mut input)?;
     }

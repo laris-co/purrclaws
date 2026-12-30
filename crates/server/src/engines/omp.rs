@@ -11,7 +11,7 @@ use crate::core::secret::Secret;
 pub fn install(app: &App) {
     let file = app.settings.glm_key_file.clone();
     let hint = format!("install -m 600 /dev/stdin {} (then type the key, Enter, Ctrl-D)", file.display());
-    let mut omp = Omp::new(app.settings.data("omp"), move || Secret::from_file(&file).map(|s| s.expose().to_string()))
+    let mut omp = Omp::new(app.settings.open("omp"), move || Secret::from_file(&file).map(|s| s.expose().to_string()))
         .sessions_in(app.settings.home.join(".omp/agent/sessions"))
         .key_hint(hint);
     // the same variable as the Bun server's

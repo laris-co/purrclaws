@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use super::config::is_engine_name;
 use crate::App;
-use crate::core::files;
+use crate::core::{den, files};
 use crate::http::Fail;
 
 type Texts = IndexMap<String, String>;
@@ -63,21 +63,18 @@ pub fn change(app: &App, input: impl FnOnce(&Prefs) -> Value) -> Result<Prefs, F
     let now = read(app);
     let input = input(&now);
     let f = file(app);
-    if let Ok(old) = std::fs::read(&f) {
+    if let Ok(old) = files::read(&f) {
         let dir = app.settings.data("backups/prefs");
         let stamp = chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ");
         if files::write(&dir.join(format!("prefs-{stamp}.json")), &old, false).is_ok() {
-            let mut names: Vec<_> = std::fs::read_dir(&dir)
+            let mut names: Vec<_> = files::list(&dir)
                 .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
                 .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("prefs-")))
                 .collect();
             names.sort();
             for p in names.iter().take(names.len().saturating_sub(30)) {
                 let aside = dir.join(format!(".old-{}", p.file_name().unwrap_or_default().to_string_lossy()));
-                let _ = std::fs::rename(p, aside); // set aside, not deleted
+                let _ = den::at(&dir, || std::fs::rename(p, aside)); // set aside, not deleted
             }
         }
     }

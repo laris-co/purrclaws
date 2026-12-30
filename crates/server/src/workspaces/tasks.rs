@@ -87,7 +87,7 @@ pub(super) fn read(app: &App) -> Vec<Task> {
 /// slip of an editor made unreadable.
 pub(super) fn read_all(app: &App) -> Result<Vec<Task>, Fail> {
     let f = file(app);
-    let bytes = match std::fs::read(&f) {
+    let bytes = match files::read(&f) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(e) => return Err(e.into()),

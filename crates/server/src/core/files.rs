@@ -1,26 +1,57 @@
-//! Reading and writing purrclaws' own JSON files: a reader never sees half a file, and a broken one is the empty value,
-//! not a crash (a person may have edited it).
+//! Reading and writing purrclaws' own files: a reader never sees half a file, and a broken one is the empty value, not a
+//! crash (a person may have edited it).
+//!
+//! What is in the data folder may be behind the fence ([`super::den`]): only the functions here open it, each for its own
+//! moment. A `std::fs` call on a path of `Settings::data` works on your computer and is refused in the container. For more
+//! than one step at once there is [`den::at`].
 
+use std::fs::{File, Metadata};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::den;
+
+pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    den::at(path, || std::fs::read(path))
+}
+pub fn read_text(path: &Path) -> std::io::Result<String> {
+    den::at(path, || std::fs::read_to_string(path))
+}
+/// For reading. The open file is read without the den: what counts is the moment it is opened.
+pub fn open(path: &Path) -> std::io::Result<File> {
+    den::at(path, || File::open(path))
+}
+pub fn metadata(path: &Path) -> std::io::Result<Metadata> {
+    den::at(path, || std::fs::metadata(path))
+}
+pub fn exists(path: &Path) -> bool {
+    metadata(path).is_ok()
+}
+/// What is in a folder, in no order; nothing when there is no folder.
+pub fn list(dir: &Path) -> Vec<PathBuf> {
+    den::at(dir, || std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect())
+}
+pub fn remove(path: &Path) -> std::io::Result<()> {
+    den::at(path, || std::fs::remove_file(path))
+}
+
 /// The file's value, or the default when it is missing or broken.
 pub fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 /// A file that somebody else wrote (a team file, a bot's own bot.json), whole. Only a real file of at most `max` bytes: a
 /// pipe would hold its reader for ever, and `/dev/zero` has no end.
 pub fn read_small(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
-    let m = std::fs::metadata(path)?;
+    let m = metadata(path)?;
     if !m.is_file() {
         return Err(std::io::Error::other(format!("{} is not a file", path.display())));
     }
     let mut out = Vec::new();
-    std::fs::File::open(path)?.take(max + 1).read_to_end(&mut out)?;
+    open(path)?.take(max + 1).read_to_end(&mut out)?;
     if out.len() as u64 > max {
         return Err(std::io::Error::other(format!("{} is larger than {} MB", path.display(), max >> 20)));
     }
@@ -38,6 +69,9 @@ pub fn write_private_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std:
 }
 
 pub fn write(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
+    den::at(path, || write_here(path, bytes, private))
+}
+fn write_here(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -58,11 +92,14 @@ pub fn write(path: &Path, bytes: &[u8], private: bool) -> std::io::Result<()> {
 
 /// Add one line to a log file (JSON lines), made readable by this user only.
 pub fn append_line(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(value).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    den::at(path, || append(path, &line))
+}
+fn append(path: &Path, line: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let mut line = serde_json::to_vec(value).map_err(std::io::Error::other)?;
-    line.push(b'\n');
     let mut o = std::fs::OpenOptions::new();
     o.append(true).create(true);
     #[cfg(unix)]
@@ -71,7 +108,7 @@ pub fn append_line(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
         o.mode(0o600);
     }
     // one write call: lines of two writers never mix
-    o.open(path)?.write_all(&line)
+    o.open(path)?.write_all(line)
 }
 
 #[cfg(test)]

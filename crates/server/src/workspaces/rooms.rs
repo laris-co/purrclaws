@@ -187,7 +187,7 @@ pub(super) fn save(app: &App, r: &Room) -> Result<(), Fail> {
 }
 
 pub fn get(app: &App, id: &str) -> Option<Room> {
-    serde_json::from_slice(&std::fs::read(file(app, id)?).ok()?).ok()
+    serde_json::from_slice(&files::read(&file(app, id)?).ok()?).ok()
 }
 fn must(app: &App, id: &str) -> Result<Room, Fail> {
     get(app, id).ok_or_else(|| Fail::bad("no such room"))
@@ -195,8 +195,7 @@ fn must(app: &App, id: &str) -> Result<Room, Fail> {
 
 /// Every room (or one workspace's), the newest activity first. A file that is not a room is left out.
 pub fn all(app: &App, ws: Option<&str>) -> Vec<Room> {
-    let mut names: Vec<_> =
-        std::fs::read_dir(dir(app)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    let mut names: Vec<_> = files::list(&dir(app)).iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
     names.sort();
     let mut rooms: Vec<Room> = names.iter().filter_map(|n| get(app, n.strip_suffix(".json")?)).collect();
     rooms.retain(|r| ws.is_none_or(|w| r.workspace == w));

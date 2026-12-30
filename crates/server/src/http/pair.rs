@@ -30,7 +30,7 @@ pub fn random(n: usize) -> String {
 /// The pairing token; made at its first use, or anew with `renew`.
 pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let file = app.settings.data("pair-token");
-    let read = || match std::fs::read_to_string(&file) {
+    let read = || match files::read_text(&file) {
         Ok(t) if !t.trim().is_empty() => {
             app.log.hide(t.trim());
             Ok(Some(t.trim().to_string()))
@@ -51,6 +51,25 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
     Ok(t)
+}
+
+/// The owner's token: behind the fence it stands for "this computer". `docker compose exec purrclaws purrbot …` begins as
+/// root, reads it and sends it along (`crate::owner`); nobody else inside can open the file. Made at the first start.
+pub fn owner_token(app: &App) -> std::io::Result<String> {
+    let file = app.settings.data(OWNER_TOKEN);
+    match files::read_text(&file) {
+        Ok(t) if !t.trim().is_empty() => return Ok(t.trim().into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let t = format!("pbo_{}", random(32));
+    files::write(&file, format!("{t}\n").as_bytes(), true)?;
+    Ok(t)
+}
+pub const OWNER_TOKEN: &str = "owner-token";
+/// Is this the owner's token? Without a file there is none.
+pub(super) fn is_owner(app: &App, key: &str) -> bool {
+    files::read_text(&app.settings.data(OWNER_TOKEN)).is_ok_and(|t| same(key, t.trim()))
 }
 
 /// The link a phone opens to pair; `None`: this server has no address for other devices yet.
@@ -118,9 +137,10 @@ pub fn is_own_name(h: &HeaderMap) -> bool {
 }
 
 /// Does this connection come from where our own proxies are (`tailscale serve`, cloudflared)? On a computer that is the
-/// computer itself. Anybody else who can reach the port (a container's published one) could write any header.
+/// computer itself. Anybody else who can reach the port (a container's published one) could write any header, and behind the
+/// fence so could every command of an agent: there loopback counts only when `PURRCLAWS_PROXIES` names it.
 pub(super) fn from_our_proxy(app: &App, ip: &str) -> bool {
-    is_loopback(ip) || app.settings.proxies.iter().any(|p| p == ip)
+    is_loopback(ip) && !app.settings.fenced || app.settings.proxies.iter().any(|p| p == ip)
 }
 
 /// The address that asked, for limits: from a hop the client cannot write. A Cloudflare tunnel's `Cf-Connecting-Ip`;

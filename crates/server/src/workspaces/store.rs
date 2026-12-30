@@ -17,7 +17,7 @@ use super::member::engine_problem;
 use super::yaml::{self, cut16, js, truthy, word};
 use super::{homes, imports, maw, team_check, teams};
 use crate::App;
-use crate::core::files;
+use crate::core::{den, files};
 use crate::http::Fail;
 use crate::sessions::keep::{Sleep, member_key, quiet_of, sleep_of};
 
@@ -127,13 +127,7 @@ pub fn file(app: &App, id: &str) -> std::path::PathBuf {
 
 /// All workspaces, by file name.
 pub fn all(app: &App) -> Vec<Workspace> {
-    let mut names: Vec<_> = std::fs::read_dir(dir(app))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
+    let mut names: Vec<_> = files::list(&dir(app)).into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     names.sort();
     names.iter().filter_map(|p| load(p)).map(with_home).collect()
 }
@@ -160,7 +154,7 @@ fn get_raw(app: &App, id: &str) -> Option<Workspace> {
     load(&file(app, id))
 }
 fn load(path: &Path) -> Option<Workspace> {
-    let w = from_json(serde_json::from_slice(&std::fs::read(path).ok()?).ok()?).ok()?;
+    let w = from_json(serde_json::from_slice(&files::read(path).ok()?).ok()?).ok()?;
     (!w.id.is_empty()).then_some(w)
 }
 /// A workspace as this server or the Bun one saved it.
@@ -554,11 +548,11 @@ pub fn import(app: &App, req: &Import) -> Result<Imported, Fail> {
     };
     if req.save {
         let there = file(app, &next.id);
-        if changes.is_none() && there.exists() {
+        if changes.is_none() && files::exists(&there) {
             // another team under this name, or a file nobody can read: it is set aside, not lost
             let aside = dir(app).join("replaced");
-            std::fs::create_dir_all(&aside)?;
-            std::fs::rename(there, aside.join(format!("{}-{}.json", next.id, next.imported_at.replace([':', '.'], "-"))))?;
+            let to = aside.join(format!("{}-{}.json", next.id, next.imported_at.replace([':', '.'], "-")));
+            den::at(&there, || std::fs::create_dir_all(&aside).and_then(|()| std::fs::rename(&there, to)))?;
         }
         save(app, &ws)?;
         let team = team.and(first);
@@ -591,7 +585,7 @@ pub fn create(app: &App, name: &str) -> Result<Workspace, Fail> {
     // a file's name holds 48 characters of an id: past them, two ids would be one file, and the second team would be
     // written over the first
     let (start, mut n) = (id.get(..40).unwrap_or(&id).trim_end_matches('-').to_string(), 2);
-    while id == HERE || file(app, &id).exists() {
+    while id == HERE || files::exists(&file(app, &id)) {
         if id.len() <= 46 {
             id += "-2";
         } else {
@@ -623,7 +617,7 @@ fn base36(mut n: u64) -> String {
 /// Remove the workspace's file. The bots' folders and sessions stay.
 pub fn delete(app: &App, id: &str) -> Result<(), Fail> {
     let _one = app.teams.one_writer();
-    match std::fs::remove_file(file(app, id)) {
+    match files::remove(&file(app, id)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }

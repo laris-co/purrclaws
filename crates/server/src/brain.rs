@@ -576,7 +576,7 @@ pub fn save_recall(app: &App, session: &str, prompt: &str, ms: u64, hits: &[Hit]
 
 /// The recalls of a session, in order.
 pub fn load_recall(app: &App, session: &str) -> Vec<Recalled> {
-    let text = std::fs::read_to_string(recall_file(app, session)).unwrap_or_default();
+    let text = files::read_text(&recall_file(app, session)).unwrap_or_default();
     text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 

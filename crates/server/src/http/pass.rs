@@ -1,0 +1,201 @@
+//! A pass: what a program inside brings along, now that coming from this computer makes nobody the owner (`core::den`).
+//!
+//! The server makes one for everything it starts that has to ask it something, and puts it into that program's environment
+//! as `PURRBOT_TOKEN`, where the CLI and the SDK look anyway. It is bound to what it was made for (this turn of this session
+//! of this member), it opens a handful of routes ([`HUB`], [`PLUGIN`]) and nothing else, and it is dead when the [`Held`]
+//! that came with it is dropped: at the end of the turn, when the terminal closes, when the plugin stops. It is in memory
+//! only, so a restart ends all of them.
+//!
+//! A command of the agent can read it, of course: it is the agent's own. So the rule for a new route here is one question:
+//! may the text of a web page that an agent reads today do this?
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use super::pair::random;
+use super::who::{How, Role, Who};
+use crate::App;
+
+/// How every pass begins, so a refusal can say what the sender has in its hand.
+pub const PREFIX: &str = "pbh_";
+/// The variable of a program that holds one.
+pub const VAR: &str = "PURRBOT_TOKEN";
+
+/// The hub: ask a teammate, look at one's own sessions, report. What of it is one's own is checked in `routes::orchestra`.
+const HUB: &[&str] = &[
+    "GET /api/orchestra/tree",
+    "POST /api/orchestra/send",
+    "POST /api/orchestra/reply",
+    "POST /api/orchestra/sync",
+    "GET /api/orchestra/sync/:id",
+    "POST /api/orchestra/sync/:id/report",
+];
+/// What a plugin asks by itself (`ctx.api`): the state of the sessions, no word of them.
+const PLUGIN: &[&str] = &["GET /api/session-states"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// one turn of a chat, with all its commands
+    Turn,
+    /// a terminal somebody opened, or a herdr pane
+    Terminal,
+    Plugin,
+}
+
+/// Whose pass this is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bearer {
+    /// the team and its member; without a team there is no hub to talk to
+    pub workspace: Option<String>,
+    pub bot: Option<String>,
+    /// the member's name, the plugin's id
+    pub name: String,
+    /// `None` until a new talk has its id
+    pub session: Option<String>,
+    /// the turn it was made for
+    pub turn: Option<String>,
+    /// the herdr pane it lives in
+    pub pane: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct Pass {
+    pub kind: Kind,
+    bearer: Mutex<Bearer>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl Pass {
+    pub fn bearer(&self) -> Bearer {
+        lock(&self.bearer).clone()
+    }
+    /// The new talk has its id now.
+    pub fn session_is(&self, session: &str) {
+        lock(&self.bearer).session = Some(session.into());
+    }
+    /// May it call this route at all?
+    pub fn opens(&self, method: &str, pattern: &str) -> bool {
+        let route = format!("{} {pattern}", if method == "HEAD" { "GET" } else { method });
+        let all = if self.kind == Kind::Plugin { PLUGIN } else { HUB };
+        all.contains(&route.as_str())
+    }
+    /// The words of the refusal: the model reads them, and must not try again another way.
+    pub fn refusal(&self) -> &'static str {
+        match self.kind {
+            Kind::Turn => "a command inside a chat may only use the hub (purrbot send, tree, sync, reply, report): the rest is the owner's",
+            Kind::Terminal => {
+                "a terminal inside purrclaws may only use the hub (purrbot send, tree, sync, reply, report): the rest is on the page, or with docker compose exec purrclaws purrbot"
+            }
+            Kind::Plugin => "a plugin may only ask for the state of the sessions",
+        }
+    }
+    pub fn as_who(self: &Arc<Self>) -> Who {
+        let b = self.bearer();
+        let id = b.turn.or(b.pane).unwrap_or_else(|| b.name.clone());
+        let what = match self.kind {
+            Kind::Turn => "a chat",
+            Kind::Terminal => "a terminal",
+            Kind::Plugin => "a plugin",
+        };
+        let name = if b.name.is_empty() { what.to_string() } else { format!("{what} of {}", b.name) };
+        Who { id, login: "inside".into(), name, role: Role::User, how: How::Pass, session: None, user: None, pass: Some(self.clone()) }
+    }
+}
+
+type All = Arc<Mutex<HashMap<String, Arc<Pass>>>>;
+
+/// The passes that are good now.
+#[derive(Default)]
+pub struct Passes(All);
+
+/// Good for as long as this lives.
+#[derive(Debug)]
+pub struct Held {
+    all: All,
+    token: String,
+    pub pass: Arc<Pass>,
+}
+impl Held {
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        lock(&self.all).remove(&self.token);
+    }
+}
+
+impl Passes {
+    pub fn find(&self, token: &str) -> Option<Arc<Pass>> {
+        lock(&self.0).get(token).cloned()
+    }
+}
+
+/// A pass for something this server starts. `None` without a fence: there every program of this computer is its owner, as
+/// it always was, and a pass would only take something away from it.
+pub fn issue(app: &App, kind: Kind, bearer: Bearer) -> Option<Held> {
+    if !app.settings.fenced {
+        return None;
+    }
+    let token = format!("{PREFIX}{}", random(24));
+    app.log.hide(&token);
+    let pass = Arc::new(Pass { kind, bearer: Mutex::new(bearer) });
+    lock(&app.passes.0).insert(token.clone(), pass.clone());
+    Some(Held { all: app.passes.0.clone(), token, pass })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Settings;
+
+    fn fenced() -> (Arc<App>, crate::tempdir::Dir) {
+        let d = crate::tempdir::Dir::new();
+        let mut s = Settings::for_test(d.path());
+        s.fenced = true;
+        (App::for_test_with(s), d)
+    }
+
+    #[test]
+    fn it_is_good_while_it_is_held() {
+        let (app, _d) = fenced();
+        let one = issue(&app, Kind::Turn, Bearer { name: "Mali".into(), turn: Some("t1".into()), ..Default::default() }).unwrap();
+        let two = issue(&app, Kind::Turn, Bearer::default()).unwrap();
+        assert_ne!(one.token(), two.token());
+        let (first, second) = (one.token().to_string(), two.token().to_string());
+        assert_eq!(app.passes.find(&first).unwrap().bearer().turn.as_deref(), Some("t1"));
+        one.pass.session_is("s1");
+        assert_eq!(app.passes.find(&first).unwrap().bearer().session.as_deref(), Some("s1"), "the same pass, not a copy");
+        drop(one);
+        assert!(app.passes.find(&first).is_none() && app.passes.find(&second).is_some());
+        assert!(app.passes.find("").is_none() && app.passes.find(PREFIX).is_none());
+    }
+
+    #[test]
+    fn it_opens_a_few_routes() {
+        let (app, _d) = fenced();
+        let turn = issue(&app, Kind::Turn, Bearer::default()).unwrap();
+        let plugin = issue(&app, Kind::Plugin, Bearer::default()).unwrap();
+        assert!(turn.pass.opens("POST", "/api/orchestra/send") && turn.pass.opens("HEAD", "/api/orchestra/tree"));
+        assert!(plugin.pass.opens("GET", "/api/session-states") && !plugin.pass.opens("POST", "/api/orchestra/send"));
+        for (m, p) in [("GET", "/api/config"), ("POST", "/api/turn"), ("GET", "/api/session-states"), ("GET", "/*"), ("POST", "/mcp")] {
+            assert!(!turn.pass.opens(m, p), "{m} {p}");
+        }
+        // every route it names is there
+        for r in HUB.iter().chain(PLUGIN) {
+            let (m, p) = r.split_once(' ').unwrap();
+            assert!(crate::http::roles::rule_for(m, p).is_some(), "{r}");
+        }
+        assert!(!turn.pass.as_who().is_admin());
+    }
+
+    #[test]
+    fn without_a_fence_there_is_none() {
+        let (app, _d) = App::for_test();
+        assert!(issue(&app, Kind::Turn, Bearer::default()).is_none());
+    }
+}

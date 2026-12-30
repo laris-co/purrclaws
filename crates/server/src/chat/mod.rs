@@ -16,6 +16,7 @@ use purr_engine::CancellationToken;
 
 use crate::App;
 use crate::core::bus::BusEvent;
+use crate::core::{den, files};
 
 /// What the running turns share.
 #[derive(Default)]
@@ -97,8 +98,8 @@ impl Chat {
     /// As [`Chat::busy`], with the sessions another server of this machine writes. Reads the lock files.
     pub fn working(&self) -> Vec<String> {
         let mut v = self.busy();
-        let names = self.locks.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
-        v.extend(names.filter_map(|e| e.file_name().into_string().ok()).filter(|n| self.is_busy(n)));
+        let names = self.locks.iter().flat_map(|d| files::list(d));
+        v.extend(names.filter_map(|p| p.file_name()?.to_str().map(String::from)).filter(|n| self.is_busy(n)));
         v.sort();
         v.dedup();
         v
@@ -108,10 +109,10 @@ impl Chat {
         purr_engine::is_session_id(session).then(|| self.locks.as_ref().map(|d| d.join(session))).flatten()
     }
     fn held_elsewhere(&self, file: &Path) -> bool {
-        let Ok(text) = std::fs::read_to_string(file) else { return false };
+        let Ok(text) = files::read_text(file) else { return false };
         // made a moment ago by a server that has not written its name into it yet
         if text.is_empty() {
-            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            let age = files::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
             return age.is_none_or(|a| a < Duration::from_secs(2));
         }
         let mut n = text.split_whitespace().map(|x| x.parse::<u32>().unwrap_or(0));
@@ -119,28 +120,30 @@ impl Chat {
         let ours = u32::from(self.port.load(Ordering::Relaxed));
         pid != std::process::id() && (port == 0 || port != ours) && alive(pid)
     }
-    // the file is made only when it is not there, so of two servers that want a session at the same time one gets it
     fn take_lock(&self, session: &str) -> bool {
-        let Some(f) = self.lock_file(session) else { return true };
+        self.lock_file(session).is_none_or(|f| den::at(&f, || self.take_lock_file(&f)))
+    }
+    // the file is made only when it is not there, so of two servers that want a session at the same time one gets it
+    fn take_lock_file(&self, f: &Path) -> bool {
         let text = format!("{} {}", std::process::id(), self.port.load(Ordering::Relaxed));
         for _ in 0..3 {
             let _ = f.parent().map(std::fs::create_dir_all);
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&f) {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(f) {
                 Ok(mut o) => {
                     let _ = std::io::Write::write_all(&mut o, text.as_bytes());
                     return true;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if self.held_elsewhere(&f) {
+                    if self.held_elsewhere(f) {
                         return false;
                     }
                     // left by a server that is gone. Moved away first and looked at again: another server may have done the
                     // same a moment ago, and then this is its new lock
                     let aside = f.with_file_name(format!(".old-{}", purr_engine::new_session_id()));
-                    if std::fs::rename(&f, &aside).is_ok() {
+                    if std::fs::rename(f, &aside).is_ok() {
                         let live = self.held_elsewhere(&aside);
                         if live {
-                            let _ = std::fs::hard_link(&aside, &f);
+                            let _ = std::fs::hard_link(&aside, f);
                         }
                         let _ = std::fs::remove_file(&aside);
                         if live {
@@ -246,9 +249,9 @@ impl Drop for Claim {
         let chat = &self.app.chat;
         // the file first: once the session is off our list another turn may make a new one
         if let Some(f) = chat.lock_file(&self.session)
-            && std::fs::read_to_string(&f).is_ok_and(|t| t.starts_with(&format!("{} ", std::process::id())))
+            && files::read_text(&f).is_ok_and(|t| t.starts_with(&format!("{} ", std::process::id())))
         {
-            let _ = std::fs::remove_file(f);
+            let _ = files::remove(&f);
         }
         lock(&chat.busy).remove(&self.session);
         self.app.bus.emit(BusEvent::TurnEnded { id: self.session.clone() });

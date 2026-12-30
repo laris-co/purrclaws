@@ -216,6 +216,7 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        pass: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.

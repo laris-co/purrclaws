@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
+use crate::core::den;
 use crate::http::Fail;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -24,6 +25,9 @@ pub struct Moved {
 }
 
 pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
+    den::at(&app.settings.data, || reset_here(app, what))
+}
+fn reset_here(app: &App, what: What) -> Result<Moved, Fail> {
     let s = &app.settings;
     let all = [
         (what.workspaces, s.data("workspaces"), "workspaces"),

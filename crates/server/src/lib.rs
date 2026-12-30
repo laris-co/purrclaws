@@ -5,6 +5,7 @@
 //! - [`chat`]: turns, permission cards, the fence around a person who is not an admin
 //! - [`engines`]: what runs a turn: thClaws inside this program, omp through its own SDK
 //! - [`sessions`], [`workspaces`], [`herdr`], [`host`], [`brain`], [`hub`]: what the routes work on
+//! - [`core::den`], [`http::pass`], [`owner`]: the fence between this server and the commands of its agents
 //!
 //! Every function that needs the server takes `&App`. Files are the truth (the same ones the Bun server used); what is in
 //! memory is a cache or belongs to a running turn.
@@ -17,6 +18,7 @@ pub mod herdr;
 pub mod host;
 pub mod http;
 pub mod hub;
+pub mod owner;
 pub mod routes;
 pub mod sessions;
 pub mod settings;
@@ -52,6 +54,8 @@ pub struct App {
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub people: http::users::People,
+    /// what the programs this server starts may ask it
+    pub passes: http::pass::Passes,
     pub tailnet: http::tailnet::Tailnet,
     pub teams: workspaces::teams::Teams,
     pub brains: brain::Brains,
@@ -84,6 +88,7 @@ impl App {
             terminals: Default::default(),
             plugins: Default::default(),
             people: Default::default(),
+            passes: Default::default(),
             tailnet: Default::default(),
             teams: Default::default(),
             brains: Default::default(),
@@ -196,6 +201,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
     }
     println!("purrclaws {VERSION} on http://{at}");
+    owner::welcome(&app);
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
