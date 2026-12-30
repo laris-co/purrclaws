@@ -18,6 +18,7 @@ use super::live::{self, Wake};
 use crate::App;
 use crate::core::debug::now_ms;
 use crate::herdr::panes::{self, LiveAgent};
+use crate::herdr::team_control;
 use crate::workspaces::store;
 
 const FIRST: Duration = Duration::from_secs(15);
@@ -399,9 +400,10 @@ fn long_members(app: &App) -> Vec<LongMember> {
             }
             out.push(LongMember {
                 key: keep::member_key(&w.id, &b.id),
+                // where waking it from the team page puts it
+                hsession: team_control::session_of(&w.id, &b),
                 member: Member { ws: w.id.clone(), bot: b.id, name: b.name },
                 cwd: b.cwd,
-                hsession: b.session.filter(|s| !s.is_empty()).unwrap_or_else(|| herdr_sdk::DEFAULT.into()),
                 quiet_min: b.quiet_min,
             });
         }
@@ -768,6 +770,6 @@ mod tests {
         store::save(&app, &Workspace { id: "t".into(), name: "T".into(), bots, ..Default::default() }).unwrap();
         let m = long_members(&app);
         assert_eq!(m.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), ["member:t/a", "member:t/b"]);
-        assert_eq!(m[0].hsession, "default");
+        assert_eq!(m[0].hsession, "t", "in a herdr session of the team's own name, as its page opens it");
     }
 }
