@@ -270,7 +270,7 @@ export function OfficePage({ sessions, herdr, working, waiting, ws, pinned, mach
   const legendItems = (
     <ul className="flex flex-col gap-1.5 text-[12.5px] leading-4 text-soft">
       <li className="flex items-center gap-2">
-        <span className="grid size-4 place-items-center rounded-full text-[10px] font-black text-white" style={{ background: "#e8a33d" }}>!</span> {t("Needs you")}
+        <span className="grid size-4 place-items-center rounded-full text-[10px] font-black text-[#2b1a02]" style={{ background: "#e8a33d" }}>!</span> {t("Needs you")}
       </li>
       <li className="flex items-center gap-2">
         <span className="size-4 rounded-full" style={{ background: palette.state.work, boxShadow: `0 0 10px 1px ${palette.state.work}` }} /> {t("Working: the monitor glows")}

@@ -1,5 +1,8 @@
 # thClaws engine plugin
 
+**For the old Bun server only.** The Rust server has thClaws built in and does not list this plugin; it is kept as the
+example of an engine plugin and with the Bun server it belongs to.
+
 Runs purrbot turns on **thClaws** (the `thclaws` CLI) instead of Claude Code. Pick it per folder in the composer's
 engine picker, for every folder in Settings → Engines, or per turn with `--engine thclaws`. The answer streams in,
 each tool call shows as it runs, and a thClaws chat stays on thClaws: its next message continues the same thClaws

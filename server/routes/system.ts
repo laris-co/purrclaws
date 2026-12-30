@@ -1,5 +1,6 @@
 // This purrbot itself: its facts, its peers, pairing, the audit log, the warm pool, what is working now, the repo
 // picker and git facts for folders.
+import { homedir } from "node:os";
 import { Elysia, t } from "elysia";
 import type { Server } from "bun";
 import { readAudit } from "../http/audit";
@@ -42,6 +43,7 @@ export const systemRoutes = (purr: Purr) =>
       sites: [...SITES],
       claude: purr.claude() ?? "bundled",
       claudeVersion: purr.claudeVersion(),
+      home: homedir(),
       configFile: configFile(),
       charter: charterInUse(),
       uploads: process.env.PURRBOT_UPLOADS ?? null,

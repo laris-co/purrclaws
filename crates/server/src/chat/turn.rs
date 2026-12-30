@@ -23,7 +23,7 @@ use crate::http::{Fail, How, Who, pass, roles, users};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
-use crate::sessions::{home, origin, proof, uploads, writer};
+use crate::sessions::{home, index, origin, proof, uploads, writer};
 use crate::workspaces::{config, prefs, store};
 use crate::{App, brain, engines};
 
@@ -299,6 +299,8 @@ struct Ready {
     recall: Option<(u64, Vec<brain::Hit>)>,
     workspace: Option<String>,
     bot: Option<store::WsBot>,
+    /// what a new session is filed under: the bot the turn names, else the member whose own folder this is
+    tag: Option<String>,
     speaker: Speaker,
     /// who runs a new session: a login, or local / pair
     by: String,
@@ -392,6 +394,15 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
             label(w)
         )));
     }
+    // a chat that names nobody in a member's own folder is that member's too: its team lists it, whoever started it
+    let tag = match workspace.as_deref().zip(bot.as_ref()) {
+        Some((ws, b)) => Some(store::session_tag(ws, &b.id)),
+        None if session.is_some() => None,
+        None => [&asked.to_string_lossy(), cwd_text.as_str()]
+            .into_iter()
+            .find_map(|dir| store::lives_in(app, dir, workspace.as_deref()))
+            .map(|m| store::session_tag(&m.workspace, &m.bot.id)),
+    };
     let member =
         || bot.as_ref().and_then(|b| b.engine.clone()).or_else(|| store::for_path(app, &cwd_text, workspace.as_deref())?.bot.engine);
     let folder = || prefs::engine_of(app, &cwd_text).or_else(|| prefs::engine_of(app, &asked.to_string_lossy()));
@@ -591,6 +602,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         recall,
         workspace,
         bot,
+        tag,
         by: match who.how {
             How::Local => "local".into(),
             How::Pair => "pair".into(),
@@ -723,6 +735,9 @@ impl Ready {
             let app = self.app.clone();
             let _ = off_thread(move || c.end(&app, end)).await;
         }
+        // before the page hears of the end: it asks for the list then
+        let session = lock(&self.out.session).clone();
+        index::touch(&self.app, session.into_iter().collect()).await;
         self.out.log("turn.end", json!({ "ms": now_ms().saturating_sub(self.at) }));
         drop((named, self.claim.take(), self.slot.take(), self.pass.take()));
         self.out.close();
@@ -822,7 +837,7 @@ impl Ready {
         let (asked, trace, human, via) = (self.asked.clone(), self.trace.clone(), self.human, self.via.clone());
         let by = new.then(|| self.by.clone());
         let owner = self.owner.clone().filter(|_| new);
-        let (ws, bot) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()));
+        let (ws, bot, tag) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()), self.tag.clone());
         let (said, before, at) = (std::mem::take(&mut self.said), std::mem::take(&mut self.before), self.at);
         let recall = self.recall.take();
         let (prompt, key) = (self.turn.prompt.clone(), self.key.clone());
@@ -864,8 +879,8 @@ impl Ready {
                             purr_engine::Role::Assistant => w.assistant(content, m.model.as_deref(), m.at.unwrap_or(at))?,
                         }
                     }
-                    if let Some((ws, bot)) = ws.zip(bot) {
-                        w.tag(&store::session_tag(&ws, &bot))?;
+                    if let Some(tag) = &tag {
+                        w.tag(tag)?;
                     }
                 }
                 w.user(said.into(), at)?;
@@ -875,6 +890,10 @@ impl Ready {
         })
         .await
         .unwrap_or_default();
+        // a new chat is in the list from its first word on
+        if new {
+            index::touch(&self.app, vec![id.clone()]).await;
+        }
         // told when it is kept: a page that opens the session now finds it, and its owner
         self.out.send(init).await;
         Ok(Open { session: id, model, transcript, _stops: stops })

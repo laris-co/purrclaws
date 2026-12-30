@@ -221,6 +221,11 @@ impl Terminals {
                     json!({ "messages": said.as_ref().ok(), "error": said.is_err().then_some("no answer from its engine") }),
                 );
                 index::touch(&app, vec![s.clone()]).await;
+                // a talk that began here is only its engine's: the engines are asked again, so that the History has it now
+                // and not at the next full look (#59)
+                if index::get(&app, s).await.is_none() {
+                    index::rebuild(&app).await;
+                }
             }
             drop(held);
             t.tell(&app);

@@ -52,6 +52,8 @@ export function BarTitle({ route, ws, wsBot, sessionId, current, cwd, live, pref
         <h1 className={barTitle}>{NAV.rooms.label}</h1>
       ) : route.page === "tasks" ? (
         <h1 className={barTitle}>{NAV.tasks.label}</h1>
+      ) : route.page === "sessions" ? (
+        <h1 className={barTitle}>{NAV.sessions.label}</h1>
       ) : route.page === "chats" ? (
         <h1 className={barTitle}>{NAV.chats.label}</h1>
       ) : route.page === "pair" ? (

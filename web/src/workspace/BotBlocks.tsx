@@ -39,7 +39,8 @@ export function SoulBlock({ soul, onEdit }: { soul: string; onEdit: () => void }
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), flip())}
         className={`text-[13.5px] leading-[21px] whitespace-pre-wrap text-soft ${open ? "" : "line-clamp-4"}`}
       >
-        {soul}
+        {/* folded, an empty line would be one of the four, and the last one only "…" */}
+        {open ? soul : soul.replace(/\n\s*\n/g, "\n")}
       </p>
       <p className="text-[12.5px] leading-4 text-faint">{t("In its folder as AGENTS.md, read when a chat starts")}</p>
     </BotBlock>

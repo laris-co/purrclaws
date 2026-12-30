@@ -1,4 +1,0 @@
-
-# agentbox (agent-os in Docker): tools on PATH, direnv loads ~/.envrc (the Claude token, 0600)
-export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
-eval "$(direnv hook bash)"

@@ -228,6 +228,7 @@ export const SessionHealth = t.Object(
   },
   { description: "why a session may not answer: each check with its proof (Oracle Chat Paper S41)" },
 );
+export type SessionHealth = UnwrapSchema<typeof SessionHealth>;
 export const SessionAsked = t.Object({ did: t.String({ examples: ["choose 2", "choose 1, 3", "cancel"] }), label: t.Optional(t.String()), pane: t.String() });
 export const SessionStatus = t.Object(
   {

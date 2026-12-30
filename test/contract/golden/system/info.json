@@ -20,6 +20,7 @@
       ],
       "claude": "bundled",
       "claudeVersion": null,
+      "home": "<home>",
       "configFile": "<home>/.config/purrbot/config.json",
       "charter": "<home>/Code/github.com/demo-org/demo-charter",
       "uploads": "<home>/.cache/purrbot/uploads",

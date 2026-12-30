@@ -1,6 +1,7 @@
 import { type HerdrAgent, type SessionInfo } from "./api";
 import { ago, baseName } from "./util";
 import { t } from "./i18n";
+import { sessionWords } from "./subject";
 import { type Group, botKeyOf, groupByBot, prettyOracle } from "./bots";
 
 export type Route = { page: "home" } | { page: "bots" } | { page: "session"; id: string } | { page: "new"; cwd: string; auth?: string; bot?: string } | { page: "bot"; key: string } | { page: "wbot"; bot: string } | { page: "workspaces" } | { page: "team" } | { page: "herdr" } | { page: "rooms"; room?: string } | { page: "tasks" } | { page: "chats" } | { page: "sessions" } | { page: "pair" } | { page: "data" } | { page: "settings" } | { page: "proof" } | { page: "plugins" } | { page: "newbot" } | { page: "office"; demo?: number } | { page: "awaken"; name: string; folder?: string; all?: boolean; at?: number };
@@ -13,7 +14,7 @@ export const go = (hash: string) => {
   location.hash = hash;
 };
 
-export const titleOf = (s?: SessionInfo) => s?.customTitle || s?.summary || s?.firstPrompt || t("Untitled session");
+export const titleOf = (s?: SessionInfo) => (s && sessionWords(s)) || t("Untitled session");
 
 // Folders mode: the plain list, one group per folder exactly as Claude Code recorded it.
 export function plainFolders(list: SessionInfo[]): Group[] {

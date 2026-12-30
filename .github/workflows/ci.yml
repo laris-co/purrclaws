@@ -69,7 +69,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bunx tsc --noEmit -p .
       # (bun gives a test 5 s; a runner that stands still needs more, and nothing in here waits that long by itself)
-      - run: bun test --timeout 60000 test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws crates/omp-sdk/host
+      - run: bun test --timeout 60000 test/web test/server/engines test/server/core/glm.test.ts test/server/routes/system.test.ts plugins/thclaws crates/omp-sdk/host
       - run: bun --bun vite build
       - run: bun test --timeout 60000 test/contract
       - name: "the Bun backend answers as recorded (changed on purpose? bun scripts/contract record)"
