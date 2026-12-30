@@ -92,6 +92,22 @@ its id. An engine plugin may not be named like an engine that is built in, so `p
 needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
 needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
 
+## herdr
+
+herdr (the terminal manager) is optional. Where it is missing, every route about it answers with empty lists and a `note` that
+says so. `herdr/panes.rs` says which talk is live in which pane, `herdr/map.rs` (`everyone`) every agent and space of this
+machine, thClaws too, which herdr itself does not know.
+
+- **Its program is started in two places only**: `Home::ensure` (a session whose server is down) and `herdr/machines.rs` (other
+  machines, over ssh; never one that is switched off in `herdr machine list`). Everything else goes over its socket.
+- **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. The
+  pane's shell reads the model key from its file (`ZAI_API_KEY="$(cat …)"`), so the key is in no command line and no log.
+- **One at a time**: whatever opens or closes a member's pane holds its folder (`team_control::Hands`), and its talk is claimed
+  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered
+  (`panes::is_restored`), so it is never taken for one that herdr brought back without its key.
+- **Processes** (`herdr/procs.rs`) come from the crate `sysinfo`: no `ps`, no `lsof`.
+- To see it: `scripts/proof/make-herdr.sh` makes panes and a team inside the app's container.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through

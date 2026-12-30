@@ -458,6 +458,8 @@ export const TH: Record<string, string> = {
   "New workspace": "workspace ใหม่",
   "No sessions yet. Start one with New chat.": "ยังไม่มี session กดแชตใหม่เพื่อเริ่มได้เลย",
   "No agent is live on @machine right now.": "ตอนนี้ไม่มี agent live บน @machine",
+  "herdr is not installed on this machine, so no agent stays open in a pane. Every bot still answers in the chat.": "เครื่องนี้ไม่มี herdr เลยไม่มี agent เปิดค้างใน pane แต่ทุก bot ยังตอบในแชทได้ตามปกติ",
+  "herdr does not run on this machine now. Open a team member, and herdr starts with it.": "ตอนนี้ herdr ในเครื่องนี้ไม่ได้รัน เปิดสมาชิกในทีมสักตัว herdr จะเริ่มไปพร้อมกัน",
   "No agent is running in herdr right now.": "ตอนนี้ไม่มี agent รันใน herdr",
   "No answer from @host. Is purrclaws running there? Chrome may first ask to allow access to your local network.": "@host ไม่ตอบ purrclaws รันอยู่ที่นั่นหรือเปล่า Chrome อาจถามก่อนว่าจะให้เข้า local network ไหม",
   "No bot called “@name” here": "ไม่มี bot ชื่อ “@name” ที่นี่",

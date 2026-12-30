@@ -63,6 +63,8 @@ pub struct Panes {
     looking: tokio::sync::Mutex<()>,
     starting: tokio::sync::Mutex<()>,
     started: Mutex<HashMap<String, Instant>>,
+    /// the panes we typed a command into, by herdr session and pane
+    opened: Mutex<HashMap<(String, String), Instant>>,
     /// the session a thClaws process named on its screen, by its pane's terminal and its pid
     named: Mutex<HashMap<(String, u32), String>>,
 }
@@ -84,8 +86,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Panes {
     pub fn new(settings: &Settings) -> Self {
         // a test has a herdr of its own, or none; never the one of the person who runs it
-        let (home, program) =
-            if settings.real_engines { (Home::from_env(), Home::program()) } else { (Home::at(settings.home.join(".config/herdr")), None) };
+        let (home, program) = if settings.real_engines {
+            (Home::from_env(), Home::program())
+        } else {
+            (Home::at(settings.home.join(".config/herdr")), Some(settings.home.join(".local/bin/herdr")))
+        };
         Self {
             home,
             program,
@@ -93,6 +98,7 @@ impl Panes {
             looking: Default::default(),
             starting: Default::default(),
             started: Default::default(),
+            opened: Default::default(),
             named: Default::default(),
         }
     }
@@ -116,6 +122,11 @@ impl From<Error> for Fail {
 /// herdr's folder on this machine: its sessions, running and stopped.
 pub fn herdr_home(app: &App) -> &Home {
     &app.panes.home
+}
+
+/// The herdr program, for the few things its socket cannot do: starting a session, other machines.
+pub fn program(app: &App) -> Option<&Path> {
+    app.panes.program.as_deref().filter(|p| p.is_file())
 }
 
 /// One herdr session to talk to; empty and `default` are the unnamed one.
@@ -143,7 +154,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
     if herdr.is_running().await {
         return true;
     }
-    let Some(program) = &p.program else { return false };
+    let Some(program) = program(app) else { return false };
     // written down first: whoever asked may hang up while it starts, and it is fresh all the same
     lock(&p.started).insert(name.into(), Instant::now());
     match p.home.ensure(name, program, server_env(std::env::vars_os())).await {
@@ -164,7 +175,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
 /// started from, and without a model key. That one goes to an engine when it starts, never to a whole herdr session.
 ///
 /// A name or a value need not be UTF-8: `std::env::vars` would panic on one.
-fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
+pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
     let drop = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p)) || k.ends_with("_API_KEY");
     // the mark of a herdr server we started
     let mark = ("PURRBOT_HERDR".to_string(), OsString::from("1"));
@@ -175,6 +186,19 @@ fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, O
 /// run without what we gave them (keys).
 pub fn is_fresh(app: &App, name: &str) -> bool {
     lock(&app.panes.started).get(name).is_some_and(|t| t.elapsed() < FRESH_FOR)
+}
+/// Did herdr bring this agent back by itself, without what we gave it? A pane we opened since is none of those, and one that
+/// works has what it needs.
+pub(super) fn is_restored(app: &App, a: &LiveAgent) -> bool {
+    let started = lock(&app.panes.started).get(&a.hsession).copied();
+    let ours = lock(&app.panes.opened).get(&(a.hsession.clone(), a.pane.clone())).copied();
+    a.status != "working" && is_fresh(app, &a.hsession) && started.is_some_and(|s| ours.is_none_or(|t| t < s))
+}
+fn remember_opened(app: &App, ran: &Ran) {
+    let mut all = lock(&app.panes.opened);
+    // asked for only while a session is fresh
+    all.retain(|_, t| t.elapsed() < FRESH_FOR * 2);
+    all.insert((ran.hsession.clone(), ran.pane.clone()), Instant::now());
 }
 
 // ── who is live where ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -197,7 +221,8 @@ pub fn invalidate(app: &App) {
     s.changes += 1;
 }
 
-async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
+/// Both at once, from one look: [`agents`] and [`waiting`].
+pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
     let p = &app.panes;
     let asked = Instant::now();
     let kept = || {
@@ -347,13 +372,15 @@ pub async fn has_engine(herdr: &Herdr, pane: &str) -> bool {
 }
 
 /// Which of our engines a program is, when it is one that a person can talk to.
-fn engine_of(p: &Program) -> Option<&'static str> {
-    let argv = p.argv.as_deref().unwrap_or_default();
-    let base = |s: &String| s.rsplit('/').next().unwrap_or_default().to_string();
-    let first = argv.first().map(base).unwrap_or_else(|| p.name.clone());
-    // `bun /usr/local/bin/omp ...`
-    let by_script = matches!(first.as_str(), "bun" | "node").then(|| argv.get(1).map(base)).flatten();
-    match by_script.unwrap_or(first).as_str() {
+pub(super) fn engine_of(p: &Program) -> Option<&'static str> {
+    match p.argv.as_deref() {
+        Some(argv) if !argv.is_empty() => engine_in(argv),
+        _ => engine_in(std::slice::from_ref(&p.name)),
+    }
+}
+/// The same, by the arguments it was started with.
+pub(super) fn engine_in(argv: &[String]) -> Option<&'static str> {
+    match super::procs::name_of(argv) {
         "thclaws" if !argv.iter().any(|a| a == "--serve" || a == "daemon") => Some("thclaws"),
         "omp" => Some("omp"),
         _ => None,
@@ -362,7 +389,9 @@ fn engine_of(p: &Program) -> Option<&'static str> {
 
 /// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`.
 fn resumed(p: &Program) -> Option<String> {
-    let argv = p.argv.as_deref()?;
+    resumed_in(p.argv.as_deref()?)
+}
+pub(super) fn resumed_in(argv: &[String]) -> Option<String> {
     let at = argv.iter().position(|a| a == "--resume" || a == "-r").and_then(|i| argv.get(i + 1));
     let id = at.map(String::as_str).or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=")))?;
     if id.contains('/') || id.ends_with(".jsonl") {
@@ -454,6 +483,7 @@ pub async fn run_in_herdr(app: &App, hsession: &str, cwd: &str, label: &str, com
     invalidate(app);
     let made = made.map_err(|e| Fail::new(500, e.to_string()))??;
     let ran = Ran { hsession: or_default(hsession).into(), workspace: made.pane.workspace_id, pane: made.pane.pane_id };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "workspace": ran.workspace, "pane": ran.pane, "command": command }));
     Ok(ran)
 }
@@ -466,6 +496,7 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
     done?;
     let workspace = pane.split(':').next().unwrap_or_default().to_string();
     let ran = Ran { hsession: or_default(hsession).into(), workspace, pane: pane.into() };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "pane": pane, "command": command, "reused": true }));
     Ok(ran)
 }
@@ -594,6 +625,23 @@ mod tests {
         invalidate(&app);
         agents(&app, false).await;
         assert_eq!(herdr.asked("pane.list").len(), looks + 2);
+    }
+
+    #[tokio::test]
+    async fn a_thclaws_that_was_reported_to_herdr() {
+        let (app, _d, herdr) = demo();
+        let named = |id: &str| json!({ "pane_id": id, "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/x", "agent": "thclaws", "agent_status": "idle" });
+        // its program ended in the second one
+        herdr.on("pane.list", move |_| fake::result(json!({ "panes": [named("w1:p1"), named("w1:p2")] })));
+        let told = json!({ "pane_id": "w1:p1", "agent": "thclaws", "agent_status": "idle", "screen_detection_skipped": true });
+        herdr.on("agent.list", move |_| fake::result(json!({ "agents": [told] })));
+        herdr.on("pane.read", |p| {
+            screen_of(if p["lines"] != 1000 { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+        });
+        let live = agents(&app, true).await;
+        let brief: Vec<_> = live.iter().map(|a| (a.engine.as_str(), a.pane.as_str(), a.status.as_str())).collect();
+        assert_eq!(brief, [("thclaws", "w1:p1", "blocked")], "what its screen says, not what was said when it began");
+        assert!(waiting(&app).await.is_empty());
     }
 
     #[tokio::test]
