@@ -5,7 +5,7 @@ import { remoteSrc } from "../../../web/src/lib/remote";
 
 describe("remote images in answers", () => {
   test("only this server, data: and blob: images load", () => {
-    for (const src of ["https://evil.example/p.png", "http://100.1.2.3/x.gif", "//evil.example/p.png", "ftp://x/y", "HTTPS://A/B", " https://a/b", "\\\\host\\share\\x.png"]) expect(remoteSrc(src)).toBe(true);
+    for (const src of ["https://evil.example/p.png", "http://100.1.2.3/x.gif", "//evil.example/p.png", "ftp://x/y", "HTTPS://A/B", " https://a/b", "\\\\host\\share\\x.png", "/\\evil.example/p.png", "/\t/evil.example/p.png", "ht\ntps://evil.example/p.png"]) expect(remoteSrc(src)).toBe(true);
     for (const src of ["/api/uploads/a.png", "uploads/a.png", "./a.png", "data:image/png;base64,AAAA", "blob:http://x/1"]) expect(remoteSrc(src)).toBe(false);
   });
 });

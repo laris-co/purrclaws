@@ -218,7 +218,8 @@ fn subject(asked: &str) -> &str {
 
 fn row_of_kept(k: &Kept, engine: &str, name: Option<&names::Name>) -> Row {
     let title = name.and_then(|n| n.title.clone()).or_else(|| k.title.clone()).filter(|t| !t.is_empty());
-    let asked = k.first_prompt.trim();
+    // an engine cuts long ones itself, maybe behind a space, which stays as in every other row
+    let asked = k.first_prompt.trim_start().trim_end_matches('\n');
     Row {
         session_id: k.id.clone(),
         summary: title.clone().unwrap_or_else(|| summary(asked, engine)),

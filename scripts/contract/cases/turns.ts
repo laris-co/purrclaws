@@ -154,6 +154,8 @@ const heard = (x: Ctx, e: Stream, from: number) => {
   const out: Record<string, number> = {};
   for (const { data } of x.marks.json(e.events.slice(from).filter((v) => v.data)) as Event[]) {
     const { type, ...rest } = data;
+    // told by whoever watches the folder of the transcripts, half a second after the writing: before or after this look
+    if (type === "sessions.changed") continue;
     const line = [type, ...Object.values(rest).map((v) => (Array.isArray(v) ? `[${v.join(", ")}]` : v))].join(" ");
     out[line] = (out[line] ?? 0) + 1;
   }

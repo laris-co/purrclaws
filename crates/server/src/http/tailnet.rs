@@ -140,11 +140,11 @@ fn owner_in(status: &Value) -> Option<String> {
     status["User"][&id]["LoginName"].as_str().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty())
 }
 
-/// The https address other devices reach this server at: `PURRBOT_PAIR_BASE`, else the `tailscale serve` entry that hands
+/// The https address other devices reach this server at: `PURRBOT_PAIR_BASE`, else the one given on the page, else the `tailscale serve` entry that hands
 /// its requests to this port. `None`: not served on the tailnet yet.
 pub async fn served_base(app: &App) -> Option<String> {
-    if let Some(b) = &app.settings.pair_base {
-        return Some(b.clone());
+    if let Some(b) = given_base(app) {
+        return Some(b);
     }
     let t = &app.tailnet;
     if let Some(b) = t.served.good() {
@@ -157,6 +157,10 @@ pub async fn served_base(app: &App) -> Option<String> {
     let b = local_api(app, "serve-config").await.and_then(|c| base_in(&c, app.port()));
     t.served.set(b.clone(), SOON);
     b
+}
+/// The one a person gave, in `.env` or on the page.
+pub fn given_base(app: &App) -> Option<String> {
+    app.settings.pair_base.clone().or_else(|| super::pair::saved_base(app))
 }
 fn base_in(config: &Value, port: u16) -> Option<String> {
     let ours = [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}")];

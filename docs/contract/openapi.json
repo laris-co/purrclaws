@@ -13432,7 +13432,11 @@
       "type": "number"
      },
      "here": {
-      "description": "asked from this computer itself",
+      "description": "asked from this computer itself: a new code can be made",
+      "type": "boolean"
+     },
+     "container": {
+      "description": "true = the server runs in a container and cannot see the computer's tailscale: a person gives the address (POST, base)",
       "type": "boolean"
      }
     },

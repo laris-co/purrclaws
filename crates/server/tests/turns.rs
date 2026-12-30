@@ -4,7 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use common::{Server, error};
@@ -69,7 +69,7 @@ impl Engine for Script {
         "a test"
     }
     async fn status(&self) -> Status {
-        Status { ready: self.id != "asleep", text: "no key".into() }
+        Status { ready: !["asleep", "keyless"].contains(&self.id), text: "no key".into() }
     }
     async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
         Ok(vec![])
@@ -80,6 +80,9 @@ impl Engine for Script {
     }
     fn takes_key(&self) -> bool {
         self.takes_key
+    }
+    async fn lacks_only_a_key(&self) -> bool {
+        self.id == "keyless"
     }
     async fn history(&self, s: &str) -> Option<Vec<Message>> {
         self.talks.iter().find(|t| t.0 == s).map(|t| t.1.clone())
@@ -216,10 +219,16 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        key: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
 fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrclaws::http::Fail> {
+    // a turn ends with its person's rights, so they have to be here
+    purrclaws::http::users::update(app, |all| {
+        all.extend(who.user.clone().filter(|u| all.iter().all(|x| x.id != u.id)));
+        Ok(())
+    })?;
     let mut input = purrclaws::http::input::Input { body, ..Default::default() };
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())
@@ -245,7 +254,7 @@ async fn a_turn_streams_and_is_kept() {
     let id = session(&ev);
     assert_eq!(
         ev[0],
-        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "trace": "oc-1" })
+        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "engine": "fake", "trace": "oc-1" })
     );
     assert_eq!(ev[1], json!({ "type": "phase", "phase": "thinking" }));
     assert_eq!(words(&ev), "You said: think of it");
@@ -884,6 +893,28 @@ async fn stop_finds_a_turn_that_has_not_begun() {
 }
 
 #[tokio::test]
+async fn a_folder_with_a_key_needs_none_of_the_server() {
+    let r = Rig::start().await;
+    slow_direnv(&r, "0");
+    let says = |s: &str| std::fs::write(r.app().settings.home.join("bin/direnv"), format!("#!/bin/sh\necho '{s}'\n")).unwrap();
+    says(r#"{"ZAI_API_KEY":"made-up-folder-key"}"#);
+    let e = r.add(Script { takes_key: true, ..Script::says("keyless") });
+    let ask = async |auth: &str| r.open(json!({ "prompt": "x", "engine": "keyless", "auth": auth })).await;
+    assert!(ask("folder").await.status().is_success());
+    let t = Instant::now();
+    while e.turns.lock().unwrap().is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(e.last().key.map(|k| k.expose().to_string()).as_deref(), Some("made-up-folder-key"));
+    // the server has none, and the folder brings none after all
+    assert_eq!(ask("server").await.status(), 409);
+    says("{}");
+    let r = ask("folder").await;
+    assert_eq!((r.status().as_u16(), r.text().await.unwrap().contains("not ready (no key)")), (409, true));
+}
+
+#[tokio::test]
 async fn an_error_never_shows_the_key() {
     let r = Rig::start().await;
     std::fs::write(&r.app().settings.glm_key_file, "made-up-server-key\n").unwrap();
@@ -891,7 +922,8 @@ async fn an_error_never_shows_the_key() {
         futures::stream::iter([begin(&t), Event::Done(Outcome::failed("401: made-up-server-key is not valid"))]).boxed()
     }));
     let ev = r.turn(json!({ "prompt": "x" })).await;
-    assert_eq!(of(&ev, "error")[0]["message"], "401: <key> is not valid");
+    let why = of(&ev, "error")[0]["message"].as_str().unwrap().to_string();
+    assert!(why.starts_with("401: <key> is not valid\n\nTo mend it, "), "{why}");
     let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
     assert!(!all.contains("made-up"));
 }
@@ -907,8 +939,8 @@ async fn only_staged_files_reach_a_turn() {
     assert_eq!((png["name"].as_str(), png["mediaType"].as_str(), png["size"].as_u64()), (Some("my_shot.png"), Some("image/png"), Some(3)));
     let txt: Value = up("?name=../../notes.txt&type=text/plain", b"hello".to_vec()).await.unwrap().json().await.unwrap();
     assert_eq!(Path::new(txt["path"].as_str().unwrap()).parent().unwrap(), r.app().settings.uploads);
-    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (500, "empty upload".into()));
-    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (500, "file over 20 MB".into()));
+    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (400, "empty upload".into()));
+    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (413, "file over 20 MB".into()));
     assert_eq!(up("?name=x", vec![0; 20 * 1024 * 1024]).await.unwrap().status(), 200);
 
     let secret = r.app().settings.home.join("secret");
@@ -1181,4 +1213,33 @@ async fn a_chat_in_a_members_own_folder_is_filed_under_that_member() {
     assert!(r.lines(&id).iter().all(|l| l.get("tag").is_none()));
     let id = session(&r.turn(json!({ "prompt": "hi", "cwd": cwd, "workspace": "demo", "bot": "gamma" })).await);
     assert_eq!(r.lines(&id)[1]["tag"], "purrbot:demo:gamma", "but a bot that is named is");
+}
+
+#[tokio::test]
+async fn the_list_is_up_to_date_when_a_turns_result_is_told() {
+    let r = Rig::start().await;
+    r.add(Script::says("fake"));
+    let old = session(&r.turn(json!({ "prompt": "first" })).await);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session(&r.turn(json!({ "prompt": "second" })).await);
+    // the list is read now, and kept: nothing watches the files of a test
+    r.json("/api/sessions?all=1").await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    r.turn(json!({ "prompt": "again", "sessionId": old })).await;
+    assert_eq!(r.json("/api/sessions?all=1").await[0]["sessionId"], old.as_str());
+}
+
+#[tokio::test]
+async fn a_members_model_counts_in_its_folder_too() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot {
+        id: "alpha".into(),
+        name: "Alpha".into(),
+        engine: Some("fake".into()),
+        model: Some("zai/glm-4.7".into()),
+        ..Default::default()
+    });
+    r.turn(json!({ "prompt": "hi", "cwd": cwd })).await;
+    assert_eq!(e.last().model.as_deref(), Some("zai/glm-4.7"));
 }

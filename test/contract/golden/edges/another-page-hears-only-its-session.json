@@ -1,0 +1,16 @@
+{
+  "case": "edges/another-page-hears-only-its-session",
+  "routes": [
+    "GET /api/debug"
+  ],
+  "asked": [
+    "GET /api/debug?session=a1000000-0000-4000-8000-000000000001",
+    "POST /api/debug/client {\"kind\":\"for.others\",\"session\":\"a1000000-0000-4000-8000-000000000002\"}",
+    "POST /api/debug/client {\"kind\":\"for.everybody\"}",
+    "POST /api/debug/client {\"kind\":\"for.it\",\"session\":\"a1000000-0000-4000-8000-000000000001\"}"
+  ],
+  "answer": [
+    "app.for.everybody",
+    "app.for.it"
+  ]
+}

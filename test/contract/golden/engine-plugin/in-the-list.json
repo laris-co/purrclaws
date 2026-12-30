@@ -1,0 +1,26 @@
+{
+  "case": "engine-plugin/in-the-list",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "<cat-chat>",
+        "summary": "Hello",
+        "lastModified": "<now>",
+        "firstPrompt": "Hello",
+        "cwd": "<home>/Code/notes",
+        "createdAt": "<now>",
+        "engine": "cats",
+        "origin": "agent"
+      }
+    ]
+  }
+}

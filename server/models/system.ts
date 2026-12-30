@@ -77,7 +77,8 @@ export const SystemPairLink = t.Object(
     link: t.Nullable(t.String({ description: "the phone link; null = not served on the tailnet yet" })),
     qr: t.Nullable(t.String({ description: "the link's QR code, an SVG document" })),
     port: t.Number(),
-    here: t.Boolean({ description: "asked from this computer itself" }),
+    here: t.Boolean({ description: "asked from this computer itself: a new code can be made" }),
+    container: t.Optional(t.Boolean({ description: "true = the server runs in a container and cannot see the computer's tailscale: a person gives the address (POST, base)" })),
   },
   { description: "The phone pairing link and its QR code." },
 );

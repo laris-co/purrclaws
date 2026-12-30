@@ -13,9 +13,27 @@ use serde_json::Value;
 #[serde(transparent)]
 pub struct Keys(pub BTreeMap<String, String>);
 
+impl Keys {
+    /// Z.ai's alone; none is no provider at all.
+    pub fn zai(key: Option<&str>) -> Self {
+        Self(key.map(|k| ("zai".to_string(), k.to_string())).into_iter().collect())
+    }
+}
+
 impl std::fmt::Debug for Keys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Keys({})", self.0.keys().cloned().collect::<Vec<_>>().join(", "))
+    }
+}
+
+/// A key or a pass that stands for one: it cannot be printed either.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Hidden(pub String);
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("***")
     }
 }
 
@@ -36,16 +54,21 @@ pub struct Run {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fence: Option<PathBuf>,
     pub env: BTreeMap<String, String>,
+    /// this turn's own Z.ai key, or the pass for it; without one it runs on the host's
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<Hidden>,
 }
 
 /// To the host.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Order {
-    /// first: where omp's sessions are, and the keys
+    /// first: where omp's sessions are, and the keys; and where Z.ai is asked, when that is not Z.ai itself
     Init {
         sessions: PathBuf,
         keys: Keys,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        door: Option<String>,
     },
     /// the keys changed
     Keys {
@@ -187,9 +210,11 @@ mod tests {
         let keys = Keys(BTreeMap::from([("zai".to_string(), "sekret-sekret".to_string())]));
         assert_eq!(format!("{:?}", Order::Keys { keys: keys.clone() }), "Keys { keys: Keys(zai) }", "a key is not printed");
         assert_eq!(
-            serde_json::to_value(Order::Init { sessions: "/s".into(), keys }).unwrap(),
+            serde_json::to_value(Order::Init { sessions: "/s".into(), keys: keys.clone(), door: None }).unwrap(),
             json!({ "t": "init", "sessions": "/s", "keys": { "zai": "sekret-sekret" } })
         );
+        let v = serde_json::to_value(Order::Init { sessions: "/s".into(), keys, door: Some("http://127.0.0.1:1/x".into()) }).unwrap();
+        assert_eq!(v["door"], "http://127.0.0.1:1/x");
         let run = Order::Run(Run {
             turn: 7,
             session: "s".into(),
@@ -202,10 +227,12 @@ mod tests {
             append: None,
             fence: None,
             env: BTreeMap::new(),
+            key: Some(Hidden("sekret-of-ann".into())),
         });
+        assert!(!format!("{run:?}").contains("sekret"));
         let v = serde_json::to_value(run).unwrap();
         assert_eq!((&v["t"], &v["turn"], &v["attachments"][0]["mediaType"]), (&json!("run"), &json!(7), &json!("image/png")));
-        assert!(v.get("fence").is_none());
+        assert!(v.get("fence").is_none() && v["key"] == "sekret-of-ann");
     }
 
     #[test]

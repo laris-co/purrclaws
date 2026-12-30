@@ -1,0 +1,161 @@
+{
+  "case": "edges/mcp",
+  "as": "Mai, role user, by API token",
+  "answer": {
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{}}": {
+      "status": 406,
+      "body": {
+        "an error, code": -32000
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"params\":{}}": {
+      "status": 202,
+      "body": ""
+    },
+    "POST /mcp [{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{}},{\"jsonrpc\":\"2.0\",\"id\":\"two\",\"method\":\"ping\",\"params\":{}}]": {
+      "status": 200,
+      "body": [
+        {
+          "result": {},
+          "jsonrpc": "2.0",
+          "id": 1
+        },
+        {
+          "result": {},
+          "jsonrpc": "2.0",
+          "id": "two"
+        }
+      ]
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"no/such\",\"params\":{}}": {
+      "status": 200,
+      "body": {
+        "an error, code": -32601
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\",\"arguments\":{}}}": {
+      "status": 200,
+      "body": {
+        "it is an error": true
+      }
+    },
+    "POST /mcp {\"hello\":1}": {
+      "status": 400,
+      "body": {
+        "an error, code": -32700
+      }
+    },
+    "POST /mcp undefined": {
+      "status": 415,
+      "body": {
+        "an error, code": -32000
+      }
+    },
+    "DELETE /mcp": {
+      "status": 200,
+      "body": ""
+    },
+    "PUT /mcp": {
+      "status": 405,
+      "body": {
+        "an error, code": -32000
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_chats\",\"arguments\":{\"limit\":0}}}": {
+      "status": 200,
+      "body": {
+        "it is an error": true
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"list_chats\",\"arguments\":{\"limit\":\"x\"}}}": {
+      "status": 200,
+      "body": {
+        "it is an error": true
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"read_chat\",\"arguments\":{\"session_id\":\"a1000000-0000-4000-8000-000000000003\",\"last\":1}}}": {
+      "status": 200,
+      "body": {
+        "isError": false,
+        "says": [
+          "assistant: The shop opens at nine."
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"read_chat\",\"arguments\":{\"session_id\":\"bad\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 403: {\"error\":\"not your session\"}"
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"answer_permission\",\"arguments\":{\"id\":\"e5000000-0000-4000-8000-00000000dead\",\"allow\":true}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 403: {\"error\":\"not your session's card\"}"
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"stop_turn\",\"arguments\":{\"session_id\":\"a1000000-0000-4000-8000-000000000003\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": false,
+        "says": [
+          "{\n  \"stopped\": false\n}"
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"hi\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 403: {\"error\":\"start a chat with one of the team's bots (workspace + bot)\"}"
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"hi\",\"session_id\":\"a1000000-0000-4000-8000-000000000001\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 403: {\"error\":\"not your session\"}"
+        ]
+      }
+    },
+    "POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"\"}}}": {
+      "status": 200,
+      "body": {
+        "it is an error": true
+      }
+    },
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"api_call\",\"arguments\":{\"method\":\"DELETE\",\"path\":\"/api/rooms\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 404: {\"error\":\"not found\"}"
+        ]
+      }
+    },
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"api_get\",\"arguments\":{\"path\":\"no-slash\"}}}": {
+      "status": 200,
+      "body": {
+        "it is an error": true
+      }
+    },
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"api_get\",\"arguments\":{\"path\":\"/api/sessions/bad\"}}}": {
+      "status": 200,
+      "body": {
+        "isError": true,
+        "says": [
+          "HTTP 404: {\"error\":\"not found\"}"
+        ]
+      }
+    }
+  }
+}

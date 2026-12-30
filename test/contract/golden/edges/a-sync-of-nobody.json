@@ -1,0 +1,30 @@
+{
+  "case": "edges/a-sync-of-nobody",
+  "note": "a bot without worktrees",
+  "routes": [
+    "POST /api/orchestra/sync"
+  ],
+  "asked": [
+    "POST /api/orchestra/sync {\"ws\":\"night-notes\",\"bot\":\"notes\",\"minutes\":null}"
+  ],
+  "answer": {
+    "status": 200,
+    "body": {
+      "bot": {
+        "ws": "night-notes",
+        "id": "notes",
+        "name": "Notes"
+      },
+      "main": null,
+      "mainCwd": "<home>/Code/notes",
+      "ask": "Report in 3 short lines: what you are doing, what is done, what is stuck or needs Nat.",
+      "started": "<now>",
+      "reports": [],
+      "delivered": {
+        "error": "this bot has no main session yet"
+      },
+      "an id": true,
+      "a deadline": true
+    }
+  }
+}

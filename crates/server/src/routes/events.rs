@@ -58,16 +58,14 @@ async fn events(State(app): State<Arc<App>>, who: Who) -> Response {
         yield Ok::<_, std::convert::Infallible>(Bytes::from(format!("retry: 2000\n{HELLO}")));
         let mut beat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
         beat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // signed out, blocked, or another role now: the page comes back and gets what counts today
+        let over = users::no_longer(&app, &who, users::still_in);
+        tokio::pin!(over);
         loop {
             tokio::select! {
                 _ = app.closing.cancelled() => break,
-                _ = beat.tick() => {
-                    // blocked, or another role now: the page comes back and gets what counts today
-                    if !users::still_in(&app, &who) {
-                        break;
-                    }
-                    yield Ok(Bytes::from_static(b": ping\n\n"));
-                }
+                _ = &mut over => break,
+                _ = beat.tick() => yield Ok(Bytes::from_static(b": ping\n\n")),
                 e = rx.recv() => match e {
                     Ok(e) => {
                         if !users::still_in(&app, &who) {

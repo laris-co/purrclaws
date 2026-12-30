@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use axum::Router;
+use axum::serve::{ListenerExt, TapIo};
 pub use settings::Settings;
+use tokio::net::{TcpListener, TcpStream};
 
 /// package.json's version: what the page, the CLI and /api/info compare.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -44,17 +46,22 @@ pub struct App {
     saving: Mutex<()>,
     pub stats: http::shell::Stats,
     pub engines: engines::Engines,
+    /// who may ask the model through this server ([`http::model`])
+    pub tickets: Arc<engines::tickets::Tickets>,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
     pub transcripts: sessions::transcripts::Transcripts,
     pub sessions: sessions::Sessions,
     pub lives: sessions::live::Lives,
     pub panes: herdr::panes::Panes,
+    pub herdr: herdr::State,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub hub: hub::State,
     pub people: http::users::People,
     pub tailnet: http::tailnet::Tailnet,
+    pub refused: http::audit::Refused,
+    pub crowd: http::crowd::Crowd,
     pub teams: workspaces::teams::Teams,
     pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
@@ -79,17 +86,21 @@ impl App {
             saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
+            tickets: Default::default(),
             chat,
             origins: Default::default(),
             transcripts: Default::default(),
             sessions: Default::default(),
             lives: Default::default(),
             panes,
+            herdr: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
             hub: Default::default(),
             people: Default::default(),
             tailnet: Default::default(),
+            refused: Default::default(),
+            crowd: Default::default(),
             teams: Default::default(),
             brains: Default::default(),
             repos: Default::default(),
@@ -105,7 +116,9 @@ impl App {
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
+        let s = &self.settings;
+        let key = if s.key_on_stdin() { s.glm_key.clone() } else { core::secret::Secret::from_file(&s.glm_key_file) };
+        key.inspect(|k| self.log.hide(k.expose()))
     }
 
     /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
@@ -176,7 +189,15 @@ pub fn router(app: Arc<App>) -> Router {
         .fallback(http::statics::fallback)
         .method_not_allowed_fallback(http::statics::fallback)
         .layer(axum::middleware::from_fn_with_state(app.clone(), http::shell::shell))
-        .with_state(app)
+        .with_state(app.clone())
+        // outside the shell: a program with a ticket asks there, no person
+        .merge(http::model::routes(app))
+}
+
+/// A listener whose connections send every piece at once. Without this the second small piece of a stream (a word of the
+/// model, an event for the page) waits until the other side confirmed the first: 40 ms, measured.
+pub fn at_once(l: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    l.tap_io(|c| drop(c.set_nodelay(true)))
 }
 
 /// How long the answers that run may take to end once the server is told to stop.
@@ -187,7 +208,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
     http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
-    let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
+    let listener = TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     app.chat.listens_on(at.port());
@@ -206,6 +227,9 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
     }
     println!("purrclaws {VERSION} on http://{at}");
+    app.tickets.read(&app);
+    let at = app.clone();
+    tokio::spawn(async move { at.tickets.clone().sweep(&at).await });
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
     core::handover::start(&app);
@@ -235,7 +259,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     };
     // a client that reads no more must not hold the server up
     tokio::select! {
-        r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
+        r = axum::serve(at_once(listener), service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
     app.chat.ended(std::time::Duration::from_secs(3)).await;

@@ -2,15 +2,14 @@
 import { LANG, t } from "../lib/i18n";
 
 
-// canOpen: it can live in a herdr pane (Claude Code). false: thClaws, omp ... wake for each message, so there is nothing
-// to open, watch or close; awake is then "one of its turns runs now"
+// canOpen: it can stay open in a herdr pane: the server's machine has herdr, and its engine a terminal (thClaws and omp do).
+// false: it wakes for each message, so there is nothing to open, watch or close; awake is then "one of its turns runs now"
 export type Live = { canOpen?: boolean; git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string;
   // its team file's sleep, and for a long-run member what the keeper did last (keep.ts)
   sleep?: "adhoc" | "short" | "longrun" | null;
   keep?: { state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; pane?: string; hsession?: string; at?: string } | null;
 };
-// Can this member live in a herdr pane? The server says so (live); until its first answer the member's engine does: only
-// Claude Code can.
+// Can this member live in a herdr pane? The server says so (live); this is the guess until its first answer.
 export const opens = (b: { engine?: string }, l?: Live) => l?.canOpen ?? (!b.engine || ["cli", "pool", "oneshot"].includes(b.engine));
 // Team sleep (Nat 2026-12-07, "what if we start with team charter?"): each member's line in the team file says how it
 // lives between messages. Long run = kept running in herdr and woken again after restarts; short = a warm pool;

@@ -7,7 +7,7 @@ import threading
 import time
 
 out_lock = threading.Lock()
-state = {"keys": {}, "keys_told": 0, "models": 0, "cancelled": [], "asks": {}, "stop": {}, "seq": 0}
+state = {"keys": {}, "keys_told": 0, "models": 0, "cancelled": [], "asks": {}, "stop": {}, "seq": 0, "door": None}
 
 
 def say(o):
@@ -100,7 +100,7 @@ def play(o):
     elif word == "limit":
         done(t, "limit")
     elif word == "told":  # what reached it besides this turn
-        ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:]}))
+        ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:], "own": o.get("key"), **({"zai_is": state["keys"].get("zai"), "door": state["door"]} if state["door"] else {})}))
         done(t)
     elif word == "command":  # a command of the agent, in its own process group
         import subprocess
@@ -125,7 +125,7 @@ for line in sys.stdin:
     o = json.loads(line)
     t = o["t"]
     if t == "init":
-        state["keys"] = o["keys"]
+        state["keys"], state["door"] = o["keys"], o.get("door")
         if mode == "broken":
             say({"t": "broken", "error": f"omp's SDK did not load: bad key {o['keys']['zai']}"})
             sys.exit(3)

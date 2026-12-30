@@ -43,14 +43,29 @@ DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   a.textContent = `[${el.getAttribute("alt") || "image"}: ${src}]`;
   el.replaceWith(a);
 });
+// the box of a task list is the one control markdown makes. Any other input is somebody's form
+DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+  if (data.tagName !== "input") return;
+  const el = node as Element;
+  if (el.getAttribute("type") !== "checkbox") el.remove();
+  else el.setAttribute("disabled", "");
+});
+// Whoever wrote the message, an admin may read it, signed in: a person, a web page a bot quotes, a file. So it is words and
+// their layout. No form or button (it would act as the reader who clicks it), no class, style or id (they could lay a link
+// over the whole page, or look like a part of the app), no SVG (its <image> loads from anywhere).
+const NOT_IN_A_MESSAGE = {
+  USE_PROFILES: { html: true },
+  FORBID_ATTR: ["style", "class", "id", "name", "srcset", "poster", "background", "tabindex", "accesskey", "popover", "popovertarget"],
+  FORBID_TAGS: [
+    ...["video", "audio", "source", "track", "picture", "object", "embed", "iframe", "link", "meta", "style"],
+    ...["form", "button", "select", "option", "optgroup", "textarea", "fieldset", "legend", "label", "output", "datalist", "dialog", "map", "area"],
+  ],
+};
 // breaks: a single newline is a line break (what people type in the composer, and pasted reports)
 // typed: a person's own words. A "<name>" in them is what they wrote, not a tag: it stays to be read
 const asTyped = new Marked({ renderer: { html: ({ text }) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") } });
 export function markdown(text: string, opts: { breaks?: boolean; typed?: boolean } = {}) {
-  return DOMPurify.sanitize((opts.typed ? asTyped : marked).parse(text, { async: false, gfm: true, breaks: Boolean(opts.breaks) }) as string, {
-    FORBID_ATTR: ["style", "srcset", "poster", "background"],
-    FORBID_TAGS: ["video", "audio", "source", "track", "picture", "object", "embed", "iframe", "link", "meta"],
-  });
+  return DOMPurify.sanitize((opts.typed ? asTyped : marked).parse(text, { async: false, gfm: true, breaks: Boolean(opts.breaks) }) as string, NOT_IN_A_MESSAGE);
 }
 
 export async function copyText(text: string) {

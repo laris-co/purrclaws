@@ -1,0 +1,25 @@
+{
+  "case": "engine-plugin/models",
+  "route": "GET /api/engines/:id/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines/cats/models"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "value": "cats/tabby",
+        "displayName": "Tabby",
+        "description": "sleeps a lot"
+      },
+      {
+        "value": "cats/black",
+        "displayName": "cats/black"
+      }
+    ]
+  }
+}
