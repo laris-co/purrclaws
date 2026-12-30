@@ -1,0 +1,315 @@
+{
+  "case": "teams/check",
+  "note": "a team file is read like a compiler reads code: errors stop an import, warnings do not",
+  "answer": {
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/calm-team.yaml\"}": {
+      "status": 200,
+      "body": {
+        "type": "fleet",
+        "path": "<home>/Downloads/calm-team.yaml",
+        "bots": 2,
+        "teams": 1,
+        "lines": [],
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/bad-team.yaml\"}": {
+      "status": 200,
+      "body": {
+        "type": "fleet",
+        "path": "<home>/Downloads/bad-team.yaml",
+        "bots": 5,
+        "teams": 1,
+        "lines": [
+          {
+            "level": "warning",
+            "where": "bad-team.yaml",
+            "text": "unknown key \"extra\" (purrbot reads defaults, teams, bots; ignored)"
+          },
+          {
+            "level": "warning",
+            "where": "defaults",
+            "text": "unknown key \"colour\" (ignored)"
+          },
+          {
+            "level": "error",
+            "where": "defaults.sleep",
+            "text": "\"sometimes\" is not adhoc, short or longrun"
+          },
+          {
+            "level": "error",
+            "where": "teams[0]",
+            "text": "a team needs a name"
+          },
+          {
+            "level": "error",
+            "where": "bots[0] One.cwd",
+            "text": "\"relative/path\" is not an absolute path (/... or ~/...)"
+          },
+          {
+            "level": "error",
+            "where": "bots[0] One.sleep",
+            "text": "\"never\" is not adhoc, short or longrun"
+          },
+          {
+            "level": "error",
+            "where": "bots[0] One.quiet",
+            "text": "\"soon\" is not minutes (240, \"90m\", \"4h\")"
+          },
+          {
+            "level": "warning",
+            "where": "bots[0] One.quiet",
+            "text": "quiet only applies to a long-run member"
+          },
+          {
+            "level": "error",
+            "where": "bots[0] One.soul",
+            "text": "must be text"
+          },
+          {
+            "level": "warning",
+            "where": "bots[0] One.team",
+            "text": "team \"Nowhere\" is not in teams:"
+          },
+          {
+            "level": "error",
+            "where": "bots[1] One",
+            "text": "same name as bots[0]"
+          },
+          {
+            "level": "error",
+            "where": "bots[1] One",
+            "text": "same folder (cwd) as bots[0]: two bots would share one session folder"
+          },
+          {
+            "level": "error",
+            "where": "bots[1] One.cwd",
+            "text": "\"relative/path\" is not an absolute path (/... or ~/...)"
+          },
+          {
+            "level": "warning",
+            "where": "bots[1] One",
+            "text": "no soul: it answers as the plain engine"
+          },
+          {
+            "level": "error",
+            "where": "bots[2]",
+            "text": "needs a name"
+          },
+          {
+            "level": "warning",
+            "where": "bots[2]",
+            "text": "no soul: it answers as the plain engine"
+          },
+          {
+            "level": "error",
+            "where": "bots[3]",
+            "text": "must be a map (name:, soul:, ...)"
+          },
+          {
+            "level": "warning",
+            "where": "bots[4] Fable fan.model",
+            "text": "\"claude/claude-fable-5\" is not a model of thClaws, which takes provider/id (zai/glm-5.4); it runs on the default"
+          },
+          {
+            "level": "warning",
+            "where": "bots[4] Fable fan",
+            "text": "no soul: it answers as the plain engine"
+          },
+          {
+            "level": "warning",
+            "where": "bots[4] Fable fan",
+            "text": "chief: true without a team"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/not-a-map.yaml\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/not-a-map.yaml",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "not-a-map.yaml",
+            "text": "the file is not a YAML map (expected defaults:, teams:, bots:)"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/broken.yaml\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/broken.yaml",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "broken.yaml",
+            "text": "YAML does not parse: <what the parser says>"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/notes.txt\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/notes.txt",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "file",
+            "text": "not a team file: drop a .yaml team file, an OpenBot .zip / .json, or a zip with one team file"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/openbot-import.json\"}": {
+      "status": 200,
+      "body": {
+        "type": "openbot",
+        "path": "<home>/Downloads/openbot-import.json",
+        "bots": 2,
+        "teams": 1,
+        "lines": [
+          {
+            "level": "warning",
+            "where": "channels[0] Day shift",
+            "text": "member \"nobody\" is not an agent"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/other-format.json\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/other-format.json",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "openbot-import.json",
+            "text": "format is something-else, expected openbot-agent-import"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/team.zip\"}": {
+      "status": 200,
+      "body": {
+        "type": "fleet",
+        "path": "<home>/Downloads/team-unzipped/team.yaml",
+        "from": "<home>/Downloads/team.zip",
+        "bots": 3,
+        "teams": 2,
+        "lines": [
+          {
+            "level": "warning",
+            "where": "bots[0] Alpha.model",
+            "text": "\"claude/claude-sonnet-5\" is not a model of thClaws, which takes provider/id (zai/glm-5.4); it runs on the default"
+          },
+          {
+            "level": "warning",
+            "where": "bots[1] เบต้า.model",
+            "text": "\"codex/gpt-demo\" is not a model of thClaws, which takes provider/id (zai/glm-5.4); it runs on the default"
+          },
+          {
+            "level": "warning",
+            "where": "bots[1] เบต้า.sleep",
+            "text": "longrun keeps Claude Code open in a herdr pane; on thClaws a member wakes for each message"
+          },
+          {
+            "level": "warning",
+            "where": "bots[2] Gamma Ray",
+            "text": "no soul: it answers as the plain engine"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/two-teams.zip\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/two-teams.zip",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "zip",
+            "text": "2 team files inside (a/one.yaml, b/two.yaml); zip one, or name it team.yaml"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/openbot.zip\"}": {
+      "status": 200,
+      "body": {
+        "type": "openbot",
+        "path": "<home>/Downloads/openbot.zip",
+        "bots": 2,
+        "teams": 1,
+        "lines": [
+          {
+            "level": "warning",
+            "where": "channels[0] Day shift",
+            "text": "member \"nobody\" is not an agent"
+          }
+        ],
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/pictures.zip\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/pictures.zip",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "zip",
+            "text": "no openbot-import.json and no team file (.yaml) inside: cat.svg, notes.txt"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/not-a-zip.zip\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/not-a-zip.zip",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "zip",
+            "text": "not a zip, or an empty one"
+          }
+        ],
+        "ok": false
+      }
+    }
+  }
+}

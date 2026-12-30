@@ -1,0 +1,36 @@
+{
+  "case": "settings/auth-after",
+  "route": "GET /api/auth",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "tokens": [
+        "alpha",
+        "beta"
+      ],
+      "providers": [
+        {
+          "id": "second",
+          "name": "Second",
+          "host": "second.example.com"
+        }
+      ],
+      "folder": {
+        "status": "none",
+        "token": null,
+        "hasClaudeAuth": false,
+        "gateway": null
+      },
+      "server": {
+        "gateway": null
+      }
+    }
+  }
+}

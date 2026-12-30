@@ -1,0 +1,79 @@
+{
+  "case": "charter/import-one-team",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/github.com/demo-org/demo-charter",
+      "team": "day",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "day",
+      "name": "day",
+      "kind": "team",
+      "source": {
+        "type": "charter",
+        "path": "<home>/Code/github.com/demo-org/demo-charter"
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "day",
+          "brief": "Keeps the demo shop open"
+        }
+      ],
+      "bots": [
+        {
+          "id": "day-alpha-oracle",
+          "name": "alpha-oracle",
+          "title": "Keeps the login page",
+          "team": "day",
+          "chief": true,
+          "soul": "# Alpha · Keeps the login page\n\nYou are Alpha. You look after the login page\nof the demo shop.\n\n## More\n\nNothing here is real.\n",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "member": "alpha-oracle",
+          "token": "alpha",
+          "machine": null,
+          "session": "demo-alpha",
+          "sleep": "adhoc"
+        },
+        {
+          "id": "day-beta-app",
+          "name": "beta-app",
+          "title": "Counts the stock",
+          "team": "day",
+          "chief": false,
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "member": "beta-app",
+          "machine": null,
+          "session": "demo",
+          "tokenRef": "discord/beta-token",
+          "stateDir": "<home>/Code/state/beta",
+          "discord": true,
+          "sleep": "longrun",
+          "quietMin": 90
+        },
+        {
+          "id": "day-delta-oracle",
+          "name": "delta-oracle",
+          "team": "day",
+          "chief": false,
+          "cwd": "/home/someone/Code/delta-oracle",
+          "member": "delta-oracle",
+          "machine": "otherbox",
+          "session": "demo",
+          "sleep": "adhoc"
+        }
+      ]
+    }
+  }
+}

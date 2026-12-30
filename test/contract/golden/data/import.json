@@ -1,0 +1,221 @@
+{
+  "case": "data/import",
+  "note": "only what is missing is added; nothing here is overwritten",
+  "routes": [
+    "POST /api/data/import",
+    "GET /api/data/export"
+  ],
+  "asked": [
+    "GET /api/data/export",
+    "POST /api/data/import {\"exportedAt\":\"<now, ISO>\",\"note\":\"purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. API keys are not here.\",\"workspaces\":[{\"id\":\"demo-team\",\"name\":\"Demo team\",\"importedAt\":\"2026-12-01T02:00:00.000Z\",\"kind\":\"team\",\"source\":{\"type\":\"fleet\",\"path\":\"<home>/Code/github.com/demo-org/alpha-oracle/team.yaml\"},\"teams\":[{\"name\":\"Day shift\",\"brief\":\"Keeps the demo shop open\"},{\"name\":\"Night shift\"}],\"bots\":[{\"id\":\"alpha-oracle\",\"name\":\"Alpha\",\"title\":\"Keeps the login page\",\"team\":\"Day shift\",\"chief\":true,\"soul\":\"You are Alpha. You look after the login page of the demo shop, short and kind.\",\"model\":\"zai/glm-5.4\",\"cwd\":\"<home>/Code/github.com/demo-org/alpha-oracle\",\"aliases\":[\"alfa\",\"อัลฟ่า\"],\"mainSession\":\"a1000000-0000-4000-8000-000000000001\",\"session\":\"demo\"},{\"id\":\"beta-app\",\"name\":\"Beta\",\"team\":\"Day shift\",\"chief\":false,\"soul\":\"You are Beta. You count the stock.\",\"model\":\"sonnet\",\"cwd\":\"<home>/Code/github.com/demo-org/beta-app\",\"token\":\"beta\",\"session\":\"demo\",\"sleep\":\"longrun\",\"quietMin\":240},{\"id\":\"gamma-oracle\",\"name\":\"Gamma\",\"title\":\"Has no folder here\",\"team\":\"Night shift\",\"cwd\":\"<home>/.purrbot-bots/gamma-oracle\",\"sleep\":\"short\"},{\"id\":\"delta-oracle\",\"name\":\"Delta\",\"title\":\"Lives elsewhere\",\"team\":\"Night shift\",\"cwd\":\"/home/someone/Code/delta-oracle\",\"machine\":\"otherbox\",\"token\":\"alpha\",\"tokenRef\":\"discord/delta-token\",\"stateDir\":\"/home/someone/.claude/channels/delta\",\"discord\":true}]},{\"id\":\"night-notes\",\"name\":\"Night notes\",\"kind\":\"team\",\"source\":{\"type\":\"manual\",\"path\":\"\"},\"importedAt\":\"2026-12-02T14:30:00.000Z\",\"teams\":[{\"name\":\"Night notes\"}],\"bots\":[{\"id\":\"notes\",\"name\":\"Notes\",\"title\":\"Writes things down\",\"cwd\":\"<home>/Code/notes\",\"team\":\"Night notes\",\"session\":\"night-notes\"}]}],\"rooms\":[{\"id\":\"0a0b0c02\",\"name\":\"Quiet room\",\"workspace\":\"night-notes\",\"members\":[\"notes\"],\"messages\":[],\"sessions\":{},\"seen\":{},\"busy\":null,\"createdAt\":1796378400000},{\"id\":\"0a0b0c01\",\"name\":\"Release room\",\"workspace\":\"demo-team\",\"members\":[\"alpha-oracle\",\"beta-app\"],\"messages\":[{\"id\":\"00000001\",\"at\":1796266800000,\"from\":\"you\",\"name\":\"you\",\"text\":\"@Alpha is the login page ready?\"},{\"id\":\"00000002\",\"at\":1796266820000,\"from\":\"alpha-oracle\",\"name\":\"Alpha\",\"text\":\"Yes. @Beta please count the tests.\",\"on\":\"testbox\"},{\"id\":\"00000003\",\"at\":1796266860000,\"from\":\"beta-app\",\"name\":\"Beta\",\"text\":\"could not answer: the engine was away\",\"error\":true}],\"sessions\":{\"alpha-oracle\":\"a1000000-0000-4000-8000-000000000001\"},\"seen\":{\"alpha-oracle\":1,\"beta-app\":2},\"busy\":null,\"createdAt\":1796266740000}],\"tasks\":[{\"id\":\"0d0e0f01\",\"title\":\"Write the release notes\",\"detail\":\"From the commits since the last tag.\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"by\":\"you\",\"status\":\"todo\",\"createdAt\":1796432400000},{\"id\":\"0d0e0f02\",\"title\":\"Count the stock\",\"detail\":\"\",\"workspace\":\"demo-team\",\"bot\":\"beta-app\",\"by\":\"Alpha\",\"status\":\"failed\",\"createdAt\":1796436000000,\"startedAt\":1796436001000,\"result\":\"purrbot restarted while this ran\",\"finishedAt\":\"<now>\"},{\"id\":\"0d0e0f03\",\"title\":\"Check the links\",\"detail\":\"All pages.\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"by\":\"you\",\"status\":\"done\",\"createdAt\":1796346000000,\"startedAt\":1796346005000,\"finishedAt\":1796346125000,\"result\":\"Checked 12 links, all of them work.\",\"sessionId\":\"a1000000-0000-4000-8000-000000000004\"},{\"id\":\"0d0e0f04\",\"title\":\"Send the newsletter\",\"detail\":\"\",\"workspace\":\"demo-team\",\"bot\":\"beta-app\",\"by\":\"you\",\"status\":\"failed\",\"createdAt\":1796259600000,\"startedAt\":1796259605000,\"finishedAt\":1796259609000,\"result\":\"the engine was away\"},{\"id\":\"0d0e0f05\",\"title\":\"Tidy the notes\",\"detail\":\"\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"by\":\"you\",\"status\":\"todo\",\"createdAt\":1796223600000}]}",
+    "POST /api/data/import {\"workspaces\":[{\"id\":\"demo-team\",\"name\":\"Demo team\",\"importedAt\":\"2026-12-01T02:00:00.000Z\",\"kind\":\"team\",\"source\":{\"type\":\"fleet\",\"path\":\"<home>/Code/github.com/demo-org/alpha-oracle/team.yaml\"},\"teams\":[{\"name\":\"Day shift\",\"brief\":\"Keeps the demo shop open\"},{\"name\":\"Night shift\"}],\"bots\":[{\"id\":\"alpha-oracle\",\"name\":\"Alpha\",\"title\":\"Keeps the login page\",\"team\":\"Day shift\",\"chief\":true,\"soul\":\"You are Alpha. You look after the login page of the demo shop, short and kind.\",\"model\":\"zai/glm-5.4\",\"cwd\":\"<home>/Code/github.com/demo-org/alpha-oracle\",\"aliases\":[\"alfa\",\"อัลฟ่า\"],\"mainSession\":\"a1000000-0000-4000-8000-000000000001\",\"session\":\"demo\"},{\"id\":\"beta-app\",\"name\":\"Beta\",\"team\":\"Day shift\",\"chief\":false,\"soul\":\"You are Beta. You count the stock.\",\"model\":\"sonnet\",\"cwd\":\"<home>/Code/github.com/demo-org/beta-app\",\"token\":\"beta\",\"session\":\"demo\",\"sleep\":\"longrun\",\"quietMin\":240},{\"id\":\"gamma-oracle\",\"name\":\"Gamma\",\"title\":\"Has no folder here\",\"team\":\"Night shift\",\"cwd\":\"<home>/.purrbot-bots/gamma-oracle\",\"sleep\":\"short\"},{\"id\":\"delta-oracle\",\"name\":\"Delta\",\"title\":\"Lives elsewhere\",\"team\":\"Night shift\",\"cwd\":\"/home/someone/Code/delta-oracle\",\"machine\":\"otherbox\",\"token\":\"alpha\",\"tokenRef\":\"discord/delta-token\",\"stateDir\":\"/home/someone/.claude/channels/delta\",\"discord\":true}]},{\"id\":\"night-notes\",\"name\":\"Night notes\",\"kind\":\"team\",\"source\":{\"type\":\"manual\",\"path\":\"\"},\"importedAt\":\"2026-12-02T14:30:00.000Z\",\"teams\":[{\"name\":\"Night notes\"}],\"bots\":[{\"id\":\"notes\",\"name\":\"Notes\",\"title\":\"Writes things down\",\"cwd\":\"<home>/Code/notes\",\"team\":\"Night notes\",\"session\":\"night-notes\"}]},{\"id\":\"from-elsewhere\",\"name\":\"From elsewhere\",\"importedAt\":\"2026-12-01T02:00:00.000Z\",\"kind\":\"team\",\"source\":{\"type\":\"fleet\",\"path\":\"<home>/Code/github.com/demo-org/alpha-oracle/team.yaml\"},\"teams\":[{\"name\":\"Day shift\",\"brief\":\"Keeps the demo shop open\"},{\"name\":\"Night shift\"}],\"bots\":[{\"id\":\"alpha-oracle\",\"name\":\"Alpha\",\"title\":\"Keeps the login page\",\"team\":\"Day shift\",\"chief\":true,\"soul\":\"You are Alpha. You look after the login page of the demo shop, short and kind.\",\"model\":\"zai/glm-5.4\",\"cwd\":\"<home>/Code/github.com/demo-org/alpha-oracle\",\"aliases\":[\"alfa\",\"อัลฟ่า\"],\"mainSession\":\"a1000000-0000-4000-8000-000000000001\",\"session\":\"demo\"},{\"id\":\"beta-app\",\"name\":\"Beta\",\"team\":\"Day shift\",\"chief\":false,\"soul\":\"You are Beta. You count the stock.\",\"model\":\"sonnet\",\"cwd\":\"<home>/Code/github.com/demo-org/beta-app\",\"token\":\"beta\",\"session\":\"demo\",\"sleep\":\"longrun\",\"quietMin\":240},{\"id\":\"gamma-oracle\",\"name\":\"Gamma\",\"title\":\"Has no folder here\",\"team\":\"Night shift\",\"cwd\":\"<home>/.purrbot-bots/gamma-oracle\",\"sleep\":\"short\"},{\"id\":\"delta-oracle\",\"name\":\"Delta\",\"title\":\"Lives elsewhere\",\"team\":\"Night shift\",\"cwd\":\"/home/someone/Code/delta-oracle\",\"machine\":\"otherbox\",\"token\":\"alpha\",\"tokenRef\":\"discord/delta-token\",\"stateDir\":\"/home/someone/.claude/channels/delta\",\"discord\":true}]},{\"id\":\"../bad\",\"bots\":[]},{\"id\":\"no-bots\"}],\"rooms\":[{\"id\":\"0a0b0c01\",\"name\":\"Release room\",\"workspace\":\"demo-team\",\"members\":[\"alpha-oracle\",\"beta-app\"],\"messages\":[{\"id\":\"00000001\",\"at\":1796266800000,\"from\":\"you\",\"name\":\"you\",\"text\":\"@Alpha is the login page ready?\"},{\"id\":\"00000002\",\"at\":1796266820000,\"from\":\"alpha-oracle\",\"name\":\"Alpha\",\"text\":\"Yes. @Beta please count the tests.\",\"on\":\"testbox\"},{\"id\":\"00000003\",\"at\":1796266860000,\"from\":\"beta-app\",\"name\":\"Beta\",\"text\":\"could not answer: the engine was away\",\"error\":true},{\"id\":\"00000009\",\"at\":1796266830000,\"from\":\"you\",\"name\":\"you\",\"text\":\"said on the other machine\",\"on\":\"otherbox\"}],\"sessions\":{\"alpha-oracle\":\"a1000000-0000-4000-8000-000000000001\"},\"seen\":{\"alpha-oracle\":1,\"beta-app\":2},\"busy\":null,\"createdAt\":1796266740000},{\"id\":\"0a0b0c02\",\"name\":\"Quiet room\",\"workspace\":\"night-notes\",\"members\":[\"notes\"],\"messages\":[],\"sessions\":{},\"seen\":{},\"busy\":null,\"createdAt\":1796378400000},{\"id\":\"0a0b0c09\",\"name\":\"Release room\",\"workspace\":\"demo-team\",\"members\":[\"alpha-oracle\",\"beta-app\"],\"messages\":[{\"id\":\"00000001\",\"at\":1796266800000,\"from\":\"you\",\"name\":\"you\",\"text\":\"@Alpha is the login page ready?\"},{\"id\":\"00000002\",\"at\":1796266820000,\"from\":\"alpha-oracle\",\"name\":\"Alpha\",\"text\":\"Yes. @Beta please count the tests.\",\"on\":\"testbox\"},{\"id\":\"00000003\",\"at\":1796266860000,\"from\":\"beta-app\",\"name\":\"Beta\",\"text\":\"could not answer: the engine was away\",\"error\":true}],\"sessions\":{\"alpha-oracle\":\"a1000000-0000-4000-8000-000000000001\"},\"seen\":{\"alpha-oracle\":1,\"beta-app\":2},\"busy\":\"alpha-oracle\",\"createdAt\":1796266740000},null],\"tasks\":[{\"id\":\"0d0e0f01\",\"title\":\"Write the release notes\",\"detail\":\"From the commits since the last tag.\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"by\":\"you\",\"status\":\"todo\",\"createdAt\":1796432400000},{\"id\":\"0d0e0f02\",\"title\":\"Count the stock\",\"detail\":\"\",\"workspace\":\"demo-team\",\"bot\":\"beta-app\",\"by\":\"Alpha\",\"status\":\"failed\",\"createdAt\":1796436000000,\"startedAt\":1796436001000,\"result\":\"purrbot restarted while this ran\",\"finishedAt\":\"<now>\"},{\"id\":\"0d0e0f03\",\"title\":\"Check the links\",\"detail\":\"All pages.\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"by\":\"you\",\"status\":\"done\",\"createdAt\":1796346000000,\"startedAt\":1796346005000,\"finishedAt\":1796346125000,\"result\":\"Checked 12 links, all of them work.\",\"sessionId\":\"a1000000-0000-4000-8000-000000000004\"},{\"id\":\"0d0e0f04\",\"title\":\"Send the newsletter\",\"detail\":\"\",\"workspace\":\"demo-team\",\"bot\":\"beta-app\",\"by\":\"you\",\"status\":\"failed\",\"createdAt\":1796259600000,\"startedAt\":1796259605000,\"finishedAt\":1796259609000,\"result\":\"the engine was away\"},{\"id\":\"0d0e0f05\",\"title\":\"Tidy the notes\",\"detail\":\"\",\"workspace\":\"night-notes\",\"bot\":\"notes\",\"by\":\"you\",\"status\":\"todo\",\"createdAt\":1796223600000},{\"id\":\"0d0e0f09\",\"title\":\"Write the release notes\",\"detail\":\"From the commits since the last tag.\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"by\":\"you\",\"status\":\"doing\",\"createdAt\":1796432400000},{\"id\":\"0d0e0f0a\"}]}",
+    "GET /api/rooms/0a0b0c01",
+    "GET /api/rooms/0a0b0c09",
+    "GET /api/tasks/0d0e0f09",
+    "GET /api/workspaces/from-elsewhere"
+  ],
+  "answer": {
+    "its own export again": {
+      "status": 200,
+      "body": {
+        "workspaces": 0,
+        "rooms": 0,
+        "messages": 0,
+        "tasks": 0,
+        "kept": 9
+      }
+    },
+    "with more in it": {
+      "status": 200,
+      "body": {
+        "workspaces": 1,
+        "rooms": 1,
+        "messages": 1,
+        "tasks": 1,
+        "kept": 9
+      }
+    },
+    "the room both have": {
+      "status": 200,
+      "body": {
+        "id": "0a0b0c01",
+        "name": "Release room",
+        "workspace": "demo-team",
+        "members": [
+          "alpha-oracle",
+          "beta-app"
+        ],
+        "sessions": {
+          "alpha-oracle": "a1000000-0000-4000-8000-000000000001"
+        },
+        "seen": {
+          "alpha-oracle": 1,
+          "beta-app": 2
+        },
+        "busy": null,
+        "createdAt": 1796266740000,
+        "messages": [
+          {
+            "id": "00000001",
+            "at": 1796266800000,
+            "from": "you",
+            "name": "you",
+            "text": "@Alpha is the login page ready?"
+          },
+          {
+            "id": "00000002",
+            "at": 1796266820000,
+            "from": "alpha-oracle",
+            "name": "Alpha",
+            "text": "Yes. @Beta please count the tests.",
+            "on": "testbox"
+          },
+          {
+            "id": "00000009",
+            "at": 1796266830000,
+            "from": "you",
+            "name": "you",
+            "text": "said on the other machine",
+            "on": "otherbox"
+          },
+          {
+            "id": "00000003",
+            "at": 1796266860000,
+            "from": "beta-app",
+            "name": "Beta",
+            "text": "could not answer: the engine was away",
+            "error": true
+          }
+        ]
+      }
+    },
+    "the new room": {
+      "status": 200,
+      "body": {
+        "id": "0a0b0c09",
+        "name": "Release room",
+        "workspace": "demo-team",
+        "members": [
+          "alpha-oracle",
+          "beta-app"
+        ],
+        "sessions": {},
+        "seen": {},
+        "busy": null,
+        "createdAt": 1796266740000,
+        "messages": [
+          {
+            "id": "00000001",
+            "at": 1796266800000,
+            "from": "you",
+            "name": "you",
+            "text": "@Alpha is the login page ready?"
+          },
+          {
+            "id": "00000002",
+            "at": 1796266820000,
+            "from": "alpha-oracle",
+            "name": "Alpha",
+            "text": "Yes. @Beta please count the tests.",
+            "on": "testbox"
+          },
+          {
+            "id": "00000003",
+            "at": 1796266860000,
+            "from": "beta-app",
+            "name": "Beta",
+            "text": "could not answer: the engine was away",
+            "error": true
+          }
+        ]
+      }
+    },
+    "a task that was running there": {
+      "status": 200,
+      "body": {
+        "id": "0d0e0f09",
+        "title": "Write the release notes",
+        "detail": "From the commits since the last tag.",
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "by": "you",
+        "status": "failed",
+        "createdAt": 1796432400000,
+        "result": "imported while it was running"
+      }
+    },
+    "the new team": {
+      "status": 200,
+      "body": {
+        "id": "from-elsewhere",
+        "name": "From elsewhere",
+        "kind": "team",
+        "source": {
+          "type": "fleet",
+          "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+        },
+        "importedAt": "2026-12-01T02:00:00.000Z",
+        "teams": [
+          {
+            "name": "Day shift",
+            "brief": "Keeps the demo shop open"
+          },
+          {
+            "name": "Night shift"
+          }
+        ],
+        "bots": [
+          {
+            "id": "alpha-oracle",
+            "name": "Alpha",
+            "title": "Keeps the login page",
+            "team": "Day shift",
+            "chief": true,
+            "soul": "You are Alpha. You look after the login page of the demo shop, short and kind.",
+            "model": "zai/glm-5.4",
+            "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+            "aliases": [
+              "alfa",
+              "อัลฟ่า"
+            ],
+            "mainSession": "a1000000-0000-4000-8000-000000000001",
+            "session": "demo"
+          },
+          {
+            "id": "beta-app",
+            "name": "Beta",
+            "team": "Day shift",
+            "chief": false,
+            "soul": "You are Beta. You count the stock.",
+            "model": "sonnet",
+            "cwd": "<home>/Code/github.com/demo-org/beta-app",
+            "token": "beta",
+            "session": "demo",
+            "sleep": "longrun",
+            "quietMin": 240
+          },
+          {
+            "id": "gamma-oracle",
+            "name": "Gamma",
+            "title": "Has no folder here",
+            "team": "Night shift",
+            "cwd": "<home>/.purrbot-bots/gamma-oracle",
+            "sleep": "short"
+          },
+          {
+            "id": "delta-oracle",
+            "name": "Delta",
+            "title": "Lives elsewhere",
+            "team": "Night shift",
+            "cwd": "/home/someone/Code/delta-oracle",
+            "token": "alpha",
+            "machine": "otherbox",
+            "tokenRef": "discord/delta-token",
+            "stateDir": "/home/someone/.claude/channels/delta",
+            "discord": true
+          }
+        ]
+      }
+    }
+  }
+}

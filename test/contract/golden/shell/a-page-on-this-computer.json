@@ -1,0 +1,21 @@
+{
+  "case": "shell/a-page-on-this-computer",
+  "route": "GET /api/peer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer",
+    "headers": {
+      "origin": "http://localhost:5173"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "local": true,
+      "host": "testbox"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "turns/argument-that-is-no-flag",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "args": "hello"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "unexpected argument \"hello\" (flags only, e.g. --model sonnet)"
+    }
+  }
+}

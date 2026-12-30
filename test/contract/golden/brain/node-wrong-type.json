@@ -1,0 +1,19 @@
+{
+  "case": "brain/node-wrong-type",
+  "route": "GET /api/brain/node",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=first"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.i: must be number",
+      "on": "query",
+      "property": "i"
+    }
+  }
+}

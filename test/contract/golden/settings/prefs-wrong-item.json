@@ -1,0 +1,24 @@
+{
+  "case": "settings/prefs-wrong-item",
+  "route": "PUT /api/prefs",
+  "request": {
+    "method": "PUT",
+    "path": "/api/prefs",
+    "body": {
+      "pinnedSessions": [
+        1
+      ]
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.pinnedSessions.0: must be string",
+      "on": "body",
+      "property": "pinnedSessions.0"
+    }
+  }
+}

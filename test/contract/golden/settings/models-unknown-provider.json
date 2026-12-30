@@ -1,0 +1,15 @@
+{
+  "case": "settings/models-unknown-provider",
+  "route": "GET /api/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/models?auth=provider:nosuch"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

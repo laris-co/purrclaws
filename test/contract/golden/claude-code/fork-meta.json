@@ -1,0 +1,18 @@
+{
+  "case": "claude-code/fork-meta",
+  "route": "GET /api/sessions/:id/meta",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{copy}/meta"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "title": "A copy"
+    }
+  }
+}

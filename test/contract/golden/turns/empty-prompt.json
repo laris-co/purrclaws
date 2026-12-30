@@ -1,0 +1,20 @@
+{
+  "case": "turns/empty-prompt",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "  "
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "empty prompt"
+    }
+  }
+}

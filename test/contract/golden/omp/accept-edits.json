@@ -1,0 +1,176 @@
+{
+  "case": "omp/accept-edits",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write edited.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"acceptEdits\"}",
+    "POST /api/turn {\"prompt\":\"run something\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"acceptEdits\"}",
+    "POST /api/approvals/{run-card} {\"allow\":false}"
+  ],
+  "answer": {
+    "an edit passes": [
+      {
+        "type": "init",
+        "sessionId": "<uuid accept-edits.1>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
+        "trace": "t-<uuid accept-edits.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call accept-edits.3>",
+            "name": "write",
+            "input": {
+              "path": "edited.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call accept-edits.3>",
+            "isError": false,
+            "text": "wrote edited.txt",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "Done: wrote edited.txt."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Done: wrote edited.txt."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid accept-edits.1>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "a command still asks": [
+      {
+        "type": "init",
+        "sessionId": "<uuid accept-edits.4>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
+        "trace": "t-<uuid accept-edits.5>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "bash"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call accept-edits.6>",
+            "name": "bash",
+            "input": {
+              "command": "something"
+            }
+          }
+        ]
+      },
+      {
+        "type": "approval",
+        "id": "<run-card>",
+        "tool": "bash",
+        "input": {
+          "command": "something"
+        },
+        "toolUseId": "<call accept-edits.6>"
+      },
+      {
+        "type": "approval_done",
+        "id": "<run-card>",
+        "allow": false
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call accept-edits.6>",
+            "isError": true,
+            "text": "the person said no",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "I did not: the person said no."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "I did not: the person said no."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid accept-edits.4>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ]
+  }
+}

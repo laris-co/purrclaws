@@ -1,0 +1,56 @@
+{
+  "case": "roles/waiting-for-approval",
+  "as": "Noi, a tailnet login that waits for approval",
+  "answer": {
+    "GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "u_noi000000004",
+        "login": "noi@example.com",
+        "name": "noi",
+        "role": "user",
+        "how": "tailnet",
+        "status": "pending",
+        "person": true,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "GET /api/config": {
+      "status": 403,
+      "body": {
+        "error": "waiting for approval",
+        "status": "pending"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 403,
+      "body": {
+        "error": "waiting for approval",
+        "status": "pending"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 403,
+      "body": {
+        "error": "waiting for approval",
+        "status": "pending"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 403,
+      "body": {
+        "error": "waiting for approval",
+        "status": "pending"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 403,
+      "body": {
+        "error": "waiting for approval",
+        "status": "pending"
+      }
+    }
+  }
+}

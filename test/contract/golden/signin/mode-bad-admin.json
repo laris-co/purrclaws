@@ -1,0 +1,23 @@
+{
+  "case": "signin/mode-bad-admin",
+  "route": "PUT /api/users/signin",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/signin",
+    "body": {
+      "admins": [
+        "boss@example.com",
+        "not an e-mail"
+      ]
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not an e-mail: not an e-mail"
+    }
+  }
+}

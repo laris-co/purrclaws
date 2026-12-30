@@ -1,0 +1,18 @@
+{
+  "case": "sessions/rename-shown",
+  "route": "GET /api/sessions/:id/meta",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/meta"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+      "title": "Make the login page.\nTwo fields and a button, please."
+    }
+  }
+}

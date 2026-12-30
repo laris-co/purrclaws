@@ -1,0 +1,20 @@
+{
+  "case": "turns/approval-bad-id",
+  "route": "POST /api/approvals/:id",
+  "request": {
+    "method": "POST",
+    "path": "/api/approvals/nope",
+    "body": {
+      "allow": true
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

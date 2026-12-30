@@ -1,0 +1,9 @@
+{
+  "name": "hello-maw",
+  "version": "1.2.3",
+  "entry": "index.ts",
+  "description": "A maw plugin of the test home",
+  "cli": {
+    "help": "maw hello-maw [words]"
+  }
+}

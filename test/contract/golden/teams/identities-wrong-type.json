@@ -1,0 +1,22 @@
+{
+  "case": "teams/identities-wrong-type",
+  "route": "POST /api/bots/identities",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots/identities",
+    "body": {
+      "key": "x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body: must be array",
+      "on": "body",
+      "property": "root"
+    }
+  }
+}

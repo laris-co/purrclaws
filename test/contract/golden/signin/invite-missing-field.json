@@ -1,0 +1,23 @@
+{
+  "case": "signin/invite-missing-field",
+  "route": "POST /api/auth/invite",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/invite",
+    "body": {
+      "token": "pbi_contract-old-invite-made-up"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.password: required",
+      "on": "body",
+      "property": "password"
+    }
+  }
+}

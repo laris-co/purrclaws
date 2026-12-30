@@ -1,0 +1,20 @@
+{
+  "case": "signin/google-back-too-long",
+  "route": "GET /api/auth/signin/:id/callback",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth/signin/signin-google/callback?state=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.state: must not have more than 200 characters",
+      "on": "query",
+      "property": "state"
+    }
+  }
+}

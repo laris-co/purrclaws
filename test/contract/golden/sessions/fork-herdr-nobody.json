@@ -1,0 +1,18 @@
+{
+  "case": "sessions/fork-herdr-nobody",
+  "route": "POST /api/sessions/:id/fork-herdr",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/e5000000-0000-4000-8000-00000000dead/fork-herdr",
+    "body": {}
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such session"
+    }
+  }
+}

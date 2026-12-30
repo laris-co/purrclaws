@@ -1,0 +1,22 @@
+{
+  "case": "plugins/wrong-type",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/hello",
+    "body": {
+      "on": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.on: must be boolean",
+      "on": "body",
+      "property": "on"
+    }
+  }
+}

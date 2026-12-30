@@ -1,0 +1,17 @@
+{
+  "case": "teams/live-unknown-team",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/nobody/live"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

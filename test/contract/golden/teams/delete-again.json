@@ -1,0 +1,17 @@
+{
+  "case": "teams/delete-again",
+  "route": "DELETE /api/workspaces/:ws",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/workspaces/second-team"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

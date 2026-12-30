@@ -1,0 +1,40 @@
+{
+  "case": "proof/timings-limit",
+  "route": "GET /api/timings",
+  "request": {
+    "method": "GET",
+    "path": "/api/timings?limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "trace": "t-demo-cut",
+        "session": null,
+        "oracle": "beta-app",
+        "engine": "thclaws",
+        "model": "zai/glm-5.4",
+        "from": null,
+        "via": "web",
+        "direct": false,
+        "queuedAt": null,
+        "startedAt": 1796176800000,
+        "firstTokenAt": null,
+        "endedAt": 1796176801000,
+        "waitMs": null,
+        "wakeMs": null,
+        "workMs": null,
+        "totalMs": 1000,
+        "apiMs": null,
+        "costUsd": null,
+        "tokens": null,
+        "numTurns": null,
+        "ok": false,
+        "error": "exception"
+      }
+    ]
+  }
+}

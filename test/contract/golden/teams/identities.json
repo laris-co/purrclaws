@@ -1,0 +1,52 @@
+{
+  "case": "teams/identities",
+  "route": "POST /api/bots/identities",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots/identities",
+    "body": [
+      {
+        "key": "oracle:alpha-oracle",
+        "folder": "{home}/Code/github.com/demo-org/alpha-oracle"
+      },
+      {
+        "key": "oracle:beta-oracle",
+        "folder": "{home}/Code/github.com/demo-org/beta-app"
+      },
+      {
+        "key": "oracle:nameless"
+      },
+      {
+        "key": "oracle:nobody",
+        "folder": "{home}/not-there"
+      }
+    ]
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "oracle:alpha-oracle": {
+        "source": "repo",
+        "name": "Alpha of the repo",
+        "color": "#64b5f6",
+        "iconUrl": "/api/bots/icon?key=oracle%3Aalpha-oracle&folder=<home%>%2FCode%2Fgithub.com%2Fdemo-org%2Falpha-oracle&v=1796083200000"
+      },
+      "oracle:beta-oracle": {
+        "source": "local",
+        "name": "Beta (here)",
+        "color": "#e0a458",
+        "iconUrl": "/api/bots/icon?key=oracle%3Abeta-oracle&folder=<home%>%2FCode%2Fgithub.com%2Fdemo-org%2Fbeta-app&v=1796083200000"
+      },
+      "oracle:nameless": {
+        "source": "local",
+        "name": "No icon"
+      },
+      "oracle:nobody": {
+        "source": null
+      }
+    }
+  }
+}

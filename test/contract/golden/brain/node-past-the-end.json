@@ -1,0 +1,12 @@
+{
+  "case": "brain/node-past-the-end",
+  "route": "GET /api/brain/node",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=12"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {}
+  }
+}

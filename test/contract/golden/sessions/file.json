@@ -1,0 +1,22 @@
+{
+  "case": "sessions/file",
+  "route": "POST /api/sessions/:id/file",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/file",
+    "body": {
+      "workspace": "demo-team"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "workspace": "demo-team",
+      "bot": "alpha-oracle",
+      "name": "Alpha"
+    }
+  }
+}

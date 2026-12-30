@@ -1,0 +1,35 @@
+{
+  "case": "turns/new-chat-in-the-table",
+  "route": "GET /api/sessions/table",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/table?refresh=1&limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "builtAt": "<now>",
+      "buildMs": "<ms>",
+      "refreshing": false,
+      "rows": [
+        {
+          "sessionId": "<chat>",
+          "title": "Hello there",
+          "who": "you",
+          "whoKind": "human",
+          "via": "web",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "engine": "thclaws",
+          "createdAt": "<now>",
+          "lastModified": "<now>"
+        }
+      ]
+    }
+  }
+}

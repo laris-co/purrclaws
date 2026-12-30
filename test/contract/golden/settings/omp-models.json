@@ -1,0 +1,36 @@
+{
+  "case": "settings/omp-models",
+  "route": "GET /api/omp/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/omp/models"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "value": "zai/glm-5.4:high",
+        "displayName": "zai/glm-5.4:high",
+        "description": "omp role: default (config.yml modelRoles)"
+      },
+      {
+        "value": "zai/glm-5.4-air",
+        "displayName": "zai/glm-5.4-air",
+        "description": "omp role: smol (config.yml modelRoles)"
+      },
+      {
+        "value": "zai/glm-5.4",
+        "displayName": "GLM-5.4",
+        "description": "zai · 200k context · reasoning"
+      },
+      {
+        "value": "other/demo-1",
+        "displayName": "Demo 1",
+        "description": "other · 32k context"
+      }
+    ]
+  }
+}

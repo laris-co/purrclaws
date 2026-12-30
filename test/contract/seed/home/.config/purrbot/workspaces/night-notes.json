@@ -1,0 +1,24 @@
+{
+  "id": "night-notes",
+  "name": "Night notes",
+  "kind": "team",
+  "source": {
+    "type": "manual",
+    "path": ""
+  },
+  "importedAt": "2026-12-02T14:30:00.000Z",
+  "teams": [
+    {
+      "name": "Night notes"
+    }
+  ],
+  "bots": [
+    {
+      "id": "notes",
+      "name": "Notes",
+      "title": "Writes things down",
+      "cwd": "@HOME@/Code/notes",
+      "team": "Night notes"
+    }
+  ]
+}

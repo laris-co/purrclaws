@@ -1,0 +1,20 @@
+{
+  "case": "signin/owner-only-page",
+  "route": "* /*",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": {
+      "page": "Sign in",
+      "says": "This purrbot is for its owner only (sign-in: owner only). The computer's owner: open purrbot there and pick Pair a phone (or run purrbot pair ), then scan its QR code."
+    }
+  }
+}

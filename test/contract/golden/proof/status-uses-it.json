@@ -1,0 +1,29 @@
+{
+  "case": "proof/status-uses-it",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000002/status": {
+      "status": 200,
+      "body": {
+        "kind": "turn",
+        "engine": "thClaws · engine plugin (ACP)",
+        "dest": "api.anthropic.com (Claude, default)",
+        "model": "zai/glm-5.4",
+        "creds": [],
+        "ctx": null,
+        "at": 1796608801000
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/status": {
+      "status": 200,
+      "body": {
+        "kind": "turn",
+        "engine": "omp",
+        "dest": "api.anthropic.com (Claude, default)",
+        "model": "omp",
+        "creds": [],
+        "ctx": null,
+        "at": 1796781601000
+      }
+    }
+  }
+}

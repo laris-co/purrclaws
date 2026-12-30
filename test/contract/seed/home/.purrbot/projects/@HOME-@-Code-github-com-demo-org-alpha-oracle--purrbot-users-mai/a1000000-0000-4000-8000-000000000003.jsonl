@@ -1,0 +1,3 @@
+{"type":"engine-session","engine":"thclaws","session":"a1000000-0000-4000-8000-000000000003","cwd":"@HOME@/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai","at":1796695200000}
+{"type":"user","uuid":"c3000000-0000-4000-8000-000000000301","at":1796695200000,"message":{"role":"user","content":[{"type":"text","text":"When does the shop open?"}]}}
+{"type":"assistant","uuid":"c3000000-0000-4000-8000-000000000302","at":1796695206000,"message":{"role":"assistant","content":[{"type":"text","text":"The shop opens at nine."}],"model":"zai/glm-5.4"}}

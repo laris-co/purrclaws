@@ -1,0 +1,22 @@
+{
+  "case": "turns/approval-wrong-type",
+  "route": "POST /api/approvals/:id",
+  "request": {
+    "method": "POST",
+    "path": "/api/approvals/a1000000-0000-4000-8000-000000000005",
+    "body": {
+      "allow": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.allow: must be boolean",
+      "on": "body",
+      "property": "allow"
+    }
+  }
+}

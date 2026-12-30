@@ -1,0 +1,28 @@
+{
+  "case": "tasks/change-doing-is-ignored",
+  "route": "PUT /api/tasks/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/tasks/{task}",
+    "body": {
+      "status": "doing",
+      "bot": "nobody"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<task>",
+      "title": "Shorter",
+      "detail": "",
+      "workspace": "night-notes",
+      "bot": "notes",
+      "by": "beta",
+      "status": "failed",
+      "createdAt": "<now>"
+    }
+  }
+}

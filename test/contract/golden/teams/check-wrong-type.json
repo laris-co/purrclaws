@@ -1,0 +1,22 @@
+{
+  "case": "teams/check-wrong-type",
+  "route": "POST /api/workspaces/check",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/check",
+    "body": {
+      "path": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.path: must be string",
+      "on": "body",
+      "property": "path"
+    }
+  }
+}

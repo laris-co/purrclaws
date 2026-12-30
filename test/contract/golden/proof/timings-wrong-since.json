@@ -1,0 +1,19 @@
+{
+  "case": "proof/timings-wrong-since",
+  "route": "GET /api/timings",
+  "request": {
+    "method": "GET",
+    "path": "/api/timings?since=yesterday"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.since: must be number",
+      "on": "query",
+      "property": "since"
+    }
+  }
+}

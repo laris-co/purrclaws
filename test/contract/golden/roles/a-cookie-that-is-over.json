@@ -1,0 +1,42 @@
+{
+  "case": "roles/a-cookie-that-is-over",
+  "as": "a sign-in cookie that is over",
+  "answer": {
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "signed out: sign in again"
+      }
+    }
+  }
+}

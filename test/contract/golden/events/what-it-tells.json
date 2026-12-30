@@ -1,0 +1,47 @@
+{
+  "case": "events/what-it-tells",
+  "note": "names and ids only: the page reads again what an event names",
+  "routes": [
+    "GET /api/events"
+  ],
+  "asked": [
+    "GET /api/events",
+    "GET /api/rooms",
+    "POST /api/turn/stop {}",
+    "POST /api/rooms {\"workspace\":\"night-notes\",\"members\":[\"notes\"],\"name\":\"Heard\"}",
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"Heard\"}",
+    "POST /api/turn {\"prompt\":\"Hello\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\"}",
+    "POST /api/turn {\"prompt\":\"write heard.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "POST /api/approvals/{heard-card} {\"allow\":true}"
+  ],
+  "answer": {
+    "a read": {
+      "audit.changed": 1
+    },
+    "a new room": {
+      "rooms.changed <id what-it-tells.1>": 1,
+      "audit.changed": 1
+    },
+    "a new task": {
+      "tasks.changed": 1,
+      "audit.changed": 1
+    },
+    "a turn": {
+      "audit.changed": 1,
+      "turn.started <heard-chat>": 1,
+      "working.changed [<heard-chat>]": 1,
+      "proof.changed [<heard-chat>]": 1,
+      "turn.ended <heard-chat>": 1,
+      "working.changed []": 1
+    },
+    "a turn that asks": {
+      "audit.changed": 2,
+      "turn.started <uuid what-it-tells.3>": 1,
+      "working.changed [<uuid what-it-tells.3>]": 1,
+      "proof.changed [<uuid what-it-tells.3>]": 1,
+      "approvals.changed [<uuid what-it-tells.3>]": 2,
+      "turn.ended <uuid what-it-tells.3>": 1,
+      "working.changed []": 1
+    }
+  }
+}

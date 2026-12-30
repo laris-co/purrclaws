@@ -1,0 +1,19 @@
+{
+  "case": "shell/allowed-site-writes",
+  "route": "PUT /api/prefs",
+  "as": "the allowed hosted page, on this computer",
+  "request": {
+    "method": "PUT",
+    "path": "/api/prefs",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "access-control-allow-origin": "https://site.example",
+      "vary": "Origin"
+    },
+    "body": "the prefs"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "case": "sessions/table-wrong-refresh",
+  "route": "GET /api/sessions/table",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/table?refresh=yes"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.refresh: must be equal to constant",
+      "on": "query",
+      "property": "refresh"
+    }
+  }
+}

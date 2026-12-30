@@ -1,0 +1,3 @@
+{"type":"engine-session","engine":"thclaws","session":"a1000000-0000-4000-8000-000000000005","cwd":"@HOME@/Code/github.com/demo-org/alpha-oracle/wt/old-idea","at":1796349600000}
+{"type":"user","uuid":"c3000000-0000-4000-8000-000000000501","at":1796349600000,"message":{"role":"user","content":[{"type":"text","text":"Try the old idea."}]}}
+{"type":"assistant","uuid":"c3000000-0000-4000-8000-000000000502","at":1796349609000,"message":{"role":"assistant","content":[{"type":"text","text":"It was not a good idea."}],"model":"zai/glm-5.4"}}

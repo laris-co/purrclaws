@@ -1,0 +1,21 @@
+{
+  "case": "settings/upload-before-reset",
+  "route": "POST /api/upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload?name=a.txt&type=text/plain",
+    "raw": "some bytes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "path": "<a new file in uploads>",
+      "mediaType": "text/plain",
+      "name": "a.txt",
+      "size": 10
+    }
+  }
+}

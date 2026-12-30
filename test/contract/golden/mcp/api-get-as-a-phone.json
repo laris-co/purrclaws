@@ -1,0 +1,38 @@
+{
+  "case": "mcp/api-get-as-a-phone",
+  "route": "* /mcp",
+  "as": "a paired phone",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "api_get",
+        "arguments": {
+          "path": "/api/pool"
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "isError": false,
+      "says": [
+        {
+          "engine": "thclaws",
+          "warm": []
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "case": "claude-code/messages-unchanged",
+  "note": "the page asks every few seconds: 304, no body",
+  "routes": [
+    "GET /api/sessions/:id"
+  ],
+  "asked": [
+    "GET /api/sessions/d4000000-0000-4000-8000-000000000001"
+  ],
+  "answer": {
+    "with the version it has": {
+      "status": 304,
+      "headers": {
+        "etag": "<etag messages.1>"
+      }
+    },
+    "with another": 200
+  }
+}

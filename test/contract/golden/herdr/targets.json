@@ -1,0 +1,17 @@
+{
+  "case": "herdr/targets",
+  "route": "GET /api/herdr/targets",
+  "request": {
+    "method": "GET",
+    "path": "/api/herdr/targets?session=a1000000-0000-4000-8000-000000000001"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Executable not found in $PATH: \"herdr\""
+    }
+  }
+}

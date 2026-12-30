@@ -1,0 +1,20 @@
+{
+  "case": "teams/add-twice",
+  "route": "POST /api/workspaces/:ws/add",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/second-team/add",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Second Team! already has alpha-oracle"
+    }
+  }
+}

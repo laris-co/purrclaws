@@ -1,0 +1,20 @@
+{
+  "case": "sessions/rename-omp",
+  "route": "POST /api/sessions/:id/rename",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/b2000000-0000-7000-8000-000000000001/rename",
+    "body": {
+      "title": "A colour for the button"
+    }
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Session b2000000-0000-7000-8000-000000000001 not found (no projects directory)"
+    }
+  }
+}

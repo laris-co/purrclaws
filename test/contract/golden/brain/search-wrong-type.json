@@ -1,0 +1,22 @@
+{
+  "case": "brain/search-wrong-type",
+  "route": "POST /api/brain/search",
+  "request": {
+    "method": "POST",
+    "path": "/api/brain/search",
+    "body": {
+      "k": "many"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.k: must be number",
+      "on": "body",
+      "property": "k"
+    }
+  }
+}
