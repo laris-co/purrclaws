@@ -52,6 +52,7 @@ pub struct App {
     pub peers: http::peers::Peers,
     /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
     pub closing: purr_engine::CancellationToken,
+    pub rooms: workspaces::rooms::Rooms,
 }
 
 impl App {
@@ -73,6 +74,7 @@ impl App {
             repos: Default::default(),
             peers: Default::default(),
             closing: Default::default(),
+            rooms: Default::default(),
         });
         engines::install(&app);
         app
@@ -151,6 +153,9 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
+    // only now that the port is ours: a second server that could not start must not end the first one's tasks
+    workspaces::rooms::settle(&app);
+    workspaces::tasks::settle(&app);
     println!("purrclaws {VERSION} on http://{at}");
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
