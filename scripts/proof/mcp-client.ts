@@ -72,6 +72,7 @@ must("he sees the team's bot", bots.text.includes('"bot": "alpha"'), bots);
 const said = await call(ben, "send_message", { text: "hello from an MCP client", workspace: "demo-team", bot: "alpha" });
 const his = JSON.parse(said.text).session_id as string;
 must("he talks to it, and hears its answer", !said.error && /hello from an MCP client/.test(JSON.parse(said.text).answer), said);
+await Bun.sleep(1000); // the list hears of a new transcript from its watcher, a moment later
 const chats = await call(ben, "list_chats");
 must("the chat is his", chats.text.includes(his), chats);
 const read = await call(ben, "read_chat", { session_id: his });
@@ -83,6 +84,8 @@ const ann = await connect(annToken.token);
 must("10 tools, with api_get and api_call", (await ann.listTools()).tools.length === 10, null);
 const hers = await call(ann, "send_message", { text: "only for admins", workspace: "demo-team", bot: "alpha" });
 const herChat = JSON.parse(hers.text).session_id as string;
+const at = JSON.parse((await call(ann, "api_get", { path: `/api/sessions/${herChat}/meta` })).text) as { cwd?: string };
+must("her talk with the bot runs in the bot's folder", at.cwd === folder, at);
 const users = await call(ann, "api_get", { path: "/api/users" });
 must("she reads any route", !users.error && users.text.includes('"login": "ben"') && !users.text.includes("argon2"), users);
 const others = await call(ben, "read_chat", { session_id: herChat });

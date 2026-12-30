@@ -190,12 +190,27 @@ impl Caller {
         Ok(pretty(out.into()))
     }
 
+    async fn folder(&self, ws: &str, bot: &str) -> Result<Value, Value> {
+        let team = self.json(&format!("/api/workspaces/{}", part(ws))).await?;
+        let its = team["bots"].as_array().into_iter().flatten().find(|b| b["id"] == bot).map(|b| b["cwd"].clone());
+        its.filter(Value::is_string).ok_or_else(|| failed(format!("no bot \"{bot}\" in {ws}: list_bots has their ids")))
+    }
+
     /// A turn, waited for: its answer, or what there is of it when the time is up (the turn itself runs on).
     async fn send(&self, args: &Map<String, Value>, wait: Duration) -> Value {
         let or_null = |k: &str| args.get(k).cloned().unwrap_or_default();
-        let order = json!({
+        let given = |k: &str| args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+        let mut order = json!({
             "prompt": args["text"], "sessionId": or_null("session_id"), "workspace": or_null("workspace"), "bot": or_null("bot"), "origin": "human", "via": "mcp"
         });
+        // a bot works in its own folder. A person's turn is put there by the role table; an admin's runs where it says, and
+        // the old server let it say nothing: their talk with a bot ran in the home folder, without the bot's files
+        if let (true, None, Some(ws), Some(bot)) = (self.admin, given("session_id"), given("workspace"), given("bot")) {
+            match self.folder(ws, bot).await {
+                Ok(cwd) => order["cwd"] = cwd,
+                Err(v) => return v,
+            }
+        }
         let mut heard = Heard { session: args.get("session_id").and_then(Value::as_str).unwrap_or_default().into(), ..Default::default() };
         let turn = async {
             let r = self.ask(Method::POST, "/api/turn", Some(order)).await;
@@ -497,6 +512,28 @@ mod tests {
             read(v),
             json!({ "session_id": "s1", "still_running": true, "so_far": "wait", "waiting_for_permission": [{ "id": "a", "tool": "Write", "input": {} }] })
         );
+    }
+
+    #[tokio::test]
+    async fn an_admins_talk_with_a_bot_runs_in_the_bots_folder() {
+        let (app, _d) = App::for_test();
+        let c = Caller::new(app, HeaderValue::from_static("Bearer x"), true);
+        let api = Router::new()
+            .route(
+                "/api/workspaces/w",
+                axum::routing::get(|| async { axum::Json(json!({ "bots": [{ "id": "alpha", "cwd": "/bots/alpha" }] })) }),
+            )
+            .route(
+                "/api/turn",
+                axum::routing::post(|axum::Json(o): axum::Json<Value>| async move {
+                    format!("{}\n", json!({ "type": "delta", "text": o["cwd"] }))
+                }),
+            );
+        let _ = c.api.set(api);
+        assert_eq!(c.call("send_message", args()).await, pretty(json!({ "session_id": "", "answer": "/bots/alpha" })));
+        let mut other = args();
+        other.insert("bot".into(), json!("beta"));
+        assert_eq!(c.call("send_message", other).await, failed("no bot \"beta\" in w: list_bots has their ids"));
     }
 
     #[tokio::test]

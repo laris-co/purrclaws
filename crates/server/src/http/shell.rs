@@ -170,6 +170,8 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     };
     let mut body_seen = None;
     let traced = uri.path().starts_with("/api/") && !["/api/debug", "/api/debug/client"].contains(&uri.path());
+    // the way back from a sign-in provider carries its one-time code: no query of a sign-in route is written down
+    let query = uri.query().filter(|q| !q.is_empty() && !uri.path().starts_with("/api/auth/")).map(|q| format!("?{q}")).unwrap_or_default();
     let pattern = req.extensions().get::<MatchedPath>().map(|m| colon(m.as_str()));
     let mut handled = None;
     let mut r = match checked(&app, req, who.as_ref(), act, &mut body_seen).await {
@@ -188,7 +190,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
             if traced {
                 // what the handler calls nests under its request in the debug panel
                 let (name, session) = span_of(&uri);
-                let query = uri.query().map(|q| format!("?{q}").chars().take(200).collect::<String>()).unwrap_or_default();
+                let query: String = query.chars().take(200).collect();
                 let span = app.log.open(&format!("{method} {name}"), json!({ "query": query }), session.as_deref());
                 let r = span.here().within(work).await;
                 span.end(r.extensions().get::<Words>().map(|w| w.0.clone()));
@@ -206,7 +208,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let status = r.status().as_u16();
     if traced {
-        let query = uri.query().filter(|q| !q.is_empty() && q.len() < 199).map(|q| format!("?{q}")).unwrap_or_default();
+        let query = Some(&query).filter(|q| q.len() < 200).map(String::as_str).unwrap_or_default();
         app.log.add(
             "app.http",
             None,
