@@ -61,6 +61,17 @@ pub fn install(app: &Arc<App>) {
     }
 }
 
+/// What to do when there is no GLM key: the words of an engine that is not ready.
+fn key_hint(app: &App) -> String {
+    if app.settings.key_on_stdin() {
+        return "nothing came on standard input: start the server with the key there".into();
+    }
+    let file = app.settings.glm_key_file.display();
+    format!(
+        "put your Z.ai (GLM) key in {file}, or name another file in PURRCLAWS_GLM_KEY_FILE: (umask 077; cat > '{file}') (then paste the key, Enter, Ctrl-D)"
+    )
+}
+
 /// One row of GET /api/engines.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

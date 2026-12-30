@@ -12,7 +12,7 @@ use crate::App;
 use crate::http::model;
 
 pub fn install(app: &Arc<App>) {
-    let hint = format!("(umask 077; cat > '{}') (then paste the key, Enter, Ctrl-D)", app.settings.glm_key_file.display());
+    let hint = super::key_hint(app);
     let at: Weak<App> = Arc::downgrade(app);
     let key = at.clone();
     let mut omp = Omp::new(app.settings.data("omp"), move || Some(key.upgrade()?.glm_key()?.expose().to_string()))

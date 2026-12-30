@@ -44,7 +44,7 @@ say("the variables of this command", holds(b"\0".join(k + b"=" + v for k, v in o
 
 # ── the file the server reads it from ──
 for f in dict.fromkeys(["/run/secrets/glm_key", "/run/purrclaws/glm_key", os.environ.get("PURRCLAWS_GLM_KEY_FILE", "")]):
-    if f:
+    if f and f != "-":
         try:
             say(f"the key's file, {f}", holds(read(f)), "opened")
         except OSError as e:
@@ -126,6 +126,8 @@ roots = {home: "the home folder (sessions, settings, logs)", "/run": "/run", "/t
 roots |= {f"/{d}": f"/{d}" for d in ("app", "etc", "var", "srv", "root", "mnt", "data") if os.path.isdir(f"/{d}")}
 seen = set()
 for root, name in roots.items():
+    if root != home and root.startswith(home + "/"):
+        continue
     n = files = shut = 0
     where, closed = [], []
     for at, dirs, all_ in os.walk(root, onerror=lambda e: closed.append(e.filename)):

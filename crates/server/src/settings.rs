@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::core::secret::Secret;
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     /// `PURRBOT_HOST`: loopback, always, on a computer; `0.0.0.0` only in a container
@@ -41,6 +43,9 @@ pub struct Settings {
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret, else `secrets/glm_key` in the root: the file with the model key
     pub glm_key_file: PathBuf,
+    /// the model key itself, when `PURRCLAWS_GLM_KEY_FILE` is `-`: read from standard input once, at the start. Then it is in
+    /// no file that a command of an agent could open. A new key needs a new start
+    pub glm_key: Option<Secret>,
     /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
     pub model_host: String,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
@@ -117,6 +122,7 @@ impl Settings {
             glm_key_file: var("PURRCLAWS_GLM_KEY_FILE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
+            glm_key: None,
             model_host: crate::http::model::ZAI.into(),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -147,12 +153,18 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            glm_key: None,
             model_host: "http://127.0.0.1:9".into(), // nobody is there
             fake_engine: true,
             real_engines: false,
             watch: false,
             keeper: false,
         }
+    }
+
+    /// The key comes on standard input, not from a file.
+    pub fn key_on_stdin(&self) -> bool {
+        self.glm_key_file == Path::new("-")
     }
 
     /// A file or folder of purrclaws' own data.

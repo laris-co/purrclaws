@@ -110,7 +110,9 @@ impl App {
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
+        let s = &self.settings;
+        let key = if s.key_on_stdin() { s.glm_key.clone() } else { core::secret::Secret::from_file(&s.glm_key_file) };
+        key.inspect(|k| self.log.hide(k.expose()))
     }
 
     /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes

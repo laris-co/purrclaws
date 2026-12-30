@@ -11,15 +11,17 @@ use crate::http::model;
 
 pub fn install(app: &Arc<App>) {
     let file = app.settings.glm_key_file.clone();
-    let hint = format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", file.display());
+    let hint = super::key_hint(app);
     // the file is read at every turn, so a new key counts without a restart
     let (key, at) = (Arc::downgrade(app), Arc::downgrade(app));
     let mut engine = ThClaws::new(move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
         .screen_asks(move || at.upgrade().map(|a| model::base(&a)).unwrap_or_default())
-        .key_file(file)
         .key_hint(hint)
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
         .folders_file(app.settings.data("thclaws-folders"));
+    if !app.settings.key_on_stdin() {
+        engine = engine.key_file(file);
+    }
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);
     }
