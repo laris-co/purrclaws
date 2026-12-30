@@ -56,7 +56,7 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
 }
 
 async fn working(State(app): State<Arc<App>>) -> Json<Vec<String>> {
-    Json(app.chat.busy())
+    Json(app.chat.working())
 }
 
 #[derive(Deserialize)]

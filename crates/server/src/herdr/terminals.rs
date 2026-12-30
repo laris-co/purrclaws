@@ -14,7 +14,7 @@ impl Terminals {
     pub fn type_line(&self, _session: &str, _text: &str) -> bool {
         false
     }
-    /// `terminals` in GET /api/info: a list, one row per terminal. The page looks through it when a session opens.
+    /// `terminals` in GET /api/info: a list, or the chat page falls over once it has a session.
     pub fn view(&self) -> Value {
         json!([])
     }
