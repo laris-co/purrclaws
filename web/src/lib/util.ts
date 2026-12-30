@@ -3,6 +3,7 @@ import { remoteSrc } from "./remote";
 export { remoteSrc };
 import { marked } from "marked";
 import { t } from "./i18n";
+import { unknownTagsAsText } from "./unknownTags";
 
 export const home = () => "";
 
@@ -22,6 +23,7 @@ export function ago(ms: number) {
 }
 
 marked.setOptions({ gfm: true, breaks: true });
+marked.use({ renderer: { html: ({ text }) => unknownTagsAsText(text) } });
 
 // links open in a new tab and never get the opener (the app stays where it is)
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {

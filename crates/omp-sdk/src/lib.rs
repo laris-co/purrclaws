@@ -251,6 +251,11 @@ impl Engine for Omp {
         tokio::task::spawn_blocking(move || store.history(&id)).await.ok()?
     }
 
+    async fn changed_at(&self, session: &str) -> Option<u64> {
+        let (store, id) = (self.inner.store.clone(), session.to_string());
+        tokio::task::spawn_blocking(move || store.changed_at(&id)).await.ok()?
+    }
+
     async fn fork(&self, session: &str) -> Result<String> {
         let (store, id) = (self.inner.store.clone(), session.to_string());
         if tokio::task::spawn_blocking(move || store.find(&id)).await.ok().flatten().is_none() {
@@ -273,6 +278,13 @@ impl Engine for Omp {
             argv.extend(["--model".into(), m.into()]);
         }
         Some(TerminalCommand { argv, env: BTreeMap::new() })
+    }
+
+    // omp starts a session under an id it is given; one that is there already it would open
+    async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> Result<TerminalCommand> {
+        let mut run = self.terminal(cwd, None, model).ok_or(EngineError::Unsupported("omp"))?;
+        run.argv.splice(1..1, ["--session-id".to_string(), session.into()]);
+        Ok(run)
     }
 
     // Nothing is kept warm for a session: a turn opens its file and closes it again, so a terminal can take over any time.

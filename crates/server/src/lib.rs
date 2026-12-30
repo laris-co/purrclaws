@@ -205,6 +205,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     core::handover::start(&app);
     sessions::keeper::start(&app);
     sessions::catch_up::start(&app);
+    hub::start(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     // beside the requests: a plugin may ask this server something as it starts, and as it stops
     let running = app.clone();

@@ -590,16 +590,15 @@ async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
         };
         Fail::conflict(format!("this session is being written by {by}")).with("writer", json!(w))
     };
-    let by = |by| writer::Writer { by, pane: None, hsession: None };
     if let Some(w) = writer::of(app, session).await {
         return Err(refuse(w));
     }
-    let claim = Claim::take(app, session).ok_or_else(|| refuse(by("chat")))?;
-    // a terminal that opened between the look and the claim
-    if app.terminals.is_running(session) {
-        return Err(refuse(by("terminal")));
+    let claim = Claim::quiet(app, session).ok_or_else(|| refuse(writer::Writer::ours("chat")))?;
+    // a terminal or a pane that opened between the look and the claim, or in the seconds an old look is good for
+    if let Some(w) = writer::beside_chat(app, session, true).await {
+        return Err(refuse(w));
     }
-    Ok(claim)
+    Ok(claim.announced())
 }
 
 /// What the folder's brain knows about this message. It never holds a turn up for long (`brain::search`).

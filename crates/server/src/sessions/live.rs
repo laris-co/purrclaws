@@ -100,6 +100,11 @@ pub async fn agent(app: &App, id: &str, fresh: bool) -> Option<LiveAgent> {
     panes::agents(app, fresh).await.into_iter().find(|a| a.session_id == id)
 }
 
+/// All that hold it: more than one when somebody opened it a second time by hand.
+pub async fn agents_of(app: &App, id: &str, fresh: bool) -> Vec<LiveAgent> {
+    panes::agents(app, fresh).await.into_iter().filter(|a| a.session_id == id).collect()
+}
+
 /// The pane we woke this session into, while its program is still on its way: herdr session and pane.
 pub async fn waking_in(app: &App, id: &str) -> Option<(String, String)> {
     let w = lock(&app.lives.woken).get(id).cloned()?;
@@ -321,24 +326,27 @@ pub async fn sleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
 }
 
 async fn asleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
-    let live = agent(app, id, true).await;
-    if let Some(a) = live.as_ref().filter(|a| a.status == "working") {
+    let live = agents_of(app, id, true).await;
+    if let Some(a) = live.iter().find(|a| a.status == "working") {
         return Err(Fail::conflict(format!("herdr pane {} is working: wait for it to finish, or stop it there", a.pane)));
     }
-    let at = match live {
-        Some(a) => Some((a.hsession, a.pane)),
-        None => waking_in(app, id).await,
-    };
-    let Some((hsession, pane)) = at else { return Ok(Released { released: "free", hsession: None, pane: None }) };
-    let done = panes::close(app, &hsession, &pane).await;
-    app.log.add("session.release", Some(id), json!({ "hsession": hsession, "pane": pane, "ok": done.is_ok() }));
-    match done {
-        Ok(()) => {}
-        // somebody closed it in this moment
-        Err(e) if e.status == 404 => {}
-        // it stays the writer
-        Err(e) => return Err(Fail::new(500, e.message)),
+    let mut at: Vec<(String, String)> = live.into_iter().map(|a| (a.hsession, a.pane)).collect();
+    if at.is_empty() {
+        at.extend(waking_in(app, id).await);
     }
+    // all of them: with one left open the next message in the chat would be a second writer
+    for (hsession, pane) in &at {
+        let done = panes::close(app, hsession, pane).await;
+        app.log.add("session.release", Some(id), json!({ "hsession": hsession, "pane": pane, "ok": done.is_ok() }));
+        match done {
+            Ok(()) => {}
+            // somebody closed it in this moment
+            Err(e) if e.status == 404 => {}
+            // it stays the writer
+            Err(e) => return Err(Fail::new(500, e.message)),
+        }
+    }
+    let Some((hsession, pane)) = at.into_iter().next() else { return Ok(Released { released: "free", hsession: None, pane: None }) };
     lock(&app.lives.woken).remove(id);
     // the chat goes on from here: with what was said in the pane
     catch_up::session(app, id).await;
@@ -358,7 +366,10 @@ pub async fn send(app: &App, id: &str, text: &str) -> Result<(bool, String), Fai
             app.log.add("term.type", Some(id), json!({ "text": head }));
             return Ok((app.terminals.type_line(id, text), "terminal".into()));
         }
-        Some(w) => (w.hsession.unwrap_or_default(), w.pane.unwrap_or_default()),
+        Some(w) => {
+            w.alone().map_err(Fail::conflict)?;
+            (w.hsession.unwrap_or_default(), w.pane.unwrap_or_default())
+        }
     };
     // a pane whose program is not there yet is a shell: it would run the message as a command
     let Some(a) = agent(app, id, false).await.filter(|a| a.pane == pane && a.hsession == hsession) else {

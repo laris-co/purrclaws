@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::Routes;
 use crate::App;
 use crate::herdr::panes::is_pane;
-use crate::http::{B, Fail, P, Q};
+use crate::http::{B, Fail, P, Q, Who};
 use crate::hub::{self, Ack, Hub, ReplyTo, Sync, Tree};
 
 pub fn routes() -> Routes {
@@ -37,10 +37,11 @@ struct TreeView {
     /// what a sync would tell main
     report: String,
 }
-async fn tree(State(app): State<Arc<App>>, Q(q): Q<OfBot>) -> Result<Json<TreeView>, Fail> {
+async fn tree(State(app): State<Arc<App>>, who: Who, Q(q): Q<OfBot>) -> Result<Json<TreeView>, Fail> {
     let (w, bot) = hub::bot_of(&app, &q.ws, &q.bot)?;
-    let tree = Hub::of(&app).tree(&w, &bot).await;
-    Ok(Json(TreeView { report: hub::report(&tree), tree }))
+    let hub = Hub::of_person(&app, &who);
+    let tree = hub.tree(&w, &bot).await;
+    Ok(Json(TreeView { report: hub.report_of(&tree), tree }))
 }
 
 #[derive(Deserialize)]
@@ -51,9 +52,9 @@ struct SyncOrder {
     /// null: the CLI was given something that is no number
     minutes: Option<f64>,
 }
-async fn start_sync(State(app): State<Arc<App>>, B(b): B<SyncOrder>) -> Result<Json<Sync>, Fail> {
+async fn start_sync(State(app): State<Arc<App>>, who: Who, B(b): B<SyncOrder>) -> Result<Json<Sync>, Fail> {
     let (w, bot) = hub::bot_of(&app, &b.ws, &b.bot)?;
-    Ok(Json(Hub::of(&app).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
+    Ok(Json(Hub::of_person(&app, &who).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
 }
 
 #[derive(Default, Deserialize)]
@@ -74,14 +75,15 @@ struct SendOrder {
     reply_to: Option<ReplyAddress>,
     from: Option<String>,
 }
-async fn send(State(app): State<Arc<App>>, B(b): B<SendOrder>) -> Result<Json<Value>, Fail> {
+async fn send(State(app): State<Arc<App>>, who: Who, B(b): B<SendOrder>) -> Result<Json<Value>, Fail> {
     let reply_to = b.reply_to.map(|r| address(&app, r)).transpose()?.flatten();
     let (w, bot) = hub::bot_of(&app, &b.ws, &b.bot)?;
     let text = b.text.trim();
     if text.is_empty() {
         return Err(Fail::bad("empty"));
     }
-    let sent = Hub::of(&app).send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, b.from.as_deref()).await?;
+    let hub = Hub::of_person(&app, &who);
+    let sent = hub.send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, b.from.as_deref()).await?;
     Ok(Json(json!({ "sent": sent })))
 }
 
@@ -134,5 +136,5 @@ struct ReportOrder {
 }
 async fn report(State(app): State<Arc<App>>, P(p): P<SyncId>, B(b): B<ReportOrder>) -> Result<Json<Ack>, Fail> {
     let id = p.checked()?;
-    Hub::of(&app).report(&id, &b.session, &b.text).map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
+    Hub::of(&app).report(&id, &b.session, &b.text).await.map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
 }

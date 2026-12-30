@@ -168,6 +168,22 @@ impl Store {
         Ok(Open { session, path })
     }
 
+    /// A new session with nothing said yet, on the disk: `thclaws --resume <id>` in `cwd` begins it. Without the file thClaws
+    /// would start another one, with an id of its own.
+    pub fn begin(&self, cwd: &Path, id: &str, model: &str) -> Result<()> {
+        if !is_session_id(id) {
+            return Err(failed(format!("not a session id: {id}")));
+        }
+        let o = self.create(cwd, id, model)?;
+        o.session.write_header_if_missing(&o.path).map_err(failed)
+    }
+
+    /// When the file of a session was written last.
+    pub fn changed_at(&self, id: &str) -> Option<u64> {
+        let m = std::fs::metadata(self.find(id)?).ok()?;
+        Some(ms(m.modified()))
+    }
+
     pub fn list(&self, dir: Option<&Path>, limit: usize) -> Vec<Kept> {
         let dirs = match dir {
             Some(d) => vec![d.canonicalize().unwrap_or_else(|_| d.into())],
@@ -285,9 +301,10 @@ fn has_pictures(m: &types::Message) -> bool {
     })
 }
 
-/// What a list shows of a session: read line by line, and only the lines that matter are parsed.
+/// What a list shows of a session: read line by line, and only the lines that matter are parsed. `None`: nothing was said in
+/// it (a terminal that was opened and closed again leaves such a file).
 fn summary(path: &Path, id: String, cwd: PathBuf, modified_at: u64) -> Option<Kept> {
-    let (mut created_at, mut title, mut first) = (0, None, None);
+    let (mut created_at, mut title, mut first, mut said) = (0, None, None, false);
     for line in BufReader::new(std::fs::File::open(path).ok()?).split(b'\n').map_while(std::io::Result::ok) {
         let starts = |s: &str| line.starts_with(s.as_bytes());
         let wanted = starts(r#"{"type":"header""#) || starts(r#"{"type":"rename""#) || (first.is_none() && starts(r#"{"type":"user""#));
@@ -298,8 +315,14 @@ fn summary(path: &Path, id: String, cwd: PathBuf, modified_at: u64) -> Option<Ke
         match v["type"].as_str() {
             Some("header") => created_at = v["created_at"].as_u64().unwrap_or(0) * 1000,
             Some("rename") => title = v["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
-            _ => first = v["content"].as_array().and_then(|c| c.iter().find_map(|b| b["text"].as_str())).map(str::to_string),
+            _ => {
+                said = true;
+                first = v["content"].as_array().and_then(|c| c.iter().find_map(|b| b["text"].as_str())).map(str::to_string);
+            }
         }
+    }
+    if !said {
+        return None;
     }
     let created_at = if created_at == 0 { modified_at } else { created_at };
     Some(Kept { id, cwd, title, first_prompt: first.unwrap_or_default(), created_at, modified_at })
@@ -394,6 +417,26 @@ mod tests {
         // thClaws' own store reads it too
         let t = thclaws_core::session::SessionStore::new(a.join(DIR)).load(&one).unwrap();
         assert_eq!((t.id.as_str(), t.messages.len()), (one.as_str(), 2));
+    }
+
+    #[test]
+    fn a_session_begun_for_a_terminal() {
+        let (_d, cwd) = dir();
+        let s = Store::default();
+        let id = new_session_id();
+        s.begin(&cwd, &id, "zai/glm-5.4").unwrap();
+        // thClaws finds it by its id, and goes on in that file with one header
+        let own = thclaws_core::session::SessionStore::new(cwd.join(DIR));
+        let mut t = own.load(&id).unwrap();
+        assert_eq!((t.id.as_str(), t.messages.len()), (id.as_str(), 0));
+        assert_eq!((s.list(None, 10).len(), s.history(&id).unwrap().len()), (0, 0), "nothing was said yet: not in the list");
+        t.sync(vec![types::Message::user("hi"), types::Message::assistant("hello")]);
+        own.save(&mut t).unwrap();
+        let text = std::fs::read_to_string(cwd.join(DIR).join(format!("{id}.jsonl"))).unwrap();
+        assert_eq!(text.matches(r#""type":"header""#).count(), 1);
+        assert_eq!((s.list(None, 10)[0].id.as_str(), s.history(&id).unwrap().len()), (id.as_str(), 2));
+        assert_eq!(s.changed_at(&id), Some(s.list(None, 10)[0].modified_at));
+        assert!(s.changed_at(&new_session_id()).is_none() && s.begin(&cwd, "../x", "m").is_err());
     }
 
     #[test]

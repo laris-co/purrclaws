@@ -37,6 +37,7 @@ pub fn start(app: &Arc<App>) {
 
 async fn follow(app: &Arc<App>) {
     let mut last: BTreeMap<String, String> = BTreeMap::new();
+    let mut read = BTreeMap::new();
     let mut tick = interval(LOOK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut n = 0u32;
@@ -53,26 +54,51 @@ async fn follow(app: &Arc<App>) {
             // while it works its file is half of the answer
             let pauses = now.get(id).is_none_or(|s| s != "working");
             if pauses && (last.get(id) != now.get(id) || n.is_multiple_of(ALL)) {
-                session(app, id).await;
+                if_written(app, id, &mut read).await;
             }
         }
+        read.retain(|id, _| now.contains_key(id));
         app.lives.forget_gone(|id| now.contains_key(id));
         last = now;
     }
 }
 
+/// [`session`], but only when its engine wrote since the last time: a long history is not read again and again for nothing.
+/// `read`: when each one had been written as it was read last.
+async fn if_written(app: &Arc<App>, id: &str, read: &mut BTreeMap<String, u64>) {
+    let engine = index::transcript_of(app, id).and_then(|t| app.engines.get(&t.engine));
+    // asked before the reading: what is written meanwhile is a newer time at the next look
+    let at = match engine {
+        Some(e) => e.changed_at(id).await,
+        None => None,
+    };
+    if at.is_some() && read.get(id).copied() == at {
+        return;
+    }
+    if bring(app, id).await.is_some()
+        && let Some(at) = at
+    {
+        read.insert(id.into(), at);
+    }
+}
+
 /// Add what its engine has and we have not. How many messages that were.
 pub async fn session(app: &Arc<App>, id: &str) -> usize {
+    bring(app, id).await.unwrap_or(0)
+}
+
+/// `None`: not now (a turn holds the session, or a file could not be read or written).
+async fn bring(app: &Arc<App>, id: &str) -> Option<usize> {
     let (at, sid) = (app.clone(), id.to_string());
     let read = tokio::task::spawn_blocking(move || our_end(&at, &sid));
-    let Ok(Some((engine, known))) = read.await else { return 0 };
-    let Some(e) = app.engines.get(&engine) else { return 0 };
-    let Some(all) = e.history(id).await else { return 0 };
+    // none of ours: the page reads the engine's own
+    let Some((engine, known)) = read.await.ok()? else { return Some(0) };
+    let all = app.engines.get(&engine)?.history(id).await?;
     if known.new_of(all.clone()).is_empty() {
-        return 0;
+        return Some(0);
     }
     // one writer: a turn holds the session, or we do; an agent in a pane never writes our file
-    let Some(_hold) = Claim::quiet(app, id) else { return 0 };
+    let _hold = Claim::quiet(app, id)?;
     let (at, sid) = (app.clone(), id.to_string());
     let done = tokio::task::spawn_blocking(move || {
         // looked at once more now that nobody else writes: the pane was closed and this looked at it at the same moment
@@ -82,14 +108,14 @@ pub async fn session(app: &Arc<App>, id: &str) -> usize {
     })
     .await;
     match done.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
-        Ok(0) => 0,
+        Ok(0) => Some(0),
         Ok(count) => {
             app.log.add("session.caught-up", Some(id), json!({ "messages": count }));
-            count
+            Some(count)
         }
         Err(e) => {
             app.log.add("session.catch-up.failed", Some(id), json!({ "message": e.to_string() }));
-            0
+            None
         }
     }
 }
@@ -241,5 +267,66 @@ mod tests {
         let failed = json!({ "type": "assistant", "isApiErrorMessage": true, "at": 9, "message": { "content": [{ "type": "text", "text": "429" }] } });
         k.marks.extend(Known::read(&[failed.to_string().into_bytes()]).marks);
         assert_eq!(k.new_of(all).len(), 4);
+    }
+    /// An engine that counts how often its history is read, and says when it changed.
+    #[derive(Default)]
+    struct Counts {
+        said: std::sync::Mutex<Vec<Message>>,
+        at: std::sync::atomic::AtomicU64,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait::async_trait]
+    impl purr_engine::Engine for Counts {
+        fn id(&self) -> &'static str {
+            "thclaws"
+        }
+        fn label(&self) -> &'static str {
+            "thClaws"
+        }
+        fn note(&self) -> &'static str {
+            ""
+        }
+        async fn status(&self) -> purr_engine::Status {
+            purr_engine::Status { ready: true, text: String::new() }
+        }
+        async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
+            Ok(vec![])
+        }
+        fn run(&self, _: purr_engine::Turn, _: Arc<dyn purr_engine::Approver>, _: purr_engine::CancellationToken) -> purr_engine::Events {
+            Box::pin(futures::stream::empty())
+        }
+        async fn history(&self, _: &str) -> Option<Vec<Message>> {
+            self.reads.fetch_add(1, SeqCst);
+            Some(self.said.lock().unwrap().clone())
+        }
+        async fn changed_at(&self, _: &str) -> Option<u64> {
+            Some(self.at.load(SeqCst))
+        }
+    }
+    use std::sync::atomic::Ordering::SeqCst;
+
+    #[tokio::test]
+    async fn a_history_is_read_when_it_changed() {
+        use super::super::testing::{id, transcript, user};
+        let (app, _d) = App::for_test();
+        let engine = Arc::new(Counts::default());
+        app.engines.add(engine.clone());
+        transcript(&app, &id(1), "/x/shop", "thclaws", &[user("u", "one")]);
+        index::list(&app, true).await;
+        *engine.said.lock().unwrap() = vec![said(Role::User, "one", 1), said(Role::Assistant, "two", 2)];
+        let mut read = BTreeMap::new();
+        let held = Claim::quiet(&app, &id(1)).unwrap();
+        if_written(&app, &id(1), &mut read).await;
+        drop(held);
+        for _ in 0..5 {
+            if_written(&app, &id(1), &mut read).await;
+        }
+        assert_eq!(engine.reads.load(SeqCst), 2, "not while a turn holds it, then once");
+        engine.said.lock().unwrap().push(said(Role::User, "three", 3));
+        engine.at.store(3, SeqCst);
+        if_written(&app, &id(1), &mut read).await;
+        assert_eq!(engine.reads.load(SeqCst), 3);
+        let lines = transcripts::last_lines(&index::transcript_of(&app, &id(1)).unwrap().file, 10);
+        assert_eq!(Known::read(&lines).marks, ["user one", "assistant two", "user three"]);
     }
 }
