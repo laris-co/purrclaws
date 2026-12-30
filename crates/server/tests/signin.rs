@@ -147,7 +147,7 @@ async fn the_way_back_is_the_address_the_browser_came_by() {
     assert_eq!(via(&[PHONE, ("x-forwarded-host", "Purr.example.org")]).await, "https://purr.example.org");
     assert_eq!(via(&[PHONE, ("host", "box.example.net:8443")]).await, "https://box.example.net:8443");
     // a bare address or this computer's name from outside is no way back: PURRBOT_PAIR_BASE is
-    for odd in ["100.64.0.1", "10.0.0.7:4747", "localhost:4747", "a b", "x.example/evil", "x.example@evil"] {
+    for odd in ["198.51.100.4", "10.0.0.7:4747", "localhost:4747", "a b", "x.example/evil", "x.example@evil"] {
         assert_eq!(via(&[PHONE, ("x-forwarded-host", odd)]).await, ORIGIN, "{odd}");
     }
     // behind Cloudflare a gateway passes on the name the visitor typed; nobody else may say it
