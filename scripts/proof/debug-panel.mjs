@@ -3,7 +3,7 @@
 //   PURRCLAWS_FAKE_ENGINE=1 on the server, a team "demo-team" with a bot (scripts/proof/mcp-client.ts makes one)
 export default async ({ page, open, shot, say, api, base }) => {
   await api("/api/config", { method: "PUT", body: { engine: "fake" } });
-  await open("/new?cwd=/home/purr/hello");
+  await open("/new?cwd=/home/purr/bots/alpha");
   await page.getByRole("button", { name: /debug/i }).first().click();
   await page.waitForTimeout(500);
   await say("slow please");
