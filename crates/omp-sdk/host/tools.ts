@@ -13,7 +13,9 @@ const text = (s: string, isError = false) => ({ content: [{ type: "text", text: 
 class Tail {
   #s = "";
   #cut = 0;
+  chunks = 0;
   add(s: string) {
+    this.chunks++;
     this.#s += s;
     if (this.#s.length > MAX * 2) this.#trim();
   }
@@ -81,8 +83,14 @@ export function bash(pi: any, t: { cwd: string; env: Record<string, string>; giv
       });
       try {
         const code = await c.exited;
-        // something left in the background may hold the pipe: what it says later is not this command's result
-        await Promise.race([Promise.allSettled(pipes), Bun.sleep(300)]);
+        // read what is still in the pipes. Something left in the background may hold them open for ever: its words are not
+        // this command's result, so three quiet looks in a row are enough (one could just mean that this process was busy)
+        const all = Promise.allSettled(pipes).then(() => true);
+        for (let quiet = 0, looks = 0; quiet < 3 && looks < 20; looks++) {
+          const before = out.chunks;
+          if (await Promise.race([all, Bun.sleep(100).then(() => false)])) break;
+          quiet = out.chunks === before ? quiet + 1 : 0;
+        }
         const said = out.value.trimEnd();
         const end = why || (code === 0 ? "" : c.signalCode ? `killed by ${c.signalCode}` : `exit code ${code}`);
         return text([said, end && `[${end}]`].filter(Boolean).join("\n") || "(no output)", Boolean(end));

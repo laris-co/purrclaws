@@ -111,9 +111,9 @@ describe("what asks a person", () => {
 describe("a fence", () => {
   test("the ways out", async () => {
     for (const p of ["../secret.txt", "..", "/", "/etc/passwd", "up", "up/secret.txt", "up/new.txt", "file-link", "dangling", "sub/../../secret.txt", "../ann-other/x.txt", `${"../".repeat(20)}etc/passwd`, "", " ", "a\0b", 7, null, undefined]) {
-      expect(inside(root, root, p)).rejects.toThrow();
+      await expect(inside(root, root, p)).rejects.toThrow();
     }
-    expect(inside(root, root, path.join(top, "secret.txt"))).rejects.toThrow("outside your folder");
+    await expect(inside(root, root, path.join(top, "secret.txt"))).rejects.toThrow("outside your folder");
   });
   test("what is inside", async () => {
     expect(await inside(root, root, "a.txt")).toBe(path.join(root, "a.txt"));
@@ -130,13 +130,13 @@ describe("a fence", () => {
     expect(await call("read", { path: "a.txt", offset: 2, limit: 1 })).toStartWith("2\ttwo\n[2 more lines");
     expect(await call("read", { path: "." })).toContain("sub/");
     expect(await call("write", { path: "deep/er/n.txt", content: "x x" })).toContain("wrote");
-    expect(call("edit", { path: "deep/er/n.txt", old_string: "x", new_string: "y" })).rejects.toThrow("2 times");
+    await expect(call("edit", { path: "deep/er/n.txt", old_string: "x", new_string: "y" })).rejects.toThrow("2 times");
     await call("edit", { path: "deep/er/n.txt", old_string: "x", new_string: "$&", replace_all: true });
     expect(readFileSync(path.join(root, "deep/er/n.txt"), "utf8")).toBe("$& $&");
     expect(await call("grep", { pattern: "two" })).toBe("a.txt:2: two");
     expect(await call("glob", { pattern: "*.txt" })).toBe("a.txt");
     expect(seen.every((o) => o.followLinks === false && o.path === root)).toBe(true);
-    for (const [n, p] of [["read", { path: "file-link" }], ["write", { path: "dangling", content: "x" }], ["write", { path: "../x", content: "x" }], ["edit", { path: "up/secret.txt", old_string: "S", new_string: "x" }], ["grep", { pattern: "S", path: ".." }], ["glob", { pattern: "../*" }], ["glob", { pattern: "/etc/*" }], ["glob", { pattern: "*", path: "up" }]] as const) expect(call(n, p)).rejects.toThrow();
+    for (const [n, p] of [["read", { path: "file-link" }], ["write", { path: "dangling", content: "x" }], ["write", { path: "../x", content: "x" }], ["edit", { path: "up/secret.txt", old_string: "S", new_string: "x" }], ["grep", { pattern: "S", path: ".." }], ["glob", { pattern: "../*" }], ["glob", { pattern: "/etc/*" }], ["glob", { pattern: "*", path: "up" }]] as const) await expect(call(n, p)).rejects.toThrow();
     expect(existsSync(path.join(top, "not-there"))).toBe(false);
     expect(readFileSync(path.join(top, "secret.txt"), "utf8")).toBe("SECRET");
     const plan = fakePi();
@@ -183,9 +183,24 @@ describe("a command", () => {
     stop.abort();
     expect(await r).toEqual({ text: "[stopped by the person]", bad: true });
     const pid = Number(readFileSync(path.join(root, "pid"), "utf8"));
-    await Bun.sleep(50);
-    expect(() => process.kill(pid, 0)).toThrow();
+    // killed at once, but it stays in the list until its new parent has looked
+    const gone = () => {
+      try {
+        return process.kill(pid, 0) && false;
+      } catch {
+        return true;
+      }
+    };
+    for (let i = 0; i < 200 && !gone(); i++) await Bun.sleep(20);
+    expect(gone()).toBe(true);
     expect(running.size).toBe(0);
+  });
+  test("no output is lost when this process is busy as the command ends", async () => {
+    const b = make();
+    const r = b.run({ command: "seq 1 5000; sleep 0.1; echo the end" });
+    await Bun.sleep(60);
+    for (const t = performance.now(); performance.now() - t < 700; ); // another session keeps the only thread
+    expect((await r).text).toEndWith("5000\nthe end");
   });
   test("a lot of output, and something left in the background", async () => {
     const b = make();

@@ -48,14 +48,15 @@ into the program and written to the data folder when a host starts; nothing is i
 
 ## How long it takes
 
-Turns that say "ok", `zai/glm-5.4:low`, two runs on one machine. "First word" is mostly the wait for the model and varies
-with it; the last column is what is left without that wait, so it is the part this crate and omp are responsible for.
+Turns that say "ok", `zai/glm-5.4:low`, four runs of six turns on one machine, all of them here. "First word" is mostly the
+wait for the model and varies with it: a second turn was slower than a first one in one of the four. The last column is
+the whole turn without the time spent on model calls, so it is the part this crate and omp are responsible for.
 
 | turn | first word | without the model |
 |---|---|---|
-| first (starts the host and loads omp) | 2.6 s and 2.8 s | 1.1 to 1.4 s |
-| second | 3.1 s and 1.2 s | 24 to 36 ms |
-| later | 1.2 to 3.4 s | 11 to 19 ms |
+| first (starts the host and loads omp) | 2.6, 2.8, 3.1 and 5.4 s | 1.13 to 1.40 s |
+| second | 1.2, 1.5, 2.6 and 3.1 s | 24 to 36 ms |
+| third to sixth | 1.1 to 5.5 s | 11 to 19 ms |
 
 The host takes about 310 MB of memory and stays up. `Omp::warm()` loads it before the first turn; nothing calls that yet.
 
