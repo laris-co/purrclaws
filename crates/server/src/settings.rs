@@ -41,6 +41,8 @@ pub struct Settings {
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
+    /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
+    pub model_host: String,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -106,6 +108,7 @@ impl Settings {
                 None => container_gateway().into_iter().collect(),
             },
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
+            model_host: crate::http::model::ZAI.into(),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -135,6 +138,7 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            model_host: "http://127.0.0.1:9".into(), // nobody is there
             fake_engine: true,
             real_engines: false,
             watch: false,

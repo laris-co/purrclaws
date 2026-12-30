@@ -44,6 +44,8 @@ pub struct App {
     saving: Mutex<()>,
     pub stats: http::shell::Stats,
     pub engines: engines::Engines,
+    /// who may ask the model through this server ([`http::model`])
+    pub tickets: Arc<engines::tickets::Tickets>,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
     pub transcripts: sessions::transcripts::Transcripts,
@@ -76,6 +78,7 @@ impl App {
             saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
+            tickets: Default::default(),
             chat,
             origins: Default::default(),
             transcripts: Default::default(),
@@ -166,7 +169,9 @@ pub fn router(app: Arc<App>) -> Router {
         .fallback(http::statics::fallback)
         .method_not_allowed_fallback(http::statics::fallback)
         .layer(axum::middleware::from_fn_with_state(app.clone(), http::shell::shell))
-        .with_state(app)
+        .with_state(app.clone())
+        // outside the shell: a program with a ticket asks there, no person
+        .merge(http::model::routes(app))
 }
 
 /// How long the answers that run may take to end once the server is told to stop.
@@ -196,6 +201,9 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
     }
     println!("purrclaws {VERSION} on http://{at}");
+    app.tickets.read(&app);
+    let at = app.clone();
+    tokio::spawn(async move { at.tickets.clone().sweep(&at).await });
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();

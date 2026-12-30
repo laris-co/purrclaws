@@ -1,18 +1,21 @@
 //! thClaws in this server: made from Settings and the GLM key, put in the list. The engine itself is `crates/thclaws-sdk`.
+//! It runs inside this program, so it calls Z.ai itself, with the key; its own screen in a terminal is another program and
+//! asks this server (`http::model`).
 
 use std::sync::Arc;
 
 use thclaws_sdk::ThClaws;
 
 use crate::App;
-use crate::core::secret::Secret;
+use crate::http::model;
 
-pub fn install(app: &App) {
+pub fn install(app: &Arc<App>) {
     let file = app.settings.glm_key_file.clone();
     let hint = format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", file.display());
     // the file is read at every turn, so a new key counts without a restart
-    let key = file.clone();
-    let mut engine = ThClaws::new(move || Secret::from_file(&key).map(|k| k.expose().to_string()))
+    let (key, at) = (Arc::downgrade(app), Arc::downgrade(app));
+    let mut engine = ThClaws::new(move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
+        .screen_asks(move || at.upgrade().map(|a| model::base(&a)).unwrap_or_default())
         .key_file(file)
         .key_hint(hint)
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart

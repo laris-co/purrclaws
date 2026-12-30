@@ -38,7 +38,7 @@ use purr_engine::{
 
 pub use host::Patience;
 use host::{Host, Keeper, Launch, Program, lock};
-use wire::{Keys, Order};
+use wire::{Hidden, Order};
 
 /// The model of a turn that names none.
 pub const DEFAULT_MODEL: &str = "zai/glm-5.4";
@@ -50,11 +50,38 @@ const MODELS_FOR: Duration = Duration::from_secs(600);
 
 type Key = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
+type GivePass = Arc<dyn Fn(Option<&purr_engine::Key>) -> Option<Pass> + Send + Sync>;
+
+/// Another way to the model than the key itself: whoever keeps the key is asked in Z.ai's place, and shown a pass. With it no
+/// process of omp's ever has the key: not the host, and not omp's own screen in a terminal.
+#[derive(Clone)]
+pub struct Door {
+    /// Where to ask: the address in front of `/v1/messages` and `/chat/completions`. Asked when a host or a terminal starts.
+    pub address: Arc<dyn Fn() -> String + Send + Sync>,
+    /// A pass for the server's own key (`None`), or for the key that a turn brings. `None` when there is none to be had.
+    pub pass: GivePass,
+}
+impl std::fmt::Debug for Door {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Door({})", (self.address)())
+    }
+}
+
+/// What omp shows in place of a key. It is good until this is dropped: with the host, or at the end of its turn.
+pub struct Pass {
+    pub token: String,
+    /// whatever ends the pass when it is dropped
+    pub hold: Box<dyn std::any::Any + Send + Sync>,
+}
+
 /// omp, ready to run turns. Cheap to clone; the clones share one host.
 #[derive(Clone)]
 pub struct Omp {
     inner: Arc<Inner>,
 }
+
+/// The list of models: since when, on which key, and what is in it.
+type Listed = (Instant, Option<Hidden>, Vec<Model>);
 
 struct Inner {
     key: Key,
@@ -63,7 +90,7 @@ struct Inner {
     launch: Launch,
     keeper: Arc<Keeper>,
     store: Arc<store::Store>,
-    models: Mutex<Option<(Instant, Keys, Vec<Model>)>>,
+    models: Mutex<Option<Listed>>,
     /// sessions whose first turn ended before omp may have made their file: the next turn on one makes it
     unborn: Mutex<HashSet<String>>,
 }
@@ -101,7 +128,7 @@ impl Omp {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 default_model: DEFAULT_MODEL.into(),
-                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, patience: Patience::default() },
+                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, patience: Patience::default(), door: None },
                 keeper: Default::default(),
                 store: Arc::new(store::Store::new(sessions)),
                 models: Mutex::default(),
@@ -141,6 +168,11 @@ impl Omp {
             i.launch.sessions = dir;
         })
     }
+    /// Ask for the model there, with a pass, instead of at Z.ai with the key. The key ([`Omp::new`]) then only says whether
+    /// there is one, and is cut out of what a turn says.
+    pub fn through(self, door: Door) -> Self {
+        self.with(|i| i.launch.door = Some(door))
+    }
     /// How long the host may take for things.
     pub fn patience(self, p: Patience) -> Self {
         self.with(|i| i.launch.patience = p)
@@ -151,7 +183,7 @@ impl Omp {
     }
     /// Load the host now, so the first turn does not wait for it.
     pub async fn load(&self) -> Result<()> {
-        self.inner.host(self.inner.here().await).await.map(|_| ()).map_err(EngineError::Failed)
+        self.inner.host(self.inner.here().await, false).await.map(|_| ()).map_err(EngineError::Failed)
     }
 }
 
@@ -159,7 +191,8 @@ impl Omp {
 struct Here {
     /// where bun and omp are, or what is missing with the command that puts it there
     omp: std::result::Result<Program, String>,
-    keys: Keys,
+    /// the server's key
+    key: Option<Hidden>,
 }
 
 fn find_omp() -> std::result::Result<Program, String> {
@@ -177,19 +210,19 @@ impl Inner {
         let (key, scripted) = (self.key.clone(), self.launch.instead.is_some());
         let look = move || {
             let omp = if scripted { Ok(Program { bun: "bun".into(), package: PathBuf::new(), version: "omp".into() }) } else { find_omp() };
-            let key = key().map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-            Here { omp, keys: Keys(key.map(|k| BTreeMap::from([("zai".to_string(), k)])).unwrap_or_default()) }
+            Here { omp, key: key().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).map(Hidden) }
         };
         tokio::task::spawn_blocking(look)
             .await
-            .unwrap_or_else(|e| Here { omp: Err(format!("omp could not be looked for: {e}")), keys: Keys::default() })
+            .unwrap_or_else(|e| Here { omp: Err(format!("omp could not be looked for: {e}")), key: None })
     }
-    async fn host(&self, here: Here) -> std::result::Result<Arc<Host>, String> {
+    /// `own`: the turn brings its key, so the server needs none.
+    async fn host(&self, here: Here, own: bool) -> std::result::Result<Arc<Host>, String> {
         let omp = here.omp?;
-        if here.keys.0.is_empty() {
+        if here.key.is_none() && !own {
             return Err(format!("no GLM key: {}", self.key_hint));
         }
-        self.keeper.host(&self.launch, omp, here.keys).await
+        self.keeper.host(&self.launch, omp, here.key).await
     }
 }
 
@@ -209,27 +242,32 @@ impl Engine for Omp {
         let here = self.inner.here().await;
         match here.omp {
             Err(missing) => Status { ready: false, text: missing },
-            Ok(_) if here.keys.0.is_empty() => Status { ready: false, text: format!("no GLM key: {}", self.inner.key_hint) },
+            Ok(_) if here.key.is_none() => Status { ready: false, text: format!("no GLM key: {}", self.inner.key_hint) },
             Ok(omp) => Status { ready: true, text: omp.version },
         }
     }
 
     async fn models(&self) -> Result<Vec<Model>> {
         let here = self.inner.here().await;
-        let keys = here.keys.clone();
+        let key = here.key.clone();
         if let Some((at, k, m)) = &*lock(&self.inner.models)
             && at.elapsed() < MODELS_FOR
-            && *k == keys
+            && *k == key
         {
             return Ok(m.clone());
         }
-        let host = self.inner.host(here).await.map_err(EngineError::Failed)?;
+        let host = self.inner.host(here, false).await.map_err(EngineError::Failed)?;
         let list = host.ask(|id| Order::Models { id }, Duration::from_secs(60)).await.map_err(EngineError::Failed)?;
         let mut list: Vec<Model> = serde_json::from_value(list).map_err(|e| EngineError::Failed(format!("omp's list of models: {e}")))?;
         // the one a turn gets by itself first, then Z.ai's, then the rest, each in omp's own order
         list.sort_by_key(|m| (m.value != self.inner.default_model, !m.value.starts_with("zai/")));
-        *lock(&self.inner.models) = Some((Instant::now(), keys, list.clone()));
+        *lock(&self.inner.models) = Some((Instant::now(), key, list.clone()));
         Ok(list)
+    }
+
+    /// The host opens a turn with a key of its own on a key store of its own.
+    fn takes_key(&self) -> bool {
+        true
     }
 
     /// The host, when it runs, and the sessions with a turn in it. Between turns it holds none.
@@ -256,7 +294,7 @@ impl Engine for Omp {
         if tokio::task::spawn_blocking(move || store.find(&id)).await.ok().flatten().is_none() {
             return Err(EngineError::NoSession(session.into()));
         }
-        let host = self.inner.host(self.inner.here().await).await.map_err(EngineError::Failed)?;
+        let host = self.inner.host(self.inner.here().await, false).await.map_err(EngineError::Failed)?;
         let to = uuid::Uuid::now_v7().to_string();
         host.ask(|id| Order::Fork { id, session: session.into(), to: to.clone() }, Duration::from_secs(60))
             .await
@@ -272,7 +310,17 @@ impl Engine for Omp {
         if let Some(m) = model.filter(|m| m.contains('/')) {
             argv.extend(["--model".into(), m.into()]);
         }
-        Some(TerminalCommand { argv, env: BTreeMap::new() })
+        let mut env = BTreeMap::new();
+        if let Some(d) = &self.inner.launch.door {
+            // omp reads the address of a provider from no variable: a small extension of ours does. Without it omp asks Z.ai
+            // itself, with a pass that is worth nothing there
+            match host::screen(&self.inner.launch.data) {
+                Ok(file) => argv.extend(["--extension".into(), file.to_string_lossy().into_owned()]),
+                Err(e) => tracing::warn!("omp's own screen will not find the model: {e}"),
+            }
+            env.insert("ZAI_BASE_URL".into(), (d.address)());
+        }
+        Some(TerminalCommand { argv, env })
     }
 
     // Nothing is kept warm for a session: a turn opens its file and closes it again, so a terminal can take over any time.

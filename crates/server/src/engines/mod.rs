@@ -3,6 +3,7 @@
 pub mod acp;
 pub mod omp;
 pub mod thclaws;
+pub mod tickets;
 
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -50,7 +51,7 @@ impl Engines {
 }
 
 /// Put this server's engines in the list, in the order of the pickers.
-pub fn install(app: &App) {
+pub fn install(app: &Arc<App>) {
     if app.settings.real_engines {
         thclaws::install(app);
         omp::install(app);
