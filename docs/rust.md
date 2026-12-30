@@ -61,6 +61,7 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
 
 - **One writer.** `sessions/writer.rs::of` says who writes a session now: a chat turn, a terminal, a pane, or nobody. Ask it
   before anything writes. While a session is on its way into a pane it is held with `Claim::quiet`, as a turn holds it.
+  Waking and putting to sleep wait for each other (`live::hold`): hold it until the choice in `keep.json` is written, too.
 - **Waking** (`sessions/live.rs::wake`) types one line into a pane. The model key is not in it: the line names a named pipe of
   this user, and the server writes the folder's variables and the key into it for the first reader, once
   (`core/handover.rs`). The program then has the key in its environment, as in a terminal: whoever sits there can read it.
@@ -75,7 +76,8 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
   they were written for are in `test/fixtures/ask-menu`; a new version of thClaws or omp that draws differently shows no
   question rather than a wrong one. Record its screen there first.
 - **Messages to a live session** are typed into its pane, never into a question, and for thClaws never while it works: it
-  would read them as the answer to its next question.
+  would read them as the answer to its next question. One message at a time, without control characters: use
+  `live::type_into`, which does all of this.
 - **What was said in a pane** is added to our transcript when the agent there pauses or its pane closes
   (`sessions/catch_up.rs`), so the chat page shows it.
 - **Health** (`sessions/health.rs`) says why a session does not answer, each check with the line it was decided on. Z.ai's
