@@ -137,6 +137,8 @@ ours only.
 - One watcher at a time; the last one who opens it has it. The program goes on without one for `orphanSeconds`, and its
   last 512 KB are drawn again for whoever comes back.
 - A program waits for a watcher that reads slowly, as in any terminal. One that takes nothing for 5 s is dropped.
+- Whoever is blocked, or is no admin any more, is put out of an open terminal within a second (close 4003).
+- A session its engine does not have is refused (404): both programs would start another, empty one.
 - One writer: a chat turn refuses a session with a terminal and the other way round. When a terminal ends, what was said in
   it is written into our transcript (`herdr/terminal_said.rs`), and until then the session still counts as written.
 - The program asks before it runs something, as the folder's permission says (`--permission-mode`, `--approval-mode`).
