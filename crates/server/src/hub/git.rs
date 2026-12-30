@@ -77,7 +77,7 @@ fn read_state(dir: &Path, stop: Arc<AtomicBool>) -> Option<State> {
     Some(State { changed, ahead, behind, last: last(&repo) })
 }
 
-fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
+pub(crate) fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
     // a person may have asked git for every new file by name; "no" is gix's own to see
     let every = repo.config_snapshot().string("status.showUntrackedFiles").is_some_and(|v| v.as_slice() == b"all");
     let all = repo

@@ -27,4 +27,6 @@ pub struct State {
     slept: std::sync::Mutex<()>,
     /// what is under way in each member's folder
     hands: team_control::Hands,
+    /// the last look at every process, for the pages that show them
+    recent: procs::Recent,
 }

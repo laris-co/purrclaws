@@ -155,8 +155,9 @@ pub async fn list(app: &Arc<App>, q: Ask) -> Value {
     let shell = |(hs, pane): (String, String)| async move { panes::client(app, &hs).ok()?.running(&pane).await.ok()?.shell_pid };
     let shells: Vec<u32> = futures::stream::iter(shells).map(shell).buffered(8).filter_map(|p| async move { p }).collect().await;
 
+    let at = app.clone();
     let look = tokio::task::spawn_blocking(move || {
-        let all = procs::all();
+        let all = at.herdr.recent.all();
         let held = shells.into_iter().flat_map(|s| procs::tree(&all, s).1).collect();
         procs::engines(&all, &held)
     });

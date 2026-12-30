@@ -130,7 +130,8 @@ pub async fn list(app: &Arc<App>) -> Spaces {
     // from here on it is reading the disk and the list of processes
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let work = tokio::task::spawn_blocking(move || put_together(&read, &procs::all(), &flag));
+    let at = app.clone();
+    let work = tokio::task::spawn_blocking(move || put_together(&read, &at.herdr.recent.all(), &flag));
     let _ended = StopOnDrop(stop);
     let (spaces, closed, outside, top) = work.await.unwrap_or_default();
     Spaces { at: now_ms(), spaces, closed, outside, top, total_mb: procs::total_mb(), note }
@@ -279,39 +280,9 @@ fn count_changes(spaces: &mut [Space], stop: &Arc<AtomicBool>) {
     stop.store(true, Ordering::Relaxed);
 }
 
-/// The lines of `git status --porcelain`, read with gix: no git is started.
+/// The lines of `git status --porcelain` of this checkout, counted as the hub counts them.
 fn changes(dir: &Path, stop: Arc<AtomicBool>) -> Option<usize> {
-    use gix::bstr::{BStr, BString};
-    use gix::status::index_worktree::iter::Summary;
-    use gix::status::{Item, UntrackedFiles};
-    let repo = gix::open(dir).ok()?;
-    let all = repo
-        .status(gix::progress::Discard)
-        .ok()?
-        .untracked_files(UntrackedFiles::Collapsed)
-        .should_interrupt_owned(stop.clone())
-        .into_iter(None::<BString>)
-        .ok()?;
-    let index = repo.index_or_empty().ok()?;
-    // git says a folder with nothing tracked in it as one line, also when it is full of worktrees; gix names each
-    let shown = |path: &BStr| -> BString {
-        let mut folders = path.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(i, _)| i);
-        let whole = folders.find(|i| index.prefixed_entries(path[..=*i].into()).is_none_or(|e| e.is_empty()));
-        path[..whole.unwrap_or(path.len())].into()
-    };
-    // changed in the index and again on the disk is one line; deleted in the index and there again is two
-    let mut lines: HashSet<(bool, BString)> = HashSet::new();
-    for item in all {
-        match item.ok()? {
-            Item::TreeIndex(c) => drop(lines.insert((false, c.location().to_owned()))),
-            Item::IndexWorktree(c) => match c.summary() {
-                Some(Summary::Added) => drop(lines.insert((true, shown(c.rela_path())))),
-                Some(_) => drop(lines.insert((false, c.rela_path().to_owned()))),
-                None => {}
-            },
-        }
-    }
-    (!stop.load(Ordering::Relaxed)).then_some(lines.len())
+    crate::hub::git::changed(&gix::open(dir).ok()?, stop)
 }
 
 fn outside(procs: &[Proc], held: &HashMap<u32, String>) -> Vec<Outside> {
