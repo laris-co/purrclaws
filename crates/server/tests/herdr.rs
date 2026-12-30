@@ -449,6 +449,12 @@ async fn opened_from_the_team_page_and_from_the_session_at_once() {
         assert_eq!((&t["pane"], &s["pane"]), (&json!("w1:p1"), &json!("w1:p1")), "round {round}: {t} {s}");
     }
     assert_eq!(made.lock().unwrap().len(), 1, "one pane for one talk");
+    // the session's Wake made it a long run; closed from the team page it is none, or the keeper would open it again
+    assert_eq!(b.get("/api/keep").await[TALK]["sleep"], "longrun");
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    let r = b.post("/api/workspaces/clowder/bots/mali/sleep", json!({})).await;
+    assert_eq!(r["did"], "asleep (pane closed, transcript kept)");
+    assert_eq!(b.get("/api/keep").await[TALK]["sleep"], "adhoc");
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@ use crate::core::{files, git};
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::keep::{self, Keep, Sleep};
-use crate::sessions::{catch_up, home, index, live};
+use crate::sessions::{home, index, live};
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
 use crate::workspaces::{config, prefs};
@@ -479,10 +479,8 @@ impl Crew {
             return did(row, format!("could not close {}: {}", a.pane, e.message));
         }
         remember_slept(&self.app, &b.cwd, &a.hsession);
-        live::is_gone(&self.app, &a.session_id);
-        // the chat goes on from here: with what was said in the pane
         if purr_engine::is_session_id(&a.session_id) {
-            catch_up::session(&self.app, &a.session_id).await;
+            live::left_its_pane(&self.app, &a.session_id).await;
         }
         self.app.bus.emit(BusEvent::Agents { ids: Some(a.session_id.clone()).filter(|s| !s.is_empty()).into_iter().collect() });
         with(row, json!({ "did": "asleep (pane closed, transcript kept)", "awake": false, "pane": null, "status": null }))

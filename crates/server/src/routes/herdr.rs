@@ -18,7 +18,7 @@ use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::spaces::{self, Spaces};
 use crate::herdr::wezterm::{self, Shown};
 use crate::http::{B, Fail, P, Q};
-use crate::sessions::{catch_up, index, names};
+use crate::sessions::{index, live as lives, names};
 use crate::workspaces::store;
 
 type Ctx = State<Arc<App>>;
@@ -114,8 +114,7 @@ async fn take_out(State(app): Ctx, B(b): B<TakeOut>) -> Result<Json<Value>, Fail
         let done = panes::move_from_herdr(&app, &ids).await;
         let mut filed = vec![];
         for m in &done.moved {
-            // the chat goes on with what was said in the pane
-            catch_up::session(&app, &m.session_id).await;
+            lives::left_its_pane(&app, &m.session_id).await;
             let Some(cwd) = live.iter().find(|a| a.session_id == m.session_id).and_then(|a| a.cwd.as_deref()) else { continue };
             let Some(to) = store::for_path(&app, cwd, prefer.as_deref()) else { continue };
             match names::set_tag(&app, &m.session_id, &store::session_tag(&to.workspace, &to.bot.id)).await {
