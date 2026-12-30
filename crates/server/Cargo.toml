@@ -32,6 +32,8 @@ chrono-tz = "0.10"
 ciborium = "0.2"
 futures.workspace = true
 gethostname = "1"
+# git for the charter (a commit on a branch, a repository made from a folder): no git program is started
+gix = { version = "0.90", default-features = false, features = ["sha1", "index"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
