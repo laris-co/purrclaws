@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -57,7 +57,9 @@ pub struct LiveAgent {
 /// What this module keeps in memory (`App::panes`).
 pub struct Panes {
     home: Home,
-    program: Option<PathBuf>,
+    program: OnceLock<PathBuf>,
+    /// this person's own machine: a herdr that is installed while we run is found, too
+    real: bool,
     seen: Mutex<Seen>,
     /// one look at a time; who waits for it takes its result
     looking: tokio::sync::Mutex<()>,
@@ -93,7 +95,8 @@ impl Panes {
         };
         Self {
             home,
-            program,
+            program: program.map(OnceLock::from).unwrap_or_default(),
+            real: settings.real_engines,
             seen: Default::default(),
             looking: Default::default(),
             starting: Default::default(),
@@ -126,7 +129,14 @@ pub fn herdr_home(app: &App) -> &Home {
 
 /// The herdr program, for the few things its socket cannot do: starting a session, other machines.
 pub fn program(app: &App) -> Option<&Path> {
-    app.panes.program.as_deref().filter(|p| p.is_file())
+    let p = &app.panes;
+    if p.program.get().is_none()
+        && p.real
+        && let Some(found) = Home::program()
+    {
+        let _ = p.program.set(found);
+    }
+    p.program.get().map(PathBuf::as_path).filter(|p| p.is_file())
 }
 
 /// One herdr session to talk to; empty and `default` are the unnamed one.
@@ -387,13 +397,15 @@ pub(super) fn engine_in(argv: &[String]) -> Option<&'static str> {
     }
 }
 
-/// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`.
+/// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`, and omp's `--session-id <id>`,
+/// which is how it is given the id of a talk that is new.
 fn resumed(p: &Program) -> Option<String> {
     resumed_in(p.argv.as_deref()?)
 }
 pub(super) fn resumed_in(argv: &[String]) -> Option<String> {
-    let at = argv.iter().position(|a| a == "--resume" || a == "-r").and_then(|i| argv.get(i + 1));
-    let id = at.map(String::as_str).or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=")))?;
+    let at = argv.iter().position(|a| ["--resume", "-r", "--session-id"].contains(&a.as_str())).and_then(|i| argv.get(i + 1));
+    let joined = || argv.iter().find_map(|a| a.strip_prefix("--resume=").or_else(|| a.strip_prefix("--session-id=")));
+    let id = at.map(String::as_str).or_else(joined)?;
     if id.contains('/') || id.ends_with(".jsonl") {
         // omp takes the session's file, too: the id is in its name
         return AgentSession { kind: "path".into(), value: id.into(), ..Default::default() }.id().map(String::from);
@@ -790,6 +802,8 @@ mod tests {
         assert_eq!(resumed(&p("thclaws --cli --resume sess-1")).as_deref(), Some("sess-1"));
         assert_eq!(resumed(&p("omp --resume=abc")).as_deref(), Some("abc"));
         assert_eq!(resumed(&p("omp -r abc")).as_deref(), Some("abc"));
+        assert_eq!(resumed(&p("bun /usr/local/bin/omp --session-id abc")).as_deref(), Some("abc"), "a new talk of ours");
+        assert_eq!(resumed(&p("omp --session-id=abc")).as_deref(), Some("abc"));
         assert_eq!(
             resumed(&p("omp --resume /home/purr/.omp/agent/sessions/-x/2026-12-30T11-36-04-426Z_01a2.jsonl")).as_deref(),
             Some("01a2")
