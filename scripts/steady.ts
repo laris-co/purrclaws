@@ -28,7 +28,8 @@ const quiet = () => loops.forEach((l) => l.kill());
 process.on("exit", quiet);
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => process.exit(1));
 
-/** Programs of a run that still live: they have its variable, or stand in its temporary folder. */
+/** Programs of a run that still live: they have its variable, or stand in its temporary folder. One started with neither
+ *  (no variables, another folder) is not seen: `ps` before and after shows that one. */
 function left(tmp: string): string[] {
   const read = (f: () => string) => {
     try {
