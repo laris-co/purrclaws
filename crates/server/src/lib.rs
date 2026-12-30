@@ -44,6 +44,7 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub transcripts: sessions::transcripts::Transcripts,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
 }
@@ -51,6 +52,7 @@ pub struct App {
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
         let port = AtomicU16::new(settings.port);
+        let chat = chat::Chat::new(settings.data("locks"));
         let app = Arc::new(Self {
             settings,
             port,
@@ -58,8 +60,9 @@ impl App {
             log: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
-            chat: Default::default(),
+            chat,
             origins: Default::default(),
+            transcripts: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
         });
@@ -131,9 +134,17 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
+    app.chat.listens_on(at.port());
     println!("purrclaws {VERSION} on http://{at}");
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    let ending = {
+        let app = app.clone();
+        async move {
+            stopped().await;
+            app.chat.stop_all();
+        }
+    };
+    axum::serve(listener, service).with_graceful_shutdown(ending).await?;
     for e in app.engines.list() {
         e.close().await;
     }

@@ -1,13 +1,31 @@
-//! One chat turn: the request, its events (one JSON line each), and running it on an engine. Skeleton: the shapes and the
-//! two ways to call it; the turn itself is issue #7.
+//! One chat turn: the request, its events (one JSON line each), and running it on an engine.
+//!
+//! [`start`] checks everything that can refuse a turn, then runs it in a task of its own. Leaving the page only detaches
+//! the reader: the turn goes on to its end and lands in the session's transcript. Only Stop ends it.
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use futures::StreamExt;
+use purr_engine::{CancellationToken, Engine, Event, Fence, Mode, Outcome, Stop, Turn};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use tokio::sync::{Notify, mpsc};
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_util::task::TaskTracker;
 
-use crate::App;
-use crate::http::{Fail, Who};
+use super::approver::{Asker, TurnApprover, Walls};
+use super::{Claim, Slot, blocks, fence, lock};
+use crate::core::debug::now_ms;
+use crate::core::files;
+use crate::http::{Fail, How, Who, roles};
+use crate::sessions::bot_memory::{self, Speaker};
+use crate::sessions::timings::{self, Clock, End};
+use crate::sessions::transcripts::{self, Entry, Writer};
+use crate::sessions::{home, origin, proof, uploads, writer};
+use crate::workspaces::{config, prefs, store};
+use crate::{App, brain, engines};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -109,10 +127,782 @@ pub enum TurnEvent {
 
 pub type TurnStream = futures::stream::BoxStream<'static, TurnEvent>;
 
+/// Events that wait for a slow reader.
+const WAITING: usize = 256;
+/// How long the brain may look before the turn starts without it.
+const RECALL_PATIENCE: Duration = Duration::from_secs(20);
+/// A block of the answer larger than this goes out, and into the transcript, in pieces: an answer without an end does not
+/// fill the memory.
+const PIECE: usize = 512 * 1024;
+
+/// The turn's way to its reader. The stream ends when it is closed, whoever still holds it (an engine keeps the approver
+/// for a moment longer).
+pub struct Out {
+    app: Arc<App>,
+    tx: Mutex<Option<mpsc::Sender<TurnEvent>>>,
+    clock: Mutex<Option<Clock>>,
+    session: Mutex<Option<String>>,
+}
+
+impl Out {
+    pub(super) async fn send(&self, e: TurnEvent) {
+        if let Some(c) = lock(&self.clock).as_mut() {
+            c.see(&e);
+        }
+        let Some(tx) = lock(&self.tx).clone() else { return };
+        let why = match tx.send_timeout(e, self.app.chat.patience().reader).await {
+            Ok(()) => return,
+            Err(mpsc::error::SendTimeoutError::Closed(_)) => "the reader left (page change or tab closed); the turn keeps running",
+            Err(mpsc::error::SendTimeoutError::Timeout(_)) => "the reader took nothing for a while; the turn keeps running",
+        };
+        if lock(&self.tx).take().is_some() {
+            self.log("turn.detached", json!({ "by": why }));
+        }
+    }
+    fn close(&self) {
+        lock(&self.tx).take();
+    }
+    fn log(&self, kind: &str, data: Value) {
+        let session = lock(&self.session).clone();
+        self.app.log.add(kind, session.as_deref(), data);
+    }
+}
+
 /// Start a turn. An early refusal is the `Fail`; after that everything comes on the stream. Dropping the stream only
 /// detaches the reader: the turn runs to its end, and Stop ends it.
-pub async fn start(_app: &Arc<App>, _order: TurnRequest, _who: &Who) -> Result<TurnStream, Fail> {
-    Err(Fail::new(501, "not ported to the Rust server yet"))
+pub async fn start(app: &Arc<App>, order: TurnRequest, who: &Who) -> Result<TurnStream, Fail> {
+    let ready = Box::pin(prepare(app, order, who, now_ms())).await?;
+    let (tx, rx) = mpsc::channel(WAITING);
+    lock(&ready.out.tx).replace(tx);
+    tokio::spawn(ready.run());
+    Ok(ReceiverStream::new(rx).boxed())
+}
+
+fn given(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty())
+}
+
+async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, Fail> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| Fail::new(500, e.to_string()))
+}
+
+/// A line of arguments as a shell cuts it: quotes and backslashes.
+fn words_of(text: &str) -> Result<Vec<String>, Fail> {
+    let (mut words, mut word, mut quote, mut any) = (Vec::new(), String::new(), None, false);
+    let mut chars = text.chars().take(2000).peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') | None if c == '\\' && chars.peek().is_some() => {
+                any = true;
+                word.extend(chars.next());
+            }
+            None if c == '"' || c == '\'' => (quote, any) = (Some(c), true),
+            None if c.is_whitespace() => {
+                if !word.is_empty() || any {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            _ => word.push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err(Fail::bad("unclosed quote in arguments"));
+    }
+    if !word.is_empty() || any {
+        words.push(word);
+    }
+    Ok(words)
+}
+
+/// The `--model` among a folder's extra arguments. They were made for Claude Code's command line; nothing else in them
+/// means anything to the engines here, so the rest is let go. A line that cannot be read is refused as before.
+fn model_argument(text: Option<&str>) -> Result<Option<String>, Fail> {
+    const OURS: [&str; 12] = [
+        "--resume",
+        "-r",
+        "--continue",
+        "-c",
+        "--print",
+        "-p",
+        "--output-format",
+        "--input-format",
+        "--session-id",
+        "--fork-session",
+        "--include-partial-messages",
+        "--verbose",
+    ];
+    let words = words_of(text.unwrap_or_default())?;
+    let (mut model, mut n) = (None, 0);
+    while let Some(w) = words.get(n) {
+        n += 1;
+        if !w.starts_with('-') {
+            return Err(Fail::bad(format!("unexpected argument \"{w}\" (flags only, e.g. --model zai/glm-5.4)")));
+        }
+        let (flag, inline) = w.split_once('=').map_or((w.as_str(), None), |(f, v)| (f, Some(v)));
+        if OURS.contains(&flag) {
+            return Err(Fail::bad(format!("{flag} is managed by purrclaws")));
+        }
+        let value = inline.or_else(|| words.get(n).filter(|v| !v.starts_with('-')).inspect(|_| n += 1).map(String::as_str));
+        if flag == "--model" {
+            model = value.filter(|v| !v.is_empty()).map(String::from).or(model);
+        }
+    }
+    Ok(model)
+}
+
+/// A name of one of Claude Code's own models (`sonnet`, `claude-opus-5-5`): settings made for the Bun server may hold one,
+/// and no engine here knows it.
+fn is_claudes(model: &str) -> bool {
+    let m = model.to_lowercase();
+    !m.contains('/') && ["claude-", "fable", "opus", "sonnet", "haiku", "best"].iter().any(|p| m.starts_with(p))
+}
+
+/// Everything a turn needs, checked. It holds the session and the person's place: dropping it gives both free.
+struct Ready {
+    app: Arc<App>,
+    out: Arc<Out>,
+    asker: Arc<Asker>,
+    engine: Arc<dyn Engine>,
+    turn: Turn,
+    stop: CancellationToken,
+    /// a person's turn ends after this
+    limit: Option<Duration>,
+    turn_id: String,
+    claim: Option<Claim>,
+    slot: Option<Slot>,
+    /// the folder it was asked for, when it runs elsewhere
+    asked: Option<String>,
+    /// the person's words and pictures, as the transcript keeps them
+    said: Vec<Value>,
+    recall: Option<(u64, Vec<brain::Hit>)>,
+    workspace: Option<String>,
+    bot: Option<store::WsBot>,
+    speaker: Speaker,
+    /// who runs a new session: a login, or local / pair
+    by: String,
+    /// a person of users.json: a new chat is theirs
+    owner: Option<String>,
+    human: bool,
+    via: Option<String>,
+    trace: String,
+    /// what was said in a session the engine knew before we did
+    before: Vec<purr_engine::Message>,
+    at: u64,
+}
+
+async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Result<Ready, Fail> {
+    let prompt = given(&order.prompt).ok_or_else(|| Fail::bad("empty prompt"))?.to_string();
+    let asked = app.settings.expand(order.cwd.as_deref().unwrap_or_default());
+    let asked = std::path::absolute(&asked).unwrap_or(asked);
+    if !asked.is_dir() {
+        return Err(Fail::bad(format!("no such folder: {}", asked.display())));
+    }
+    let session = given(&order.session_id).map(String::from);
+    if let Some(s) = &session {
+        if !purr_engine::is_session_id(s) {
+            return Err(Fail::bad(format!("not a session id: {}", s.chars().take(80).collect::<String>())));
+        }
+        // the route's guard said so already; a caller inside the server passes here only
+        if !roles::owns(app, who, Some(s)) {
+            return Err(Fail::new(403, "not your session"));
+        }
+    }
+
+    // where it runs: a known session in its own folder, a new one at the root of its repository
+    let known = match session.clone() {
+        Some(s) => {
+            let app = app.clone();
+            off_thread(move || transcripts::find(&app, &s)).await?
+        }
+        None => None,
+    };
+    let its = known.as_ref().map(|k| k.cwd.clone()).filter(|c| c.is_dir());
+    // fenced: a person with role user, and ANY turn in a person's folder, an admin's too
+    let scratch = fence::scratch_of(its.as_deref().unwrap_or(&asked));
+    let person = !who.is_admin() || scratch.is_some();
+    let home = match its {
+        Some(cwd) => {
+            let sub = home::real(&asked).strip_prefix(home::real(&cwd)).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            home::Home { cwd, sub }
+        }
+        // a person's turn stays in their own folder, never lifted to the repository's root
+        None if person => home::Home { cwd: asked.clone(), sub: String::new() },
+        None => home::turn_home(app, &asked, session.as_deref()),
+    };
+    let cwd = home.cwd.clone();
+    let cwd_text = cwd.to_string_lossy().into_owned();
+    if !home.sub.is_empty() {
+        app.log.add("turn.home", session.as_deref(), json!({ "asked": asked, "cwd": cwd }));
+    }
+
+    let model_arg = model_argument(order.args.as_deref())?;
+    let workspace = given(&order.workspace).map(String::from);
+    let bot = workspace.as_deref().zip(given(&order.bot)).and_then(|(ws, b)| store::bot(app, ws, b));
+
+    // the engine: the session's own, always; else the turn's, the team member's, the folder's, Settings'
+    let (own, before) = engine_of(app, known.as_ref(), session.as_deref()).await;
+    let wanted = given(&order.engine).map(String::from);
+    if let (Some(own), Some(w)) = (&own, &wanted)
+        && own != w
+    {
+        let label = |id: &str| app.engines.get(id).map_or_else(|| id.to_string(), |e| e.label().to_string());
+        return Err(Fail::conflict(format!(
+            "this session runs on {}, and a session stays on its engine: start a new chat for {}",
+            label(own),
+            label(w)
+        )));
+    }
+    let member =
+        || bot.as_ref().and_then(|b| b.engine.clone()).or_else(|| store::for_path(app, &cwd_text, workspace.as_deref())?.bot.engine);
+    let folder = || prefs::engine_of(app, &cwd_text).or_else(|| prefs::engine_of(app, &asked.to_string_lossy()));
+    let name = own.or(wanted).or_else(member).or_else(folder).unwrap_or_else(|| engines::default_id(app));
+    let engine = engines::pick(app, &name).await?;
+    if person && !fence::KEEPS_THE_FENCE.contains(&engine.id()) {
+        return Err(Fail::conflict(format!(
+            "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engine)",
+            engine.label()
+        )));
+    }
+
+    // the model: this turn's, the bot's, the one the session last answered on, Settings' for a new session, the engine's
+    let chosen = given(&order.model).map(String::from).or(model_arg);
+    let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    let last = || known.as_ref().and_then(|k| transcripts::last_model(&k.file));
+    let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
+    let model = chosen.or_else(bots).or_else(last).or_else(settings).filter(|m| m != "default");
+
+    // one writer per session
+    let claim = match &session {
+        Some(s) => Some(claim_session(app, s).await?),
+        None => None,
+    };
+
+    let mode = if person {
+        Mode::of(config::user_permission(app))
+    } else {
+        given(&order.permission_mode).map_or_else(|| Mode::of(&prefs::permission_of(app, &cwd_text)), Mode::of)
+    };
+    let own_folder = person.then(|| scratch.as_ref().map_or_else(|| cwd.clone(), |s| s.root.clone()));
+    let limits = app.chat.limits.read().unwrap_or_else(|p| p.into_inner()).clone();
+    let mut slot = None;
+    if let Some(root) = own_folder.clone() {
+        let l = limits.clone();
+        if let Some(big) = off_thread(move || fence::over_disk(&l, &root)).await? {
+            return Err(Fail::new(429, big));
+        }
+        let key = scratch.as_ref().map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| who.login.clone());
+        let taken = || Fail::new(429, "one chat at a time: wait for your other answer to finish");
+        slot = Some(app.chat.take_slot(app, &key).ok_or_else(taken)?);
+    }
+
+    let recall = recall(app, &cwd, &prompt, session.as_deref()).await;
+    let speaker = Speaker {
+        login: who.login.clone(),
+        name: if who.user.is_some() { who.name.clone() } else { "the admin".into() },
+        role: if who.is_admin() { "admin" } else { "user" },
+    };
+    let turn_id: String =
+        order.turn_id.filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect()).unwrap_or_else(purr_engine::new_session_id);
+
+    // what goes behind the engine's own system prompt
+    let mut system: Vec<String> = Vec::new();
+    system.extend(bot.as_ref().and_then(|b| b.soul.clone()));
+    let named_bot = workspace.as_deref().zip(bot.as_ref());
+    if let Some((ws, b)) = named_bot {
+        system.push(bot_memory::speaker_line(&speaker));
+        system.push(bot_memory::prompt(app, ws, &b.id, &speaker, mode != Mode::SkipAll, person));
+    }
+    system.extend(recall.as_ref().map(|(_, h)| recall_note(h)));
+    if let Some((ws, b)) = named_bot.filter(|_| !person) {
+        system.push(hub_note(app, ws, b));
+    }
+    system.extend(home::sub_note(&home, &asked));
+    system.retain(|s| !s.trim().is_empty());
+
+    let files = order.attachments.unwrap_or_default();
+    let along = {
+        let (app, into) = (app.clone(), own_folder.clone());
+        off_thread(move || uploads::along(&app, &files, into.as_deref())).await?
+    };
+    if !along.files.is_empty() || along.refused > 0 {
+        app.log.add("turn.attachments", session.as_deref(), json!({ "files": along.files, "refused": along.refused }));
+    }
+    let mut said = along.content;
+    said.push(json!({ "type": "text", "text": format!("{prompt}{}", along.note) }));
+
+    let human = order.origin.as_deref() == Some("human");
+    let asked_text = (!home.sub.is_empty()).then(|| asked.to_string_lossy().into_owned());
+    let clock = Clock::new(timings::Start {
+        trace: order.trace,
+        engine: engine.id().into(),
+        cwd: cwd_text.clone(),
+        asked: asked_text.clone(),
+        queued_at: order.queued_at,
+        from: if person { Some(who.login.clone()) } else { order.from },
+        via: order.via.clone(),
+        origin: if human { "human" } else { "agent" },
+        login: speaker.login.clone(),
+        at,
+    });
+    app.log.add(
+        "turn.start",
+        session.as_deref(),
+        json!({
+            "prompt": prompt.chars().take(500).collect::<String>(), "cwd": cwd, "engine": engine.id(), "resume": session,
+            "model": model.as_deref().unwrap_or("(default)"), "permissionMode": mode.name(), "person": person, "login": who.login,
+            "trace": clock.trace, "turn": turn_id,
+        }),
+    );
+
+    // a program the turn starts finds its way back to this server; a person's turn starts none
+    let mut env = std::collections::BTreeMap::new();
+    if !person {
+        env.insert("PURRBOT_URL".into(), app.own_url());
+        env.insert("PURRBOT_TURN".into(), turn_id.clone());
+        env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
+        env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
+    }
+    let trace = clock.trace.clone();
+    let stop = CancellationToken::new();
+    let out =
+        Arc::new(Out { app: app.clone(), tx: Mutex::default(), clock: Mutex::new(Some(clock)), session: Mutex::new(session.clone()) });
+    let asker = Arc::new(Asker {
+        app: app.clone(),
+        out: out.clone(),
+        over: stop.child_token(),
+        cards: TaskTracker::new(),
+        mode,
+        cwd: cwd.clone(),
+        walls: own_folder.clone().map(|root| Walls { root }),
+        session: Mutex::new(session.clone()),
+        always: Mutex::default(),
+        denied: Mutex::default(),
+        shown: Mutex::default(),
+        more_shown: Notify::new(),
+    });
+    Ok(Ready {
+        turn: Turn {
+            cwd,
+            prompt,
+            attachments: along.files,
+            resume: session,
+            model,
+            mode,
+            append_system: (!system.is_empty()).then(|| system.join("\n\n")),
+            fence: own_folder.map(|root| Fence { root }),
+            env,
+        },
+        app: app.clone(),
+        out,
+        asker,
+        engine,
+        stop,
+        limit: person.then(|| limits.time()),
+        turn_id,
+        claim,
+        slot,
+        asked: asked_text,
+        said,
+        recall,
+        workspace,
+        bot,
+        by: match who.how {
+            How::Local => "local".into(),
+            How::Pair => "pair".into(),
+            _ => who.login.clone(),
+        },
+        owner: who.user.as_ref().map(|_| who.login.clone()),
+        speaker,
+        human,
+        via: order.via,
+        trace,
+        before,
+        at,
+    })
+}
+
+/// The engine a session belongs to: its transcript names it. A talk that was started in a terminal has none of ours: then
+/// the engine that knows it, and what was said in it so far.
+async fn engine_of(app: &App, known: Option<&Entry>, session: Option<&str>) -> (Option<String>, Vec<purr_engine::Message>) {
+    if let Some(k) = known {
+        return (Some(k.engine.clone()), vec![]);
+    }
+    if let Some(s) = session {
+        for e in app.engines.list() {
+            if let Some(m) = e.history(s).await {
+                return (Some(e.id().into()), m);
+            }
+        }
+    }
+    (None, vec![])
+}
+
+async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
+    let refuse = |w: writer::Writer| {
+        app.log.add("lock.refused", Some(session), json!({ "want": "chat turn", "writer": w }));
+        let by = match &w.pane {
+            Some(p) if w.by == "herdr" => format!("herdr pane {p}"),
+            _ => w.by.to_string(),
+        };
+        Fail::conflict(format!("this session is being written by {by}")).with("writer", json!(w))
+    };
+    let by = |by| writer::Writer { by, pane: None, hsession: None };
+    if let Some(w) = writer::of(app, session).await {
+        return Err(refuse(w));
+    }
+    let claim = Claim::take(app, session).ok_or_else(|| refuse(by("chat")))?;
+    // a terminal that opened between the look and the claim
+    if app.terminals.is_running(session) {
+        return Err(refuse(by("terminal")));
+    }
+    Ok(claim)
+}
+
+/// What the folder's brain knows about this message. A brain that is broken or slow never holds a turn up.
+async fn recall(app: &App, cwd: &Path, prompt: &str, session: Option<&str>) -> Option<(u64, Vec<brain::Hit>)> {
+    if !brain::is_on(app, cwd) {
+        return None;
+    }
+    let t = Instant::now();
+    let found = tokio::time::timeout(RECALL_PATIENCE, brain::search(app, cwd, prompt, 5)).await;
+    let ms = t.elapsed().as_millis() as u64;
+    match found.map_err(anyhow::Error::from).and_then(|r| r) {
+        Ok(hits) => {
+            let places: Vec<&str> = hits.iter().map(|h| h.place.as_str()).collect();
+            app.log.add("app.brain.recall", session, json!({ "hits": hits.len(), "ms": ms, "where": places }));
+            Some((ms, hits))
+        }
+        Err(e) => {
+            app.log.add("app.brain.error", session, json!({ "error": e.to_string() }));
+            None
+        }
+    }
+}
+
+fn recall_note(hits: &[brain::Hit]) -> String {
+    if hits.is_empty() {
+        return String::new();
+    }
+    let notes: Vec<String> = hits.iter().map(|h| format!("### {} (score {:.2})\n{}", h.place, h.score, h.text)).collect();
+    format!(
+        "## What you remember\n\nThese notes come from your own brain (your ψ folder, searched by meaning for this message). Use them only where they help; quote numbers exactly.\n\n{}",
+        notes.join("\n\n")
+    )
+}
+
+fn hits_for_the_page(hits: &[brain::Hit]) -> Vec<Value> {
+    hits.iter().map(|h| json!({ "where": h.place, "score": h.score, "text": h.text.chars().take(400).collect::<String>() })).collect()
+}
+
+/// Every team bot learns that the hub exists, and which bots it can ask.
+fn hub_note(app: &App, ws: &str, bot: &store::WsBot) -> String {
+    let id = &bot.id;
+    let bots = store::get(app, ws).map(|w| w.bots).unwrap_or_default();
+    let others: Vec<&str> = bots.iter().map(|b| b.id.as_str()).filter(|b| b != id).collect();
+    let team = if others.is_empty() { String::new() } else { format!(" (bots: {})", others.join(", ")) };
+    [
+        format!("You run inside purrclaws (workspace \"{ws}\", you are bot \"{id}\"). To talk to other sessions use the hub, not panes:"),
+        format!("- purrbot send <bot> \"<text>\" --ws {ws}            ask a bot's main session{team}"),
+        format!("- purrbot send {id} \"<text>\" --to all --ws {ws}   your own main + every worktree session"),
+        format!("- purrbot tree {id} --ws {ws}                  your sessions: branch, git, who is writing"),
+        format!("- purrbot sync {id} --ws {ws}                  ask every worktree for a report, delivered to main"),
+        "Answers to what you send come back to this session as a new turn after your turn ends; do not wait or poll. Do not use `purrbot ask` for this.".into(),
+    ]
+    .join("\n")
+}
+
+/// The turn's session, once the engine named it.
+struct Open {
+    session: String,
+    model: String,
+    transcript: Option<Writer>,
+    /// Stop finds the turn by its session too
+    _stops: super::Registered,
+}
+
+/// What of the answer is on its way: the block that is streamed now.
+#[derive(Default)]
+struct Written {
+    open: Option<Open>,
+    thinking: bool,
+    text: String,
+    /// messages of the model so far
+    messages: u32,
+    /// the words after the last tool call: what a team bot remembers of this talk
+    answer: String,
+}
+
+impl Ready {
+    async fn run(mut self) {
+        let approver = Arc::new(TurnApprover(self.asker.clone()));
+        let named = self.app.chat.run(&self.app, &self.turn_id, &self.stop, Some(approver.clone()));
+        let end = self.play(approver).await;
+        // the end row, then the session and the person's place are free, then the stream ends: whoever reads its end may
+        // send the next message at once
+        let clock = lock(&self.out.clock).take();
+        if let Some(c) = clock {
+            let app = self.app.clone();
+            let _ = off_thread(move || c.end(&app, end)).await;
+        }
+        self.out.log("turn.end", json!({ "ms": now_ms().saturating_sub(self.at) }));
+        drop((named, self.claim.take(), self.slot.take()));
+        self.out.close();
+    }
+
+    async fn play(&mut self, approver: Arc<TurnApprover>) -> End {
+        if let Some((ms, hits)) = &self.recall {
+            self.out.send(TurnEvent::Recall { ms: *ms, hits: hits_for_the_page(hits) }).await;
+        }
+        let mut events = self.engine.run(self.turn.clone(), approver, self.stop.clone());
+        let limit = self.limit;
+        let over = async move {
+            match limit {
+                Some(l) => tokio::time::sleep(l).await,
+                None => std::future::pending().await,
+            }
+        };
+        let (stop, patience) = (self.stop.clone(), self.app.chat.patience().stop);
+        let hung = async move {
+            stop.cancelled().await;
+            tokio::time::sleep(patience).await;
+        };
+        tokio::pin!(over, hung);
+        let mut over_time = false;
+        let mut w = Written::default();
+        let outcome = loop {
+            let e = tokio::select! {
+                e = events.next() => e,
+                () = &mut over, if !over_time => {
+                    over_time = true;
+                    self.out.log("turn.wallclock", json!({ "s": limit.map(|l| l.as_secs()) }));
+                    self.stop.cancel();
+                    continue;
+                }
+                () = &mut hung => break Outcome::cancelled(),
+            };
+            let Some(e) = e else { break Outcome::failed(format!("{} ended without an answer", self.engine.label())) };
+            match e {
+                Event::Session { id, model, version } => match self.begin(id, model, version).await {
+                    Ok(o) => w.open = Some(o),
+                    Err(why) => break Outcome::failed(why),
+                },
+                Event::Text(t) => self.words(&mut w, false, t).await,
+                Event::Thinking(t) => self.words(&mut w, true, t).await,
+                Event::ToolStart { id, name, input } => {
+                    self.flush(&mut w).await;
+                    w.answer.clear();
+                    self.out.log("engine.tool", json!({ "id": id, "tool": name }));
+                    self.out.send(TurnEvent::Phase { phase: "tool", tool: Some(name.clone()) }).await;
+                    self.message(&mut w, true, blocks::tool_use(&id, &name, &input)).await;
+                    self.asker.show(&id);
+                }
+                Event::ToolEnd { id, ok, output, images } => {
+                    self.flush(&mut w).await;
+                    self.out.log("engine.tool.done", json!({ "id": id, "ok": ok, "bytes": output.len(), "images": images.len() }));
+                    self.message(&mut w, false, blocks::tool_result(&id, ok, &output, &images)).await;
+                }
+                Event::Note(n) => self.out.log("engine.note", json!(n.chars().take(2000).collect::<String>())),
+                Event::Done(o) => break o,
+            }
+        };
+        // nothing of the engine runs on: it ends when its stream is dropped
+        drop(events);
+        self.asker.over.cancel();
+        self.asker.cards.close();
+        self.asker.cards.wait().await;
+        self.flush(&mut w).await;
+        self.finish(w, outcome, over_time).await
+    }
+
+    /// The session is known: take it, begin its transcript, and say on what this turn runs.
+    async fn begin(&mut self, id: String, model: Option<String>, version: String) -> Result<Open, String> {
+        if !purr_engine::is_session_id(&id) {
+            return Err(format!("{} gave a session id that is none", self.engine.label()));
+        }
+        if self.claim.as_ref().is_none_or(|c| c.session != id) {
+            self.claim = Some(Claim::take(&self.app, &id).ok_or("this session is being written by chat")?);
+        }
+        *lock(&self.out.session) = Some(id.clone());
+        *lock(&self.asker.session) = Some(id.clone());
+        let stops = self.app.chat.run(&self.app, &id, &self.stop, None);
+        self.app.chat.note_session(&self.turn_id, &id);
+        let model = model.or_else(|| self.turn.model.clone()).unwrap_or_else(|| self.engine.label().to_string());
+        let cwd = self.turn.cwd.to_string_lossy().into_owned();
+
+        let (app, engine, new) = (self.app.clone(), self.engine.clone(), self.turn.resume.is_none());
+        let (asked, trace, human, via) = (self.asked.clone(), self.trace.clone(), self.human, self.via.clone());
+        let by = new.then(|| self.by.clone());
+        let owner = self.owner.clone().filter(|_| new);
+        let (ws, bot) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()));
+        let (said, before, at) = (std::mem::take(&mut self.said), std::mem::take(&mut self.before), self.at);
+        let recall = self.recall.take().filter(|(_, h)| !h.is_empty()).map(|(ms, h)| (ms, hits_for_the_page(&h)));
+        let prompt = self.turn.prompt.clone();
+        let init = TurnEvent::Init {
+            session_id: id.clone(),
+            model: model.clone(),
+            cwd: cwd.clone(),
+            claude_code: version.clone(),
+            trace: trace.clone(),
+        };
+        let (sid, dir, shown) = (id.clone(), self.turn.cwd.clone(), model.clone());
+        let transcript = off_thread(move || {
+            let started = proof::Started {
+                engine: engine.id(),
+                label: engine.label(),
+                version: &version,
+                model: &shown,
+                session: &sid,
+                cwd: &cwd,
+                asked: asked.as_deref(),
+                trace: &trace,
+            };
+            proof::log(&app, &started);
+            origin::note(&app, &sid, human, via.as_deref(), by.as_deref());
+            if let Some(login) = owner {
+                origin::note_owner(&app, &sid, &login, origin::Where { cwd: cwd.clone(), ws: ws.clone(), bot: bot.clone() });
+            }
+            if let Some((ms, hits)) = recall {
+                keep_recall(&app, &sid, &prompt, ms, hits);
+            }
+            let written = Writer::open(&app, engine.id(), &dir, &sid).and_then(|(mut w, is_new)| {
+                if is_new {
+                    for m in &before {
+                        let content = m.parts.iter().map(blocks::of_part).collect();
+                        match m.role {
+                            purr_engine::Role::User => w.user(content, m.at.unwrap_or(at))?,
+                            purr_engine::Role::Assistant => w.assistant(content, m.model.as_deref(), m.at.unwrap_or(at))?,
+                        }
+                    }
+                    if let Some((ws, bot)) = ws.zip(bot) {
+                        w.tag(&store::session_tag(&ws, &bot))?;
+                    }
+                }
+                w.user(said, at)?;
+                Ok(w)
+            });
+            written.map_err(|e| app.log.add("turn.transcript.error", Some(&sid), json!({ "message": e.to_string() }))).ok()
+        })
+        .await
+        .unwrap_or_default();
+        // told when it is kept: a page that opens the session now finds it, and its owner
+        self.out.send(init).await;
+        Ok(Open { session: id, model, transcript, _stops: stops })
+    }
+
+    /// A piece of the answer, or of the thinking before it.
+    async fn words(&self, w: &mut Written, thinking: bool, t: String) {
+        if t.is_empty() {
+            return;
+        }
+        if w.text.is_empty() || w.thinking != thinking {
+            self.flush(w).await;
+            w.thinking = thinking;
+            self.out.send(TurnEvent::Phase { phase: if thinking { "thinking" } else { "writing" }, tool: None }).await;
+        }
+        w.text.push_str(&t);
+        if !thinking && w.answer.len() < 4000 {
+            w.answer.push_str(&t);
+        }
+        self.out.send(if thinking { TurnEvent::ThinkingDelta { text: t } } else { TurnEvent::Delta { text: t } }).await;
+        if w.text.len() > PIECE {
+            self.flush(w).await;
+        }
+    }
+
+    /// The block that was streamed is whole: the page gets it in one piece, the transcript its line.
+    async fn flush(&self, w: &mut Written) {
+        if w.text.is_empty() {
+            return;
+        }
+        let t = std::mem::take(&mut w.text);
+        w.messages += u32::from(!w.thinking);
+        let content = if w.thinking { json!({ "type": "thinking", "thinking": t }) } else { json!({ "type": "text", "text": t }) };
+        self.message(w, true, content).await;
+    }
+
+    async fn message(&self, w: &mut Written, assistant: bool, content: Value) {
+        let blocks = blocks::blocks(&Value::Array(vec![content.clone()]));
+        if let Some(Open { transcript: Some(t), model, .. }) = &mut w.open {
+            // one line at the end of an open file: not worth another thread
+            let done = if assistant { t.assistant(vec![content], Some(model), now_ms()) } else { t.user(vec![content], now_ms()) };
+            if let Err(e) = done {
+                self.out.log("turn.transcript.error", json!({ "message": e.to_string() }));
+            }
+        }
+        self.out.send(if assistant { TurnEvent::Assistant { blocks } } else { TurnEvent::User { blocks } }).await;
+    }
+
+    /// The turn is over: what went wrong in words, the bot's memory, the result.
+    async fn finish(&self, w: Written, o: Outcome, over_time: bool) -> End {
+        let stopped = o.stop != Stop::End && self.stop.is_cancelled() || o.stop == Stop::Cancelled;
+        let failed = !stopped && o.stop != Stop::End;
+        let said = o.error.clone().filter(|e| !e.trim().is_empty());
+        let why = match o.stop {
+            _ if stopped && over_time => {
+                let min = self.limit.map_or(0.0, |l| l.as_secs_f64() / 60.0).ceil();
+                Some(format!("This turn reached its limit of {min} min and was stopped."))
+            }
+            _ if stopped => Some("The turn was stopped.".into()),
+            Stop::Limit => Some(said.unwrap_or_else(|| "The turn reached the limit of its steps.".into())),
+            Stop::Failed => Some(said.unwrap_or_else(|| "The turn failed.".into())),
+            _ => None,
+        };
+        let Some(mut open) = w.open else {
+            // it never got a session: there is no result to tell, only the reason
+            self.out.send(TurnEvent::Error { message: why.unwrap_or_else(|| "The turn failed.".into()) }).await;
+            return if stopped { End::Stopped } else { End::Failed };
+        };
+        self.out.log("engine.done", json!({ "stop": format!("{:?}", o.stop), "steps": o.steps, "usage": o.usage, "error": o.error }));
+        if let Some(t) = &mut open.transcript {
+            if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
+                let _ = t.failed(why);
+            }
+            let (e, model) = (t.entry.clone(), open.model.clone());
+            let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &proof::dest(&model))).await;
+        }
+        if why.is_none()
+            && let Some((ws, b)) = self.workspace.as_deref().zip(self.bot.as_ref())
+        {
+            bot_memory::remember(&self.app, ws, &b.id, &self.speaker, &open.session, &w.answer);
+        }
+        let ok = why.is_none();
+        if let Some(message) = why {
+            self.out.send(TurnEvent::Error { message }).await;
+        }
+        let denied = lock(&self.asker.denied).clone();
+        let u = o.usage;
+        let tokens = Tokens { input: u.input, out: u.output, cache_read: u.cache_read, cache_write: u.cache_write };
+        self.out
+            .send(TurnEvent::Result {
+                subtype: if ok {
+                    "success"
+                } else if o.stop == Stop::Limit && !stopped {
+                    "error_max_turns"
+                } else {
+                    "error_during_execution"
+                }
+                .into(),
+                is_error: !ok,
+                session_id: open.session.clone(),
+                ms: now_ms().saturating_sub(self.at),
+                turns: if o.steps > 0 { o.steps } else { w.messages },
+                cost_usd: o.cost_usd,
+                denied,
+                api_ms: o.api_ms.filter(|ms| *ms > 0),
+                tokens: (tokens != Tokens::default()).then_some(tokens),
+            })
+            .await;
+        if stopped { End::Stopped } else { End::Ran }
+    }
+}
+
+/// What the bot remembered, kept with the session, so "Remembered N notes" is there when the talk is opened again.
+fn keep_recall(app: &App, session: &str, prompt: &str, ms: u64, hits: Vec<Value>) {
+    let row = json!({ "at": now_ms(), "prompt": prompt.chars().take(200).collect::<String>(), "ms": ms, "hits": hits });
+    let file: PathBuf = app.settings.data("recall").join(format!("{session}.jsonl"));
+    let _ = files::append_line(&file, &row);
 }
 
 /// What a turn said, for callers that wait for the end (rooms, tasks, the hub).
