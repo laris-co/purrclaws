@@ -1,7 +1,7 @@
-// The contract's own tools: marks, differences, what counts as wanted or missing. (The recorded answers are checked by
-// `bun scripts/contract check`, which starts servers; nothing here does.)
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+// The contract's own tools: marks, differences, what counts as wanted or missing, the command line, servers that misbehave.
+// (The recorded answers are checked by `bun scripts/contract check`; no real server is started here.)
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groups } from "../../scripts/contract/cases/index";
@@ -13,6 +13,7 @@ import { markdown, same, summary, type GroupResult } from "../../scripts/contrac
 import { routeOf, routes } from "../../scripts/contract/routes";
 import type { Case, Ran } from "../../scripts/contract/runner";
 
+setDefaultTimeout(60_000); // some start programs, and the first one on a machine makes the test home
 const at = { home: "/tmp/w/home", dir: "/tmp/w", port: 4790 };
 const plain = { was: (s: string) => s, now: (s: string) => s, at: (s: string) => s };
 
@@ -143,13 +144,13 @@ describe("the whole check", () => {
   });
 });
 
+const bun = async (args: string[], env: Record<string, string> = {}) => {
+  const p = Bun.spawn([process.execPath, ...args], { cwd: ROOT, env: { ...process.env, FORCE_COLOR: "0", ...env }, stdout: "pipe", stderr: "pipe" });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  return { code: await p.exited, out, err };
+};
+const run = (...args: string[]) => bun(["scripts/contract/index.ts", ...args]);
 describe("the command line", () => {
-  const bun = async (args: string[], env: Record<string, string> = {}) => {
-    const p = Bun.spawn([process.execPath, ...args], { cwd: ROOT, env: { ...process.env, FORCE_COLOR: "0", ...env }, stdout: "pipe", stderr: "pipe" });
-    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    return { code: await p.exited, out, err };
-  };
-  const run = (...args: string[]) => bun(["scripts/contract/index.ts", ...args]);
   /** a stand-in for a server that runs already: what it says of its home, and everything it was asked */
   const running = async (info: unknown) => {
     const asked: string[] = [];
@@ -206,6 +207,51 @@ describe("the command line", () => {
       const r = await run("check", "bun", ...args);
       expect([args, r.code, r.out]).toEqual([args, 2, ""]);
       expect(r.err).toContain("bun scripts/contract list");
+    }
+  });
+});
+
+describe("servers that misbehave", () => {
+  /** a server that starts, and does this when it is asked for the room 0a0b0c01 (the fourth question of the group) */
+  const stub = (does: string) => [process.execPath, "-e", `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PURRBOT_PORT), idleTimeout: 0, fetch: (r) => (r.url.endsWith("/0a0b0c01") ? (${does}) : Response.json({})) })`];
+  test("one that dies: how it ended, its last words, and what was asked before", async () => {
+    const r = await run("check", "--group", "rooms", "--", ...stub('console.error("made-up panic"), process.exit(101)'));
+    expect(r.code).toBe(1);
+    for (const say of ["the server ended with exit code 101: GET /api/rooms/0a0b0c01 got no answer", "the server's log: made-up panic", "1 group did not finish · 3 cases"]) expect(r.out).toContain(say);
+  });
+  test("one that hangs is not asked for hours: three questions, then the rest is left", async () => {
+    const hangs = stub("new Promise(() => {})").map((x) => x.replace('.endsWith("/0a0b0c01")', '.includes("/api/rooms")'));
+    const r = await bun(["scripts/contract/index.ts", "check", "--group", "rooms", "--", ...hangs], { CONTRACT_ANSWER_MS: "200" });
+    expect([r.code, r.out.includes("1 group did not finish · 2 cases")]).toEqual([1, true]);
+    expect(r.out).toContain("GET /api/rooms?workspace=nobody got no answer: The operation timed out.");
+  });
+  test("serve, stopped while its server is still starting, leaves none behind", async () => {
+    const dir = mkdtempSync("/tmp/contract-"), file = join(dir, "pid");
+    const p = Bun.spawn([process.execPath, "scripts/contract/index.ts", "serve", "--env", `PID_FILE=${file}`, "--", process.execPath, "-e", "await Bun.write(process.env.PID_FILE, String(process.pid)); setInterval(() => {}, 1000)"], { cwd: ROOT, stdout: "ignore", stderr: "ignore" });
+    try {
+      while (!existsSync(file) || !readFileSync(file, "utf8")) await Bun.sleep(20);
+      p.kill("SIGTERM");
+      expect(await p.exited).toBe(143);
+      await Bun.sleep(200);
+      expect(() => process.kill(Number(readFileSync(file, "utf8")), 0)).toThrow("ESRCH");
+    } finally {
+      p.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("an address that serve gave: one check at a time, and the next one when it is done", async () => {
+    const p = Bun.spawn([process.execPath, "scripts/contract/index.ts", "serve", "--", ...stub("Bun.sleep(1500).then(() => Response.json({}))")], { cwd: ROOT, stdout: "pipe", stderr: "ignore" });
+    try {
+      const [base] = new TextDecoder().decode((await p.stdout.getReader().read()).value).split("\n");
+      const first = run("check", base, "--group", "rooms");
+      await Bun.sleep(900);
+      const second = await run("check", base, "--group", "rooms");
+      expect([second.code, /another check \(process \d+\) is asking this server/.test(second.out)]).toEqual([1, true]);
+      expect((await first).out).toContain("22 cases in");
+      expect((await run("check", base, "--only", "rooms/list")).out).toContain("4 cases in");
+    } finally {
+      p.kill("SIGTERM");
+      await p.exited;
     }
   });
 });

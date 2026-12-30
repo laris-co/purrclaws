@@ -2,11 +2,11 @@
 // The contract: what the Bun backend answers, written down, and a check of another server against it.
 // docs/contract/README.md says how to use it; `bun scripts/contract` alone prints the commands.
 import { availableParallelism, homedir } from "node:os";
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, writeFileSync, writeSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { groups as all } from "./cases/index";
 import { writeTables } from "./docs";
-import { dropOthers, results, writeCase, type Result } from "./golden";
+import { allowed, dropOthers, results, writeCase, type Result } from "./golden";
 import { ROOT, ROUTES, WORLDS } from "./paths";
 import { groupText, json, markdown, paint, same, summary, type GroupResult } from "./report";
 import { fromServer, routeOf, routes } from "./routes";
@@ -45,19 +45,36 @@ function read(argv: string[]): Args {
     if (argv[i] === "--") { a.command.push(...argv.slice(i + 1)); break; }
     else if (name === "--group") a.group.push(...take().split(","));
     else if (name === "--only") a.only = take();
-    else if (name === "--report") a.report = take();
-    else if (name === "--jobs") a.jobs = Number(take()) || 1;
+    else if (name === "--report") a.report = resolve(take());
+    else if (name === "--jobs") a.jobs = Math.floor(Number(take()));
     else if (name === "--env") { const [k, v = ""] = (inline ?? value(++i, name)).split(/=(.*)/s); a.env[k] = v; }
     else if (/^--(json|brief|full|all|keep)$/.test(name)) a[name.slice(2) as "json"] = true;
     else if (name.startsWith("--") && !a.command.length) fail(`no option ${name}\n${HELP}`);
     else a.command.push(argv[i]);
   }
+  if (!(a.jobs >= 1)) fail("--jobs needs a number, 1 or more");
+  if (a.report && !existsSync(dirname(a.report))) fail(`no folder for the report:\n  mkdir -p ${dirname(a.report)}`);
   return a;
 }
-function fail(why: string): never {
+function fail(why: string, code = 2): never {
   console.error(paint.red(why));
-  process.exit(2);
+  process.exit(code);
 }
+/** what is printed, which the program waits for before it ends */
+let printed: Promise<void> = Promise.resolve();
+/** Written piece by piece, because `--json | jq` got broken JSON from bun 1.4.2 on Linux: of what does not fit into a pipe at once
+ *  (64 KB), console.log loses the rest when the program ends, and Bun.write writes the beginning twice */
+const print = (text: string) =>
+  void (printed = printed.then(async () => {
+    const bytes = Buffer.from(`${text}\n`);
+    for (let at = 0; at < bytes.length; )
+      try {
+        at += writeSync(1, bytes, at);
+      } catch (e) {
+        if ((e as { code?: string }).code !== "EAGAIN") return; // the reader has gone away
+        await Bun.sleep(5);
+      }
+  }));
 function pick(a: Args): Group[] {
   const inGroup = a.only?.includes("/") ? [a.only.split("/")[0]] : [];
   const want = [...a.group, ...inGroup];
@@ -108,6 +125,9 @@ async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, d
         started++;
         try {
           await run(g, s);
+        } catch (e) {
+          const how = await s.ended();
+          throw how ? new Error(`the server ended ${how}: ${(e as Error).message}`) : e;
         } finally {
           await s.stop();
         }
@@ -124,6 +144,11 @@ async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, d
 
 async function check(a: Args): Promise<number> {
   if (!a.command.length) fail(`what shall I check? A command that starts a server, or its address:\n  bun scripts/contract check ./target/debug/purrclaws\n  bun scripts/contract check bun`);
+  try {
+    allowed(); // read before anything starts: a merge may have left its marks in it
+  } catch (e) {
+    fail((e as Error).message);
+  }
   const groups = pick(a), t0 = performance.now();
   const got = new Map<string, GroupResult>(groups.map((g) => [g.name, { name: g.name, title: g.title, ms: 0, results: [] as Result[] }]));
   let next = 0;
@@ -137,7 +162,7 @@ async function check(a: Args): Promise<number> {
       if (why) whys.add(why);
       if (again && !g.results.length) continue;
       const text = a.json ? "" : groupText(g, a);
-      if (text) console.log(text);
+      if (text) print(text);
     }
   };
   await ask(a, groups, (g, r) => got.get(g.name)!.results.push(...results(r)), (g, ms, failed) => {
@@ -147,8 +172,8 @@ async function check(a: Args): Promise<number> {
   });
   // it goes into pull requests: no path of whoever ran it
   const list = [...got.values()], target = a.command.join(" ").replaceAll(`${ROOT}/`, "").replaceAll(homedir(), "~");
-  if (a.json) console.log(JSON.stringify(json(list, target), null, 2));
-  else console.log(summary(list, target, performance.now() - t0));
+  if (a.json) print(JSON.stringify(json(list, target), null, 2));
+  else print(summary(list, target, performance.now() - t0));
   if (a.report) writeFileSync(a.report, markdown(list, target));
   return same(list) ? 0 : 1;
 }
@@ -171,23 +196,23 @@ async function record(a: Args): Promise<number> {
     for (const l of r.leaks) wrong.push(`${r.recorded.case}: a secret in an answer: ${l}`);
     const how = writeCase(r.recorded);
     count[how]++;
-    if (how !== "same") console.log(`${how === "new" ? paint.cyan("new    ") : paint.yellow("changed")}  ${r.recorded.case}`);
+    if (how !== "same") print(`${how === "new" ? paint.cyan("new    ") : paint.yellow("changed")}  ${r.recorded.case}`);
   }, (g, _ms, failed) => void (failed && wrong.push(`${g.name}: ${failed}`)));
   const gone = a.only ? [] : groups.flatMap((g) => dropOthers(g.name, g.cases.map((c) => c.name)));
-  for (const x of gone) console.log(`${paint.dim("gone   ")}  ${x}`);
+  for (const x of gone) print(`${paint.dim("gone   ")}  ${x}`);
   writeTables();
-  for (const w of wrong) console.log(`${paint.red("failed ")}  ${w}`);
-  console.log(`${count.new} new, ${count.changed} changed, ${count.same} as they were${gone.length ? `, ${gone.length} gone` : ""}`);
+  for (const w of wrong) print(`${paint.red("failed ")}  ${w}`);
+  print(`${count.new} new, ${count.changed} changed, ${count.same} as they were${gone.length ? `, ${gone.length} gone` : ""}`);
   return wrong.length ? 1 : 0;
 }
 
 function show(a: Args): number {
   for (const g of pick(a)) {
-    console.log(`${paint.bold(g.name)}  ${paint.dim(`${g.title} · issue ${g.issues.map((n) => `#${n}`).join(", ")}`)}`);
-    for (const c of g.cases) console.log(`  ${c.name.padEnd(38)} ${paint.dim(c.kind === "one" ? routeOf(c.method, c.path) : c.kind === "table" ? `${c.rows.length} requests` : c.routes.join(", "))}`);
+    print(`${paint.bold(g.name)}  ${paint.dim(`${g.title} · issue ${g.issues.map((n) => `#${n}`).join(", ")}`)}`);
+    for (const c of g.cases) print(`  ${c.name.padEnd(38)} ${paint.dim(c.kind === "one" ? routeOf(c.method, c.path) : c.kind === "table" ? `${c.rows.length} requests` : c.routes.join(", "))}`);
   }
   const rows = all.reduce((n, g) => n + g.cases.reduce((k, c) => k + (c.kind === "table" ? c.rows.length : 1), 0), 0);
-  console.log(`\n${all.length} groups, ${all.reduce((n, g) => n + g.cases.length, 0)} recorded files, ${rows} cases, ${routes().length} routes`);
+  print(`\n${all.length} groups, ${all.reduce((n, g) => n + g.cases.length, 0)} recorded files, ${rows} cases, ${routes().length} routes`);
   return 0;
 }
 
@@ -200,11 +225,20 @@ if (what === "check" || what === "record" || what === "serve") {
 }
 const commands: Record<string, () => Promise<number> | number> = {
   check: () => check(args), record: () => record(args), list: () => show(args), docs: () => (writeTables(), 0),
-  serve: async () => (await serve(args.command.length ? args.command : fail("serve what? bun, or a command:\n  bun scripts/contract serve bun"), { env: args.env, keep: args.keep }), 0),
+  serve: () => serve(args.command.length ? args.command : fail("serve what? bun, or a command:\n  bun scripts/contract serve bun"), { env: args.env, keep: args.keep }),
 };
-if (what !== "serve") stopOnSignals(); // serve ends by itself
+stopOnSignals();
 if (!what || !commands[what]) {
   console.log(HELP);
   process.exit(what && what !== "help" && what !== "--help" ? 2 : 0);
 }
-process.exit(await commands[what]());
+let code: number;
+try {
+  code = await commands[what]();
+} catch (e) {
+  // a server that does not start is no fault of this program: its words are enough
+  if (what !== "serve" && what !== "record") throw e;
+  fail((e as Error).message, 1);
+}
+await printed;
+process.exit(code);

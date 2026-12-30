@@ -8,36 +8,48 @@ import { isMade } from "./seed";
 import { start, type Running, type StartOptions } from "./server";
 
 const noteOf = (port: string | number) => join(WORLDS, "serve", `${port}.json`);
+const lives = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 type Place = Pick<Running, "base" | "port" | "home" | "dir">;
 
-export async function serve(command: string[], o: StartOptions): Promise<void> {
+/** until a signal ends the program, and the server with it (stopOnSignals) */
+export async function serve(command: string[], o: StartOptions): Promise<never> {
   let now = await start(command, o);
   const place = (): Place => ({ base: now.base, port: now.port, home: now.home, dir: now.dir });
+  let asking = 0; // the process of the check that has this server
+  const fresh = async (q: URLSearchParams) => {
+    const pid = Number(q.get("pid"));
+    // two checks would take the home away from under each other, and both would call it a difference
+    if (asking && asking !== pid && lives(asking)) throw new Error(`another check (process ${asking}) is asking this server. Wait for it, or let yours start its own:\n  bun scripts/contract check ${command.join(" ")}`);
+    asking = pid;
+    await now.stop();
+    now = await start(command, { ...o, port: now.port, name: q.get("name") ?? "serve", layer: q.get("layer") ?? undefined });
+  };
+  let last: Promise<unknown> = Promise.resolve(); // one after the other: between two homes there is no server to speak of
   const control = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 120,
-    async fetch(req) {
+    fetch(req) {
       const u = new URL(req.url);
-      if (req.method !== "POST" || u.pathname !== "/fresh") return Response.json(place());
-      await now.stop();
-      try {
-        now = await start(command, { ...o, port: now.port, name: u.searchParams.get("name") ?? "serve", layer: u.searchParams.get("layer") ?? undefined });
-        return Response.json(place());
-      } catch (e) {
-        return Response.json({ error: (e as Error).message }, { status: 500 });
-      }
+      const wants = req.method === "POST" && u.pathname === "/fresh";
+      const done = last.then(() => (wants ? fresh(u.searchParams) : undefined)).then(() => Response.json(place()), (e: Error) => Response.json({ error: e.message }, { status: 500 }));
+      last = done;
+      return done;
     },
   });
+  const note = noteOf(now.port);
   mkdirSync(join(WORLDS, "serve"), { recursive: true });
-  writeFileSync(noteOf(now.port), JSON.stringify({ control: `http://127.0.0.1:${control.port}`, pid: process.pid, command }));
+  writeFileSync(note, JSON.stringify({ control: `http://127.0.0.1:${control.port}`, pid: process.pid, command }));
+  process.on("exit", () => rmSync(note, { force: true }));
   console.log(now.base);
   console.error(`  home     ${now.home}\n  log      ${join(now.dir, "server.log")}\n  check    bun scripts/contract check ${now.base}\n  stop     Ctrl-C`);
-  await new Promise<void>((done) => {
-    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => done());
-  });
-  rmSync(noteOf(now.port), { force: true });
-  await now.stop();
+  return new Promise<never>(() => {});
 }
 
 /** a server that runs already, by its address: with a fresh home for every group when `serve` runs it.
@@ -48,10 +60,10 @@ export async function byAddress(url: string): Promise<{ fresh: ((name: string, l
   if (/^(127\.0\.0\.1|localhost|\[::1\])$/.test(hostname) && existsSync(noteOf(port))) {
     const { control } = JSON.parse(readFileSync(noteOf(port), "utf8")) as { control: string };
     // the note of a serve that was killed may name a port that is somebody else's by now
-    const place = await fetch(control, { signal: AbortSignal.timeout(5000) }).then((r) => r.json() as Promise<Place>).catch(() => null);
+    const place = await fetch(control, { signal: AbortSignal.timeout(30_000) }).then((r) => r.json() as Promise<Place>).catch(() => null);
     if (place?.port === port && place.home && isMade(place.home)) {
       const fresh = async (name: string, layer?: string) => {
-        const r = await fetch(`${control}/fresh?${new URLSearchParams({ name, ...(layer ? { layer } : {}) })}`, { method: "POST", signal: AbortSignal.timeout(60_000) });
+        const r = await fetch(`${control}/fresh?${new URLSearchParams({ name, pid: String(process.pid), ...(layer ? { layer } : {}) })}`, { method: "POST", signal: AbortSignal.timeout(60_000) });
         const got = (await r.json()) as Place & { error?: string };
         if (got.error) throw new Error(got.error);
         return got;
