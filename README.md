@@ -41,7 +41,7 @@ password: whoever opens it is the admin. This makes a new one (step 4 prints it)
 the old one:
 
 ```bash
-docker compose exec -u purr purrclaws purrbot pair --new > /dev/null; docker compose restart
+docker compose exec -u purr purrclaws purrbot pair --new > /dev/null; docker compose up -d --wait --force-recreate
 ```
 
 For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
