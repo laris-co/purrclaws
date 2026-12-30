@@ -215,13 +215,21 @@ const PARTS = {
         await Bun.sleep(5);
       }
     })();
-    const t = performance.now();
-    const all = await Promise.all(Array.from({ length: 30 }, (_, i) => turn(s, kind, `hello number ${i}`)));
-    const ms = performance.now() - t, most = memory(s);
+    // five times, and the middle one counts: one batch alone was ten times slower now and then, when the machine was still
+    // writing the home it had just copied
+    const batches = [];
+    for (let k = 0; k < 5; k++) {
+      const t = performance.now();
+      const all = await Promise.all(Array.from({ length: 30 }, (_, i) => turn(s, kind, `hello number ${k * 30 + i}`)));
+      batches.push({ ms: performance.now() - t, all });
+    }
+    const most = memory(s);
     on = false;
     await other;
     await s.stop();
-    return { ms: round(ms), first: times(all.map((x) => x.first)), each: times(all.map((x) => x.ms)), errors: all.filter((x) => !x.ok).length, why: all.find((x) => !x.ok)?.why, beside: times(beside), memory: most };
+    const every = batches.flatMap((b) => b.all);
+    const { ms, all } = [...batches].sort((a, b) => a.ms - b.ms)[2]!;
+    return { ms: round(ms), slowest: round(Math.max(...batches.map((b) => b.ms))), first: times(all.map((x) => x.first)), each: times(all.map((x) => x.ms)), errors: every.filter((x) => !x.ok).length, why: every.find((x) => !x.ok)?.why, beside: times(beside), memory: most };
   },
 
   /** one after another: does the memory grow with them? */

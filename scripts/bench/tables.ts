@@ -9,7 +9,7 @@ export type One = {
   huge: { ms: Times; failed: number; mb: number; before: number; most: number; after: number; died: boolean };
   routes: { rows: { name: string; kb: number; by: Record<string, By> }[]; after: Mem };
   events: { listeners: number; connected: number; heard: Times; last: Times; kbEach: number };
-  turns30: { ms: number; first: Times; each: Times; errors: number; beside: Times; memory: Mem };
+  turns30: { ms: number; slowest: number; first: Times; each: Times; errors: number; beside: Times; memory: Mem };
   turns: { turns: number; each: Times; errors: number; before: Mem; after: Mem; own: number[] };
   slow: { mb: number; fastMs: number; before: number; most: number; after: number; read: number; beside: Times };
   terminals: { terminals: number; ms: number; opened: Times; echoed: Times; errors: number; before: Mem; during: Mem; after: Mem };
@@ -24,7 +24,7 @@ const table = (head: string[], rows: (string | number)[][]) =>
 export function tables(all: Both): string {
   const { rust: r, bun: b, machine: m } = all;
   const two = (title: string, rows: [string, (s: One) => number | string][]) =>
-    `### ${title}\n\n${table(["", "Rust", "Bun"], rows.map(([name, of]) => [name, ...[r, b].map((s) => { const v = of(s); return typeof v === "number" ? n(v) : v; })]))}`;
+    `### ${title}\n\n${table(["", "Rust", "Bun"], rows.map(([name, of]) => [name, ...[r, b].map((s) => { const v = of(s); return typeof v === "number" ? (Number.isInteger(v) && v < 100 ? String(v) : n(v)) : v; })]))}`;
   const routes = table(
     ["route (ms: median / p95)", "KB", "Rust 1", "Bun 1", "Rust 20", "Bun 20", "Rust 200", "Bun 200"],
     r.routes.rows.map((row, i) => {
@@ -58,8 +58,9 @@ export function tables(all: Both): string {
       ["one hears of it, p95 (ms)", (s) => s.events.heard.p95],
       ["memory for each listener (KB)", (s) => s.events.kbEach],
     ]),
-    two("30 turns at once, scripted engine", [
+    two("30 turns at once, scripted engine (five times; the middle one)", [
       ["all 30 done (ms)", (s) => s.turns30.ms],
+      ["the slowest of the five (ms)", (s) => s.turns30.slowest],
       ["first words, median (ms)", (s) => s.turns30.first.p50],
       ["first words, p95 (ms)", (s) => s.turns30.first.p95],
       ["the list of sessions meanwhile, p95 (ms)", (s) => s.turns30.beside.p95],
