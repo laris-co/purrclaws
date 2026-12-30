@@ -1,0 +1,40 @@
+│  ✓ Apple — crisp, sweet-tart, everyday fruit.                                                                       │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ You like Apple (only that one selected).
+ ⏱ 10.1s · 438 tok · $0.01 this turn
+
+
+ Use your ask tool to ask me ONE question where several answers can be chosen (checkboxes): which colours do I like:
+ Red, Green, Blue.
+
+
+╭─── ? Ask ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│  Which colours do you like?                                                                                         │
+│  ✓ Red — warm, bold, energetic., Other: teal ครับ                                                                    │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ The user answered: Red, and an "Other" free-text: "teal ครับ" (Thai for "teal" with polite particle ครับ). Report.
+
+ You like Red and teal (your "Other" answer: "teal ครับ").
+ ⏱ 9.2s · 508 tok · $0.01 this turn
+
+
+ Use your ask tool to ask me ONE question where several answers can be chosen (checkboxes): which colours do I like:
+ Red, Green, Blue.
+
+
+ Same request as before. The user asks again — ask again via ask tool. Same form.
+╭─ Ask ───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Which colours do you like?                                                                                          │
+│   ☑ Red — warm, bold, energetic.                                                                                    │
+│   ☐ Green — natural, calm, fresh.                                                                                   │
+│   ☐ Blue — cool, deep, serene.                                                                                      │
+│ ❯ ☑ Other: teal ครับ                                                                                                 │
+│                                                                                                                     │
+│   Submit                                                                                                            │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+  ⎋ Asking liked colours checkboxes                                             📄 ONE: Run shell command touch one.txt
+ ❓ 5s > ◉ GLM-5.4 > 📁 ~/demo/web > $0.08 ▶─1%────────────────────────────────────────────╎──┃─────────────────────1M─
+╰─

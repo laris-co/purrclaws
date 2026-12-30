@@ -4,7 +4,7 @@
 //! - **short**: stays warm for a few minutes after an answer;
 //! - **longrun**: awake in a herdr pane until somebody puts it to sleep, also after a restart.
 //!
-//! The data and the words; the keeper that holds long runs awake is issue #9.
+//! The data and the words; [`super::keeper`] holds the long runs awake.
 
 use std::collections::BTreeMap;
 
@@ -12,12 +12,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::App;
+use crate::core::debug::now_ms;
 use crate::core::files;
 use crate::http::Fail;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sleep {
+    #[default]
     Adhoc,
     Short,
     Longrun,
@@ -60,7 +62,7 @@ pub struct Member {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Keep {
     pub sleep: Sleep,
@@ -103,15 +105,13 @@ pub fn of(app: &App, id: &str) -> Option<Keep> {
 }
 /// Save (or with `None`, forget) one session's choice.
 pub fn set(app: &App, id: &str, k: Option<Keep>) -> Result<Option<Keep>, Fail> {
+    let _one = app.lives.writing_keep();
     let mut a = all(app);
     match k {
         None => drop(a.remove(id)),
         Some(mut k) => {
             let was = a.get(id);
-            k.since = was
-                .filter(|w| w.sleep == k.sleep && !w.since.is_empty())
-                .map(|w| w.since.clone())
-                .unwrap_or_else(|| chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            k.since = was.filter(|w| w.sleep == k.sleep && !w.since.is_empty()).map(|w| w.since.clone()).unwrap_or_else(|| iso(now_ms()));
             if k.sleep != Sleep::Longrun {
                 (k.hsession, k.pane, k.quiet_min, k.generation, k.tries, k.waking_since) = (None, None, None, None, None, None);
             }
@@ -120,6 +120,17 @@ pub fn set(app: &App, id: &str, k: Option<Keep>) -> Result<Option<Keep>, Fail> {
     }
     files::write_json(&file(app), &a)?;
     Ok(a.remove(id))
+}
+/// Change several at once: `change` gets the file as it is now, and what it leaves is written. One writer at a time.
+pub(super) fn change(app: &App, change: impl FnOnce(&mut BTreeMap<String, Keep>)) -> std::io::Result<()> {
+    let _one = app.lives.writing_keep();
+    let mut a = all(app);
+    change(&mut a);
+    files::write_json(&file(app), &a)
+}
+/// A time as this file has it.
+pub fn iso(ms: u64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms as i64).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 pub fn member_key(ws: &str, bot: &str) -> String {
     format!("member:{ws}/{bot}")
