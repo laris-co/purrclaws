@@ -33,6 +33,27 @@ Every request is a span. Work worth a line of its own under it: `app.log.traced(
 `tried` when it can fail, `traced_now` when it does not wait. What it calls nests by itself; a new task or a blocking thread
 takes its place in the tree along: `let here = debug::here();`, then `here.within(work)` or `here.enter(|| …)`.
 
+## Sessions
+
+- **What is a session here**: a transcript in `~/.purrbot/projects/<folder>/<session>.jsonl` (every turn is written there,
+  whatever its engine), or a talk an engine keeps itself (`Engine::sessions`, `Engine::history`: started in a terminal).
+  A session both know is listed and shown from our transcript. **Claude Code's own `~/.claude` is not read**: no engine here
+  could continue those sessions.
+- **The list** (`sessions/index.rs`) is in memory. Ask it, never the disk: `index::list` (all), `list_dir` (one folder, read
+  now), `get` (one session, read now), `by_prefix`. The watcher (`sessions/watch.rs`) reads a written transcript again and
+  tells `sessions.changed`; when the watch ends it looks every 5 s and tries again every minute. Without it
+  (`PURRBOT_WATCH=0`) a list older than 30 s is read again behind its answer.
+  `sessions-list.json` in the data folder is only for a fast start and may be deleted.
+- **The messages** (`sessions/history.rs`): the ETag is the transcript's size and time. Of a transcript over 64 MB the
+  newest 16 MB are read, so its first messages are missing on the page.
+  What was read is kept (8 talks) and every answer is written out of it. One read at a time per session, and it goes on when
+  the asker leaves: the lock goes into `spawn_blocking` with it. Do the same wherever a request starts slow work under a lock.
+- **Lines** are read with `sessions::from_line`, not `serde_json` alone: Bun wrote texts cut in the middle of an emoji, and
+  serde_json refuses the whole line then.
+- **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
+  are in `session-names.json`.
+- To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
+
 ## Plugins
 
 A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that
