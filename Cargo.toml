@@ -1,0 +1,59 @@
+# purrclaws' Rust backend. Every folder in crates/ is a member, so a new crate needs no edit here.
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "26.12.30"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+repository = "https://github.com/laris-co/purrclaws"
+
+[workspace.dependencies]
+# our own
+purr-engine = { path = "crates/engine" }
+thclaws-sdk = { path = "crates/thclaws-sdk" }
+omp-sdk = { path = "crates/omp-sdk" }
+herdr-sdk = { path = "crates/herdr-sdk" }
+# thClaws itself, as a library: the engine runs inside the server, no process per turn
+thclaws-core = { git = "https://github.com/thClaws/thClaws", tag = "v0.162.0", default-features = false }
+# shared
+anyhow = "1"
+async-stream = "0.3"
+async-trait = "0.1"
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+indexmap = { version = "2", features = ["serde"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["rt", "io", "codec"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 4
