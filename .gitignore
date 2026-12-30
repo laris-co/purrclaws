@@ -17,3 +17,8 @@ site-dist/
 .env
 compose.override.yaml
 purrclaws-home*.tgz
+
+# Rust
+target/
+# worktrees of parallel work
+wt/

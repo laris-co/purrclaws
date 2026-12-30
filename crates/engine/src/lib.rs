@@ -1,0 +1,425 @@
+//! What an engine is to purrclaws: something that runs one turn of a chat in a folder and tells what happens.
+//!
+//! thClaws and omp are the two engines (`thclaws-sdk`, `omp-sdk`). The server knows only this crate's types: it starts a
+//! [`Turn`], reads [`Event`]s until [`Event::Done`], and answers the engine's questions through an [`Approver`].
+//!
+//! Rules every engine keeps:
+//!
+//! - **It asks before it acts.** Any tool that writes, runs or fetches goes through [`Approver::ask`] first, and runs only
+//!   on [`Answer::Allow`] or [`Answer::AllowAlways`]. A question nobody answered, a cancelled turn or a failed channel is
+//!   a no (fail closed). The engine never decides by itself that a mode allows something: the approver does.
+//! - **One stream, in order.** [`Event::Session`] comes first and once. Every [`Event::ToolStart`] has its
+//!   [`Event::ToolEnd`]. [`Event::Done`] is last, always, also after an error or a cancel.
+//! - **Session ids are UUIDs** (36 characters, lower case): the page, the routes and the file names rely on it.
+//! - **Keys stay in memory.** No key in an environment variable of a child process, a file, an event or an error text.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use futures::stream::BoxStream;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+pub use tokio_util::sync::CancellationToken;
+
+pub mod fake;
+
+/// What an engine may do without a person, as the page names it (Ask me, Accept edits, Skip all).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Mode {
+    /// every tool that writes, runs or fetches asks
+    #[default]
+    #[serde(rename = "default")]
+    Ask,
+    /// edits inside the folder pass, the rest asks
+    #[serde(rename = "acceptEdits")]
+    AcceptEdits,
+    /// everything passes
+    #[serde(rename = "bypassPermissions")]
+    SkipAll,
+    /// read only: tools that change something are not offered at all
+    #[serde(rename = "plan")]
+    Plan,
+}
+
+impl Mode {
+    /// The mode by its wire name; anything unknown is [`Mode::Ask`].
+    pub fn of(name: &str) -> Self {
+        match name {
+            "acceptEdits" => Self::AcceptEdits,
+            "bypassPermissions" => Self::SkipAll,
+            "plan" => Self::Plan,
+            _ => Self::Ask,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ask => "default",
+            Self::AcceptEdits => "acceptEdits",
+            Self::SkipAll => "bypassPermissions",
+            Self::Plan => "plan",
+        }
+    }
+}
+
+/// A staged upload that goes with the prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub path: PathBuf,
+    pub media_type: String,
+}
+
+/// The walls around a turn of a person who is not an admin: files only inside `root`, no shell, no network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fence {
+    pub root: PathBuf,
+}
+
+/// One turn: a prompt, the folder it runs in and what goes with it.
+#[derive(Debug, Clone, Default)]
+pub struct Turn {
+    /// the folder; absolute, and it exists
+    pub cwd: PathBuf,
+    pub prompt: String,
+    pub attachments: Vec<Attachment>,
+    /// continue this session of the engine; `None` starts a new one
+    pub resume: Option<String>,
+    /// `provider/id`, with `:thinking` behind it when one was chosen; `None` is the engine's default
+    pub model: Option<String>,
+    pub mode: Mode,
+    /// added to the engine's own system prompt: a team member's soul, what the hub and the brain say
+    pub append_system: Option<String>,
+    pub fence: Option<Fence>,
+    /// variables for the commands the engine runs (the folder's `.envrc`); never a model key
+    pub env: BTreeMap<String, String>,
+}
+
+/// What a tool does, for the approver and the approval card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolKind {
+    Read,
+    Search,
+    Edit,
+    Execute,
+    Fetch,
+    Think,
+    Other,
+}
+
+impl ToolKind {
+    /// Does it change something, run something or leave the machine? Then a person is asked.
+    pub fn needs_a_person(self) -> bool {
+        !matches!(self, Self::Read | Self::Search | Self::Think)
+    }
+}
+
+/// A tool call that waits for a yes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    /// the tool's name as the engine calls it: `Bash`, `Write`, `edit`
+    pub tool: String,
+    pub kind: ToolKind,
+    pub input: Value,
+    /// the same id as the [`Event::ToolStart`] of this call, when the engine has one
+    pub tool_use_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Allow,
+    /// this call, and this tool for the rest of the session
+    AllowAlways,
+    /// no, and why (the model is told)
+    Deny(String),
+}
+
+impl Answer {
+    pub fn allowed(&self) -> bool {
+        !matches!(self, Self::Deny(_))
+    }
+}
+
+/// Who answers an engine's questions. The server's one knows the turn's mode, what was always allowed, and the person.
+#[async_trait]
+pub trait Approver: Send + Sync {
+    async fn ask(&self, call: Ask) -> Answer;
+}
+
+/// Says no to everything: for a turn nobody watches.
+pub struct DenyAll;
+#[async_trait]
+impl Approver for DenyAll {
+    async fn ask(&self, _call: Ask) -> Answer {
+        Answer::Deny("nobody is here to ask".into())
+    }
+}
+
+/// Says yes to everything: Skip all, and tests.
+pub struct AllowAll;
+#[async_trait]
+impl Approver for AllowAll {
+    async fn ask(&self, _call: Ask) -> Answer {
+        Answer::Allow
+    }
+}
+
+/// A picture a tool gave back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    pub media_type: String,
+    /// base64
+    pub data: String,
+}
+
+/// Tokens of one turn (0 when the engine does not say).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Usage {
+    /// input tokens that were not in the cache
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// the model finished
+    End,
+    /// the person (or the server) stopped it
+    Cancelled,
+    /// it hit a limit: steps, or the model's output size
+    Limit,
+    /// it failed; [`Outcome::error`] says how
+    Failed,
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub stop: Stop,
+    pub usage: Usage,
+    /// how many times the model was called
+    pub steps: u32,
+    pub cost_usd: f64,
+    /// time spent waiting for the model, when the engine measures it
+    pub api_ms: Option<u64>,
+    /// what went wrong, in words a person can read; no key in it
+    pub error: Option<String>,
+}
+
+impl Outcome {
+    pub fn ok(usage: Usage, steps: u32) -> Self {
+        Self { stop: Stop::End, usage, steps, cost_usd: 0.0, api_ms: None, error: None }
+    }
+    pub fn failed(error: impl Into<String>) -> Self {
+        Self { stop: Stop::Failed, usage: Usage::default(), steps: 0, cost_usd: 0.0, api_ms: None, error: Some(error.into()) }
+    }
+    pub fn cancelled() -> Self {
+        Self { stop: Stop::Cancelled, usage: Usage::default(), steps: 0, cost_usd: 0.0, api_ms: None, error: None }
+    }
+}
+
+/// What happens during a turn, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// the session this turn runs in: first, and once
+    Session {
+        id: String,
+        /// the model that answers, `provider/id`
+        model: Option<String>,
+        /// the engine's name and version: `thClaws 0.162.0`
+        version: String,
+    },
+    /// a piece of the answer
+    Text(String),
+    /// a piece of the model's thinking
+    Thinking(String),
+    ToolStart {
+        id: String,
+        name: String,
+        input: Value,
+    },
+    /// the call ended: its result, or why it did not run
+    ToolEnd {
+        id: String,
+        ok: bool,
+        output: String,
+        images: Vec<Image>,
+    },
+    /// something the engine says about itself, for the log only
+    Note(String),
+    /// the end: last, and once
+    Done(Outcome),
+}
+
+/// Can a turn run on this engine now, and what does it say of itself?
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Status {
+    pub ready: bool,
+    pub text: String,
+}
+
+/// One entry of the model picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Model {
+    pub value: String,
+    pub display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// A session the engine keeps in its own store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    pub id: String,
+    pub cwd: PathBuf,
+    pub title: Option<String>,
+    pub first_prompt: String,
+    /// ms since epoch
+    pub created_at: u64,
+    pub modified_at: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+/// A piece of a message, as the page draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    Text(String),
+    Thinking(String),
+    ToolUse { id: String, name: String, input: Value },
+    ToolResult { id: String, ok: bool, output: String, images: Vec<Image> },
+    Image(Image),
+}
+
+/// One message of a session's history.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    pub id: String,
+    pub role: Role,
+    pub model: Option<String>,
+    /// ms since epoch, when the engine kept it
+    pub at: Option<u64>,
+    pub parts: Vec<Part>,
+}
+
+/// The command that opens a session (or a new one) in a terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalCommand {
+    pub argv: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EngineError {
+    #[error("{0} cannot do that")]
+    Unsupported(&'static str),
+    #[error("no such session: {0}")]
+    NoSession(String),
+    #[error("{0}")]
+    Failed(String),
+}
+
+pub type Result<T, E = EngineError> = std::result::Result<T, E>;
+pub type Events = BoxStream<'static, Event>;
+
+#[async_trait]
+pub trait Engine: Send + Sync {
+    /// what config files, a folder's settings and a turn name it by: `thclaws`
+    fn id(&self) -> &'static str;
+    /// what people call it: `thClaws`
+    fn label(&self) -> &'static str;
+    /// one line for the picker
+    fn note(&self) -> &'static str;
+
+    async fn status(&self) -> Status;
+    async fn models(&self) -> Result<Vec<Model>>;
+
+    /// Run a turn. The events come on the stream; cancelling the token ends it with [`Stop::Cancelled`], and so does
+    /// dropping the stream (nothing keeps running for a turn nobody reads).
+    fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events;
+
+    /// The sessions it keeps itself, newest first; of one folder, or of all.
+    async fn sessions(&self, _dir: Option<&Path>, _limit: usize) -> Vec<Kept> {
+        Vec::new()
+    }
+    /// A session's messages; `None` when it is not one of its own.
+    async fn history(&self, _session: &str) -> Option<Vec<Message>> {
+        None
+    }
+    /// Copy a session to a new id, so both can go on from here.
+    async fn fork(&self, _session: &str) -> Result<String> {
+        Err(EngineError::Unsupported(self.label()))
+    }
+    /// The command that opens it in a terminal, when it has a terminal of its own.
+    fn terminal(&self, _cwd: &Path, _session: Option<&str>, _model: Option<&str>) -> Option<TerminalCommand> {
+        None
+    }
+    /// Let go of anything kept warm for a session (another writer takes it over).
+    async fn release(&self, _session: &str) {}
+    /// Stop cleanly: the server is going down.
+    async fn close(&self) {}
+}
+
+/// A new session id.
+pub fn new_session_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Is this a session id the page and the routes accept?
+pub fn is_session_id(s: &str) -> bool {
+    s.len() == 36 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+}
+
+/// `text` with every given secret cut out, for anything that is logged or shown.
+pub fn without_secrets(text: &str, secrets: &[&str]) -> String {
+    secrets.iter().filter(|s| s.len() >= 8).fold(text.to_string(), |t, s| t.replace(s, "<key>"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modes_by_name_and_unknown_is_ask() {
+        for m in [Mode::Ask, Mode::AcceptEdits, Mode::SkipAll, Mode::Plan] {
+            assert_eq!(Mode::of(m.name()), m);
+            assert_eq!(serde_json::to_value(m).unwrap(), m.name());
+        }
+        assert_eq!(Mode::of("root"), Mode::Ask);
+    }
+
+    #[test]
+    fn reading_needs_nobody_the_rest_asks() {
+        for k in [ToolKind::Read, ToolKind::Search, ToolKind::Think] {
+            assert!(!k.needs_a_person());
+        }
+        for k in [ToolKind::Edit, ToolKind::Execute, ToolKind::Fetch, ToolKind::Other] {
+            assert!(k.needs_a_person());
+        }
+    }
+
+    #[test]
+    fn session_ids() {
+        assert!(is_session_id(&new_session_id()));
+        assert!(!is_session_id("sess-18f6001ff45c0e63"));
+        assert!(!is_session_id("../../../../../../../../etc/passwd---"));
+    }
+
+    #[test]
+    fn secrets_are_cut_out() {
+        assert_eq!(without_secrets("401 for key abcdefgh12", &["abcdefgh12"]), "401 for key <key>");
+        assert_eq!(without_secrets("a b", &["a"]), "a b", "too short to be a key");
+    }
+}
