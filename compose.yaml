@@ -1,0 +1,63 @@
+# purrclaws: `docker compose up -d --build --wait`, then open the link that `docker compose logs` shows. README.md has
+# the whole way. Every ${NAME} below can be set in a file .env beside this one; .env.example lists them.
+name: purrclaws
+
+services:
+  purrclaws:
+    build: .
+    hostname: ${PURRBOT_MACHINE:-purrclaws}
+    init: true
+    restart: unless-stopped
+    # this computer only. Other devices come through a proxy that says who they are (README.md, "From a phone").
+    ports:
+      - "127.0.0.1:${PURRCLAWS_PORT:-4747}:4747"
+    environment:
+      PURRCLAWS_PORT: ${PURRCLAWS_PORT:-4747} # for the link the start prints
+      # where the key file is out there, for what the start says when it holds none. compose alone does not see that a secret
+      # comes from another file now: with its path here, `docker compose up -d` does
+      PURRCLAWS_GLM_KEY_ON_HOST: ${PURRCLAWS_GLM_KEY_FILE:-secrets/glm_key}
+      PURRCLAWS_GLM_MODEL: ${PURRCLAWS_GLM_MODEL:-}
+      PURRBOT_TAILNET_USERS: ${PURRBOT_TAILNET_USERS:-}
+      PURRBOT_PAIR_BASE: ${PURRBOT_PAIR_BASE:-}
+      PURRBOT_SITES: ${PURRBOT_SITES:-} # no page on another site may drive this one
+      TZ: ${TZ:-UTC}
+    # the model key is a file, never an environment variable: `docker inspect` shows its path only
+    secrets:
+      - glm_key
+    tmpfs:
+      - /run/purrclaws:size=64k,mode=711 # the entrypoint's copy of the key, in memory
+    # everything that must outlive the container: chats, settings, teams, the folders the agents work in
+    volumes:
+      - home:/home/purr
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-m", "4", "-o", "/dev/null", "http://127.0.0.1:4747/api/working"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    mem_limit: ${PURRCLAWS_MEMORY:-4g}
+    pids_limit: ${PURRCLAWS_PIDS:-2048}
+    # Nothing in here can gain a right it was not started with. The entrypoint is root for a moment and needs these six:
+    # read a key file of any owner, give the copy to uid 1000, become uid 1000 and drop the rest; KILL is for init, which
+    # stays root and passes `docker compose stop` on to the server. The server and the agents have none.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETPCAP
+      - SETUID
+    logging:
+      driver: local # rotates by itself
+
+secrets:
+  glm_key:
+    file: ${PURRCLAWS_GLM_KEY_FILE:-./secrets/glm_key}
+
+volumes:
+  home:

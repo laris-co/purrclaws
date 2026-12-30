@@ -1,0 +1,8 @@
+{
+  "name": "purrclaws-omp",
+  "private": true,
+  "description": "omp (oh-my-pi) for the image. bun.lock beside this file pins it and everything it depends on, with checksums. A newer one: change the version here, run `bun install` in this folder, commit both files.",
+  "dependencies": {
+    "@oh-my-pi/pi-coding-agent": "19.9.0"
+  }
+}

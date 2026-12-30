@@ -87,3 +87,13 @@ test("POST /api/pair: renew that is not a boolean is 422 on body", async () => {
   expect(r.status).toBe(422);
   expect(r.body).toMatchObject({ on: "body", property: expect.stringContaining("renew") });
 });
+
+test("GET /api/pair names the port of the computer itself: a container's is published under another one", async () => {
+  const had = { base: process.env.PURRBOT_PAIR_BASE, port: process.env.PURRCLAWS_PORT };
+  process.env.PURRBOT_PAIR_BASE = "https://box.example.ts.net"; // no look at this machine's own tailscale
+  delete process.env.PURRCLAWS_PORT;
+  expect((await h.call("GET", "/api/pair")).body).toMatchObject({ port: 4799, link: expect.stringContaining("https://box.example.ts.net/?pair=") });
+  process.env.PURRCLAWS_PORT = "4750";
+  expect((await h.call("GET", "/api/pair")).body).toMatchObject({ port: 4750 });
+  for (const [k, v] of [["PURRBOT_PAIR_BASE", had.base], ["PURRCLAWS_PORT", had.port]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+});
