@@ -37,7 +37,7 @@ crates/
 - After you wrote a test, break the code it is about and see it fail.
 - The server's tests over HTTP are parts of one program, `crates/server/tests/all/` (a program each took longer to link than
   to run): `cargo test -p purrclaws --test all rooms::`. A new file goes in there with a line in `main.rs`. Only one that
-  needs the process for itself is a file beside the folder (`turn_memory.rs`).
+  needs the process for itself is a file beside the folder (`turn_memory.rs`, `term_flood.rs`: they measure its memory).
 - `bun scripts/steady.ts` runs all of it 20 times beside busy loops and lists what failed, what is slow and what was left
   running. Run it after a change to anything that waits.
 

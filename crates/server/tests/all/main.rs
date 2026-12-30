@@ -2,7 +2,8 @@
 //! (17 of them took longer to link than to run), and they would run one after the other.
 //!
 //! One part of it: `cargo test -p purrclaws --test all rooms::`. A file beside this folder is a program of its own as
-//! always; that is for a test that needs the whole process for itself, like `turn_memory.rs`.
+//! always; that is for a test that needs the whole process for itself, like `turn_memory.rs` (it measures
+//! its memory).
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -25,6 +26,7 @@ mod shell;
 mod signin;
 mod team;
 mod team_hostile;
+mod term;
 mod turns;
 
 /// A file in here that nobody names above would never run.
