@@ -5,12 +5,13 @@
 //! All of it goes over herdr's sockets (`herdr-sdk`). For anything that is not here, take [`client`] and ask herdr itself.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use herdr_sdk::{Agent, DEFAULT, Error, Herdr, Home, NewWorkspace, Pane, Program, Read, Status, Workspace};
+use herdr_sdk::{Agent, AgentSession, DEFAULT, Error, Herdr, Home, NewWorkspace, Pane, Program, Read, Status, Workspace};
 use serde::Serialize;
 use serde_json::json;
 
@@ -21,6 +22,9 @@ use crate::{App, Settings};
 
 /// How long one look at every pane is good for.
 const GOOD_FOR: Duration = Duration::from_secs(3);
+/// How long one herdr session may take to tell about its panes. It takes milliseconds; one that hangs must not hold up
+/// every page that asks who is live.
+const LOOK_FOR: Duration = Duration::from_secs(4);
 /// herdr restores a session's panes when it starts, without the environment we gave them: for this long a pane found in a
 /// session we started may be such a one.
 const FRESH_FOR: Duration = Duration::from_secs(120);
@@ -65,8 +69,8 @@ pub struct Panes {
 
 #[derive(Default)]
 struct Seen {
-    /// when the look began
-    at: Option<Instant>,
+    /// when the look began, and when it was done
+    at: Option<(Instant, Instant)>,
     /// counts what we changed: a look that began before a change must not be kept
     changes: u64,
     live: Vec<LiveAgent>,
@@ -131,19 +135,25 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
     if name.is_empty() {
         return false;
     }
+    if herdr.is_running().await {
+        return true;
+    }
     // two bots of one team are woken at once: one of them starts the session
     let _one = p.starting.lock().await;
     if herdr.is_running().await {
         return true;
     }
     let Some(program) = &p.program else { return false };
-    match p.home.ensure(name, program, server_env(std::env::vars())).await {
+    // written down first: whoever asked may hang up while it starts, and it is fresh all the same
+    lock(&p.started).insert(name.into(), Instant::now());
+    match p.home.ensure(name, program, server_env(std::env::vars_os())).await {
         Ok(_) => {
             lock(&p.started).insert(name.into(), Instant::now());
             app.log.add("herdr.session.started", None, json!({ "name": name }));
             true
         }
         Err(e) => {
+            lock(&p.started).remove(name);
             app.log.add("herdr.session.failed", None, json!({ "name": name, "error": e.to_string() }));
             false
         }
@@ -152,11 +162,13 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
 
 /// Every pane of a session we start inherits this: our own environment without what ties a program to the terminal we were
 /// started from, and without a model key. That one goes to an engine when it starts, never to a whole herdr session.
-fn server_env(all: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+///
+/// A name or a value need not be UTF-8: `std::env::vars` would panic on one.
+fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
     let drop = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p)) || k.ends_with("_API_KEY");
     // the mark of a herdr server we started
-    let mark = ("PURRBOT_HERDR".to_string(), "1".to_string());
-    all.filter(|(k, _)| !drop(k) && *k != mark.0).chain([mark.clone()]).collect()
+    let mark = ("PURRBOT_HERDR".to_string(), OsString::from("1"));
+    all.filter_map(|(k, v)| Some((k.into_string().ok()?, v))).filter(|(k, _)| !drop(k) && *k != mark.0).chain([mark.clone()]).collect()
 }
 
 /// Did we start this session less than two minutes ago? Then herdr may just have restored its old panes, whose programs
@@ -190,8 +202,9 @@ async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
     let asked = Instant::now();
     let kept = || {
         let s = lock(&p.seen);
-        // fresh: a look that began after we asked will do
-        let good = s.at.is_some_and(|at| if fresh { at >= asked } else { at.elapsed() < GOOD_FOR });
+        // a look that began after we asked will always do. The others count from their end: a slow one would be too old
+        // when it is done, and everybody who waited for it would look again, one after the other.
+        let good = s.at.is_some_and(|(began, done)| began >= asked || (!fresh && done.elapsed() < GOOD_FOR));
         good.then(|| (s.live.clone(), s.waiting.clone()))
     };
     if let Some(k) = kept() {
@@ -206,17 +219,25 @@ async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
         tries += 1;
         let (began, changes) = (Instant::now(), lock(&p.seen).changes);
         let names = sessions(app).await;
-        let parts = futures::future::join_all(names.iter().map(|n| in_session(app, n))).await;
+        let parts = futures::future::join_all(names.iter().map(|n| in_time(app, n))).await;
         let (live, waiting): (Vec<_>, Vec<_>) = parts.into_iter().flatten().partition(|a| !a.session_id.is_empty());
         let mut s = lock(&p.seen);
         if s.changes == changes {
-            (s.at, s.live, s.waiting) = (Some(began), live.clone(), waiting.clone());
+            (s.at, s.live, s.waiting) = (Some((began, Instant::now())), live.clone(), waiting.clone());
         } else if tries < 3 {
             // something was opened or closed while we looked: look again
             continue;
         }
         return (live, waiting);
     }
+}
+
+async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
+    tokio::time::timeout(LOOK_FOR, in_session(app, name)).await.unwrap_or_else(|_| {
+        let error = format!("no answer within {} s", LOOK_FOR.as_secs());
+        app.log.add("herdr.read.failed", None, json!({ "hsession": name, "error": error }));
+        vec![]
+    })
 }
 
 /// Our engines in one herdr session, in the order of its panes.
@@ -337,6 +358,10 @@ fn resumed(p: &Program) -> Option<String> {
     let argv = p.argv.as_deref()?;
     let at = argv.iter().position(|a| a == "--resume" || a == "-r").and_then(|i| argv.get(i + 1));
     let id = at.map(String::as_str).or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=")))?;
+    if id.contains('/') || id.ends_with(".jsonl") {
+        // omp takes the session's file, too: the id is in its name
+        return AgentSession { kind: "path".into(), value: id.into(), ..Default::default() }.id().map(String::from);
+    }
     (!id.is_empty() && !id.starts_with('-') && id != "last").then(|| id.into())
 }
 
@@ -417,9 +442,10 @@ pub async fn run_in_herdr(app: &App, hsession: &str, cwd: &str, label: &str, com
     }
     let new =
         NewWorkspace { cwd: Some(cwd.into()), label: Some(label.chars().take(60).collect()), command: Some(command.into()), focus: false };
-    let made = herdr.create_workspace(new).await;
+    // in a task of its own: when the one who asked hangs up in the middle, the space still gets its command
+    let made = tokio::spawn(async move { herdr.create_workspace(new).await }).await;
     invalidate(app);
-    let made = made?;
+    let made = made.map_err(|e| Fail::new(500, e.to_string()))??;
     let ran = Ran { hsession: or_default(hsession).into(), workspace: made.pane.workspace_id, pane: made.pane.pane_id };
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "workspace": ran.workspace, "pane": ran.pane, "command": command }));
     Ok(ran)
@@ -611,6 +637,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_herdr_that_hangs_holds_nobody_up() {
+        let (app, _d, herdr) = demo();
+        herdr.on("agent.list", |_| Value::Null);
+        let began = Instant::now();
+        let one = |n: u64| {
+            let app = app.clone();
+            async move {
+                tokio::time::sleep(Duration::from_millis(n * 50)).await;
+                agents(&app, false).await
+            }
+        };
+        let all = futures::future::join_all((0..6).map(one)).await;
+        assert!(all.iter().all(Vec::is_empty));
+        assert_eq!(herdr.asked("agent.list").len(), 1, "who waited takes the answer of the one look");
+        assert!(began.elapsed() < LOOK_FOR + Duration::from_secs(1), "{:?}", began.elapsed());
+        let (said, _) = app.log.follow(None);
+        assert!(said.iter().any(|e| e.kind == "herdr.read.failed" && e.data["error"] == "no answer within 4 s"));
+    }
+
+    #[tokio::test]
     async fn opening_and_closing() {
         let (app, d, herdr) = demo();
         let repo = d.path().join("repo");
@@ -673,6 +719,10 @@ mod tests {
         assert_eq!(resumed(&p("thclaws --cli --resume sess-1")).as_deref(), Some("sess-1"));
         assert_eq!(resumed(&p("omp --resume=abc")).as_deref(), Some("abc"));
         assert_eq!(resumed(&p("omp -r abc")).as_deref(), Some("abc"));
+        assert_eq!(
+            resumed(&p("omp --resume /home/purr/.omp/agent/sessions/-x/2026-12-30T11-36-04-426Z_01a2.jsonl")).as_deref(),
+            Some("01a2")
+        );
         for none in ["thclaws --resume last", "omp --resume", "omp -r --model", "omp"] {
             assert_eq!(resumed(&p(none)), None, "{none}");
         }
@@ -681,9 +731,13 @@ mod tests {
     #[test]
     fn the_environment_of_a_herdr_we_start() {
         let all = [("PATH", "/bin"), ("HERDR_PANE_ID", "w1:p1"), ("ZAI_API_KEY", "k"), ("CLAUDE_CODE_OAUTH_TOKEN", "k"), ("GH_TOKEN", "g")];
-        let env = server_env(all.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        use std::os::unix::ffi::OsStringExt;
+        let odd = OsString::from_vec(vec![b'/', 0xff]);
+        let all = all.iter().map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let env = server_env(all.chain([("ODD".into(), odd.clone()), (odd.clone(), "x".into())]));
         let names: Vec<_> = env.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(names, ["PATH", "GH_TOKEN", "PURRBOT_HERDR"]);
+        assert_eq!(names, ["PATH", "GH_TOKEN", "ODD", "PURRBOT_HERDR"]);
+        assert_eq!(env[2].1, odd, "not UTF-8, and no panic");
     }
 
     #[test]

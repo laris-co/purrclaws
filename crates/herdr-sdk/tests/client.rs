@@ -36,6 +36,23 @@ async fn sessions_run_or_not() {
     assert_eq!(Home::at("/nowhere").sessions().await.len(), 1);
 }
 
+/// Linux says "try again" when a socket's queue is full; macOS says "refused", as for a socket nobody listens at.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_busy_herdr_is_not_a_stopped_one() {
+    use socket2::{Domain, SockAddr, Socket, Type};
+    let d = tempfile::tempdir().unwrap();
+    let addr = SockAddr::unix(d.path().join("herdr.sock")).unwrap();
+    let new = || Socket::new(Domain::UNIX, Type::STREAM, None).unwrap();
+    let listener = new();
+    listener.bind(&addr).unwrap();
+    listener.listen(0).unwrap();
+    let callers: Vec<_> = (0..4).map(|_| new()).collect();
+    let taken = callers.iter().filter(|c| c.set_nonblocking(true).is_ok() && c.connect(&addr).is_ok()).count();
+    assert!(taken < callers.len(), "the queue is full");
+    assert!(Home::at(d.path()).session("").unwrap().is_running().await);
+}
+
 #[tokio::test]
 async fn what_is_there() {
     let (_d, fake, h) = demo();
@@ -134,7 +151,7 @@ async fn another_version_degrades() {
     fake.on("agent.list", |_| {
         fake::result(json!({ "agents": [
             { "pane_id": "w1:p1", "agent_status": "dreaming", "mood": { "a": 1 }, "agent": null },
-            { "pane_id": "w1:p2", "agent_status": "working", "cwd": null, "agent_session": null },
+            { "pane_id": "w1:p2", "agent_status": "working", "cwd": null, "agent_session": null, "tab_id": null, "focused": null },
         ] }))
     });
     let a = h.agents().await.unwrap();

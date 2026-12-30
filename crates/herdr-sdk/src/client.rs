@@ -130,7 +130,11 @@ impl Herdr {
 
     /// Does somebody listen at its socket?
     pub async fn is_running(&self) -> bool {
-        matches!(timeout(Duration::from_secs(1), UnixStream::connect(&self.socket)).await, Ok(Ok(_)))
+        match timeout(Duration::from_secs(1), UnixStream::connect(&self.socket)).await {
+            // its queue of callers is full: somebody is there, and busy. Called stopped, it would be started a second time.
+            Ok(Err(e)) => e.kind() == ErrorKind::WouldBlock,
+            r => matches!(r, Ok(Ok(_))),
+        }
     }
 
     /// Which herdr this is. `protocol` differs from [`crate::PROTOCOL`] for an older or newer one; most calls work anyway.
@@ -345,13 +349,20 @@ impl Herdr {
                 Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
                     return Err(Error::NotRunning { session: self.name.to_string(), socket: self.socket.to_path_buf() });
                 }
-                Err(e) => return Err(e.into()),
+                Err(e) => return Err(self.broken(e)),
             }
         };
-        c.write_all(&line.as_bytes()[sent..]).await?;
+        c.write_all(&line.as_bytes()[sent..]).await.map_err(|e| self.broken(e))?;
         Ok(BufReader::new(c))
     }
 
+    /// herdr went away while we wrote: the same as an answer that never comes.
+    fn broken(&self, e: std::io::Error) -> Error {
+        match e.kind() {
+            ErrorKind::ConnectionReset | ErrorKind::BrokenPipe => Error::Closed { session: self.name.to_string() },
+            _ => e.into(),
+        }
+    }
     pub(crate) fn too_late(&self, method: &str, after: Duration) -> Error {
         Error::Timeout { session: self.name.to_string(), method: method.into(), after }
     }
@@ -398,6 +409,20 @@ pub(crate) fn result_of(method: &str, line: &[u8]) -> Result<Value> {
     v.get_mut("result").map(Value::take).ok_or_else(|| bad("neither a result nor an error".into()))
 }
 
+/// `null` where we want a word or a number reads like a field that is not there: it gets its default. Otherwise one such
+/// field of another herdr would cost us the whole list it stands in.
+pub(crate) fn without_nulls(mut v: Value) -> Value {
+    match &mut v {
+        Value::Object(o) => {
+            o.retain(|_, v| !v.is_null());
+            o.values_mut().for_each(|v| *v = without_nulls(v.take()));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|v| *v = without_nulls(v.take())),
+        _ => {}
+    }
+    v
+}
+
 fn read_as<T: DeserializeOwned>(method: &str, v: Value) -> Result<T> {
-    serde_json::from_value(v).map_err(|e| Error::Answer { method: method.into(), detail: e.to_string() })
+    serde_json::from_value(without_nulls(v)).map_err(|e| Error::Answer { method: method.into(), detail: e.to_string() })
 }

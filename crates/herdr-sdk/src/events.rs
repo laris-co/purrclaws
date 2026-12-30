@@ -5,7 +5,7 @@ use futures::{Stream, stream};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use crate::client::{next_line, result_of};
+use crate::client::{next_line, result_of, without_nulls};
 use crate::types::*;
 use crate::{Error, Herdr, Result};
 
@@ -77,7 +77,7 @@ impl Event {
         let name = v.get("event")?.as_str()?;
         let kind = if name.contains('.') { name.to_string() } else { name.replacen('_', ".", 1) };
         fn part<T: serde::de::DeserializeOwned>(data: &Value, key: &str) -> Option<T> {
-            data.get(key).filter(|v| !v.is_null()).and_then(|v| T::deserialize(v).ok())
+            data.get(key).filter(|v| !v.is_null()).and_then(|v| T::deserialize(without_nulls(v.clone())).ok())
         }
         let (workspace, tab, pane): (Option<Workspace>, Option<Tab>, Option<Pane>) =
             (part(&data, "workspace"), part(&data, "tab"), part(&data, "pane"));
