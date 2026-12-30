@@ -23,3 +23,10 @@ export function withGlm(env: Record<string, string>): Record<string, string> {
   dlog("glm.key", null, { from: key ? glmKeyFile() : "none" }); // where it came from, never what it is
   return key ? { ...env, ZAI_API_KEY: key } : env;
 }
+
+/**
+ * Why a turn on thClaws or omp failed, in the engine's words. Without a key those lead astray ("set ANTHROPIC_API_KEY",
+ * "Use /login"): then what purrclaws misses is said too.
+ */
+export const failure = (why: string, env: Record<string, string>): string =>
+  !env.ZAI_API_KEY && /api key|no model/i.test(why) ? `${why.trim()}\npurrclaws has no GLM key: ${glmKeyFile()} is missing or empty. With the key in that file the next message works.` : why.trim();

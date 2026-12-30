@@ -8,9 +8,15 @@ const dir = mkdtempSync(join(tmpdir(), "team-check-"));
 const file = (name: string, text: string) => (writeFileSync(join(dir, name), text), join(dir, name));
 
 test("a clean team file passes", () => {
-  const r = checkTeamFile(file("ok.yaml", "defaults: { sleep: adhoc }\nbots:\n  - { name: A, soul: hi, sleep: longrun, quiet: 4h }\n"));
+  const r = checkTeamFile(file("ok.yaml", "defaults: { sleep: adhoc }\nbots:\n  - { name: A, soul: hi, engine: omp }\n"));
   expect(r).toMatchObject({ type: "fleet", ok: true, bots: 1 });
   expect(r.lines).toEqual([]);
+});
+
+test("a long run is Claude Code in a herdr pane: on any other engine it is a warning", () => {
+  const r = checkTeamFile(file("long.yaml", "bots:\n  - { name: A, soul: hi, engine: omp, sleep: longrun, quiet: 4h }\n"));
+  expect(r.ok).toBe(true);
+  expect(r.lines).toEqual([{ level: "warning", where: "bots[0] A.sleep", text: "longrun keeps Claude Code open in a herdr pane; on omp a member wakes for each message" }]);
 });
 
 test("errors stop it, warnings do not", () => {

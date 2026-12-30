@@ -12,6 +12,7 @@
 // or one purrbot never ran (a plain `claude` in a terminal), has no entry: its origin is "unknown".
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { tagSession } from "@anthropic-ai/claude-agent-sdk";
 import { dataDir } from "../core/datadir";
 
 export type Origin = "human" | "agent";
@@ -19,7 +20,9 @@ export type Origin = "human" | "agent";
 // when that person continues it, instead of what the client sends)
 // by: who ran the first turn (2026-12-16, the Sessions page): a signed-in person's login (admins too), a tailnet login,
 // or "local" / "pair" for this computer and a paired phone. Set once with the origin; older entries have none.
-export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number; owner?: string; by?: string; where?: { cwd: string; ws?: string; bot?: string } };
+// tag: the team bot it is filed under (purrbot:<workspace>:<bot>), for a thClaws or omp session; Claude Code's own
+// sessions carry theirs in the transcript (fileUnder below)
+export type OriginEntry = { origin: Origin; via?: string; at: number; human?: number; agent?: number; owner?: string; by?: string; where?: { cwd: string; ws?: string; bot?: string }; tag?: string };
 
 const file = () => dataDir("origins.json");
 // read once per file version (the sessions list asks for every row on each poll)
@@ -84,10 +87,10 @@ export function copyOrigin(from: string, to: string, by: Origin, via?: string | 
 }
 
 // the fields a session row carries (models/sessions.ts Session)
-export function originFields(id: string): { origin: Origin | "unknown"; humanAt?: number; owner?: string } {
+export function originFields(id: string): { origin: Origin | "unknown"; humanAt?: number; owner?: string; tag?: string } {
   const e = readOrigins()[id];
   if (!e) return { origin: "unknown" };
-  return { origin: e.origin, ...(e.human ? { humanAt: e.human } : {}), ...(e.owner ? { owner: e.owner } : {}) };
+  return { origin: e.origin, ...(e.human ? { humanAt: e.human } : {}), ...(e.owner ? { owner: e.owner } : {}), ...(e.tag ? { tag: e.tag } : {}) };
 }
 
 // The purrbot user a session belongs to (roles.ts): set by the first turn a signed-in person runs in a NEW session, and
@@ -107,4 +110,17 @@ export function noteOwner(id: string, login: string, where?: { cwd: string; ws?:
     renameSync(`${path}.tmp`, path);
     cache = null;
   } catch {}
+}
+
+// The team bot a session is filed under, so its workspace lists it. The SDK writes the tag into Claude Code's transcript;
+// thClaws' and omp's are not its to write in ("own": the caller says it is one of theirs), so theirs is kept here.
+export async function fileUnder(id: string, tag: string, own: boolean) {
+  if (!own) return void (await tagSession(id, tag));
+  if (!/^[0-9a-f-]{36}$/.test(id)) return;
+  const all = readOrigins();
+  const path = file();
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.tmp`, JSON.stringify({ ...all, [id]: { ...(all[id] ?? { origin: "agent", at: Date.now() }), tag } }));
+  renameSync(`${path}.tmp`, path);
+  cache = null;
 }

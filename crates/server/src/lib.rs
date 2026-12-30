@@ -46,6 +46,7 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub transcripts: sessions::transcripts::Transcripts,
     pub sessions: sessions::Sessions,
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
@@ -62,6 +63,7 @@ pub struct App {
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
         let port = AtomicU16::new(settings.port);
+        let chat = chat::Chat::new(settings.data("locks"));
         let panes = herdr::panes::Panes::new(&settings);
         let app = Arc::new(Self {
             settings,
@@ -72,8 +74,9 @@ impl App {
             saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
-            chat: Default::default(),
+            chat,
             origins: Default::default(),
+            transcripts: Default::default(),
             sessions: Default::default(),
             panes,
             terminals: Default::default(),
@@ -85,6 +88,7 @@ impl App {
             closing: Default::default(),
             rooms: Default::default(),
         });
+        app.glm_key(); // known by heart from the first line on, so the log can mask it
         engines::install(&app);
         host::manager::install(&app);
         app
@@ -92,7 +96,7 @@ impl App {
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file)
+        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
     }
 
     /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
@@ -163,6 +167,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
+    app.chat.listens_on(at.port());
     // only now that the port is ours: a second server that could not start must not end the first one's tasks
     workspaces::rooms::settle(&app);
     workspaces::tasks::settle(&app);
@@ -193,6 +198,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         stopped().await;
         ending.terminals.stop_all();
         ending.closing.cancel();
+        // turns end cleanly: their transcripts are closed, and so are the streams somebody reads
+        ending.chat.stop_all();
         brain::build::stop_all(&ending);
     };
     let closing = app.closing.clone();
@@ -205,6 +212,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
+    app.chat.ended(std::time::Duration::from_secs(3)).await;
     // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
     let _ = plugins.await;
     app.terminals.stopped().await;

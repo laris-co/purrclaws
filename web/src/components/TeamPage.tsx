@@ -32,7 +32,8 @@ export function TeamPage() {
     if (r.ok) setLive(Object.fromEntries(((await r.json()) as Live[]).map((x) => [x.bot, x])));
   }, [wsId, ws]);
   // fetched again when the server's bus says it changed (lib/data.ts useLive), on focus, and on a slow safety poll
-  useLive(EVENTS, () => void load(), { key: wsId });
+  // (enabled: on a reload the workspace comes after the page, and the first look must wait for it, not for the poll)
+  useLive(EVENTS, () => void load(), { key: wsId, enabled: Boolean(ws) && wsId !== "local" });
   const act = async (what: string, path: string) => {
     setBusy(what);
     setNote(null);
@@ -55,7 +56,9 @@ export function TeamPage() {
       const s = r?.ok ? ((await r.json()) as { sessionId: string }[])[0]?.sessionId : undefined;
       if (s) session = s;
     }
-    const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}`;
+    // a new chat names the member, so the turn brings who it is and its team lists the session
+    const bot = ws?.bots.find((b) => b.cwd === cwd)?.id;
+    const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}${bot ? `&bot=${encodeURIComponent(bot)}` : ""}`;
     if (peer) window.open(`${peer}/${hash}`, "_blank", "noopener");
     else location.hash = hash;
   };

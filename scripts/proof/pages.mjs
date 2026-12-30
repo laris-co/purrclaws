@@ -25,9 +25,10 @@ export default async ({ page, context, open, api, outDir, base }) => {
   // a team and a session of this server, when it has them
   const list = [...PAGES];
   const ws = await api("/api/workspaces");
-  if (Array.isArray(ws) && ws[0]) {
-    await page.addInitScript((id) => localStorage.setItem("purrbot-workspace", id), ws[0].id);
-    const w = await api(`/api/workspaces/${ws[0].id}`);
+  const team = Array.isArray(ws) ? (ws.find((w) => w.kind === "team") ?? ws[0]) : null; // the first one is always "This computer"
+  if (team) {
+    await page.addInitScript((id) => localStorage.setItem("purrbot-workspace", id), team.id);
+    const w = team.kind === "team" ? await api(`/api/workspaces/${team.id}`) : null;
     if (w?.bots?.[0]) list.push(["a bot", `/wbot/${w.bots[0].id}`]);
   }
   const s = await api("/api/sessions?limit=1");
