@@ -13,6 +13,7 @@ pub mod maw;
 pub mod member;
 pub mod prefs;
 pub mod repos;
+pub mod reset;
 pub mod rooms;
 pub mod store;
 pub mod tasks;

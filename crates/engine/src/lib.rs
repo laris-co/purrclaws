@@ -94,6 +94,36 @@ pub struct Turn {
     pub fence: Option<Fence>,
     /// variables for the commands the engine runs (the folder's `.envrc`); never a model key
     pub env: BTreeMap<String, String>,
+    /// this turn's own GLM key, when the folder or a provider from Settings brings one; `None` is the engine's own key.
+    /// Only an engine that says [`Engine::takes_key`] gets one
+    pub key: Option<Key>,
+}
+
+/// A model key: it cannot be printed or logged by mistake.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Key(String);
+
+impl Key {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+    /// The key itself: only where it is handed to the service it opens.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Key(***)")
+    }
+}
+
+/// Something an engine keeps running between turns (a host process), and the sessions it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Warm {
+    pub key: String,
+    pub busy: bool,
+    pub sessions: Vec<String>,
 }
 
 /// What a tool does, for the approver and the approval card.
@@ -345,6 +375,15 @@ pub trait Engine: Send + Sync {
 
     async fn status(&self) -> Status;
     async fn models(&self) -> Result<Vec<Model>>;
+    /// Does a turn run on its own key ([`Turn::key`]) when it brings one? An engine that says no knows only the key it was
+    /// made with, and the server then refuses a turn with another one instead of running it on the wrong account.
+    fn takes_key(&self) -> bool {
+        false
+    }
+    /// What it keeps warm now.
+    async fn warm(&self) -> Vec<Warm> {
+        Vec::new()
+    }
 
     /// Run a turn. The events come on the stream; cancelling the token ends it with [`Stop::Cancelled`], and so does
     /// dropping the stream (nothing keeps running for a turn nobody reads).
@@ -415,6 +454,13 @@ mod tests {
         assert!(is_session_id(&new_session_id()));
         assert!(!is_session_id("sess-18f6001ff45c0e63"));
         assert!(!is_session_id("../../../../../../../../etc/passwd---"));
+    }
+
+    #[test]
+    fn a_key_does_not_print() {
+        let t = Turn { key: Some(Key::new("made-up-key-1")), ..Default::default() };
+        assert!(!format!("{t:?}").contains("made-up"));
+        assert_eq!(t.key.unwrap().expose(), "made-up-key-1");
     }
 
     #[test]

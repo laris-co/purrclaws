@@ -29,16 +29,12 @@ pub struct Teams {
     ghq: OnceLock<String>,
     // a workspace file is read, changed and written: one at a time
     writing: Mutex<()>,
-    // so is prefs.json, by the page and by the faces of bots
-    prefs: Mutex<()>,
 }
 
 impl Teams {
+    /// Hold this first, before `App::saving`, when both are needed.
     pub(super) fn one_writer(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(|p| p.into_inner())
-    }
-    pub(super) fn one_prefs_writer(&self) -> MutexGuard<'_, ()> {
-        self.prefs.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -48,7 +44,7 @@ pub fn set_in_use(app: &App, dir: Option<String>) {
 /// The charter in use: what the start took, else what `PURRBOT_CHARTER` says.
 pub fn in_use(app: &App) -> Option<String> {
     let taken = app.teams.in_use.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    taken.or_else(|| std::env::var("PURRBOT_CHARTER").ok().filter(|v| !v.is_empty()).map(|v| expand(app, &v)))
+    taken.or_else(|| app.env.var("PURRBOT_CHARTER").map(|v| expand(app, &v)))
 }
 
 /// Where ghq keeps repositories (`{ghq}` in a charter): `GHQ_ROOT`, else ghq.root of git's own config, else `~/ghq`, as

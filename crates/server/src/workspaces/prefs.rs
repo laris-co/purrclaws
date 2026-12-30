@@ -59,7 +59,7 @@ pub fn write(app: &App, input: &Value) -> Result<Prefs, Fail> {
 }
 /// The same for a value made from what is saved: nobody writes between the reading and the writing.
 pub fn change(app: &App, input: impl FnOnce(&Prefs) -> Value) -> Result<Prefs, Fail> {
-    let _one = app.teams.one_prefs_writer();
+    let _saving = app.saving();
     let now = read(app);
     let input = input(&now);
     let f = file(app);
@@ -146,6 +146,20 @@ pub fn permission_of(app: &App, cwd: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn writes_at_once_do_not_undo_each_other() {
+        let (app, _d) = App::for_test();
+        for _ in 0..20 {
+            write(&app, &json!({ "pinnedFolders": [], "model": {} })).unwrap();
+            std::thread::scope(|s| {
+                s.spawn(|| write(&app, &json!({ "pinnedFolders": ["/a"] })).unwrap());
+                s.spawn(|| write(&app, &json!({ "model": { "/a": "m" } })).unwrap());
+            });
+            let p = read(&app);
+            assert_eq!((p.pinned_folders.len(), p.model.len()), (1, 1));
+        }
+    }
 
     #[test]
     fn a_write_merges_and_keeps_a_backup() {

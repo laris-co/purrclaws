@@ -23,8 +23,8 @@ pub mod settings;
 pub mod workspaces;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
 use axum::Router;
@@ -40,6 +40,8 @@ pub struct App {
     port: AtomicU16,
     pub bus: core::bus::Bus,
     pub log: core::debug::Log,
+    pub env: core::env::Env,
+    saving: Mutex<()>,
     pub stats: http::shell::Stats,
     pub engines: engines::Engines,
     pub chat: chat::Chat,
@@ -48,6 +50,10 @@ pub struct App {
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub teams: workspaces::teams::Teams,
+    pub repos: workspaces::repos::Repos,
+    pub peers: http::peers::Peers,
+    /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
+    pub closing: purr_engine::CancellationToken,
     pub rooms: workspaces::rooms::Rooms,
 }
 
@@ -60,6 +66,8 @@ impl App {
             port,
             bus: Default::default(),
             log: Default::default(),
+            env: Default::default(),
+            saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
             chat: Default::default(),
@@ -68,6 +76,9 @@ impl App {
             terminals: Default::default(),
             plugins: Default::default(),
             teams: Default::default(),
+            repos: Default::default(),
+            peers: Default::default(),
+            closing: Default::default(),
             rooms: Default::default(),
         });
         engines::install(&app);
@@ -77,6 +88,12 @@ impl App {
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
         core::secret::Secret::from_file(&self.settings.glm_key_file)
+    }
+
+    /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
+    /// the other. Never over an await.
+    pub fn saving(&self) -> MutexGuard<'_, ()> {
+        self.saving.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     pub fn port(&self) -> u16 {
@@ -131,6 +148,9 @@ pub fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
+/// How long the answers that run may take to end once the server is told to stop.
+const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
@@ -153,8 +173,23 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
     }
     println!("purrclaws {VERSION} on http://{at}");
+    workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    let closing = app.closing.clone();
+    let stop = async move {
+        stopped().await;
+        closing.cancel();
+    };
+    let closing = app.closing.clone();
+    let late = async move {
+        closing.cancelled().await;
+        tokio::time::sleep(LAST_WORDS).await;
+    };
+    // a client that reads no more must not hold the server up
+    tokio::select! {
+        r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
+        _ = late => {}
+    }
     for e in app.engines.list() {
         e.close().await;
     }
