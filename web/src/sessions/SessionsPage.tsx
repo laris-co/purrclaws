@@ -188,7 +188,7 @@ export function SessionsPage() {
         ) : !rows ? (
           <p className="text-[14px] leading-5 text-mute">{t("Loading…")}</p>
         ) : !shown ? (
-          <p className="text-[14px] leading-5 text-mute">{t("No session matches.")}</p>
+          <p className="text-[14px] leading-5 text-mute">{rows?.length ? t("No session matches.") : t("No sessions yet.")}</p>
         ) : (
           <>
             {/* desktop and tablet: one table, a header row per project */}

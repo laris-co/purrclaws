@@ -6,7 +6,7 @@
 import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Settings2 } from "lucide-react";
-import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "../lib/nav";
+import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn } from "../lib/nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "../lib/api";
 import { go } from "../lib/lib";
 import { useWorkspace } from "./workspace";
@@ -31,6 +31,7 @@ export function SiteSidebar({
   herdr,
   working = [],
   waiting = [],
+  page,
   machine,
   onSearch,
 }: {
@@ -42,15 +43,10 @@ export function SiteSidebar({
   herdr: HerdrAgent[];
   working?: string[];
   waiting?: string[];
+  page: string; // the first segment of the address (nav.ts), which row is current
   machine: string | null; // the server's machine name (/api/info), when it sends one
   onSearch: () => void;
 }) {
-  const [page, setPage] = useState(() => segmentOfHash(location.hash));
-  useEffect(() => {
-    const f = () => setPage(segmentOfHash(location.hash));
-    addEventListener("hashchange", f);
-    return () => removeEventListener("hashchange", f);
-  }, []);
 
   // rows from the one menu (nav.ts); Search opens the palette, so it is this sidebar's own row
   const navRow = (id: NavId): Row => {

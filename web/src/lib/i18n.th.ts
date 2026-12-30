@@ -1363,6 +1363,7 @@ export const TH: Record<string, string> = {
   "Send it again. If it says the same, pick another model under the message box.": "ลองส่งใหม่ ถ้ายังขึ้นแบบเดิม ให้เลือกโมเดลอื่นใต้ช่องข้อความ",
   "Start a new chat and tell it what matters.": "เริ่มแชตใหม่ แล้วเล่าเฉพาะเรื่องที่สำคัญให้มันฟัง",
   "Start a new chat soon and tell it what matters.": "อีกไม่นานควรเริ่มแชตใหม่ แล้วเล่าเฉพาะเรื่องที่สำคัญให้มันฟัง",
+  "Start the first chat": "เริ่มแชตแรก",
   "The GLM Coding Plan of this key is over.": "GLM Coding Plan ของ key นี้สิ้นสุดแล้ว",
   "The key is at its limit": "key นี้ชนลิมิตแล้ว",
   "The key reached @limit. It opens again at @when.": "key นี้ชน@limit แล้ว จะใช้ได้อีกครั้งตอน @when",

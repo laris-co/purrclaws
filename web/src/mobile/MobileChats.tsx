@@ -57,6 +57,11 @@ export function MobileChats({ sessions, loose, working, waiting, onSearch }: { s
         {sessions !== null && shown.length + apart.length === 0 && (
           <p className="px-1 text-[15px] text-soft">{filter === "waiting" ? t("Nothing asks you right now.") : filter === "working" ? t("No bot is working right now.") : filter === "mine" ? t("None of yours yet.") : t("No sessions yet.")}</p>
         )}
+        {sessions !== null && !count("all") && (
+          <a href="#/new" className="self-start rounded-full bg-ink px-4 py-2.5 text-[14px] leading-[18px] font-bold text-bg">
+            {t("Start the first chat")}
+          </a>
+        )}
         <div className="flex flex-col gap-1">{shown.slice(0, cap).map(row)}</div>
         {shown.length > cap && (
           <button type="button" onClick={() => setMore(true)} className="self-center rounded-full bg-raise px-4 py-2 text-[14px] font-semibold text-ink">

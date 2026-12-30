@@ -11,7 +11,7 @@ cache=${PROOF_CACHE:-$HOME/.cache/purrclaws-proof}
 mkdir -p "$out" "$cache"
 [ -d "$cache/node_modules/playwright" ] || docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$cache:/w" -w /w "mcr.microsoft.com/playwright:v$PW-noble" \
   npm install --silent --no-audit --no-fund "playwright@$PW"
-docker run --rm --init --ipc=host -u "$(id -u):$(id -g)" -e HOME=/tmp -e LOOK -e SIZE -e SCHEME -e LANGUAGE -e ONLY -e STRICT -e BASE \
+docker run --rm --init --ipc=host -u "$(id -u):$(id -g)" -e HOME=/tmp -e LOOK -e SIZE -e SCHEME -e LANGUAGE -e ONLY -e STRICT -e ENGINE -e BASE \
   --network "container:$box" -v "$cache/node_modules:/proof/node_modules:ro" -v "$here:/proof/s:ro" -v "$(cd "$(dirname "$scenario")" && pwd):/proof/scenario:ro" \
   -v "$(cd "$out" && pwd):/out" -w /proof "mcr.microsoft.com/playwright:v$PW-noble" \
   sh -c "cp s/shot.mjs /tmp/ 2>/dev/null; ln -sfn /proof/node_modules /tmp/node_modules; node /tmp/shot.mjs /proof/scenario/$(basename "$scenario") /out"

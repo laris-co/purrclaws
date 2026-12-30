@@ -133,6 +133,7 @@ export function App() {
             herdr={herdr}
             working={working}
             waiting={waiting}
+            page={segmentOfRoute(route)}
             machine={info?.machine ?? null}
             onSearch={() => setPalette(true)}
           />
