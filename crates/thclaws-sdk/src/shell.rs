@@ -1,0 +1,323 @@
+//! Bash. thClaws' own runs a command with the environment of the whole process and has no way to give one more variable
+//! to it (a folder's `.envrc`) or keep one from it. This one looks the same to the model (name, description, input,
+//! output) and uses the same kernel sandbox: files are written only in the turn's folder, the temporary folder and the
+//! package managers' caches, and nothing under /proc is read.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use serde_json::Value;
+use thclaws_core::sandbox::Sandbox;
+use thclaws_core::tools::bash::{BashTool, is_server_command};
+use thclaws_core::tools::{Tool, req_str};
+use thclaws_core::{Error, confine, workdir};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+use crate::lock;
+
+const TIMEOUT_MS: u64 = 120_000;
+const MAX_TIMEOUT_MS: u64 = 600_000;
+/// how long a server may talk before the turn goes on without it
+const SERVER_START: Duration = Duration::from_secs(5);
+const KEEP: usize = 16 << 20;
+
+/// Keys of model providers and thClaws' own tokens: no command needs them, and a command can print its environment.
+const NEVER: &[&str] = &[
+    "ZAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "MOONSHOT_API_KEY",
+    "MINIMAX_API_KEY",
+    "XAI_API_KEY",
+    "THCLAWS_CLOUD_HMAC_SECRET",
+    "THCLAWS_GATEWAY_API_KEY",
+    "THCLAWS_CLOUD_TOKEN",
+    "THCLAWS_SERVE_TOKEN",
+    "THCLAWS_SERVE_ADDR_FILE",
+    "THCLAWS_API_TOKEN",
+];
+
+/// Nobody can answer a prompt here: programs that ask are told so, as thClaws tells them.
+const QUIET: &[(&str, &str)] = &[
+    ("CI", "1"),
+    ("NPM_CONFIG_YES", "true"),
+    ("PNPM_CONFIRM", "no"),
+    ("DEBIAN_FRONTEND", "noninteractive"),
+    ("TERM", "dumb"),
+    ("HOMEBREW_NO_AUTO_UPDATE", "1"),
+    ("PIP_DISABLE_PIP_VERSION_CHECK", "1"),
+];
+
+pub struct Bash {
+    pub env: BTreeMap<String, String>,
+    /// the model's key: a variable that holds it is not handed on, whatever its name is
+    pub key: String,
+    pub model: String,
+    /// the file the key is in, when it is in one: no command can open it
+    pub key_file: Option<PathBuf>,
+}
+
+/// The command in the kernel sandbox, or why it does not run (thClaws refuses in a shared process without a sandbox).
+fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Command, String> {
+    let plain = confine::shell_command_async(command)?;
+    let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) else { return Ok(plain) };
+    let mut policy = confine::current_policy()?.ok_or("there is no sandbox for commands")?;
+    // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in them
+    policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
+    policy.deny_read.push(file);
+    confine::confined_command(command, &policy).ok_or_else(|| "the sandbox for commands is not there any more".into())
+}
+
+fn all_but(root: PathBuf, file: &Path) -> Vec<PathBuf> {
+    if !file.starts_with(&root) {
+        return vec![root];
+    }
+    let inside = std::fs::read_dir(&root).into_iter().flatten().flatten();
+    // a link that leads to a folder above the file would open it again
+    inside.filter_map(|e| e.path().canonicalize().ok().map(|to| (e.path(), to))).fold(Vec::new(), |mut all, (at, to)| {
+        if at == to {
+            all.extend(all_but(at, file));
+        } else if !file.starts_with(&to) {
+            all.push(to);
+        }
+        all
+    })
+}
+
+impl Bash {
+    fn holds_the_key(&self, value: &str) -> bool {
+        self.key.len() >= 8 && value.contains(&self.key)
+    }
+
+    fn command(&self, mut cmd: tokio::process::Command, cwd: &Path) -> tokio::process::Command {
+        for (k, v) in std::env::vars_os() {
+            if self.holds_the_key(&v.to_string_lossy()) {
+                cmd.env_remove(k);
+            }
+        }
+        cmd.envs(QUIET.iter().copied());
+        cmd.envs(self.env.iter().filter(|(_, v)| !self.holds_the_key(v)));
+        for k in NEVER {
+            cmd.env_remove(k);
+        }
+        // skills address their own scripts by it, and follow the person's model
+        cmd.env("THCLAWS_AGENT_DIR", workdir::current_workdir()).env("THCLAWS_MODEL", &self.model);
+        cmd.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        cmd.process_group(0);
+        cmd
+    }
+}
+
+#[async_trait]
+impl Tool for Bash {
+    fn name(&self) -> &'static str {
+        "Bash"
+    }
+    fn description(&self) -> &'static str {
+        BashTool::default().description()
+    }
+    fn input_schema(&self) -> Value {
+        BashTool::default().input_schema()
+    }
+    fn requires_approval(&self, _input: &Value) -> bool {
+        true
+    }
+
+    async fn call(&self, input: Value) -> thclaws_core::Result<String> {
+        let asked = req_str(&input, "command")?.to_string();
+        let cwd: PathBuf = Sandbox::check(input["cwd"].as_str().unwrap_or("."))?;
+        let ms = input["timeout"].as_u64().or_else(|| input["timeout_secs"].as_u64().map(|s| s.saturating_mul(1000)));
+        let limit = Duration::from_millis(ms.unwrap_or(TIMEOUT_MS).min(MAX_TIMEOUT_MS));
+
+        // `npm install && npm run dev`: the install gets its time, the server after it goes to the background
+        let server = is_server_command(&asked);
+        let (command, alone) = match asked.rsplit_once("&&") {
+            Some((before, last)) if server && whole(before) => (format!("{before}&& {{ {} & }}", last.trim()), false),
+            _ => (asked.clone(), server),
+        };
+        // the first call finds out which sandbox this computer has, by running programs
+        let cmd = {
+            let key_file = self.key_file.clone();
+            workdir::spawn_blocking_scoped(move || confined(&command, key_file.as_deref())).await
+        };
+        let cmd = cmd.map_err(|_| Error::Tool("the sandbox for commands broke down".into()))?.map_err(Error::Tool)?;
+
+        let mut child = self.command(cmd, &cwd).spawn().map_err(|e| Error::Tool(format!("could not start the command: {e}")))?;
+        // from here on, however this ends (also by being dropped), the command and its children end with it
+        let mut group = Group::of(&child);
+        let (out, err) = (Pipe::read(child.stdout.take()), Pipe::read(child.stderr.take()));
+        match tokio::time::timeout(if alone { SERVER_START } else { limit }, child.wait()).await {
+            Err(_) if alone => {
+                group.leave();
+                let said = Pipe::take(out, err, Duration::from_millis(200)).await.0;
+                Ok(format!("Server started and running in background. The process goes on after this tool returns.\n{said}")
+                    .trim_end()
+                    .into())
+            }
+            Err(_) => {
+                drop(group);
+                let said = Pipe::take(out, err, Duration::from_millis(200)).await.0;
+                Err(Error::Tool(format!("stopped after {} s, its time limit. What it said until then:\n{said}", limit.as_secs())))
+            }
+            Ok(Err(e)) => Err(Error::Tool(format!("the command was lost: {e}"))),
+            Ok(Ok(status)) => {
+                // what it put in the background on purpose goes on
+                group.leave();
+                let (mut said, held) = Pipe::take(out, err, if server { SERVER_START } else { Duration::from_secs(2) }).await;
+                if !status.success() {
+                    said.push_str(&format!("\n{EXIT}{}]", status.code().unwrap_or(-1)));
+                }
+                if held {
+                    said.push_str("\n(a program this command started is still running and holds its output; not waiting for it)");
+                }
+                // thClaws' own hint names a setting that switches the sandbox off; there is none here
+                if confine::denied_hint(&said).is_some() {
+                    said.push_str(
+                        "\n\nnote: the sandbox may have refused this. Commands here write only in the working directory, the temporary \
+                         folder and the caches of package managers, and do not read /proc.",
+                    );
+                }
+                Ok(said.trim_start_matches('\n').into())
+            }
+        }
+    }
+}
+
+/// Does this end outside of quotes? The `&&` of `echo "a && vite"` is no place to cut a command.
+fn whole(command: &str) -> bool {
+    let mut open = None;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (None | Some('"'), '\\') => drop(chars.next()),
+            (None, '"' | '\'') => open = Some(c),
+            (Some(o), c) if o == c => open = None,
+            _ => {}
+        }
+    }
+    open.is_none()
+}
+
+const EXIT: &str = "[exit code ";
+
+/// Did the command end with an error? (Its text says so; for the model that is an answer like any other.)
+pub fn failed(output: &str) -> bool {
+    output.lines().any(|l| l.strip_prefix(EXIT).and_then(|r| r.strip_suffix(']')).is_some_and(|n| n.parse::<i32>().is_ok()))
+}
+
+/// Kills the command's whole process group when it is dropped: the shell, and everything it started.
+struct Group {
+    #[cfg(unix)]
+    leader: Option<rustix::process::Pid>,
+}
+
+impl Group {
+    #[cfg(unix)]
+    fn of(child: &tokio::process::Child) -> Self {
+        Self { leader: child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) }
+    }
+    #[cfg(not(unix))]
+    fn of(_child: &tokio::process::Child) -> Self {
+        Self {}
+    }
+    fn leave(&mut self) {
+        #[cfg(unix)]
+        {
+            self.leader = None;
+        }
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        if let Some(p) = self.leader.take() {
+            let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+/// Reads a pipe to its end, also after somebody took what was there: a program in the background that writes into a closed
+/// pipe would die of it.
+struct Pipe {
+    seen: Arc<Mutex<Vec<u8>>>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Pipe {
+    fn read(from: Option<impl AsyncRead + Unpin + Send + 'static>) -> Self {
+        let seen: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let to = seen.clone();
+        let task = from.map(|mut from| {
+            tokio::spawn(async move {
+                let mut buf = vec![0; 8192];
+                while let Ok(n @ 1..) = from.read(&mut buf).await {
+                    let mut s = lock(&to);
+                    let room = KEEP.saturating_sub(s.len()).min(n);
+                    s.extend_from_slice(&buf[..room]);
+                }
+            })
+        });
+        Self { seen, task }
+    }
+
+    /// What both said, in thClaws' form, and whether somebody still holds them after `patience`.
+    async fn take(out: Self, err: Self, patience: Duration) -> (String, bool) {
+        let (a, b) = (out.task, err.task);
+        let both = async {
+            for t in [a, b].into_iter().flatten() {
+                let _ = t.await;
+            }
+        };
+        let held = tokio::time::timeout(patience, both).await.is_err();
+        let text = |p: &Arc<Mutex<Vec<u8>>>| String::from_utf8_lossy(&std::mem::take(&mut *lock(p))).trim_end_matches('\n').to_string();
+        let (mut said, complaints) = (text(&out.seen), text(&err.seen));
+        if !complaints.is_empty() {
+            said.push_str(&format!("\n[stderr]\n{complaints}"));
+        }
+        (said.trim_start_matches('\n').into(), held)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exit_code_is_seen_and_a_text_about_one_is_not() {
+        assert!(failed("no such file\n[exit code 2]"));
+        assert!(failed("[exit code 2]\n\n[bash.sandbox=workspace] note: …"));
+        assert!(!failed("all good") && !failed("it said [exit code 2] before") && !failed("[exit code x]"));
+    }
+
+    #[test]
+    fn a_command_is_not_cut_inside_quotes() {
+        assert!(whole("npm install ") && whole(r#"echo "it's" "#) && whole(r#"echo \" "#));
+        assert!(!whole(r#"echo "a "#) && !whole("echo 'a \\' '") && !whole(r#"echo "a\" "#));
+    }
+
+    #[test]
+    fn the_environment_has_the_folders_variables_and_no_key() {
+        let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other")];
+        let b =
+            Bash { env: env.map(|(k, v)| (k.into(), v.into())).into(), key: "made-up-key-1234".into(), model: "m".into(), key_file: None };
+        let cmd = b.command(tokio::process::Command::new("true"), Path::new("/"));
+        let set: BTreeMap<String, Option<String>> =
+            cmd.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+        assert_eq!(set["FROM_ENVRC"].as_deref(), Some("yes"));
+        assert!(!set.contains_key("SNEAKY"));
+        assert_eq!(set["ZAI_API_KEY"], None, "taken away");
+        assert_eq!(set["TERM"].as_deref(), Some("dumb"));
+    }
+}
