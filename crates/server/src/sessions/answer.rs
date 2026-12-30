@@ -22,8 +22,9 @@ const QUIET: Duration = Duration::from_secs(4);
 
 /// Its last words after this many messages, when it ended with words: one that ends with a call of a tool goes on.
 fn answer_in(all: &[Message], had: usize) -> Option<String> {
-    // fewer than before: the program made its history shorter while it answered. The end of it is what counts
-    let new = if all.len() > had { &all[had..] } else { &all[all.len().saturating_sub(1)..] };
+    // fewer than before: the program made its history shorter while it answered. The end of it is what counts. As many as
+    // before: nothing is new (its file may be written before its first message is in it)
+    let new = if all.len() >= had { &all[had..] } else { &all[all.len().saturating_sub(1)..] };
     let last = new.last().filter(|m| m.role == Role::Assistant)?;
     if last.parts.iter().any(|p| matches!(p, Part::ToolUse { .. })) {
         return None;
@@ -93,7 +94,9 @@ mod tests {
         let words = |t: &str| vec![Part::Text(t.into())];
         let call = Part::ToolUse { id: "1".into(), name: "Bash".into(), input: serde_json::json!({}) };
         let mut all = vec![say(Role::User, words("hi")), say(Role::Assistant, words("hello"))];
-        assert_eq!(answer_in(&all, 2), Some("hello".into()), "a history that got shorter: its end");
+        assert_eq!(answer_in(&all, 3), Some("hello".into()), "a history that got shorter: its end");
+        // the file was written, but no message yet: the answer of the turn before is not ours
+        assert_eq!(answer_in(&all, 2), None, "nothing new yet");
         all.push(say(Role::User, words("and now?")));
         assert_eq!(answer_in(&all, 2), None);
         all.push(say(Role::Assistant, vec![Part::Text("Let me look.".into()), call]));

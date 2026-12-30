@@ -587,6 +587,26 @@ async fn a_restart_forgets_no_line_and_says_none_twice() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_line_sent_as_the_next_server_starts_writes_over_nothing() {
+    let r = rig();
+    r.stage.set(FIX, Some("chat"));
+    r.send(FIX, "one", None, None).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    killed(&r);
+    let hub = restarted(&r);
+    // what was left is read as the call is made; the task that brings it has not run when the first request is served
+    let bring = hub.clone().resume();
+    hub.send(&r.w, &r.bot, FIX, "two", None, None).await.unwrap();
+    tokio::spawn(bring);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    r.stage.set(FIX, None);
+    let h = r.stage.wait(FIX, 2).await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(r.stage.heard(FIX).len(), 2, "each once: {h:?}");
+    assert!(h.iter().any(|l| l.contains("] one\n")) && h.iter().any(|l| l.contains("] two\n")), "{h:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_sync_goes_on_after_a_restart() {
     let r = rig();
     r.stage.set(OLD, Some("herdr"));

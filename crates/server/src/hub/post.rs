@@ -121,16 +121,20 @@ impl Hub {
         self.app.closing.is_cancelled()
     }
 
-    /// Bring what the last server left. Once, when this one starts.
-    pub async fn resume(self) {
-        let app = self.app.clone();
-        let read = tokio::task::spawn_blocking(move || files::read_json::<BTreeMap<u64, Letter>>(&file(&app)));
-        let left = read.await.unwrap_or_default();
+    /// Bring what the last server left. Once, when this one starts. What it left is read before this returns, not in the
+    /// task: a line sent meanwhile would take the number of an old one and write the file over it. (One small file, read
+    /// before the first request is served.)
+    pub fn resume(self) -> impl Future<Output = ()> + Send + 'static {
+        let left = files::read_json::<BTreeMap<u64, Letter>>(&file(&self.app));
         self.app.hub.post.next.fetch_max(left.keys().next_back().map_or(0, |n| n + 1), Ordering::Relaxed);
         lock(&self.app.hub.post.letters).extend(left.clone());
         if !left.is_empty() {
             self.app.log.add("orchestra.resumed", None, json!({ "letters": left.len() }));
         }
+        self.bring_all(left)
+    }
+
+    async fn bring_all(self, left: BTreeMap<u64, Letter>) {
         let bring = left.into_iter().map(|(n, l)| {
             let (hub, slip) = (self.clone(), Slip { app: self.app.clone(), n });
             async move {

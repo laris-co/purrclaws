@@ -630,7 +630,9 @@ fn being_written(app: &App, session: &str, w: writer::Writer) -> Fail {
         Some(p) if w.by == "herdr" => format!("herdr pane {p}"),
         _ => w.by.to_string(),
     };
-    Fail::conflict(format!("this session is being written by {by}")).with("writer", json!(w))
+    // open twice: every pane is named, as for a message that would be typed there
+    let words = w.alone().err().unwrap_or_else(|| format!("this session is being written by {by}"));
+    Fail::conflict(words).with("writer", json!(w))
 }
 
 async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
@@ -1086,5 +1088,15 @@ mod tests {
         assert_eq!(v(r)["tokens"], json!({ "in": 5, "out": 0, "cacheRead": 0, "cacheWrite": 0 }));
         let o: TurnRequest = serde_json::from_value(json!({ "prompt": "x", "sessionId": null, "queuedAt": 5 })).unwrap();
         assert_eq!((o.prompt.as_deref(), o.session_id, o.queued_at), (Some("x"), None, Some(5.0)));
+    }
+
+    #[test]
+    fn a_turn_beside_a_talk_that_is_open_twice_names_both_panes() {
+        let (app, _d) = App::for_test();
+        let mut w = writer::Writer { by: "herdr", pane: Some("w1:p1".into()), hsession: Some("cafe".into()), also: vec![] };
+        assert_eq!(being_written(&app, "s", w.clone()).message, "this session is being written by herdr pane w1:p1");
+        w.also.push(writer::Place { hsession: "two".into(), pane: "w1:p1".into() });
+        let both = "this talk is open 2 times, in herdr cafe w1:p1 and in herdr two w1:p1: close all but one of them first";
+        assert_eq!(being_written(&app, "s", w).message, both);
     }
 }
