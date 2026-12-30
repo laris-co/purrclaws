@@ -1,0 +1,28 @@
+{
+  "case": "engine-plugin/stop",
+  "routes": [
+    "POST /api/turn/stop"
+  ],
+  "asked": [
+    "POST /api/turn {\"cwd\":\"{home}/Code/notes\",\"prompt\":\"slow\",\"engine\":\"cats\",\"turnId\":\"cat-slow\"}",
+    "POST /api/turn/stop {\"turnId\":\"cat-slow\"}"
+  ],
+  "answer": {
+    "stop": {
+      "status": 200,
+      "body": {
+        "stopped": true
+      }
+    },
+    "how it ended": {
+      "type": "result",
+      "subtype": "error_during_execution",
+      "isError": true,
+      "sessionId": "<cat-slow-chat>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": []
+    }
+  }
+}

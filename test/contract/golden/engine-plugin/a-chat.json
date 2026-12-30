@@ -1,0 +1,53 @@
+{
+  "case": "engine-plugin/a-chat",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"cwd\":\"{home}/Code/notes\",\"prompt\":\"Hello\",\"engine\":\"cats\"}"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<cat-chat>",
+      "model": "Cats",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "<the engine, in its own words>",
+      "engine": "cats",
+      "trace": "t-<uuid a-chat.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "Meow: Hello"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Meow: Hello"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<cat-chat>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 12,
+        "out": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

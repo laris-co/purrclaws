@@ -347,6 +347,7 @@ mod tests {
             model: "zai/glm-5.4".into(),
             cwd: "/x".into(),
             claude_code: "v".into(),
+            engine: "thclaws".into(),
             trace: "t1".into(),
         });
         c.see(&TurnEvent::Delta { text: "h".into() });

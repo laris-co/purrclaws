@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { WORLDS } from "./paths";
 import { isMade } from "./seed";
-import { start, type Running, type StartOptions } from "./server";
+import { start, type Place, type StartOptions } from "./server";
 
 const noteOf = (port: string | number) => join(WORLDS, "serve", `${port}.json`);
 const lives = (pid: number) => {
@@ -15,12 +15,11 @@ const lives = (pid: number) => {
     return false;
   }
 };
-type Place = Pick<Running, "base" | "port" | "home" | "dir">;
 
 /** until a signal ends the program, and the server with it (stopOnSignals) */
 export async function serve(command: string[], o: StartOptions): Promise<never> {
   let now = await start(command, o);
-  const place = (): Place => ({ base: now.base, port: now.port, home: now.home, dir: now.dir });
+  const place = (): Place => ({ base: now.base, port: now.port, home: now.home, dir: now.dir, model: now.model });
   let asking = 0; // the process of the check that has this server
   const fresh = async (q: URLSearchParams) => {
     const pid = Number(q.get("pid"));

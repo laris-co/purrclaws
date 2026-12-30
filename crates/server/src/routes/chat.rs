@@ -158,7 +158,7 @@ async fn upload(State(app): State<Arc<App>>, who: Who, Q(q): Q<File>, req: Reque
     let person = (!who.is_admin()).then_some(who.id.as_str());
     let place = app.crowd.place(person).await;
     // read to the limit and no further, whatever its length says
-    let bytes = to_bytes(req.into_body(), uploads::MAX).await.map_err(|_| Fail::new(500, "file over 20 MB"))?;
+    let bytes = to_bytes(req.into_body(), uploads::MAX).await.map_err(|_| Fail::new(413, "file over 20 MB"))?;
     if let Some(id) = person {
         let most = app.chat.limits.read().unwrap_or_else(|p| p.into_inner()).disk_mb;
         app.crowd.stage(id, bytes.len(), most)?;

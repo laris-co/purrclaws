@@ -33,7 +33,7 @@ impl BotTurn for Script {
         self.asked.lock().unwrap().push((bot.id.clone(), prompt.clone(), session.clone()));
         self.go.acquire().await.unwrap().forget();
         let text = (self.answer)(&bot.id, &prompt).map_err(|e| Fail::new(502, e))?;
-        Ok(Said { text, session: Some(session.unwrap_or_else(|| format!("s-{}", bot.id))) })
+        Ok(Said { text, session: Some(session.unwrap_or_else(|| format!("s-{}", bot.id))), engine: Some("fake".into()) })
     }
 }
 impl Script {
@@ -134,6 +134,19 @@ async fn a_room_is_made_read_back_whole_and_listed_as_a_summary() {
     assert_eq!(unnamed["name"], "Beta, Alpha");
 }
 
+// (one thread, and no await between the two posts: the chain's task cannot run in between, as on a busy machine)
+#[tokio::test]
+async fn a_second_message_does_not_get_into_the_first_turn() {
+    let d = desk(2, |_, _| Ok("ok".into())).await;
+    let id = room(&d.s, &["alpha"]).await;
+    rooms::post(&d.s.app, &id, None, "the first words").unwrap();
+    rooms::post(&d.s.app, &id, None, "the second words").unwrap();
+    quiet(&d.s, &id, 4).await;
+    assert_eq!(d.script.who(), ["alpha", "alpha"]);
+    assert!(d.script.prompt(0).contains("the first words") && !d.script.prompt(0).contains("the second words"), "{}", d.script.prompt(0));
+    assert!(d.script.prompt(1).contains("the second words"), "{}", d.script.prompt(1));
+}
+
 #[tokio::test]
 async fn what_a_room_refuses() {
     let d = desk(0, |_, _| Ok("ok".into())).await;
@@ -165,7 +178,7 @@ async fn everybody_answers_in_order_and_each_is_sent_what_is_new() {
     assert_eq!(texts(&r), ["you: Hello all", "beta: beta here", "alpha: alpha here"]);
     assert_eq!(r["sessions"], json!({ "beta": "s-beta", "alpha": "s-alpha" }));
     assert_eq!(r["seen"], json!({ "beta": 1, "alpha": 2 }));
-    assert_eq!(r["messages"][1]["on"], "testbox");
+    assert_eq!((&r["messages"][1]["on"], &r["messages"][1]["engine"]), (&json!("testbox"), &json!("fake")));
     // the native apps know a room's session by these words
     assert!(d.script.prompt(0).starts_with("You are Beta in the purrbot room \"Release room\"."));
     post(&d.s, &format!("/api/rooms/{id}/messages"), json!({ "text": "@Beta and now?" })).await;
@@ -544,7 +557,7 @@ async fn a_bot_of_another_machine_answers_through_its_purrbot() {
     };
     let t = HereOrPeer::default();
     let said = t.turn(&app, "w", &bot, "hello".into(), Some("old".into())).await.unwrap();
-    assert_eq!(said, Said { text: "สวัสดี".into(), session: Some("far-1".into()) });
+    assert_eq!(said, Said { text: "สวัสดี".into(), session: Some("far-1".into()), engine: None });
     let want = json!({ "prompt": "hello", "cwd": "/srv/far", "permissionMode": "default", "sessionId": "old", "auth": "token:far-token" });
     assert_eq!(seen.lock().unwrap()[0], want);
     let e = t.turn(&app, "w", &bot, "refuse".into(), None).await.unwrap_err();

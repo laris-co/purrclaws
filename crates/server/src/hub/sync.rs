@@ -195,7 +195,9 @@ impl Hub {
                 at: busy.then(now_ms),
             }
         });
-        let started = now_ms();
+        let (started, reports) = (now_ms(), reports.collect::<Vec<_>>());
+        // nobody to ask and nobody to tell: whoever asked hears it now
+        let nobody = tree.main.is_none() && reports.is_empty();
         let sync = Sync {
             id: id.clone(),
             bot: SyncBot { ws: w.id.clone(), id: bot.id.clone(), name: bot.name.clone() },
@@ -204,8 +206,8 @@ impl Hub {
             ask,
             started,
             deadline: started + wait.as_millis() as u64,
-            reports: reports.collect(),
-            delivered: None,
+            reports,
+            delivered: nobody.then(no_main),
         };
         let news = Arc::new(Notify::new());
         {
@@ -273,7 +275,7 @@ impl Hub {
         let done = |d: Delivered| {
             self.change(&id, |s| s.delivered = Some(d));
         };
-        let Some(main) = s.main else { return done(Delivered::Error { error: "this bot has no main session yet".into() }) };
+        let Some(main) = s.main else { return done(no_main()) };
         loop {
             // read again at each try: a late report still goes along
             let Some(text) = self.sync(&id).map(|s| s.collection()) else { return };
@@ -303,6 +305,10 @@ impl Hub {
             }
         }
     }
+}
+
+fn no_main() -> Delivered {
+    Delivered::Error { error: "this bot has no main session yet".into() }
 }
 
 fn own<'a>(s: &'a mut Sync, session: &str) -> Option<&'a mut Report> {

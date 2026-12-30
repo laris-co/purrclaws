@@ -6,11 +6,12 @@ import { existsSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { groups as all } from "./cases/index";
 import { writeTables } from "./docs";
-import { allowed, dropOthers, results, writeCase, type Result } from "./golden";
+import { allowed, dropOthers, idle, recordedCase, results, used, writeCase, type Result } from "./golden";
 import { ROOT, ROUTES, WORLDS } from "./paths";
-import { groupText, json, markdown, paint, same, summary, type GroupResult } from "./report";
+import { groupText, json, markdown, paint, parity, same, summary, type GroupResult } from "./report";
 import { fromServer, routeOf, routes } from "./routes";
 import { runGroup, type Group, type Ran } from "./runner";
+import { INSTALL_OMP, OMP, ompModules } from "./engines";
 import { noRoom, sweep } from "./seed";
 import { byAddress, serve } from "./serve";
 import { BUN, BUN_SERVER, bunBinary, start, stopOnSignals } from "./server";
@@ -30,13 +31,14 @@ The questions write, delete and reset: a server on any other home is refused, an
   --brief               only what is not the same  --full             every difference in full
   --all                 name every route           --json             one JSON object
   --report out.md       write the result as Markdown
+  --parity out.md       write how far the server is, and each wanted difference in one line (docs/contract/parity.md)
   --env NAME=value      more environment for the server (repeat it for more)
   --jobs 4              servers at once            --keep             leave the homes and logs there
   --                    all that follows is the server's command, also an option named like one of these`;
 
-type Args = { command: string[]; group: string[]; only: string | null; env: Record<string, string>; jobs: number; report: string | null } & Record<"json" | "brief" | "full" | "all" | "keep", boolean>;
+type Args = { command: string[]; group: string[]; only: string | null; env: Record<string, string>; jobs: number; report: string | null; parity: string | null } & Record<"json" | "brief" | "full" | "all" | "keep", boolean>;
 function read(argv: string[]): Args {
-  const a: Args = { command: [], group: [], only: null, env: {}, jobs: Math.max(2, Math.floor(availableParallelism() / 2)), report: null, json: false, brief: false, full: false, all: false, keep: false };
+  const a: Args = { command: [], group: [], only: null, env: {}, jobs: Math.max(2, Math.floor(availableParallelism() / 2)), report: null, parity: null, json: false, brief: false, full: false, all: false, keep: false };
   const value = (i: number, name: string) => argv[i] ?? fail(`${name} needs a value`);
   // our own options may stand before or after the command, which keeps every other one; after -- all of it is the command's
   for (let i = 0; i < argv.length; i++) {
@@ -46,6 +48,7 @@ function read(argv: string[]): Args {
     else if (name === "--group") a.group.push(...take().split(","));
     else if (name === "--only") a.only = take();
     else if (name === "--report") a.report = resolve(take());
+    else if (name === "--parity") a.parity = resolve(take());
     else if (name === "--jobs") a.jobs = Math.floor(Number(take()));
     else if (name === "--env") { const [k, v = ""] = (inline ?? value(++i, name)).split(/=(.*)/s); a.env[k] = v; }
     else if (/^--(json|brief|full|all|keep)$/.test(name)) a[name.slice(2) as "json"] = true;
@@ -92,13 +95,13 @@ function pick(a: Args): Group[] {
 const wanted = (a: Args) => (name: string) => !a.only || name.includes(a.only.split("/").at(-1)!);
 
 /** run the groups, each on a server with a fresh home of its own, and hand over what every case answered */
-async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, done: (g: Group, ms: number, failed?: string) => void) {
+async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, done: (g: Group, ms: number, failed?: string) => void, recording = false) {
   const url = a.command.length === 1 && /^https?:/.test(a.command[0]) ? a.command[0] : null;
   const want = wanted(a);
   const run = async (g: Group, server: Parameters<typeof runGroup>[1]) => {
     // a single case still needs the ones before it: they are asked, and not shown
     const last = g.cases.filter((c) => want(c.name)).at(-1);
-    await runGroup(g, server, routeOf, (r) => want(r.case.name) && each(g, r), (c) => c === last);
+    await runGroup(g, server, routeOf, (r) => want(r.case.name) && each(g, r), (c) => c === last, recording ? undefined : recordedCase);
   };
   if (url) {
     const there = await byAddress(url).catch((e) => fail((e as Error).message));
@@ -149,6 +152,8 @@ async function check(a: Args): Promise<number> {
   } catch (e) {
     fail((e as Error).message);
   }
+  // turns on omp run in the real one here: without it they are "omp is missing", whatever the server does
+  if (a.command[0] !== BUN_SERVER && !ompModules()) console.error(paint.yellow(`omp ${OMP} is not on this computer, so everything on omp will differ:\n  ${INSTALL_OMP}`));
   const groups = pick(a), t0 = performance.now();
   const got = new Map<string, GroupResult>(groups.map((g) => [g.name, { name: g.name, title: g.title, ms: 0, results: [] as Result[] }]));
   let next = 0;
@@ -174,7 +179,11 @@ async function check(a: Args): Promise<number> {
   const list = [...got.values()], target = a.command.join(" ").replaceAll(`${ROOT}/`, "").replaceAll(homedir(), "~");
   if (a.json) print(JSON.stringify(json(list, target), null, 2));
   else print(summary(list, target, performance.now() - t0));
+  // (asked of the Bun server nothing differs, and no row is needed)
+  if (groups.length === all.length && !a.only && a.command[0] !== BUN_SERVER)
+    for (const r of idle()) console.error(paint.dim(`allowed.json: nothing differs any more at ${r.case}${r.at ? ` ${r.at}` : ""}`));
   if (a.report) writeFileSync(a.report, markdown(list, target));
+  if (a.parity) writeFileSync(a.parity, parity(list, used()));
   return same(list) ? 0 : 1;
 }
 
@@ -197,7 +206,7 @@ async function record(a: Args): Promise<number> {
     const how = writeCase(r.recorded);
     count[how]++;
     if (how !== "same") print(`${how === "new" ? paint.cyan("new    ") : paint.yellow("changed")}  ${r.recorded.case}`);
-  }, (g, _ms, failed) => void (failed && wrong.push(`${g.name}: ${failed}`)));
+  }, (g, _ms, failed) => void (failed && wrong.push(`${g.name}: ${failed}`)), true);
   const gone = a.only ? [] : groups.flatMap((g) => dropOthers(g.name, g.cases.map((c) => c.name)));
   for (const x of gone) print(`${paint.dim("gone   ")}  ${x}`);
   writeTables();

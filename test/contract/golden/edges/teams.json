@@ -1,0 +1,396 @@
+{
+  "case": "edges/teams",
+  "answer": {
+    "GET /api/workspaces/local": {
+      "status": 404,
+      "body": {
+        "error": "no such workspace"
+      }
+    },
+    "DELETE /api/workspaces/local": {
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    },
+    "DELETE /api/workspaces/nobody": {
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/new {\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}": {
+      "status": 200,
+      "body": {
+        "id": 48,
+        "name": 80,
+        "kind": "team",
+        "source": {
+          "type": "manual",
+          "path": ""
+        },
+        "importedAt": "<now, ISO>",
+        "teams": [
+          {
+            "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ],
+        "bots": []
+      }
+    },
+    "POST /api/workspaces/new {\"name\":\"Local\"}": {
+      "status": 200,
+      "body": {
+        "id": "local",
+        "name": "Local",
+        "kind": "team",
+        "source": {
+          "type": "manual",
+          "path": ""
+        },
+        "importedAt": "<now, ISO>",
+        "teams": [
+          {
+            "name": "Local"
+          }
+        ],
+        "bots": []
+      }
+    },
+    "POST /api/workspaces/new {}": {
+      "status": 400,
+      "body": {
+        "error": "a workspace needs a name"
+      }
+    },
+    "POST /api/workspaces/demo-team/add {\"cwd\":\"{home}/Code/notes\",\"engine\":\"nosuch\"}": {
+      "status": 400,
+      "body": {
+        "error": "engine \"nosuch\" is not one of: thclaws, omp"
+      }
+    },
+    "POST /api/workspaces/demo-team/add {\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"soul\":\"\",\"title\":\"\"}": {
+      "status": 200,
+      "body": {
+        "id": "notes",
+        "name": "Notes",
+        "team": "Day shift",
+        "engine": "omp",
+        "cwd": "<home>/Code/notes"
+      }
+    },
+    "POST /api/workspaces/demo-team/add {\"cwd\":\"~/Code/notes\",\"name\":\"Notes again\"}": {
+      "status": 400,
+      "body": {
+        "error": "Demo team already has notes"
+      }
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle {\"engine\":\"nosuch\"}": {
+      "status": 400,
+      "body": {
+        "error": "engine \"nosuch\" is not one of: thclaws, omp"
+      }
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle {\"engine\":\"\"}": {
+      "status": 200,
+      "body": null
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle {\"aliases\":[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\",\"a10\",\"a11\",\"a12\",\"a13\",\"a14\",\"a15\",\"a16\",\"a17\",\"a18\",\"a19\"]}": {
+      "status": 200,
+      "body": [
+        "a0",
+        "a1",
+        "a2",
+        "a3",
+        "a4",
+        "a5",
+        "a6",
+        "a7",
+        "a8",
+        "a9",
+        "a10",
+        "a11"
+      ]
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle {\"mainSession\":\"not-an-id\"}": {
+      "status": 200,
+      "body": null
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle {}": {
+      "status": 200,
+      "body": "alpha-oracle"
+    },
+    "PUT /api/workspaces/demo-team/bots/beta-app {\"cwd\":\"relative\"}": {
+      "status": 200,
+      "body": "relative"
+    },
+    "PUT /api/workspaces/demo-team/bots/beta-app {\"cwd\":\"{home}/not-there\"}": {
+      "status": 200,
+      "body": "<home>/not-there"
+    },
+    "PUT /api/workspaces/demo-team/bots/beta-app {\"cwd\":\"{home}/Code/github.com/demo-org/beta-app/\",\"model\":\" zai/glm-5.4 \",\"title\":\"tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\"token\":\"no name!\"}": {
+      "status": 200,
+      "body": {
+        "id": "beta-app",
+        "name": "Beta",
+        "title": 300,
+        "team": "Day shift",
+        "chief": false,
+        "soul": "You are Beta. You count the stock.",
+        "model": "zai/glm-5.4",
+        "cwd": "<home>/Code/github.com/demo-org/beta-app/",
+        "token": "no name!",
+        "session": "demo",
+        "sleep": "longrun",
+        "quietMin": 240
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Code/github.com/demo-org/alpha-oracle\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "folder",
+            "text": "not a charter: no teams/ in <home>/Code/github.com/demo-org/alpha-oracle"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Code/github.com/demo-org/demo-charter\"}": {
+      "status": 200,
+      "body": {
+        "type": "charter",
+        "path": "<home>/Code/github.com/demo-org/demo-charter",
+        "bots": 4,
+        "teams": 2,
+        "lines": 2,
+        "ok": true
+      }
+    },
+    "POST /api/workspaces/check {\"path\":\"{home}/Downloads/nothing.yaml\"}": {
+      "status": 200,
+      "body": {
+        "type": null,
+        "path": "<home>/Downloads/nothing.yaml",
+        "bots": 0,
+        "teams": 0,
+        "lines": [
+          {
+            "level": "error",
+            "where": "file",
+            "text": "not found: <home>/Downloads/nothing.yaml"
+          }
+        ],
+        "ok": false
+      }
+    },
+    "POST /api/workspaces/check undefined": {
+      "status": 400,
+      "body": {
+        "error": "path?"
+      }
+    },
+    "POST /api/workspaces/import {\"path\":\"{home}/Code/github.com/demo-org/alpha-oracle/team.yaml\",\"workspace\":\"night-notes\"}": {
+      "status": 400,
+      "body": {
+        "error": "Night notes came from nowhere: it was made by hand, not from <home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+      }
+    },
+    "POST /api/workspaces/import {\"path\":\"{home}/Code/github.com/demo-org/alpha-oracle/team.yaml\",\"workspace\":\"nobody\"}": {
+      "status": 400,
+      "body": {
+        "error": "no such workspace"
+      }
+    },
+    "POST /api/workspaces/import {\"path\":\"{home}/Code/github.com/demo-org/alpha-oracle\"}": {
+      "status": 400,
+      "body": {
+        "error": "EISDIR: illegal operation on a directory, read"
+      }
+    },
+    "POST /api/workspaces/import {\"type\":\"openbot\",\"path\":\"{home}/Downloads/pictures.zip\"}": {
+      "status": 400,
+      "body": {
+        "error": "no openbot-import.json in that file"
+      }
+    },
+    "POST /api/workspaces/import {}": {
+      "status": 422,
+      "body": {
+        "error": "body.path: required",
+        "on": "body",
+        "property": "path"
+      }
+    },
+    "POST /api/workspaces/demo-team/room-out": {
+      "status": 200,
+      "body": [
+        {
+          "did": "herdr-room is not installed on this machine"
+        }
+      ]
+    },
+    "POST /api/workspaces/demo-team/bots/gamma-oracle/wake": {
+      "status": 200,
+      "body": {
+        "bot": "gamma-oracle",
+        "name": "Gamma",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "answers on thClaws, one message at a time: just write to it (nothing here keeps it open in herdr)"
+      }
+    },
+    "POST /api/workspaces/nobody/bots/x/wake": {
+      "status": 404,
+      "body": {
+        "error": "no such workspace"
+      }
+    },
+    "POST /api/local/wake": {
+      "status": 400,
+      "body": {
+        "error": "name and cwd"
+      }
+    },
+    "POST /api/local/status": {
+      "status": 422,
+      "body": {
+        "error": "body.members.0.cwd: required",
+        "on": "body",
+        "property": "members.0.cwd"
+      }
+    },
+    "POST /api/local/sleep": {
+      "status": 200,
+      "body": {
+        "bot": "m",
+        "name": "Nobody",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "sleeps by itself after each answer"
+      }
+    },
+    "POST /api/bots {\"name\":\"Iota\",\"id\":\"../up\"}": {
+      "status": 200,
+      "body": {
+        "bot": {
+          "id": "up",
+          "name": "Iota",
+          "cwd": "<home>/.purrbot-bots/local/up-oracle"
+        },
+        "workspace": "local",
+        "folder": "<home>/.purrbot-bots/local/up-oracle",
+        "key": "oracle:up-oracle"
+      }
+    },
+    "POST /api/bots {\"name\":\"Iota\",\"id\":\"Iota Two\"}": {
+      "status": 200,
+      "body": {
+        "bot": {
+          "id": "iota-two",
+          "name": "Iota",
+          "cwd": "<home>/.purrbot-bots/local/iota-two-oracle"
+        },
+        "workspace": "local",
+        "folder": "<home>/.purrbot-bots/local/iota-two-oracle",
+        "key": "oracle:iota-two-oracle"
+      }
+    },
+    "POST /api/bots {\"name\":\"Iota\",\"engine\":\"nosuch\"}": {
+      "status": 400,
+      "body": {
+        "error": "engine \"nosuch\" is not one of: thclaws, omp"
+      }
+    },
+    "POST /api/bots {\"name\":\" \"}": {
+      "status": 400,
+      "body": {
+        "error": "a bot needs a name"
+      }
+    },
+    "POST /api/bots {\"name\":\"Lambda\",\"workspace\":\"local\",\"soul\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"team\":\"x\"}": {
+      "status": 200,
+      "body": {
+        "bot": {
+          "id": "lambda",
+          "name": "Lambda",
+          "team": "x",
+          "soul": 2000,
+          "cwd": "<home>/.purrbot-bots/local/lambda-oracle"
+        },
+        "workspace": "local",
+        "folder": "<home>/.purrbot-bots/local/lambda-oracle",
+        "key": "oracle:lambda-oracle"
+      }
+    },
+    "POST /api/bots/identities": {
+      "status": 200,
+      "body": {}
+    },
+    "GET /api/bots/icon": {
+      "status": 404,
+      "text": "no icon"
+    },
+    "PUT /api/bots/icon": {
+      "status": 500,
+      "body": {
+        "error": "no such folder: "
+      }
+    },
+    "PUT /api/bots/icon?key=x&scope=local": {
+      "status": 500,
+      "body": {
+        "error": "icon must be under 4 MB"
+      }
+    },
+    "DELETE /api/bots/icon": {
+      "status": 200,
+      "body": {
+        "source": null
+      }
+    },
+    "GET /api/teams?path=": {
+      "status": 200,
+      "body": 2
+    },
+    "GET /api/teams?path={home}/Code/notes": {
+      "status": 200,
+      "body": {
+        "charter": "<home>/Code/notes",
+        "host": "testbox",
+        "teams": [],
+        "error": "no charter repo at <home>/Code/notes"
+      }
+    },
+    "GET /api/teams?live=": {
+      "status": 200,
+      "body": 2
+    }
+  }
+}
