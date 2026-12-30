@@ -195,8 +195,9 @@ pub fn paths_of(input: &Value) -> Option<Vec<&str>> {
     (walk(input, 0, &mut out) && !out.is_empty()).then_some(out)
 }
 
+// as a Mac's disk compares names: `AGENTS.md` is also `agents.md`, and `agentſ.md` with the long s (its capital is S)
 fn names(p: &Path) -> impl Iterator<Item = String> {
-    p.components().filter_map(|c| if let Component::Normal(n) = c { Some(n.to_string_lossy().to_lowercase()) } else { None })
+    p.components().filter_map(|c| if let Component::Normal(n) = c { Some(n.to_string_lossy().to_uppercase().to_lowercase()) } else { None })
 }
 
 /// Would this file (below the folder) make something run later: git's hooks, an engine's own settings, a folder's
@@ -293,10 +294,10 @@ mod tests {
 
     #[test]
     fn files_that_steer() {
-        for f in [".git/hooks/pre-commit", "a/.Claude/settings.json", ".thclaws/mcp.json", ".envrc", "x/.mcp.json"] {
+        for f in [".git/hooks/pre-commit", "a/.Claude/settings.json", ".thclaws/mcp.json", ".thclawſ/mcp.json", ".envrc", "x/.mcp.json"] {
             assert!(starts_programs(Path::new(f)) && steers(Path::new(f)), "{f}");
         }
-        for f in ["CLAUDE.local.md", "a/AGENTS.md", ".env.production"] {
+        for f in ["CLAUDE.local.md", "a/AGENTS.md", "agentſ.md", ".env.production"] {
             assert!(!starts_programs(Path::new(f)) && steers(Path::new(f)), "{f}");
         }
         assert!(!steers(Path::new("src/git.rs")) && !steers(Path::new("notes/claude.txt")) && !steers(Path::new("README.md")));

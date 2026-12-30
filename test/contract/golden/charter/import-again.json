@@ -1,0 +1,33 @@
+{
+  "case": "charter/import-again",
+  "note": "the page's Read it again: the same workspace; who was added in the app stays",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/github.com/demo-org/demo-charter",
+      "workspace": "day",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "day",
+      "name": "day",
+      "changes": [],
+      "bots": [
+        "day-alpha-oracle",
+        "day-beta-app",
+        "day-delta-oracle",
+        "day-omega",
+        "kappa"
+      ]
+    }
+  }
+}

@@ -80,5 +80,10 @@ tempfile.workspace = true
 # paused clocks
 tokio = { workspace = true, features = ["test-util"] }
 
+# thClaws starts this program again for a sandboxed command (`__confine`): a main of its own
+[[test]]
+name = "sandbox"
+harness = false
+
 [lints]
 workspace = true
