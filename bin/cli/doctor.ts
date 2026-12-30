@@ -72,7 +72,9 @@ export function evaluate(f: DoctorFacts): Check[] {
       if (!all.some((e) => e.ready)) add("engines", "fail", "no engine is ready: nobody can answer a message");
     } else if (f.engines) failed("engines", f.engines, "fail");
     const key = info.glm;
-    if (key?.from) add("model key", "ok", `there, read from ${key.file ? tilde(key.file) : key.from} (not tried: ask somebody)${info.gateway ? ` · ${info.gateway}` : ""}`);
+    // behind the fence the server is given the key on its input at the start and says "(standard input)": no file to name
+    const read = key?.file?.startsWith("(") ? "the server got it at its start" : `read from ${key?.file ? tilde(key.file) : key?.from}`;
+    if (key?.from) add("model key", "ok", `there, ${read} (not tried: ask somebody)${info.gateway ? ` · ${info.gateway}` : ""}`);
     else if (key) add("model key", "fail", `none${key.file ? ` in ${tilde(key.file)}` : ""}: no chat can answer yet`, "on the computer, in purrclaws' folder: (umask 077; cat > secrets/glm_key), paste the key, Enter, Ctrl-D, then docker compose restart");
     if (f.charter?.ok) {
       const { teams, problems = [] } = f.charter.value;
