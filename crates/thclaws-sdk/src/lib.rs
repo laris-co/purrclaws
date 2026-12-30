@@ -32,6 +32,7 @@ mod documents;
 mod gate;
 mod model;
 mod prompt;
+mod running;
 pub mod script;
 mod search;
 mod shell;
@@ -77,6 +78,7 @@ struct Inner {
     /// the clients of the keys used last, the newest first, for the next turns
     clients: Mutex<Vec<(String, Arc<dyn Provider>)>>,
     store: store::Store,
+    running: Arc<running::Running>,
     /// sessions a turn is writing now
     busy: Mutex<HashSet<String>>,
     /// the program is going down
@@ -103,6 +105,7 @@ impl ThClaws {
                 provider: None,
                 clients: Mutex::default(),
                 store: store::Store::default(),
+                running: Arc::default(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
                 turns: TaskTracker::new(),
@@ -124,6 +127,7 @@ impl ThClaws {
                 provider: shared.provider.clone(),
                 clients: Mutex::default(),
                 store: shared.store.clone(),
+                running: shared.running.clone(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
                 turns: TaskTracker::new(),
@@ -153,6 +157,11 @@ impl ThClaws {
     /// Without it only the folders of this run are known.
     pub fn folders_file(self, file: impl Into<PathBuf>) -> Self {
         self.with(|i| i.store = store::Store::at(file.into()))
+    }
+    /// A file with the commands that run now. When the server is killed hard they run on; the next one that is given the same
+    /// file ends them first.
+    pub fn commands_file(self, file: impl Into<PathBuf>) -> Self {
+        self.with(|i| i.running = Arc::new(running::Running::at(file.into())))
     }
     /// Another model than Z.ai's behind the turns: a script in a test.
     pub fn provider(self, make: impl Fn() -> Arc<dyn Provider> + Send + Sync + 'static) -> Self {

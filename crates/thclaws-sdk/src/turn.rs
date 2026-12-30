@@ -147,8 +147,13 @@ impl Ready {
 
         let (calls, meter) = (Arc::new(Calls::default()), Arc::new(Meter::default()));
         let gate = |calls| Arc::new(Gate { approver: self.approver.clone(), calls, stop: self.stop.clone(), fenced });
-        let bash =
-            shell::Bash { env: turn.env.clone(), key: key.clone(), model: self.model.clone(), key_file: self.inner.key_file.clone() };
+        let bash = shell::Bash {
+            env: turn.env.clone(),
+            key: key.clone(),
+            model: self.model.clone(),
+            key_file: self.inner.key_file.clone(),
+            running: self.inner.running.clone(),
+        };
         let kit = tools::Kit { root: root.clone(), names, skills, shell: Arc::new(bash) };
         let main = gate(Some(calls.clone()));
         let mut registry = kit.behind(&main);

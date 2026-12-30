@@ -19,6 +19,7 @@ use thclaws_core::tools::{Tool, req_str};
 use thclaws_core::{Error, confine, workdir};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::running::Running;
 use crate::{lock, walls};
 
 const TIMEOUT_MS: u64 = 120_000;
@@ -67,6 +68,7 @@ pub struct Bash {
     pub model: String,
     /// the file the key is in, when it is in one: no command can open it
     pub key_file: Option<PathBuf>,
+    pub running: Arc<Running>,
 }
 
 /// The command in the kernel sandbox, or why it does not run (thClaws refuses in a shared process without a sandbox).
@@ -191,7 +193,7 @@ impl Tool for Bash {
 
         let mut child = self.command(cmd, &cwd).spawn().map_err(|e| Error::Tool(format!("could not start the command: {e}")))?;
         // from here on, however this ends (also by being dropped), the command and its children end with it
-        let mut group = Group::of(&child);
+        let mut group = Group::of(&child, &self.running);
         let (out, err) = (Pipe::read(child.stdout.take()), Pipe::read(child.stderr.take()));
         match tokio::time::timeout(if alone { SERVER_START } else { limit }, child.wait()).await {
             Err(_) if alone => {
@@ -259,18 +261,22 @@ pub fn failed(output: &str) -> bool {
 
 /// Kills the command's whole process group when it is dropped: the shell, and everything it started.
 struct Group {
+    running: Arc<Running>,
+    number: Option<i32>,
     #[cfg(unix)]
     leader: Option<rustix::process::Pid>,
 }
 
 impl Group {
-    #[cfg(unix)]
-    fn of(child: &tokio::process::Child) -> Self {
-        Self { leader: child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) }
-    }
-    #[cfg(not(unix))]
-    fn of(_child: &tokio::process::Child) -> Self {
-        Self {}
+    fn of(child: &tokio::process::Child, running: &Arc<Running>) -> Self {
+        let number = child.id().and_then(|id| i32::try_from(id).ok());
+        running.began(number);
+        Self {
+            running: running.clone(),
+            number,
+            #[cfg(unix)]
+            leader: number.and_then(rustix::process::Pid::from_raw),
+        }
     }
     fn leave(&mut self) {
         #[cfg(unix)]
@@ -286,6 +292,7 @@ impl Drop for Group {
         if let Some(p) = self.leader.take() {
             let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
         }
+        self.running.over(self.number);
     }
 }
 
@@ -365,8 +372,13 @@ mod tests {
     #[test]
     fn the_environment_has_the_folders_variables_and_no_key() {
         let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other")];
-        let b =
-            Bash { env: env.map(|(k, v)| (k.into(), v.into())).into(), key: "made-up-key-1234".into(), model: "m".into(), key_file: None };
+        let b = Bash {
+            env: env.map(|(k, v)| (k.into(), v.into())).into(),
+            key: "made-up-key-1234".into(),
+            model: "m".into(),
+            key_file: None,
+            running: Arc::default(),
+        };
         let cmd = b.command(tokio::process::Command::new("true"), Path::new("/"));
         let set: BTreeMap<String, Option<String>> =
             cmd.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
