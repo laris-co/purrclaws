@@ -11,13 +11,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use common::{Server, error};
 use herdr_sdk::fake::{self, FakeHerdr, result};
-use purr_engine::{Approver, CancellationToken, Engine, Events, Kept, Model, Status, TerminalCommand, Turn};
+use purr_engine::{Approver, CancellationToken, Engine, Events, Kept, Message, Model, Part, Role, Status, TerminalCommand, Turn};
 use purrclaws::herdr::map::NOT_INSTALLED;
 use purrclaws::workspaces::store::{self, Source, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
 
 const OMP: &str = "01a2c6bc-624a-73cd-8a2f-eac5c1ac9bc0";
+/// a talk that is in no pane of the recording
+const TALK: &str = "02b3d7cd-624a-73cd-8a2f-eac5c1ac9bc0";
 
 /// omp as far as waking needs it: a terminal, and the talks it keeps.
 struct Omp(Vec<Kept>);
@@ -43,6 +45,9 @@ impl Engine for Omp {
     }
     async fn sessions(&self, dir: Option<&Path>, _: usize) -> Vec<Kept> {
         self.0.iter().filter(|k| dir.is_none_or(|d| d == k.cwd)).cloned().collect()
+    }
+    async fn history(&self, _: &str) -> Option<Vec<Message>> {
+        Some(vec![Message { id: "m".into(), role: Role::User, model: None, at: None, parts: vec![Part::Text("hi".into())] }])
     }
     fn terminal(&self, _: &Path, session: Option<&str>, model: Option<&str>) -> Option<TerminalCommand> {
         let more = [("--resume", session), ("--model", model)].into_iter().filter_map(|(k, v)| Some([k.to_string(), v?.to_string()]));
@@ -263,7 +268,7 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
         _ => fake::recorded()["pane.process_info"].clone(),
     });
     let (mali, kru) = (b.folder("mali"), b.folder("kru's"));
-    let talk = Kept { id: OMP.into(), cwd: mali.clone().into(), title: None, first_prompt: "".into(), created_at: 1, modified_at: 1 };
+    let talk = Kept { id: TALK.into(), cwd: mali.clone().into(), title: None, first_prompt: "".into(), created_at: 1, modified_at: 1 };
     b.0.app.engines.add(Arc::new(Omp(vec![talk])));
     let key = &b.0.app.settings.glm_key_file;
     std::fs::write(key, "made-up-key-for-a-test").unwrap();
@@ -282,14 +287,14 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
     );
 
     let r = b.post("/api/workspaces/clowder/bots/mali/wake", json!({})).await;
-    assert_eq!((&r["did"], &r["awake"], &r["pane"]), (&json!("omp is open in demo, on its talk 01a2c6bc"), &json!(true), &json!("w3:p1")));
+    assert_eq!((&r["did"], &r["awake"], &r["pane"]), (&json!("omp is open in demo, on its talk 02b3d7cd"), &json!(true), &json!("w3:p1")));
     let typed = |n: usize| herdr.asked("pane.send_input")[n]["text"].as_str().unwrap().to_string();
-    assert_eq!(typed(0), format!("ZAI_API_KEY=\"$(cat {})\" omp --resume {OMP} --approval-mode always-ask", key.display()));
+    assert_eq!(typed(0), format!("ZAI_API_KEY=\"$(cat {})\" omp --resume {TALK} --approval-mode always-ask", key.display()));
     assert_eq!(herdr.asked("workspace.create")[0], json!({ "cwd": mali, "label": "mali", "focus": false }));
     let k = &b.get("/api/workspaces/clowder/live").await[0]["keep"];
     assert_eq!(
         (&k["state"], &k["note"]),
-        (&json!("waking"), &json!("woken from the team page: omp is open in demo, on its talk 01a2c6bc"))
+        (&json!("waking"), &json!("woken from the team page: omp is open in demo, on its talk 02b3d7cd"))
     );
 
     let r = b.post("/api/workspaces/clowder/bots/kru/wake", json!({})).await;
@@ -310,7 +315,7 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
     let r = b.post("/api/workspaces/clowder/bots/kru/wake", json!({})).await;
     assert_eq!((&r["did"], &r["awake"]), (&json!("omp did not come up in demo w3:p1: open that pane to see why"), &json!(false)));
     // a chat turn runs on that talk: two writers would split it
-    b.0.app.chat.set_busy(OMP, true);
+    b.0.app.chat.set_busy(TALK, true);
     let r = b.post("/api/workspaces/clowder/bots/mali/wake", json!({})).await;
     assert_eq!(r["did"], "it answers in the chat right now: open it when that is done");
 
@@ -394,6 +399,56 @@ async fn two_who_open_a_member_at_once_get_one() {
     let mut both = [said(x), said(y)];
     both.sort();
     assert_eq!(both, ["asleep (pane closed, transcript kept)", "sleeps by itself after each answer"]);
+}
+
+#[tokio::test]
+async fn opened_from_the_team_page_and_from_the_session_at_once() {
+    let b = Box_::new().await;
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    let mali = b.folder("mali");
+    let talk = Kept { id: TALK.into(), cwd: mali.clone().into(), title: None, first_prompt: "hi".into(), created_at: 1, modified_at: 1 };
+    b.0.app.engines.add(Arc::new(Omp(vec![talk])));
+    b.team(vec![b.bot("mali", &mali)]);
+    // a pane is only a shell for a moment, then the program shows itself in it
+    let made: Arc<std::sync::Mutex<Vec<std::time::Instant>>> = Default::default();
+    let all = made.clone();
+    let pane = move |n: usize| json!({ "pane_id": format!("w{n}:p1"), "workspace_id": format!("w{n}"), "tab_id": "t1", "cwd": mali });
+    let one = pane.clone();
+    herdr.on("workspace.create", move |_| {
+        let mut all = all.lock().unwrap();
+        all.push(std::time::Instant::now());
+        let n = all.len();
+        result(json!({ "workspace": { "workspace_id": format!("w{n}"), "label": "mali" }, "root_pane": one(n), "tab": { "tab_id": "t1" } }))
+    });
+    let all = made.clone();
+    herdr.on("pane.list", move |_| result(json!({ "panes": (1..=all.lock().unwrap().len()).map(&pane).collect::<Vec<_>>() })));
+    herdr.on("agent.list", |_| result(json!({ "agents": [] })));
+    herdr.on("workspace.list", |_| result(json!({ "workspaces": [] })));
+    let all = made.clone();
+    herdr.on("pane.process_info", move |p| {
+        let n: usize = p["pane_id"].as_str().unwrap()[1..2].parse().unwrap();
+        let up = all.lock().unwrap().get(n - 1).is_some_and(|t| t.elapsed().as_millis() > 700);
+        let program = if up {
+            json!({ "pid": 9, "name": "omp", "argv": ["omp", "--resume", TALK] })
+        } else {
+            json!({ "pid": 5, "name": "sh", "argv": ["sh"] })
+        };
+        result(json!({ "process_info": { "shell_pid": 5, "foreground_processes": [program] } }))
+    });
+    for round in 0..2 {
+        let team = b.post("/api/workspaces/clowder/bots/mali/wake", json!({}));
+        let session = format!("/api/sessions/{TALK}/summon");
+        let session = b.post(&session, json!({ "show": false }));
+        let (t, s) = if round == 0 {
+            tokio::join!(team, session)
+        } else {
+            let (s, t) = tokio::join!(session, team);
+            (t, s)
+        };
+        assert_eq!((&t["pane"], &s["pane"]), (&json!("w1:p1"), &json!("w1:p1")), "round {round}: {t} {s}");
+    }
+    assert_eq!(made.lock().unwrap().len(), 1, "one pane for one talk");
 }
 
 #[tokio::test]

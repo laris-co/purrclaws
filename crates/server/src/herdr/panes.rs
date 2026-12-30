@@ -63,6 +63,8 @@ pub struct Panes {
     looking: tokio::sync::Mutex<()>,
     starting: tokio::sync::Mutex<()>,
     started: Mutex<HashMap<String, Instant>>,
+    /// the panes we typed a command into, by herdr session and pane
+    opened: Mutex<HashMap<(String, String), Instant>>,
     /// the session a thClaws process named on its screen, by its pane's terminal and its pid
     named: Mutex<HashMap<(String, u32), String>>,
 }
@@ -96,6 +98,7 @@ impl Panes {
             looking: Default::default(),
             starting: Default::default(),
             started: Default::default(),
+            opened: Default::default(),
             named: Default::default(),
         }
     }
@@ -182,11 +185,20 @@ pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec
 /// Did we start this session less than two minutes ago? Then herdr may just have restored its old panes, whose programs
 /// run without what we gave them (keys).
 pub fn is_fresh(app: &App, name: &str) -> bool {
-    started_at(app, name).is_some()
+    lock(&app.panes.started).get(name).is_some_and(|t| t.elapsed() < FRESH_FOR)
 }
-/// When we started it, while it is fresh ([`is_fresh`]): a pane opened after that is none of the restored ones.
-pub(super) fn started_at(app: &App, name: &str) -> Option<Instant> {
-    lock(&app.panes.started).get(name).copied().filter(|t| t.elapsed() < FRESH_FOR)
+/// Did herdr bring this agent back by itself, without what we gave it? A pane we opened since is none of those, and one that
+/// works has what it needs.
+pub(super) fn is_restored(app: &App, a: &LiveAgent) -> bool {
+    let started = lock(&app.panes.started).get(&a.hsession).copied();
+    let ours = lock(&app.panes.opened).get(&(a.hsession.clone(), a.pane.clone())).copied();
+    a.status != "working" && is_fresh(app, &a.hsession) && started.is_some_and(|s| ours.is_none_or(|t| t < s))
+}
+fn remember_opened(app: &App, ran: &Ran) {
+    let mut all = lock(&app.panes.opened);
+    // asked for only while a session is fresh
+    all.retain(|_, t| t.elapsed() < FRESH_FOR * 2);
+    all.insert((ran.hsession.clone(), ran.pane.clone()), Instant::now());
 }
 
 // ── who is live where ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -471,6 +483,7 @@ pub async fn run_in_herdr(app: &App, hsession: &str, cwd: &str, label: &str, com
     invalidate(app);
     let made = made.map_err(|e| Fail::new(500, e.to_string()))??;
     let ran = Ran { hsession: or_default(hsession).into(), workspace: made.pane.workspace_id, pane: made.pane.pane_id };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "workspace": ran.workspace, "pane": ran.pane, "command": command }));
     Ok(ran)
 }
@@ -483,6 +496,7 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
     done?;
     let workspace = pane.split(':').next().unwrap_or_default().to_string();
     let ran = Ran { hsession: or_default(hsession).into(), workspace, pane: pane.into() };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "pane": pane, "command": command, "reused": true }));
     Ok(ran)
 }

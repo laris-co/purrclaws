@@ -22,6 +22,6 @@ pub struct State {
     machines: machines::Kept,
     /// slept.json is read, changed and written: one at a time
     slept: std::sync::Mutex<()>,
-    /// what is under way in each member's folder, and the panes it opened
+    /// what is under way in each member's folder
     hands: team_control::Hands,
 }

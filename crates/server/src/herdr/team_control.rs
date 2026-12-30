@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures::future::join_all;
 use purr_engine::{Engine, Mode};
@@ -28,7 +28,7 @@ use crate::core::{files, git};
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::keep::{self, Keep, Sleep};
-use crate::sessions::{catch_up, home, index};
+use crate::sessions::{catch_up, home, index, live};
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
 use crate::workspaces::{config, prefs};
@@ -75,8 +75,6 @@ pub struct Hint {
 #[derive(Default)]
 pub struct Hands {
     held: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
-    /// the panes we typed a member's command into, by herdr session and pane
-    opened: Mutex<HashMap<(String, String), Instant>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -95,18 +93,6 @@ async fn hold(app: &App, what: PathBuf) -> (tokio::sync::OwnedMutexGuard<()>, bo
         Ok(g) => (g, false),
         Err(_) => (one.lock_owned().await, true),
     }
-}
-
-/// Did herdr bring this pane back by itself, without the key we gave it? A pane we opened since is none of those.
-fn is_restored(app: &App, a: &LiveAgent) -> bool {
-    let ours = lock(&app.herdr.hands.opened).get(&(a.hsession.clone(), a.pane.clone())).copied();
-    panes::started_at(app, &a.hsession).is_some_and(|started| ours.is_none_or(|t| t < started))
-}
-fn remember_opened(app: &App, ran: &panes::Ran) {
-    let mut all = lock(&app.herdr.hands.opened);
-    // it matters for the first two minutes of a herdr session only
-    all.retain(|_, t| t.elapsed() < Duration::from_secs(600));
-    all.insert((ran.hsession.clone(), ran.pane.clone()), Instant::now());
 }
 
 /// A team with what runs of it now.
@@ -266,7 +252,9 @@ impl Crew {
 
     async fn wake(&self, b: &WsBot) -> Value {
         let row = self.row(b);
-        if row["awake"] == true && !(is_local(&self.app, b) && self.agent(b).is_none()) {
+        // awake in the chat only, or in a pane herdr brought back by itself: [`Crew::open`] says what is to do
+        let as_it_should = |a: &LiveAgent| !panes::is_restored(&self.app, a);
+        if row["awake"] == true && (!is_local(&self.app, b) || self.agent(b).is_some_and(as_it_should)) {
             return did(row, "already awake");
         }
         if !is_local(&self.app, b) {
@@ -305,7 +293,7 @@ impl Crew {
         let mut shell = None;
         if let Some(there) = who_is_here(app, true).await.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd))) {
             // brought back by herdr itself, so without its key: that one is closed, and started again on the same talk
-            if !(start.brings_key && is_restored(app, there)) {
+            if !(start.brings_key && panes::is_restored(app, there)) {
                 return Ok(Opened::there(
                     &there.hsession,
                     &there.pane,
@@ -324,10 +312,22 @@ impl Crew {
         }
 
         // one writer: held until its program shows itself, so no message to the chat begins a turn meanwhile
+        // its session's own page has a Wake, too: both hold the session, and who comes second finds the pane
+        let held = match &start.session {
+            Some(s) => Some(live::hold(app, s).await),
+            None => None,
+        };
         let claim = match &start.session {
             Some(s) => {
                 let busy = || Fail::conflict("it answers in the chat right now: open it when that is done");
                 let c = Claim::quiet(app, s).ok_or_else(busy)?;
+                let there = match live::agent(app, s, true).await {
+                    Some(a) => Some((a.hsession, a.pane)),
+                    None => live::waking_in(app, s).await,
+                };
+                if let Some((hs, pane)) = there {
+                    return Ok(Opened::there(&hs, &pane, format!("already open in {hs} {pane}: not started again")));
+                }
                 // what the engine keeps warm of this talk lets go of it
                 engine.release(s).await;
                 Some(c)
@@ -338,7 +338,10 @@ impl Crew {
             Some(pane) => panes::run_in_pane(app, &hs, pane, &start.line).await?,
             None => panes::run_in_herdr(app, &hs, &b.cwd, &b.name, &start.line).await?,
         };
-        remember_opened(app, &ran);
+        if let Some(s) = &start.session {
+            live::is_on_its_way(app, s, &ran);
+        }
+        drop(held);
         let up = came_up(app, &ran).await;
         drop(claim);
         app.log.add(
@@ -457,6 +460,7 @@ impl Crew {
             return did(row, said);
         }
         let Some(a) = self.agent(b) else { return did(row, "already asleep") };
+        let _held = live::hold(&self.app, &a.session_id).await;
         // looked at now: the list may be seconds old, and closing ends what runs in the pane
         let now = match panes::pane_status(&self.app, &a.hsession, &a.pane).await {
             Ok(s) => s,
@@ -475,6 +479,7 @@ impl Crew {
             return did(row, format!("could not close {}: {}", a.pane, e.message));
         }
         remember_slept(&self.app, &b.cwd, &a.hsession);
+        live::is_gone(&self.app, &a.session_id);
         // the chat goes on from here: with what was said in the pane
         if purr_engine::is_session_id(&a.session_id) {
             catch_up::session(&self.app, &a.session_id).await;

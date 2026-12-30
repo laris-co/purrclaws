@@ -103,8 +103,8 @@ machine, thClaws too, which herdr itself does not know.
 - **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. The
   pane's shell reads the model key from its file (`ZAI_API_KEY="$(cat …)"`), so the key is in no command line and no log.
 - **One at a time**: whatever opens or closes a member's pane holds its folder (`team_control::Hands`), and its talk is claimed
-  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered, so it is never taken for one that herdr
-  brought back without its key.
+  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered
+  (`panes::is_restored`), so it is never taken for one that herdr brought back without its key.
 - **Processes** (`herdr/procs.rs`) come from the crate `sysinfo`: no `ps`, no `lsof`.
 - To see it: `scripts/proof/make-herdr.sh` makes panes and a team inside the app's container.
 

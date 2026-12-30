@@ -100,6 +100,16 @@ pub async fn agent(app: &App, id: &str, fresh: bool) -> Option<LiveAgent> {
     panes::agents(app, fresh).await.into_iter().find(|a| a.session_id == id)
 }
 
+/// This session was opened in this pane now: the pane counts as its writer before its program shows itself.
+pub fn is_on_its_way(app: &App, id: &str, ran: &panes::Ran) {
+    lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
+}
+
+/// Its pane is closed.
+pub fn is_gone(app: &App, id: &str) {
+    lock(&app.lives.woken).remove(id);
+}
+
 /// The pane we woke this session into, while its program is still on its way: herdr session and pane.
 pub async fn waking_in(app: &App, id: &str) -> Option<(String, String)> {
     let w = lock(&app.lives.woken).get(id).cloned()?;
@@ -210,7 +220,7 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
             panes::run_in_herdr(app, &hs, &row.cwd, &label, &line).await?
         }
     };
-    lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
+    is_on_its_way(app, id, &ran);
     drop(hold);
     app.log.add(
         "session.summon",
