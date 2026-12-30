@@ -45,6 +45,7 @@ use tokio_util::task::TaskTracker;
 
 use super::terminal_said::Said;
 use crate::App;
+use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::workspaces::config;
 
@@ -188,9 +189,11 @@ impl Terminals {
     fn writes_down(&self, app: &Arc<App>, t: &Arc<Term>, said: Said) {
         let (app, t) = (app.clone(), t.clone());
         self.writing.spawn(async move {
-            let _held = Held::hold(&app.terminals, t.session.as_deref());
+            let held = Held::hold(&app.terminals, t.session.as_deref());
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
             said.write_down(&app).await;
+            drop(held);
+            t.tell(&app);
         });
     }
 
@@ -270,6 +273,13 @@ impl Term {
         app.log.add(kind, self.session.as_deref(), data);
     }
 
+    /// Pages that show this session ask again who writes it.
+    fn tell(&self, app: &App) {
+        if let Some(s) = &self.session {
+            app.bus.emit(BusEvent::Sessions { ids: vec![s.clone()] });
+        }
+    }
+
     /// Start the program. Blocking (fork and exec): not for the async runtime.
     fn start(app: &Arc<App>, o: Order, runtime: tokio::runtime::Handle) -> anyhow::Result<Arc<Self>> {
         let pair = portable_pty::native_pty_system().openpty(pty_size(o.cols, o.rows))?;
@@ -333,6 +343,7 @@ impl Term {
             me.log(&a, "term.exit", json!({ "code": code, "ranMs": now_ms().saturating_sub(me.started_at) }));
             let to = lock(&me.state).address();
             me.deliver(&a, to, Out::Exit(code));
+            me.tell(&a);
         })?;
         Ok(t)
     }
@@ -516,6 +527,8 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
             // ended ones are told by GET /api/info for a while, then forgotten
             m.retain(|_, t| t.runs() || lock(&t.state).owner.is_some() || now_ms().saturating_sub(t.started_at) < 600_000);
             m.insert(t.lane.clone(), t.clone());
+            drop(m);
+            t.tell(app);
             t
         }
     };
