@@ -50,6 +50,7 @@ pub struct App {
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
     pub teams: workspaces::teams::Teams,
+    pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
     pub peers: http::peers::Peers,
     /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
@@ -76,6 +77,7 @@ impl App {
             terminals: Default::default(),
             plugins: Default::default(),
             teams: Default::default(),
+            brains: Default::default(),
             repos: Default::default(),
             peers: Default::default(),
             closing: Default::default(),
@@ -175,10 +177,11 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     println!("purrclaws {VERSION} on http://{at}");
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    let closing = app.closing.clone();
+    let ending = app.clone();
     let stop = async move {
         stopped().await;
-        closing.cancel();
+        ending.closing.cancel();
+        brain::build::stop_all(&ending);
     };
     let closing = app.closing.clone();
     let late = async move {

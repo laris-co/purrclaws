@@ -218,6 +218,7 @@ const TABLE: &[Row] = &[
     ("GET /api/brain", Access::Admin, Guard::None, Filter::None, false, "brain"),
     ("PUT /api/brain", Access::Admin, Guard::None, Filter::None, false, "brain"),
     ("POST /api/brain/build", Access::Admin, Guard::None, Filter::None, false, "brain"),
+    ("POST /api/brain/build/stop", Access::Admin, Guard::None, Filter::None, false, "brain"),
     ("GET /api/brain/graph", Access::Admin, Guard::None, Filter::None, false, "brain"),
     ("GET /api/brain/node", Access::Admin, Guard::None, Filter::None, false, "brain"),
     ("GET /api/brain/overview", Access::Admin, Guard::None, Filter::None, false, "brain"),
