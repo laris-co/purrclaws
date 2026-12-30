@@ -56,7 +56,7 @@ export default async (all) => {
     await all.page.getByText(/THE END/).last().waitFor({ timeout: 15_000 });
     const texts = (await k.api(`/api/sessions/${id}`)).flatMap((m) => (m.role === "assistant" ? m.blocks.filter((b) => b.type === "text").map((b) => b.text) : [])).join("\n");
     const all40 = Array.from({ length: 40 }, (_, i) => new RegExp(`(^|\\D)${i + 1}(\\D|$)`, "m").test(texts)).filter(Boolean).length;
-    see(`${engine}: whole, and once`, all40 === 40 && texts.split("THE END").length === 2 && (await c.text()).split("THE END").length === 3, `${all40} of 40 lines`);
+    see(`${engine}: whole, and once`, all40 === 40 && texts.split("THE END").length === 2 && (await all.page.locator(".md:not(.md-user)", { hasText: "THE END" }).count()) === 1, `${all40} of 40 lines`);
 
     // a card waits; the tab is closed; who comes back finds it
     const tab2 = await all.context.newPage();

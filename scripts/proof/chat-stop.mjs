@@ -20,17 +20,17 @@ export default async (all) => {
     };
 
     await c.begin(dir, engine);
-    await c.say("Without any tool: tell me a very long story, at least 3000 words, about a lighthouse keeper named Tamarind. Begin at once.");
+    await c.say("Without any tool: count from 1 to 2718, every number on its own line, nothing else.");
     await k.until(async () => (await c.answer()).length > 250);
     const id = c.id();
     const half = await c.answer();
     const ms = await stop();
-    see(`${engine}: Stop ends a long answer at once`, ms < 1500, `${ms} ms, ${half.length} letters were there`);
+    see(`${engine}: Stop ends a long answer at once`, ms < 1500 && half.length > 250, `${ms} ms, ${half.length} letters were there`);
     await sleep(1500);
-    see(`${engine}: what it wrote so far stays`, (await c.answer()).startsWith(half.slice(0, 200)) && (await c.answer()).length < 9000, `${(await c.answer()).length} letters`);
+    see(`${engine}: what it wrote so far stays`, (await c.answer()).startsWith(half.slice(0, 200)) && half.length > 250 && (await c.answer()).length < 9000, `${(await c.answer()).length} letters`);
     // without tools: a model that lost the talk looks for it in the files of its folder, and finds it
-    const name = await c.ask("Without any tool: what was the keeper's name? One word.");
-    see(`${engine}: the next message continues the talk`, /tamarind/i.test(name) && c.id() === id, name);
+    const name = await c.ask("Without any tool: up to which number should you count? Only the number.");
+    see(`${engine}: the next message continues the talk`, /2[, ]?718/.test(name) && c.id() === id, name);
 
     // a command, and a program that it starts
     const secs = 311 + n;
@@ -45,12 +45,12 @@ export default async (all) => {
     // the next message right behind Stop, as a person does who changed their mind
     const at = Date.now();
     await c.stop();
-    await c.say("Without any tool: what is the name of the lighthouse keeper, and how many seconds should that command have slept? Short.");
+    await c.say("Without any tool: up to which number should you count at first, and how many seconds should that command have slept? Short.");
     const gone = await k.until(async () => !(await runs()), 8000, 50);
     see(`${engine}: Stop ends the command, and its program is gone`, gone && Date.now() - at < 3000, `${Date.now() - at} ms`);
-    await k.until(async () => /tamarind/i.test(await c.answer()) && !(await c.busy()), 60_000);
+    await k.until(async () => /2[, ]?718/.test(await c.answer()) && !(await c.busy()), 60_000);
     const word = await c.answer();
-    see(`${engine}: a message sent right behind Stop is answered, in the same talk`, /tamarind/i.test(word) && word.includes(String(secs)) && c.id() === id, word);
+    see(`${engine}: a message sent right behind Stop is answered, in the same talk`, /2[, ]?718/.test(word) && word.includes(String(secs)) && c.id() === id, word);
     const said = (await k.api(`/api/sessions/${id}`)).filter((m) => m.role === "user" && m.blocks.some((b) => b.type === "text")).length;
     see(`${engine}: all four messages are in one session`, said === 4, said);
     if (n === 0) await all.shot("goes-on");

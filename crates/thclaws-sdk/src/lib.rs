@@ -234,6 +234,11 @@ impl Engine for ThClaws {
         blocking(move || i.store.history(&id)).await.ok().flatten()
     }
 
+    async fn knows(&self, session: &str) -> bool {
+        let (i, id) = (self.inner.clone(), session.to_string());
+        blocking(move || i.store.find(&id).is_some()).await.unwrap_or_default()
+    }
+
     async fn fork(&self, session: &str) -> Result<String> {
         let (i, id) = (self.inner.clone(), session.to_string());
         blocking(move || i.store.fork(&id)).await?

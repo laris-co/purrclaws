@@ -22,6 +22,7 @@ type Run = {
   resume: boolean;
   cwd: string;
   prompt: string;
+  before?: { role: "user" | "assistant"; text: string }[]; // what was said so far, in a session omp has no file of
   attachments: { path: string; mediaType: string }[];
   model: string; // provider/id[:thinking]
   plan: boolean;
@@ -239,7 +240,14 @@ async function run(m: Run, live: Live): Promise<void> {
       const home = await realpath(store.getCwd()).catch(() => store.getCwd());
       if (fence && home !== fence && !home.startsWith(fence + path.sep)) return end({ stop: "failed", error: `omp has no session ${m.session} in this folder` });
       if (home !== cwd) await store.moveTo(cwd); // continued in another folder: omp files it there from now on
-    } else store = sdk.SessionManager.create(cwd, await folderFor(cwd), undefined, { sessionId: m.session });
+    } else {
+      store = sdk.SessionManager.create(cwd, await folderFor(cwd), undefined, { sessionId: m.session });
+      const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+      for (const b of m.before ?? []) {
+        const words = { content: [{ type: "text", text: b.text }], timestamp: Date.now() };
+        store.appendMessage(b.role === "user" ? { role: "user", ...words } : { role: "assistant", ...words, api: model.api, provider: model.provider, model: model.id, usage: none, stopReason: "stop" });
+      }
+    }
 
     const images: object[] = [];
     const also: string[] = []; // staged uploads a fenced turn may read although they lie outside its folder

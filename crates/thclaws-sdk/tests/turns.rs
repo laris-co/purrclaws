@@ -255,6 +255,44 @@ async fn the_next_turn_remembers_and_a_terminal_could_too() {
     assert_eq!((e.history(&fork).await.unwrap().len(), e.history(&id).await.unwrap().len()), (6, 4));
 }
 
+/// A talk the server has and thClaws has no file of goes on from the server's words, and from then on from its own file.
+#[tokio::test]
+async fn a_talk_it_lost_goes_on_from_what_was_said() {
+    let (e, script) = engine();
+    let p = place();
+    let id = new_session_id();
+    let m = |role, t: &str| Message { id: String::new(), role, model: None, at: None, parts: vec![Part::Text(t.into())] };
+    let before = vec![
+        m(Role::Assistant, "an answer whose question was too long ago"),
+        m(Role::User, "The password is marmalade."),
+        m(Role::Assistant, "Kept."),
+        m(Role::Assistant, "Anything else?"),
+        m(Role::User, "No."),
+    ];
+    let t = Turn { resume: Some(id.clone()), before, ..turn(&p.root, "say yes") };
+    let ev = all(&e, t, Arc::new(DenyAll)).await;
+    assert_eq!((session(&ev), text(&ev), outcome(&ev).stop), (id.clone(), "yes".into(), Stop::End));
+    let words = |n: usize| -> Vec<(R, String)> {
+        let seen = script.seen.lock().unwrap();
+        let of = |m: &thclaws_core::types::Message| {
+            m.content
+                .iter()
+                .filter_map(|b| if let ContentBlock::Text { text } = b { Some(text.as_str()) } else { None })
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        seen[n].messages.iter().map(|m| (m.role, of(m))).collect()
+    };
+    let told = words(0);
+    assert_eq!(told[..2], [(R::User, "The password is marmalade.".into()), (R::Assistant, "Kept.|Anything else?".into())]);
+    assert!(told.last().unwrap().1.ends_with("say yes"), "{told:?}");
+    // the next one: its own file has it all
+    let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say again") }, Arc::new(DenyAll)).await;
+    assert_eq!(text(&ev), "again");
+    assert!(words(1).iter().any(|(_, t)| t.contains("marmalade")) && words(1).iter().any(|(_, t)| t == "yes"));
+    assert!(e.knows(&id).await && !e.knows(&new_session_id()).await);
+}
+
 #[tokio::test]
 async fn a_session_that_is_not_there_is_not_made_up() {
     let (e, _) = engine();

@@ -95,6 +95,7 @@ export default async (all) => {
     see("it is answered there, with what is in the worktree", await k.until(async () => /\b55\b/.test((await k.api(`/api/sessions/${wt}`)).filter((m) => m.role === "assistant").flatMap((m) => m.blocks.map((b) => (b.type === "text" ? b.text : ""))).join("\n")), 90_000, 700));
     see("and the main talk heard nothing of it", !(await text(main)).includes("coffee"));
     await team("clowder");
+    await k.api("/api/workspaces/shop", { method: "DELETE" });
   }
   k.done();
 };

@@ -499,7 +499,19 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         }),
     );
 
+    // a talk of ours the engine has no record of: another server ran it, or its first turn was stopped before the engine
+    // wrote anything. It goes on from our words
+    let lost = match (&session, &known) {
+        (Some(s), Some(k)) if !engine.knows(s).await => {
+            let file = k.file.clone();
+            let said = off_thread(move || transcripts::said(&file)).await?;
+            app.log.add("turn.retold", Some(s), json!({ "engine": engine.id(), "messages": said.len() }));
+            said
+        }
+        _ => vec![],
+    };
     let mut turn = Turn {
+        before: lost,
         cwd: cwd.clone(),
         prompt,
         attachments: along.files,

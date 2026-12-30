@@ -126,7 +126,7 @@ impl Store {
         }
     }
 
-    fn find(&self, id: &str) -> Option<PathBuf> {
+    pub fn find(&self, id: &str) -> Option<PathBuf> {
         if !is_session_id(id) {
             return None;
         }
@@ -155,6 +155,27 @@ impl Store {
             turn_usage: vec![],
         };
         Ok(Open { session, path })
+    }
+
+    /// A session thClaws has no file of, begun with what was said in it so far. Who speaks takes turns in there, the person
+    /// first: a model refuses anything else.
+    pub fn adopt(&self, cwd: &Path, id: &str, model: &str, before: &[Message]) -> Result<Open> {
+        let mut said: Vec<types::Message> = Vec::new();
+        for m in before {
+            let words: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.trim()) } else { None }).collect();
+            let words = words.join("\n\n");
+            let role = if m.role == Role::User { types::Role::User } else { types::Role::Assistant };
+            if words.is_empty() || said.is_empty() && role != types::Role::User {
+                continue;
+            }
+            match said.last_mut().filter(|l| l.role == role) {
+                Some(l) => l.content.push(ContentBlock::text(words)),
+                None => said.push(types::Message { role, content: vec![ContentBlock::text(words)] }),
+            }
+        }
+        let mut open = self.create(cwd, id, model)?;
+        open.save(said).map_err(failed)?;
+        Ok(open)
     }
 
     /// The session `id`, to go on with in `cwd`. Its file stays where it is. A fenced turn finds only what is in its own

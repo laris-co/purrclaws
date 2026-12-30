@@ -26,12 +26,12 @@ export default async (all) => {
   const watch = setInterval(async () => (most = Math.max(most, (await k.api("/api/working").catch(() => [])).length)), 150);
   // while hers runs, a second one of hers
   await k.until(async () => (await mai.get("/api/working")).body?.length, 20_000);
-  const second = await mai.get("/api/turn", { method: "POST", body: { prompt: "hi", workspace: "clowder", bot: "supha" } });
+  const second = await mai.get("/api/turn", { method: "POST", body: { prompt: "hi", workspace: "clowder", bot: "clowder-supha" } });
   await Promise.all(
     chats.map(async (x) => {
       await x.c.over(180_000);
       x.s = ((Date.now() - at) / 1000).toFixed(1);
-      x.said = await x.c.answer();
+      x.said = (await k.until(x.c.answer, 8000)) || "";
     }),
   );
   clearInterval(watch);

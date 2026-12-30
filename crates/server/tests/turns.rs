@@ -34,10 +34,12 @@ struct Script {
     play: Box<Play>,
     talks: Vec<(String, Vec<Message>)>,
     takes_key: bool,
+    /// it has no record of any session
+    forgets: bool,
 }
 impl Script {
     fn new(id: &'static str, play: impl Fn(Turn, Arc<dyn Approver>, CancellationToken) -> Events + Send + Sync + 'static) -> Self {
-        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false }
+        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false, forgets: false }
     }
     /// says `<id> here`
     fn says(id: &'static str) -> Self {
@@ -80,6 +82,9 @@ impl Engine for Script {
     }
     fn takes_key(&self) -> bool {
         self.takes_key
+    }
+    async fn knows(&self, _: &str) -> bool {
+        !self.forgets
     }
     async fn history(&self, s: &str) -> Option<Vec<Message>> {
         self.talks.iter().find(|t| t.0 == s).map(|t| t.1.clone())
@@ -1196,4 +1201,30 @@ async fn people_who_signed_in_stay_in_their_walls() {
     assert_eq!(his, json!([]));
     // a turn without a member of the team is none for a person
     assert_eq!(call(ben, Method::POST, "/api/turn", json!({ "prompt": "hi", "cwd": bot })).await.status(), 403);
+}
+
+/// A chat the engine has no record of any more (its file is gone, or the Bun server ran it) goes on from our own words.
+#[tokio::test]
+async fn an_engine_that_lost_a_talk_is_told_it() {
+    let r = Rig::start().await;
+    let e = r.add(Script::new("fake", |t, _, _| {
+        let call = Event::ToolStart { id: "c".into(), name: "Read".into(), input: json!({ "path": "a" }) };
+        let end = Event::ToolEnd { id: "c".into(), ok: true, output: "long and not said".into(), images: vec![] };
+        events(t, move |_| vec![Event::Text("I look.".into()), call.clone(), end.clone(), Event::Text("It is blue.".into())])
+    }));
+    let id = session(&r.turn(json!({ "prompt": "Which colour is a?" })).await);
+    r.turn(json!({ "prompt": "And b?", "sessionId": id })).await;
+    assert!(e.last().before.is_empty(), "it has its own record");
+
+    let e = r.add(Script { forgets: true, ..Script::says("fake") });
+    r.turn(json!({ "prompt": "Again, please.", "sessionId": id })).await;
+    let t = e.last();
+    let said: Vec<(Speaks, &str)> =
+        t.before.iter().map(|m| (m.role, if let Part::Text(t) = &m.parts[0] { t.as_str() } else { "?" })).collect();
+    let round = |q| [(Speaks::User, q), (Speaks::Assistant, "I look."), (Speaks::Assistant, "It is blue.")];
+    assert_eq!(said, [round("Which colour is a?"), round("And b?")].concat());
+    assert_eq!((t.resume.as_deref(), t.prompt.as_str()), (Some(id.as_str()), "Again, please."));
+    // a new chat has nothing before it
+    r.turn(json!({ "prompt": "hi" })).await;
+    assert!(e.last().before.is_empty());
 }

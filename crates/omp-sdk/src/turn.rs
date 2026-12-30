@@ -5,12 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt;
-use purr_engine::{Answer, Approver, Ask, CancellationToken, Event, Events, Mode, Outcome, Stop, Turn, without_secrets};
+use purr_engine::{
+    Answer, Approver, Ask, CancellationToken, Event, Events, Message, Mode, Outcome, Part, Stop, Turn, service_error, without_secrets,
+};
 use tokio::task::JoinSet;
 
 use crate::Inner;
 use crate::host::{Heard, lock};
-use crate::wire::{How, Order, Run, What};
+use crate::wire::{How, Order, Run, Said, What};
 
 pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
     async_stream::stream! {
@@ -26,8 +28,9 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
             match tokio::task::spawn_blocking(move || store.last_model(&id)).await.unwrap_or_default() {
                 // nobody chose one now: it goes on with its own, when that runs on a key we have
                 Some(last) => model = model.or(last.filter(|m| m.split_once('/').is_some_and(|(p, _)| here.keys.0.contains_key(p)))),
-                // its first turn was stopped, or failed, before omp made the file
-                None => resume = !lock(&omp.unborn).contains(&session),
+                // its first turn was stopped, or failed, before omp made the file; or the file is gone, and the server tells
+                // what was said
+                None => resume = turn.before.is_empty() && !lock(&omp.unborn).contains(&session),
             }
         } else {
             let mut unborn = lock(&omp.unborn);
@@ -62,6 +65,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
         };
         let secrets: Vec<&str> = keys.0.values().map(String::as_str).collect();
         let clean = |s: String| without_secrets(&s, &secrets);
+        let plain = without_level(&model).to_string();
 
         let mut ear = host.listen(&session);
         ear.tell(&Order::Run(Run {
@@ -70,6 +74,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
             resume,
             cwd: turn.cwd,
             prompt: turn.prompt,
+            before: if resume { vec![] } else { said(&turn.before) },
             attachments: turn.attachments,
             model,
             plan: turn.mode == Mode::Plan,
@@ -157,7 +162,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                             How::Limit => Stop::Limit,
                             How::Failed => Stop::Failed,
                         };
-                        let error = (stop == Stop::Failed).then(|| clean(e.error.unwrap_or_else(|| "omp said nothing about why".into())));
+                        let error = (stop == Stop::Failed).then(|| service_error(&e.error.unwrap_or_else(|| "omp said nothing about why".into()), &plain, &secrets));
                         break Outcome { stop, usage: e.usage, steps: e.steps, cost_usd: e.cost, api_ms: e.api_ms, error };
                     }
                     Heard::Lost(why) => {
@@ -180,6 +185,14 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
         yield Event::Done(end);
     }
     .boxed()
+}
+
+fn said(before: &[Message]) -> Vec<Said> {
+    let words = |m: &Message| {
+        let t: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.trim()) } else { None }).collect();
+        t.join("\n\n")
+    };
+    before.iter().map(|m| Said { role: m.role, text: words(m) }).filter(|s| !s.text.is_empty()).collect()
 }
 
 /// omp's thinking levels, as they may stand behind a model's name.

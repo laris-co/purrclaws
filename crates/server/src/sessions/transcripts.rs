@@ -20,6 +20,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use purr_engine::{Message, Part, Role};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -131,6 +132,35 @@ pub fn last_lines(file: &Path, max: usize) -> Vec<Vec<u8>> {
         all.remove(0);
     }
     all.split_off(all.len().saturating_sub(max))
+}
+
+/// What was said in a session, words only: for an engine that has no record of it (`Turn::before`). The newest of it, up to
+/// about 100,000 tokens. Blocking.
+pub fn said(file: &Path) -> Vec<Message> {
+    const MOST: usize = 400_000;
+    let (mut all, mut size) = (Vec::new(), 0);
+    for l in last_lines(file, 5000).into_iter().rev().filter_map(|l| super::from_line::<Value>(&l)) {
+        let role = match l["type"].as_str() {
+            Some("user") => Role::User,
+            // why a turn failed is our own line: nobody said it
+            Some("assistant") if l["isApiErrorMessage"] != true => Role::Assistant,
+            _ => continue,
+        };
+        let blocks = l["message"]["content"].as_array().into_iter().flatten();
+        let words: Vec<&str> =
+            blocks.filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).filter(|t| !t.trim().is_empty()).collect();
+        if words.is_empty() {
+            continue;
+        }
+        let text = words.join("\n\n");
+        size += text.len();
+        if size > MOST {
+            break;
+        }
+        all.push(Message { id: String::new(), role, model: None, at: l["at"].as_u64(), parts: vec![Part::Text(text)] });
+    }
+    all.reverse();
+    all
 }
 
 /// The model of the session's last answer, read from the end of its file. Blocking.

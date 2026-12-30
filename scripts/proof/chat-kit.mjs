@@ -77,10 +77,11 @@ export const kit = async ({ page, api, base, outDir }, name) => {
         await stopButton.first().waitFor({ state: "detached", timeout: ms });
         await sleep(400);
       },
+      /** say it, wait for the end, and read the answer (the page loads the talk once more behind a first message) */
       async ask(what, ms) {
         await c.say(what);
         await c.over(ms);
-        return c.answer();
+        return until(c.answer, 8000);
       },
       stop: () => stopButton.first().click(),
       busy: () => stopButton.first().isVisible(),
