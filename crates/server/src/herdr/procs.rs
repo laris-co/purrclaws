@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use super::panes;
 use crate::sessions::home;
@@ -23,14 +23,13 @@ pub struct Proc {
     pub kb: u64,
     /// never empty: a process that hides its arguments is called by its name
     pub argv: Vec<String>,
-    /// `None`: another user's, or gone
-    pub cwd: Option<String>,
 }
 
+/// Every process, without the folder it is in: [`engines`] asks that for the few it is about.
 pub fn all() -> Vec<Proc> {
     let mut s = System::new();
     let once = UpdateKind::OnlyIfNotSet;
-    let what = ProcessRefreshKind::nothing().with_memory().with_cmd(once).with_cwd(once).without_tasks();
+    let what = ProcessRefreshKind::nothing().with_memory().with_cmd(once).without_tasks();
     s.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
     s.processes()
         .values()
@@ -41,13 +40,7 @@ pub fn all() -> Vec<Proc> {
             if argv.first().is_none_or(String::is_empty) {
                 argv = vec![p.name().to_string_lossy().into_owned()];
             }
-            Proc {
-                pid: p.pid().as_u32(),
-                parent: p.parent().map(|p| p.as_u32()).unwrap_or(0),
-                kb: p.memory() / 1024,
-                argv,
-                cwd: p.cwd().map(|c| c.to_string_lossy().into_owned()),
-            }
+            Proc { pid: p.pid().as_u32(), parent: p.parent().map(|p| p.as_u32()).unwrap_or(0), kb: p.memory() / 1024, argv }
         })
         .collect()
 }
@@ -93,7 +86,17 @@ pub struct Running {
     pub engine: &'static str,
     /// the session it was told to go on with
     pub session: Option<String>,
+    /// empty: another user's, or gone
     pub cwd: String,
+}
+
+/// The folders these processes are in.
+fn folders(pids: impl Iterator<Item = u32>) -> HashMap<u32, String> {
+    let pids: Vec<_> = pids.map(Pid::from_u32).collect();
+    let mut s = System::new();
+    let what = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).without_tasks();
+    s.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, what);
+    pids.iter().filter_map(|p| Some((p.as_u32(), s.process(*p)?.cwd()?.to_string_lossy().into_owned()))).collect()
 }
 
 /// The thClaws and omp processes among these, but for `but` (the ones herdr's panes hold) and those another one of them
@@ -115,9 +118,13 @@ pub fn engines(procs: &[Proc], but: &HashSet<u32>) -> Vec<Running> {
         .filter(|p| !but.contains(&p.pid))
         .filter_map(|p| Some((panes::engine_in(&p.argv)?, p)))
         .filter(|(_, p)| !is_child(p))
-        .map(|(engine, p)| Running { pid: p.pid, engine, session: panes::resumed_in(&p.argv), cwd: p.cwd.clone().unwrap_or_default() })
+        .map(|(engine, p)| Running { pid: p.pid, engine, session: panes::resumed_in(&p.argv), cwd: String::new() })
         .collect();
     found.sort_by_key(|r| r.pid);
+    let mut at = folders(found.iter().map(|r| r.pid));
+    for r in &mut found {
+        r.cwd = at.remove(&r.pid).unwrap_or_default();
+    }
     found
 }
 
@@ -245,7 +252,7 @@ mod tests {
             let mut w = l.trim().splitn(4, ' ');
             let mut n = || w.next()?.parse::<u64>().ok();
             let (pid, parent, kb) = (n()?, n()?, n()?);
-            Some(Proc { pid: pid as u32, parent: parent as u32, kb, argv: args(w.next()?), cwd: None })
+            Some(Proc { pid: pid as u32, parent: parent as u32, kb, argv: args(w.next()?) })
         };
         text.lines().filter_map(row).collect()
     }
@@ -335,7 +342,7 @@ mod tests {
         let all = all();
         let me = all.iter().find(|p| p.pid == std::process::id()).unwrap();
         assert!(me.kb > 1000 && me.parent > 0, "{me:?}");
-        assert_eq!(me.cwd.as_deref().map(Path::new), std::env::current_dir().ok().as_deref());
+        assert_eq!(folders([me.pid].into_iter())[&me.pid], std::env::current_dir().unwrap().to_string_lossy());
         assert!(total_mb() > 100);
         let path = std::env::var("PATH").unwrap();
         let mine = me.argv.clone();
