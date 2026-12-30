@@ -5,8 +5,13 @@
   "description": "Run purrbot turns on thClaws (the thclaws CLI). Pick thClaws in Settings → Engine, per folder in the composer, or per turn (--engine thclaws). The answer streams in, each tool call shows as it runs, and a thClaws chat continues on thClaws like any other session.",
   "warning": "thClaws cannot ask before each tool, so the permission mode picks its tools: Ask = read files only, Accept edits = read and edit files, Skip all = every tool (shell, web and the rest). Admins only: a user's turn always runs on claude -p in its sandbox.",
   "entry": "index.ts",
-  "provides": ["engine"],
-  "roles": ["admin"],
+  "provides": [
+    "engine"
+  ],
+  "defaultOn": true,
+  "roles": [
+    "admin"
+  ],
   "engine": {
     "label": "thClaws",
     "acp": "acp.ts",

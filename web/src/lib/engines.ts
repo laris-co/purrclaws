@@ -1,6 +1,7 @@
-// The engines a turn can run on (GET /api/engines): the four built in, then engine plugins (thClaws ...). Fetched once a
-// page load and shared by the composer, Settings and the model picker; Settings → Plugins asks again after a switch.
-// Until it answers (or for a person who may not ask: it is for admins) the pickers show the built-ins only.
+// The engines a turn can run on (GET /api/engines), in the server's order: thClaws, omp, engine plugins, and Claude Code's
+// own three where the machine has one. Fetched once a page load and shared by the composer, Settings and the model
+// picker; Settings → Plugins asks again after a switch. The page names no engine by itself, except the one it falls back
+// to until the server answers (or for a person who may not ask: the list is for admins).
 import { useEffect, useState } from "react";
 import { type EngineView, getEngines } from "./api";
 
@@ -37,6 +38,10 @@ export function useEngines(): EngineView[] {
 }
 
 export const enginePlugins = (v: EngineView[]) => v.filter((e) => e.kind === "plugin");
+/** the engine of a turn that names none: Settings' choice, else the one the server marks, else thClaws */
+export const defaultEngine = (v: EngineView[], chosen?: string) => chosen || v.find((e) => e.default)?.id || "thclaws";
+/** what a picker offers: every engine that is on, and the folder's own choice even when it is off */
+export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) => e.kind === "builtin" || e.on || e.id === chosen);
 /** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from Claude's */
-export const ownModel = (v: EngineView[], id: string) => id === "omp" || Boolean(v.find((e) => e.id === id && e.kind === "plugin")?.ownModel);
+export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id && e.kind === "plugin")?.ownModel);
 export const engineLabel = (v: EngineView[], id: string) => v.find((e) => e.id === id)?.label ?? id;

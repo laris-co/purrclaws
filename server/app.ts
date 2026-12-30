@@ -42,7 +42,8 @@ import { cliTurn } from "./engines/cli-claude";
 import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
-import { pickEngine } from "./engines/registry";
+import { defaultEngine, pickEngine } from "./engines/registry";
+import { GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
@@ -95,7 +96,9 @@ import { contentFor } from "./sessions/uploads";
 import { tokensOf, TurnClock } from "./sessions/timings";
 import { endAll, type TermSocketData, termHandlers, termRunning, termType } from "./herdr/terminals";
 
-const HOST = "127.0.0.1";
+// loopback, always, on a computer. In a container (compose.yaml) it must be 0.0.0.0, or a published port reaches nothing;
+// a request that comes in through that port is not loopback for pair.ts, so it pairs like any other device.
+const HOST = process.env.PURRBOT_HOST || "127.0.0.1";
 const DEFAULT_PORT = 4747;
 const PORT = Number(process.env.PURRBOT_PORT ?? DEFAULT_PORT);
 // package.json's version, in /api/info: `purrbot status` and `purrbot doctor` compare it with the CLI's own
@@ -419,8 +422,7 @@ async function turn(req: Request, body: TurnRequest) {
     engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
     engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
     readPrefs().engine?.[cwd] ??
-    readConfig().engine ??
-    "cli"; // plain `claude -p` per turn by default (Nat 2026-11-29: "default to claude -p"); the SDK pool is a choice
+    defaultEngine(); // Settings' engine, else thClaws (registry.ts)
   // a user's turn is always `claude -p` (the one engine that takes the sandbox settings)
   const picked = userTurn ? { id: "cli" } : pickEngine(cfgEngine, Boolean(body.debug));
   if ("error" in picked) return status(409, { error: picked.error });
@@ -428,7 +430,11 @@ async function turn(req: Request, body: TurnRequest) {
   const enginePlugin = picked.plugin;
   const ownModel = engine === "omp" || Boolean(enginePlugin?.ownModel);
   dlog("turn.engine", body.sessionId ?? null, { engine });
+  // thClaws and omp answer on GLM: the key goes into this turn's engine process only (core/glm.ts)
+  if (ownModel) env = withGlm(env);
   let model = body.model || args.model || wsBot?.model;
+  // omp would pick its own first Z.ai model; name the one purrclaws runs on, unless the turn or the bot chose one
+  if (engine === "omp" && !model?.includes("/") && env.ZAI_API_KEY) model = GLM_MODEL;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
   // Z.ai (glm-5.4) and now runs on Claude failed with "There's an issue with the selected model (glm-5.4)" (fah-fun,
   // 2026-11-29), and the other way round would too. Pick the credentials' own default instead.
@@ -1036,7 +1042,7 @@ function sleepSession(id: string): { ok: true; released: "closed" | "free"; hses
 // what a session's Sleep choice is now, for the page: the saved choice, or what its folder / Settings give
 function keepView(id: string, cwd?: string) {
   const k = keepOf(id);
-  const eng = (cwd ? readPrefs().engine?.[cwd] : undefined) ?? readConfig().engine ?? "cli";
+  const eng = (cwd ? readPrefs().engine?.[cwd] : undefined) ?? defaultEngine();
   // no choice for this session: the team file's for the member in its folder, then the folder's / Settings' engine
   const m = cwd ? memberIn(cwd) : null;
   const team = m?.bot.sleep ? { workspace: m.workspace, name: m.name, member: m.bot.name, sleep: m.bot.sleep, keep: keepOf(memberKey(m.workspace, m.bot.id)) } : null;

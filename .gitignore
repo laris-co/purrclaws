@@ -8,3 +8,7 @@ dist/
 .claude/PSI_CARETAKER
 site-dist/
 .wrangler/
+
+# Serena keeps its index and local settings here; .serena/project.yml (which languages, what to skip) is shared
+.serena/*
+!.serena/project.yml

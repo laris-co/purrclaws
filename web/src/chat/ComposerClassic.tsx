@@ -1,7 +1,7 @@
 // The Composer in the Classic look.
 import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, Workflow, X } from "lucide-react";
 import { type ModelOption, type Permission } from "../lib/api";
-import { enginePlugins, engineLabel, useEngines } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { shortPath } from "../lib/util";
 import { Picker } from "../components/ui";
@@ -179,17 +179,11 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
                 width={330}
                 value={engine}
                 onChange={onEngine}
-                label={ENGINE_LABEL[engine] ?? engineLabel(engines, engine)}
+                label={engine ? (ENGINE_LABEL[engine] ?? engineLabel(engines, engine)) : engineLabel(engines, defaultEngine(engines))}
                 options={[
-                  { value: "", label: t("Settings default"), note: t("Whatever Settings → Engine says (claude -p unless changed)") },
-                  { value: "pool", label: t("SDK · warm pool"), note: t("Agent SDK, the process stays 5 min after a turn. Approval cards") },
-                  { value: "oneshot", label: t("SDK · one-shot"), note: t("Agent SDK, one process per turn. Approval cards") },
-                  { value: "cli", label: t("claude -p"), note: t("The plain claude CLI per turn. Approval cards through a small MCP prompt") },
-                  { value: "omp", label: t("omp"), note: t("oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models") },
-                  // engine plugins that are on (Settings → Plugins), and the folder's own choice even when it is off
-                  ...enginePlugins(engines)
-                    .filter((e) => e.on || e.id === engine)
-                    .map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
+                  { value: "", label: t("Settings default"), note: t("Whatever Settings → Engine says (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
+                  // what the server can run, in its order (thClaws first), and the folder's own choice even when it is off
+                  ...engineChoices(engines, engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
                 ]}
               />
             ) : !CLAUDE_ENGINES.has(engine) ? (
@@ -276,7 +270,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
       {status}
       <div className="mx-auto mt-1.5 flex max-w-[760px] items-center justify-center gap-3 text-[12px] text-faint">
         {/* a session has its status line above instead: the hint is for a new one */}
-        {!status && <span className="@max-2xl:hidden">{t("Claude Code · runs on this computer · Shift + Enter for a new line")}</span>}
+        {!status && <span className="@max-2xl:hidden">{t("@engine · runs on this computer · Shift + Enter for a new line", { "@engine": engineLabel(engines, engine || defaultEngine(engines)) })}</span>}
         {footer}
       </div>
     </div>

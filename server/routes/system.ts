@@ -14,6 +14,7 @@ import { termStatus } from "../herdr/terminals";
 import { commonModels } from "../models/common";
 import { SessionState, SystemOmpWarm, SystemWhere, systemModels } from "../models/system";
 import type { Purr } from "../app";
+import { defaultEngine } from "../engines/registry";
 
 const ipOf = (server: unknown, req: Request) => (server as Server<unknown> | null)?.requestIP(req)?.address;
 const peerUrl = (machine: string) =>
@@ -106,7 +107,7 @@ export const systemRoutes = (purr: Purr) =>
     .get("/pool", {
       response: { 200: "SystemPool" },
       detail: { summary: "Show the chat engine and its warm pool", description: "The configured chat engine and the Claude Code processes kept warm per session, with when each closes." },
-    }, () => ({ engine: readConfig().engine ?? "cli", warm: poolStatus() }))
+    }, () => ({ engine: defaultEngine(), warm: poolStatus() }))
     // purrbot unfocus / herdr-sleep wake start `claude --resume` outside the server: let a parked process go first,
     // so the woken pane is the only process on that session
     .post("/pool/release", {

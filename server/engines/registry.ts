@@ -1,3 +1,5 @@
+// purrclaws: thClaws is the engine and omp the second one, both on GLM (core/glm.ts). Claude Code's three (cli, pool,
+// oneshot) are still here for a machine that has a `claude`, and are not offered on one that has none.
 // Which engine runs a turn (Nat 2026-12-12: "design engine like a plugin and bring thclaws in"). Four engines are built
 // in; an engine plugin (plugin.json "provides": ["engine"], plugin-manager.ts) adds its ACP agent under the plugin's id,
 // and acp.ts runs it the way it runs omp. app.ts turn() asks pickEngine() once per turn; Settings, the composer and the
@@ -17,6 +19,13 @@ export const isBuiltin = (s: string): s is BuiltinEngine => (BUILTIN_ENGINES as 
 
 export { ENGINE_NAME, isEngineName } from "./engine-name";
 
+/** the engine of a turn that names none: Settings' choice, else PURRBOT_ENGINE, else thClaws */
+export const FIRST_ENGINE = "thclaws";
+export const defaultEngine = (): string => readConfig().engine ?? (process.env.PURRBOT_ENGINE || FIRST_ENGINE);
+/** is there a Claude Code to run its three engines with? */
+export const hasClaude = () => Boolean(readConfig().claudePath || process.env.PURRBOT_CLAUDE || Bun.which("claude", { PATH: process.env.PATH ?? "" }));
+const ON_CLAUDE = new Set<string>(["cli", "pool", "oneshot"]);
+
 export type EngineView = {
   id: string;
   label: string;
@@ -26,6 +35,7 @@ export type EngineView = {
   note?: string;
   on?: boolean; // a plugin: turned on in Settings → Plugins
   status?: string; // a plugin: what it last said
+  default?: boolean; // a turn that names no engine runs on this one
 };
 
 // the built-ins, then every engine plugin found (on or off). A plugin may not take a built-in's name.
@@ -38,7 +48,15 @@ export function engineViews(): EngineView[] {
       const r = running.get(p.id);
       return { id: p.id, label: p.engine!.label, kind: "plugin", ready: Boolean(r?.ready), ownModel: p.engine!.ownModel, ...(p.engine!.note ? { note: p.engine!.note } : {}), on: pluginOn(p, cfg[p.id]), status: r?.status ?? "off" };
     });
-  return [...BUILTIN_ENGINES.map((id) => ({ id, kind: "builtin" as const, ready: true, ...BUILTIN[id] })), ...plugins];
+  const claude = hasClaude();
+  const builtins = BUILTIN_ENGINES.filter((id) => claude || !ON_CLAUDE.has(id)).map((id) => ({ id, kind: "builtin" as const, ready: true, ...BUILTIN[id] }));
+  // the order of the pickers: the default engine, omp, the other plugins, then what runs on Claude Code
+  const first = defaultEngine();
+  const rank = (e: EngineView) => (e.id === first ? 0 : e.id === FIRST_ENGINE ? 1 : e.id === "omp" ? 2 : e.kind === "plugin" ? 3 : 4);
+  return [...builtins, ...plugins]
+    .map((e, i) => ({ e: e.id === first ? { ...e, default: true } : e, i }))
+    .sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i)
+    .map((x) => x.e);
 }
 
 export type Picked = { id: string; plugin?: EnginePlugin } | { status: 409; error: string };

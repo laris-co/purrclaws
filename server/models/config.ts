@@ -172,7 +172,8 @@ export const EngineView = t.Object(
     ownModel: t.Boolean({ description: "it picks its own model; purrbot passes only a model chosen as provider/id" }),
     note: t.Optional(t.String()),
     on: t.Optional(t.Boolean({ description: "a plugin: turned on in Settings → Plugins" })),
-    status: t.Optional(t.String({ description: "a plugin: what it last said", examples: ["thclaws 0.158.0"] })),
+    status: t.Optional(t.String({ description: "a plugin: what it last said", examples: ["thclaws 0.162.0"] })),
+    default: t.Optional(t.Boolean({ description: "a turn that names no engine runs on this one" })),
   },
   { description: "One engine a turn can run on (engines/registry.ts)." },
 );

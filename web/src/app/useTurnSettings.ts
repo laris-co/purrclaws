@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getEngineModels, getModels, getOmpModels } from "../lib/api";
 import { botKeyOf } from "../lib/bots";
-import { ownModel, useEngines } from "../lib/engines";
+import { defaultEngine, ownModel, useEngines } from "../lib/engines";
 import { type Route } from "../lib/lib";
 import { type AppState } from "./useAppState";
 
@@ -42,7 +42,7 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
   const botKey = cwd ? botKeyOf(cwd).key : "";
   // the engine this folder's turns run on: the session's own (omp, an engine plugin), else the folder's, else Settings'
   const engines = useEngines();
-  const engineNow = current?.engine || (cwd ? (prefs.engine?.[cwd] ?? config.engine ?? "cli") : "cli");
+  const engineNow = current?.engine || (cwd && prefs.engine?.[cwd]) || defaultEngine(engines, config.engine);
   // an engine that picks its own models (omp, thClaws) lists them (provider/id), kept apart from the Claude choice
   // under "<engine>:<bot>" ("omp:<bot>" as before)
   const ownEngine = ownModel(engines, engineNow) ? engineNow : "";
