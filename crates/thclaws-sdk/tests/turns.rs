@@ -481,7 +481,9 @@ async fn a_fence_holds() {
     let ends = ends(&ev);
     assert_eq!(ends.len(), tries.len() + 2);
     for (t, (ok, out)) in tries.iter().zip(&ends) {
-        assert!(!ok && (out.contains("access denied") || out.contains("unknown tool")), "{t} -> {out}");
+        // the last one: PdfRead on a computer without poppler, which refuses every file
+        let refused = ["access denied", "unknown tool", "does not do that"].iter().any(|w| out.contains(w));
+        assert!(!ok && refused, "{t} -> {out}");
     }
     assert!(ends[tries.len()].0, "{:?}", ends[tries.len()]);
     assert_eq!(ends.last().unwrap(), &(true, "my own words".into()));
@@ -658,4 +660,31 @@ async fn what_the_person_wrote_is_kept_before_the_model_answers() {
     let next = Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") };
     assert_eq!(text(&all(&after_a_restart, next, Arc::new(DenyAll)).await), "on we go");
     drop(s);
+}
+
+/// With poppler a PDF is read here and nobody is asked; without it the file stays where it is.
+#[tokio::test]
+async fn a_pdf_is_read_here_or_not_at_all() {
+    let (e, _) = engine();
+    let p = place();
+    // more than a few words: a page with little text counts as a scan, and comes as a picture
+    let line = "Tulip soup is on the menu every Friday, and the kitchen closes at nine in the evening.";
+    let page = format!("BT /F1 12 Tf 40 700 Td ({line}) Tj 0 -20 Td ({line}) Tj 0 -20 Td ({line}) Tj ET");
+    let pdf = format!(
+        "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+         3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n\
+         4 0 obj<</Length {}>>stream\n{page}\nendstream endobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n\
+         trailer<</Root 1 0 R>>\n%%EOF\n",
+        page.len()
+    );
+    std::fs::write(p.root.join("menu.pdf"), pdf).unwrap();
+    let who = Person::who_allows(&["PdfRead"]);
+    let ev = all(&e, turn(&p.root, &(call("PdfRead", json!({"path": "menu.pdf"})) + "\nsay ok")), who.clone()).await;
+    let (ok, said) = ends(&ev).remove(0);
+    if thclaws_core::config::command_on_path("pdftotext") {
+        assert!(ok && said.contains("Tulip soup"), "{said}");
+    } else {
+        assert!(!ok && said.contains("poppler-utils"), "{said}");
+    }
+    assert!(who.tools().is_empty());
 }
