@@ -3,13 +3,19 @@ import { join } from "node:path";
 import { Group, type Ctx, type Options } from "../runner";
 import { ALPHA, NOTES } from "./seed";
 
-type Plugin = { id: string; on: boolean; status: { state: string } };
+type Plugin = { id: string; on: boolean; status: { state: string }; log: string[] };
 /** the library once every plugin that is on has said how it is */
 const settled = async (x: Ctx) => (await x.wait<{ plugins: Plugin[] }>("/api/plugin-library", ({ plugins }) => !plugins.some((p) => p.on && p.status.state === "starting"))).plugins;
 /** a plugin without the long texts of its plugin.json (the case on-and-ready has one with them) */
 const short = ({ description, warning, fields, actions, ...p }: any) => ({ ...p, fields: fields.map((f: { key: string; type: string }) => `${f.key}: ${f.type}`), actions: actions.map((a: { id: string }) => a.id), "has a description": Boolean(description), "has a warning": Boolean(warning) });
 const lib = (id: string, what = "") => `/api/plugin-library/${id}${what}`;
-const one = (id: string) => async (x: Ctx) => x.marks.json((await settled(x)).find((p) => p.id === id));
+const one = (id: string) => async (x: Ctx) => {
+  const read = async () => (await settled(x)).find((p) => p.id === id);
+  let p = await read();
+  // its first log line comes on another pipe than its status, and on a busy machine a moment after it
+  for (const late = Date.now() + 2000; p && !p.log.length && Date.now() < late; p = await read()) await Bun.sleep(25);
+  return x.marks.json(p);
+};
 
 export const plugins = new Group("plugins", "The plugin library, and maw plugins", [12])
   .get("library", "/api/plugin-library", { pick: (b) => ({ ...b, plugins: b.plugins.map(short) }), note: "purrbot's own, the home's, and one that is on but no longer there; one with a bad id is left out" })

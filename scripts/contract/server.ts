@@ -20,6 +20,8 @@ export function bunBinary(): string {
 }
 export const BUN_SERVER = "bun";
 
+/** ms a server has to start (the tests of this tool wait less) */
+const START = Number(process.env.CONTRACT_START_MS) || 30_000;
 const NOWHERE = "http://127.0.0.1:9"; // the discard port: nobody listens
 /** what every server gets, and nothing else: no HOME, PATH or key of whoever runs this */
 export function environment(w: World, port: number, more: Record<string, string> = {}): Record<string, string> {
@@ -131,18 +133,15 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
     return proc.signalCode ? `by ${proc.signalCode}` : proc.exitCode !== null ? `with exit code ${proc.exitCode}` : null;
   };
   const base = `http://127.0.0.1:${port}`;
-  const until = Date.now() + 30_000;
+  const until = Date.now() + START;
   // the page's own path: an /api call would already count in GET /api/debug/routes. A 503 says not yet, for a while
   const soon = Date.now() + 5000;
   for (let r = await get(`${base}/favicon.svg`); !r || (r.status === 503 && Date.now() < soon); r = await get(`${base}/favicon.svg`)) {
-    if (proc.exitCode !== null) {
-      const said = log().trim();
+    const code = proc.exitCode;
+    if (code !== null || Date.now() > until) {
+      const said = log().trim().split("\n").slice(-15).join("\n"); // before stop(): the log goes with the home
       await stop();
-      throw new Error(`${argv.join(" ")} ended with ${proc.exitCode} before it answered${said ? `:\n${said.split("\n").slice(-15).join("\n")}` : ""}`);
-    }
-    if (Date.now() > until) {
-      await stop();
-      throw new Error(`${argv.join(" ")} does not answer on ${base} after 30 s (the port is in PURRBOT_PORT):\n${log().trim().split("\n").slice(-15).join("\n")}`);
+      throw new Error(`${argv.join(" ")} ${code !== null ? `ended with ${code} before it answered` : `does not answer on ${base} after ${START / 1000} s (the port is in PURRBOT_PORT)`}${said ? `:\n${said}` : ""}`);
     }
     await Bun.sleep(8);
   }

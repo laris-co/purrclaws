@@ -253,6 +253,10 @@ describe("servers that misbehave", () => {
     expect([r.code, r.out.includes("1 group did not finish · 2 cases")]).toEqual([1, true]);
     expect(r.out).toContain("GET /api/rooms?workspace=nobody got no answer: The operation timed out.");
   });
+  test("one that starts and never answers: its own words, not a missing file's", async () => {
+    const r = await bun(["scripts/contract/index.ts", "check", "--group", "rooms", "--", process.execPath, "-e", "console.log('still thinking'); setInterval(() => {}, 1000)"], { CONTRACT_START_MS: "700" });
+    expect([r.code, /does not answer on http:\/\/127\.0\.0\.1:\d+ after 0\.7 s \(the port is in PURRBOT_PORT\):\n +still thinking\n/.test(r.out), r.out.includes("1 group did not run")]).toEqual([1, true, true]);
+  });
   test("serve, stopped while its server is still starting, leaves none behind", async () => {
     const dir = mkdtempSync("/tmp/contract-"), file = join(dir, "pid");
     const p = Bun.spawn([process.execPath, "scripts/contract/index.ts", "serve", "--env", `PID_FILE=${file}`, "--", process.execPath, "-e", "await Bun.write(process.env.PID_FILE, String(process.pid)); setInterval(() => {}, 1000)"], { cwd: ROOT, stdout: "ignore", stderr: "ignore" });
