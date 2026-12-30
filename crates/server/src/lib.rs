@@ -194,6 +194,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
+    app.chat.ended(std::time::Duration::from_secs(3)).await;
     // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
     let _ = plugins.await;
     for e in app.engines.list() {

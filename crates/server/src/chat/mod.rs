@@ -94,11 +94,26 @@ impl Chat {
         };
     }
 
+    /// As [`Chat::busy`], with the sessions another server of this machine writes. Reads the lock files.
+    pub fn working(&self) -> Vec<String> {
+        let mut v = self.busy();
+        let names = self.locks.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
+        v.extend(names.filter_map(|e| e.file_name().into_string().ok()).filter(|n| self.is_busy(n)));
+        v.sort();
+        v.dedup();
+        v
+    }
+
     fn lock_file(&self, session: &str) -> Option<PathBuf> {
         purr_engine::is_session_id(session).then(|| self.locks.as_ref().map(|d| d.join(session))).flatten()
     }
     fn held_elsewhere(&self, file: &Path) -> bool {
         let Ok(text) = std::fs::read_to_string(file) else { return false };
+        // made a moment ago by a server that has not written its name into it yet
+        if text.is_empty() {
+            let age = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            return age.is_none_or(|a| a < Duration::from_secs(2));
+        }
         let mut n = text.split_whitespace().map(|x| x.parse::<u32>().unwrap_or(0));
         let (pid, port) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
         let ours = u32::from(self.port.load(Ordering::Relaxed));
@@ -119,8 +134,19 @@ impl Chat {
                     if self.held_elsewhere(&f) {
                         return false;
                     }
-                    // left by a server that is gone
-                    let _ = std::fs::remove_file(&f);
+                    // left by a server that is gone. Moved away first and looked at again: another server may have done the
+                    // same a moment ago, and then this is its new lock
+                    let aside = f.with_file_name(format!(".old-{}", purr_engine::new_session_id()));
+                    if std::fs::rename(&f, &aside).is_ok() {
+                        let live = self.held_elsewhere(&aside);
+                        if live {
+                            let _ = std::fs::hard_link(&aside, &f);
+                        }
+                        let _ = std::fs::remove_file(&aside);
+                        if live {
+                            return false;
+                        }
+                    }
                 }
                 // a disk that cannot be written: this server's own list still holds
                 Err(_) => return true,
@@ -135,6 +161,17 @@ impl Chat {
         lock(&self.running).insert(key.into(), Running { serial, stop: stop.clone(), approver });
         Registered { app: app.clone(), key: key.into(), serial }
     }
+    /// A turn is on its way and has not begun: Stop finds it already. `None`: a turn with this id runs, and stays the one
+    /// that Stop finds (this one may be refused yet).
+    fn expect(&self, app: &Arc<App>, key: &str, stop: &CancellationToken) -> Option<Registered> {
+        let mut r = lock(&self.running);
+        if r.contains_key(key) {
+            return None;
+        }
+        let serial = self.serial.fetch_add(1, Ordering::Relaxed);
+        r.insert(key.into(), Running { serial, stop: stop.clone(), approver: None });
+        Some(Registered { app: app.clone(), key: key.into(), serial })
+    }
     /// Stop the turn with this turn id, else the one that runs in this session. False: there is none.
     pub fn stop(&self, turn: Option<&str>, session: Option<&str>) -> bool {
         let r = lock(&self.running);
@@ -144,6 +181,15 @@ impl Chat {
     /// The server goes down: every turn ends, so its transcript is closed and nobody waits for its stream.
     pub fn stop_all(&self) {
         lock(&self.running).values().for_each(|t| t.stop.cancel());
+    }
+    /// Wait until no turn runs any more, for so long at most: also those nobody reads have a last line to write.
+    pub async fn ended(&self, at_most: Duration) {
+        let none = async {
+            while !lock(&self.running).is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::time::timeout(at_most, none).await;
     }
     /// Who answers the questions of a running turn.
     pub fn approver_of(&self, turn: &str) -> Option<Arc<approver::TurnApprover>> {
@@ -259,10 +305,40 @@ mod tests {
         assert!(!app.chat.is_busy(A));
         assert!(Claim::take(&app, A).is_some());
         // a process that is gone, our own from before a restart, and rubbish
-        for left in ["999999999 4747".to_string(), format!("{} 4747", std::process::id()), "x".into(), String::new()] {
+        for left in ["999999999 4747".to_string(), format!("{} 4747", std::process::id()), "x".into()] {
             std::fs::write(&file, &left).unwrap();
             assert!(Claim::take(&app, A).is_some(), "{left}");
         }
+        // an empty one is another server that is just writing its name, until it is old
+        std::fs::write(&file, "").unwrap();
+        assert!(Claim::take(&app, A).is_none());
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
+        assert!(Claim::take(&app, A).is_some());
+        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
+    }
+
+    #[test]
+    fn what_other_servers_write_is_in_the_list_of_working_ones() {
+        let (app, _d) = App::for_test();
+        const B: &str = "aaaaaaaa-2222-3333-4444-555555555555";
+        let _mine = Claim::take(&app, B).unwrap();
+        let locks = app.settings.data("locks");
+        std::fs::write(locks.join(A), format!("{} 4999", std::os::unix::process::parent_id())).unwrap();
+        std::fs::write(locks.join("cccccccc-2222-3333-4444-555555555555"), "999999999 4999").unwrap();
+        std::fs::write(locks.join(format!(".done-{A}")), "1 1").unwrap();
+        assert_eq!((app.chat.working(), app.chat.busy()), (vec![A.to_string(), B.to_string()], vec![B.to_string()]));
+    }
+
+    #[test]
+    fn a_turn_that_is_refused_does_not_hide_the_one_that_runs() {
+        let (app, _d) = App::for_test();
+        let (a, b) = (CancellationToken::new(), CancellationToken::new());
+        let early = app.chat.expect(&app, "t", &a).unwrap();
+        let _runs = app.chat.run(&app, "t", &a, None);
+        drop(early);
+        assert!(app.chat.expect(&app, "t", &b).is_none());
+        assert!(app.chat.stop(Some("t"), None) && a.is_cancelled() && !b.is_cancelled());
     }
 
     #[test]
