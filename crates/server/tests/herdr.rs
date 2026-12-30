@@ -613,3 +613,39 @@ async fn wake_uses_the_empty_shell_herdr_brought_back() {
     assert!(herdr.asked("workspace.create").is_empty(), "no second pane");
     assert!(herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().contains(" omp "), "typed into the shell it had");
 }
+
+/// herdr knows omp when it sees it and thClaws not: without the report nothing can attach to a thClaws pane, the page's
+/// Terminal view included.
+#[tokio::test]
+async fn a_thclaws_member_is_told_to_herdr() {
+    let b = Box_::new().await;
+    purrclaws::engines::thclaws::install(&b.0.app);
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    let siam = b.folder("siam");
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    b.team(vec![WsBot { engine: Some("thclaws".into()), ..b.bot("siam", &siam) }]);
+    herdr.on("pane.list", |_| result(json!({ "panes": [] })));
+    herdr.on("agent.list", |_| result(json!({ "agents": [] })));
+    herdr.on("workspace.list", |_| result(json!({ "workspaces": [] })));
+    let typed = Arc::new(AtomicBool::new(false));
+    let is_typed = typed.clone();
+    herdr.on("pane.process_info", move |_| {
+        let program = if is_typed.load(Ordering::Relaxed) {
+            json!({ "pid": 9, "name": "thclaws", "argv": ["thclaws", "--cli"] })
+        } else {
+            json!({ "pid": 5, "name": "sh", "argv": ["sh"] })
+        };
+        result(json!({ "process_info": { "shell_pid": 5, "foreground_processes": [program] } }))
+    });
+    herdr.on("pane.send_input", move |_| {
+        typed.store(true, Ordering::Relaxed);
+        result(json!({ "type": "ok" }))
+    });
+
+    let r = b.post("/api/workspaces/clowder/bots/siam/wake", json!({})).await;
+    assert!(!herdr.asked("pane.send_input").is_empty(), "{r}");
+    let line = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
+    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; ZAI_API_KEY=";
+    assert!(line.starts_with(report) && line.contains(" thclaws --cli"), "{line}");
+}
