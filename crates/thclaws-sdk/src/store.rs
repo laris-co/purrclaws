@@ -34,10 +34,14 @@ pub fn own_dir(cwd: &Path, rel: &str) -> Result<PathBuf> {
     let mut dir = cwd.to_path_buf();
     for part in rel.split('/') {
         dir.push(part);
-        match std::fs::symlink_metadata(&dir) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err(EngineError::Failed(format!("{} is not a real folder: thClaws keeps its sessions there", dir.display()))),
-            Err(_) => std::fs::create_dir(&dir).map_err(|e| EngineError::Failed(format!("cannot make {}: {e}", dir.display())))?,
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            // it was there, or another turn of this folder made it just now
+            Err(_) if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(EngineError::Failed(format!("{} is not a real folder: thClaws keeps its sessions there", dir.display())));
+            }
+            Err(e) => return Err(EngineError::Failed(format!("cannot make {}: {e}", dir.display()))),
         }
     }
     // never committed with the repo, as thClaws does it itself
@@ -48,9 +52,27 @@ pub fn own_dir(cwd: &Path, rel: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// thClaws saves a tool's answer that is too long for the model here and never clears the folder in a program like ours:
+/// the newest 20 files stay, as in its own.
+pub fn tidy(cwd: &Path) -> Result<()> {
+    let own = cwd.join(".thclaws/state/tool-output");
+    if std::fs::symlink_metadata(&own).is_ok() {
+        // refuses a link: thClaws would write, and this would delete, somewhere else
+        own_dir(cwd, ".thclaws/state/tool-output")?;
+        thclaws_core::agent::prune_tool_output_dir(&cwd.join(".thclaws"));
+    }
+    Ok(())
+}
+
+/// The folder of the sessions, unless a link on the way leads it out of `cwd`.
+fn sessions_in(cwd: &Path) -> Option<PathBuf> {
+    let dir = cwd.join(DIR);
+    dir.canonicalize().ok()?.starts_with(cwd.canonicalize().ok()?).then_some(dir)
+}
+
 /// The session file, when it is a file of its own (no link).
 fn file_in(cwd: &Path, id: &str) -> Option<PathBuf> {
-    let f = cwd.join(DIR).join(format!("{id}.jsonl"));
+    let f = sessions_in(cwd)?.join(format!("{id}.jsonl"));
     std::fs::symlink_metadata(&f).ok().filter(|m| m.is_file()).map(|_| f)
 }
 
@@ -149,13 +171,18 @@ impl Store {
         };
         let mut found: Vec<(u64, PathBuf, String, PathBuf)> = Vec::new();
         for d in dirs {
-            for e in std::fs::read_dir(d.join(DIR)).into_iter().flatten().flatten() {
+            let before = found.len();
+            for e in sessions_in(&d).and_then(|s| std::fs::read_dir(s).ok()).into_iter().flatten().flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let Some(id) = name.strip_suffix(".jsonl").filter(|i| is_session_id(i)) else { continue };
                 let Ok(m) = e.metadata() else { continue };
                 if m.is_file() {
                     found.push((ms(m.modified()), e.path(), id.to_string(), d.clone()));
                 }
+            }
+            // what a list shows can be opened by its id alone, also in a folder no turn of this server ran in
+            if found.len() > before {
+                self.remember(&d);
             }
         }
         found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
@@ -393,6 +420,38 @@ mod tests {
         std::os::unix::fs::symlink(&out, cwd.join(".thclaws")).unwrap();
         assert!(Store::default().create(&cwd, &new_session_id(), "m").is_err());
         assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+
+        // nor is a session read through one
+        let s = Store::default();
+        let id = talk(&s, &out, "secret plans");
+        let new = Store::default();
+        assert!(matches!(new.open(&cwd, &id, true), Err(EngineError::NoSession(_))));
+        assert!(new.list(Some(&cwd), 10).is_empty());
+        // and long answers of tools are not kept, or cleared, behind one
+        let kept = root.join("kept");
+        std::fs::create_dir_all(cwd.join("x/.thclaws/state")).unwrap();
+        std::fs::create_dir_all(&kept).unwrap();
+        for n in 0..30 {
+            std::fs::write(kept.join(format!("{n}.txt")), "mine").unwrap();
+        }
+        let link = cwd.join("x/.thclaws/state/tool-output");
+        std::os::unix::fs::symlink(&kept, &link).unwrap();
+        assert!(tidy(&cwd.join("x")).is_err());
+        assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 30);
+        std::fs::remove_file(&link).unwrap();
+        std::fs::rename(&kept, &link).unwrap();
+        tidy(&cwd.join("x")).unwrap();
+        assert_eq!(std::fs::read_dir(&link).unwrap().count(), 20);
+    }
+
+    #[test]
+    fn what_a_list_shows_can_be_opened() {
+        let (_d, cwd) = dir();
+        let id = talk(&Store::default(), &cwd, "hi");
+        let new = Store::default();
+        assert!(new.history(&id).is_none(), "it cannot know the folder");
+        assert_eq!(new.list(Some(&cwd), 10).len(), 1);
+        assert_eq!(new.history(&id).unwrap().len(), 2);
     }
 
     #[test]
