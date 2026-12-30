@@ -13,13 +13,13 @@
 //! sign-in cookie that is over: a person who must sign in again, never "this computer". The sign-in mode (`signin`) closes
 //! ways 1, 4 and 5.
 
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header::SET_COOKIE};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header::SET_COOKIE};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use super::pair::{self, same};
 use super::signin::{self, Way};
-use super::users::{self, NO_SESSION_COOKIE, Status};
+use super::users::{self, Status};
 use super::who::{How, Role, Who};
 use super::{Fail, pages, signin_proxy};
 use crate::App;
@@ -79,8 +79,9 @@ fn while_waiting(method: &Method, path: &str) -> bool {
 }
 
 /// An owner's door: an admin who is nobody of users.json.
-fn owner(id: &str, name: &str, how: How) -> Door {
-    Door::In(Some(Box::new(Who { id: id.into(), login: id.into(), name: name.into(), role: Role::Admin, how, session: None, user: None })))
+fn owner(id: &str, name: &str, how: How, key: Option<&str>) -> Door {
+    let (id, login, name, key) = (id.into(), id.into(), name.into(), key.map(users::sha));
+    Door::In(Some(Box::new(Who { id, login, name, role: Role::Admin, how, session: None, user: None, key })))
 }
 /// What the Authorization header holds, without its "Bearer"; "" when there is none. Two of them, or one that is no text,
 /// are no key of anybody.
@@ -113,7 +114,7 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
             return Door::Answer(Fail::new(401, words).into_response());
         }
         return match users::of_token(app, &key) {
-            Some(u) => Door::In(Some(Box::new(u.as_who(How::Token, None)))),
+            Some(u) => Door::In(Some(Box::new(u.as_who(How::Token, None).by_key(&key)))),
             None => Door::Answer(Fail::new(401, "that API token is not valid (revoked, or its user is blocked)").into_response()),
         };
     }
@@ -126,15 +127,16 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     if !key.is_empty() && !same(&key, &token) {
         return wrong();
     }
-    let sid = cookie(h, "purrbot_user");
-    if !sid.is_empty() {
+    if let Some(shown) = users::Shown::of(h) {
         // a cookie made a way the sign-in mode has closed since (a password, under "no password") is over too
-        if let Some((u, how)) = users::of_session(app, &sid).filter(|(_, how)| signin::open(app, signin::of_session(*how))) {
-            return Door::In(Some(Box::new(u.as_who(How::Session, Some(how)))));
+        if let Some(who) = users::of_session(app, &shown).filter(|w| signin::way_of(w).is_none_or(|way| signin::open(app, way))) {
+            return Door::In(Some(Box::new(who)));
         }
         if !is_public(method, path) {
             let Door::Answer(mut r) = refuse(Fail::new(401, "signed out: sign in again"), &sign_in) else { return wrong() };
-            r.headers_mut().insert(SET_COOKIE, HeaderValue::from_static(NO_SESSION_COOKIE));
+            for gone in users::no_session_cookie(h).iter().filter_map(|c| c.parse().ok()) {
+                r.headers_mut().append(SET_COOKIE, gone);
+            }
             return Door::Answer(r);
         }
     }
@@ -143,11 +145,11 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     let query: Vec<(String, String)> = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
     let asked = |k: &str| query.iter().find(|(x, _)| x == k).map(|(_, v)| v.as_str());
     if asked("pair").is_some_and(|q| same(q, &token)) {
-        let to = [("location", without_pair(path, &query)), ("set-cookie", pair::cookie(&token))];
-        return Door::Answer((StatusCode::FOUND, to).into_response());
+        let set = pair::set_cookie("purrbot_pair", &token, 365 * 86400, h);
+        return Door::Answer((StatusCode::FOUND, [("location", without_pair(path, &query)), ("set-cookie", set)]).into_response());
     }
     if same(&key, &token) || same(&cookie(h, "purrbot_pair"), &token) {
-        return owner("pair", "Paired device", How::Pair);
+        return owner("pair", "Paired device", How::Pair, Some(&token));
     }
 
     // 3. this computer
@@ -157,7 +159,7 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
 
     // 4. the tailnet owner, in every mode, with the tailnet sign-in plugin on or off
     if let Some(login) = pair::tailnet_trusted(app, h, ip) {
-        return owner(&login, &login, How::Tailnet);
+        return owner(&login, &login, How::Tailnet, None);
     }
     //    then a login that a proxy sign-in which is on vouches for: that person, or the waiting page
     for proxy in signin::outside(app).proxies(app).iter().filter_map(|p| signin_proxy::of(p)) {
@@ -230,6 +232,7 @@ fn without_pair(path: &str, query: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     #[test]
     fn cookies() {

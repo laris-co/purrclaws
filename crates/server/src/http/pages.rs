@@ -1,9 +1,10 @@
 //! The few pages that are shown before anybody is in: sign in, set a password, wait, not allowed. Plain HTML with its own
 //! small script, because the app itself (its bundle) is for people who are in.
 
-use axum::http::{HeaderName, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 
+use super::pair::random;
 use super::signin::{self, Mode, Way};
 use crate::App;
 
@@ -29,8 +30,15 @@ pub fn page(status: u16, title: &str, body: &str) -> Response {
     let html = format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>purrclaws · {title}</title>\n{STYLE}\n<body><div class=c><div style=\"font-size:44px\">🐱</div><h2 style=\"margin:.3em 0\">{title}</h2>{body}</div>"
     );
-    let no_frame = (HeaderName::from_static("x-frame-options"), "DENY"); // nobody else's page gets to dress this one up
-    (StatusCode::from_u16(status).unwrap_or_default(), [(header::CACHE_CONTROL, "no-store"), no_frame], Html(html)).into_response()
+    // only our own script runs: whatever got past `esc` would not know the word of this one answer. Nobody else's page gets
+    // to dress this one up (`browser::with_headers` says so too, for browsers that know only X-Frame-Options)
+    let word = random(16);
+    let html = html.replace("<script>", &format!("<script nonce=\"{word}\">"));
+    let csp = format!(
+        "default-src 'none'; script-src 'nonce-{word}'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    let headers = [(header::CACHE_CONTROL, "no-store".to_string()), (header::CONTENT_SECURITY_POLICY, csp)];
+    (StatusCode::from_u16(status).unwrap_or_default(), headers, Html(html)).into_response()
 }
 
 // base64url and back, and the passkey ceremony, for the two pages below (WebAuthn by hand: no bundle before sign-in)

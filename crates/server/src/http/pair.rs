@@ -51,6 +51,7 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let t = random(24);
     app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
+    app.people.say_changed();
     Ok(t)
 }
 
@@ -119,57 +120,44 @@ fn is_loopback(ip: &str) -> bool {
     matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
 }
 
-/// Did a proxy pass this request on? A header counts by being there: one that holds no readable text was still set by
-/// somebody.
+const PROXY: [&str; 4] = ["x-forwarded-for", "forwarded", "x-real-ip", "via"];
+
+/// Any sign of a proxy. A header counts by being there: one that holds no readable text was still set by somebody.
 fn proxied(h: &HeaderMap) -> bool {
-    via_cloudflare(h)
-        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
-        || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
+    via_cloudflare(h) || PROXY.iter().any(|k| h.contains_key(*k)) || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
 }
 
+/// The headers that tell how a request came here: for one this server makes on behalf of another (`/mcp`), so the second is
+/// from where the first was.
+pub fn way_here(h: &HeaderMap) -> HeaderMap {
+    let tells = |k: &str| {
+        PROXY.contains(&k)
+            || ["host", "x-forwarded-host", "cf-ray", "cf-connecting-ip", "cdn-loop"].contains(&k)
+            || k.starts_with("tailscale-")
+    };
+    h.iter().filter(|(k, _)| tells(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
 /// Did this request come from anywhere but this computer itself?
 pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
     proxied(h) || !is_loopback(ip)
 }
 
-/// A browser that opened `http://127.0.0.1:<port>` itself, no proxy between. Through a container's published port the server
-/// sees another address, so it has to pair, but it is at this computer.
-pub fn opened_here(h: &HeaderMap) -> bool {
-    !proxied(h) && h.contains_key("host") && is_own_name(h)
-}
-
-/// Did the server's own page ask, or a program (which sends no origin)? A page on another port of this computer is the
-/// same site for the cookie, and `same_origin` lets it in: it may not say where the phones go, nor unpair them.
-pub fn own_page(h: &HeaderMap) -> bool {
-    let Some(origin) = h.get("origin") else { return true };
-    origin.to_str().ok().and_then(|o| o.split_once("://")).is_some_and(|(_, at)| at.eq_ignore_ascii_case(header(h, "host")))
-}
-
 /// May this admin's request do what only the computer itself may (a new pairing token, the address for phones)? In a
 /// container that is the browser at the published port, which is on 127.0.0.1 of the computer.
 pub fn is_at_the_computer(app: &App, h: &HeaderMap, ip: &str) -> bool {
-    is_own_name(h) && !is_remote(h, ip) || app.settings.container && opened_here(h)
+    is_own_name(h) && !is_remote(h, ip) || app.settings.container && plain_loopback(h)
 }
 
-/// Safari keeps no `Secure` cookie that came over plain http, not even from this computer (Chrome and Firefox do): its
-/// pairing link would end at the sign-in page. So a browser that [`opened_here`] gets its cookies without that word; they
-/// never touch a network.
-pub fn without_secure(r: &mut axum::response::Response) {
-    use axum::http::header::{HeaderValue, SET_COOKIE};
-    let plain = |v: &HeaderValue| {
-        let kept: Vec<&str> = v.to_str().ok()?.split(';').filter(|p| !p.trim().eq_ignore_ascii_case("secure")).collect();
-        HeaderValue::from_str(&kept.join(";")).ok()
-    };
-    let all: Vec<HeaderValue> = r.headers().get_all(SET_COOKIE).iter().map(|v| plain(v).unwrap_or_else(|| v.clone())).collect();
-    r.headers_mut().remove(SET_COOKIE);
-    for v in all {
-        r.headers_mut().append(SET_COOKIE, v);
-    }
+/// A browser that opened http://127.0.0.1:<port> itself: this computer, although through a container's published port its
+/// connection comes from another address (`is_remote` says true, so it pairs). Worth nothing as a proof of who asks.
+pub fn plain_loopback(h: &HeaderMap) -> bool {
+    !proxied(h) && h.contains_key("host") && is_own_name(h)
 }
-
-/// The cookie that keeps a device paired.
-pub fn cookie(token: &str) -> String {
-    format!("purrbot_pair={token}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax")
+/// A cookie of ours. Secure, but not over plain http from this computer itself: Safari keeps none there (Chrome and Firefox
+/// do), so its pairing link ended at the sign-in page. That cookie never touches a network.
+pub fn set_cookie(name: &str, value: &str, seconds: u64, h: &HeaderMap) -> String {
+    let secure = if plain_loopback(h) { "" } else { " Secure;" };
+    format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly;{secure} SameSite=Lax")
 }
 
 /// Was this server asked by a name of this computer? A page on another site can point its own name at 127.0.0.1 (DNS

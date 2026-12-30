@@ -122,7 +122,7 @@ async fn a_phone_is_paired_from_the_page_alone() {
     assert_eq!(call(&s, "POST", "/api/pair", &here, say(&long)).await.status, 400);
     // a page of another program on this computer is the same site for the cookie, not the same page: it may not say where
     // phones go, nor unpair them
-    for origin in ["http://127.0.0.1:3000", "http://localhost:4750"] {
+    for origin in ["http://127.0.0.1:3000", "http://localhost:3000"] {
         let theirs = [HERE, ("cookie", cookie.as_str()), ("origin", origin)];
         for body in [say("https://theirs.example.com"), json!({ "renew": true })] {
             let r = call(&s, "POST", "/api/pair", &theirs, body.clone()).await;

@@ -216,10 +216,16 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        key: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
 fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrclaws::http::Fail> {
+    // a turn ends with its person's rights, so they have to be here
+    purrclaws::http::users::update(app, |all| {
+        all.extend(who.user.clone().filter(|u| all.iter().all(|x| x.id != u.id)));
+        Ok(())
+    })?;
     let mut input = purrclaws::http::input::Input { body, ..Default::default() };
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())

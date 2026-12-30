@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::users::User;
+use super::users::{self, User};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,6 +50,10 @@ pub struct Who {
     /// the person in users.json; `None` for the built-in admins. Never sent as it is (it holds hashes)
     #[serde(skip)]
     pub user: Option<User>,
+    /// what they came in with, as its SHA-256: a sign-in cookie, an API token, the pairing token. What stays open asks with
+    /// it whether that still counts (`users::still_in`)
+    #[serde(skip)]
+    pub key: Option<String>,
 }
 
 impl Who {
@@ -62,7 +66,13 @@ impl Who {
             how: How::Local,
             session: None,
             user: None,
+            key: None,
         }
+    }
+    /// The same person, and the key they showed.
+    pub fn by_key(mut self, key: &str) -> Self {
+        self.key = Some(users::sha(key));
+        self
     }
     pub fn is_admin(&self) -> bool {
         self.role == Role::Admin

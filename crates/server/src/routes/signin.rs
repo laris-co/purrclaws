@@ -59,11 +59,13 @@ const LIVES: Duration = Duration::from_secs(600);
 /// Sign-ins one address may have open at once: a stranger cannot push everybody else's out. And all of them together.
 const PER_ADDRESS: usize = 20;
 const MAX: usize = 1000;
-const COOKIE: &str = "purrbot_signin";
-
-fn flow_cookie(state: &str, seconds: u32) -> HeaderValue {
-    let text = format!("{COOKIE}={state}; Path=/api/auth/signin; Max-Age={seconds}; HttpOnly; Secure; SameSite=Lax");
-    HeaderValue::from_str(&text).unwrap_or(HeaderValue::from_static("purrbot_signin=; Path=/api/auth/signin; Max-Age=0"))
+/// The cookie that ties a flow to this browser. As with the sign-in cookie (`users`), a name only this address can set: else
+/// a neighbour of the same tailnet or domain could have somebody finish the neighbour's own sign-in.
+fn cookie_name(h: &HeaderMap) -> &'static str {
+    if pair::plain_loopback(h) { "purrbot_signin" } else { "__Host-purrbot_signin" }
+}
+fn flow_cookie(h: &HeaderMap, state: &str, seconds: u64) -> HeaderValue {
+    HeaderValue::from_str(&pair::set_cookie(cookie_name(h), state, seconds, h)).unwrap_or(HeaderValue::from_static("purrbot_signin="))
 }
 const BACK: &str = r##"<p><a href="/" style="color:#e0a458">Back to sign-in</a></p>"##;
 
@@ -177,7 +179,7 @@ async fn start(State(app): Server, ip: Ip, h: HeaderMap, P(p): P<Plugin>) -> Res
     if !keep(&app, &state, Flow { plugin: b.id, nonce, verifier, back, since: Instant::now(), from }) {
         return try_later();
     }
-    (StatusCode::FOUND, [(LOCATION, to), (SET_COOKIE, flow_cookie(&state, 600)), (CACHE_CONTROL, HeaderValue::from_static("no-store"))])
+    (StatusCode::FOUND, [(LOCATION, to), (SET_COOKIE, flow_cookie(&h, &state, 600)), (CACHE_CONTROL, HeaderValue::from_static("no-store"))])
         .into_response()
 }
 
@@ -194,7 +196,7 @@ async fn finish(State(app): Server, ip: Ip, h: HeaderMap, P(p): P<Plugin>, Q(q):
     let status = r.status().as_u16();
     let result = how.unwrap_or_else(|| format!("refused ({status})"));
     audit::write_sign_in(&app, who.as_deref(), &from, &p.id, &result, status);
-    r.headers_mut().append(SET_COOKIE, flow_cookie("", 0));
+    r.headers_mut().append(SET_COOKIE, flow_cookie(&h, "", 0));
     r
 }
 
@@ -223,7 +225,7 @@ async fn finished(app: &Arc<App>, h: &HeaderMap, id: &str, q: Came) -> (Response
     if let Some(e) = q.error.filter(|e| !e.is_empty()) {
         return no(sorry(401, "Sign-in stopped", &esc(&stop_words(&e))));
     }
-    let mine = same(&state, &identity::cookie(h, COOKIE));
+    let mine = same(&state, &identity::cookie(h, cookie_name(h)));
     let (Some(flow), Some(code)) = (flow.filter(|f| mine && f.plugin == id), q.code.filter(|c| !c.is_empty())) else {
         let words = "That sign-in is too old, was used already, or was started in another browser. Try again.";
         return no(sorry(400, "Sign-in expired", words));
@@ -260,9 +262,9 @@ async fn finished(app: &Arc<App>, h: &HeaderMap, id: &str, q: Came) -> (Response
             );
             (page(403, "Waiting for approval", &words), login, Some("waiting for approval".into()))
         }
-        Status::Approved => match users::start_session(app, &u, SessionHow::Signin, Some(id)) {
-            Ok(sid) => {
-                let headers = [(LOCATION, "/".to_string()), (CACHE_CONTROL, "no-store".into()), (SET_COOKIE, users::session_cookie(&sid))];
+        Status::Approved => match users::start_session(app, &u, SessionHow::Signin, Some(id), h) {
+            Ok(set) => {
+                let headers = [(LOCATION, "/".to_string()), (CACHE_CONTROL, "no-store".into()), (SET_COOKIE, set)];
                 let role = if u.role == Role::Admin { "admin" } else { "user" };
                 ((StatusCode::FOUND, headers).into_response(), login, Some(format!("signed in as {role}")))
             }
@@ -331,9 +333,6 @@ async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<
     if !pair::is_at_the_computer(&app, &h, &ip.0) || !who.is_admin() {
         return Err(Fail::new(403, "only from the computer running purrclaws"));
     }
-    if (b.base.is_some() || b.renew == Some(true)) && !pair::own_page(&h) {
-        return Err(Fail::new(403, "origin not allowed"));
-    }
     if let Some(base) = &b.base {
         pair::save_base(&app, base)?;
     }
@@ -343,7 +342,7 @@ async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<
     // a new code unpairs the phones, not the browser that asked for it
     if renew
         && who.how == How::Pair
-        && let Ok(v) = HeaderValue::from_str(&pair::cookie(&token))
+        && let Ok(v) = HeaderValue::from_str(&pair::set_cookie("purrbot_pair", &token, 365 * 86400, &h))
     {
         r.headers_mut().insert(SET_COOKIE, v);
     }
