@@ -119,7 +119,11 @@ export const stopReading = async (b: { turnId?: string; sessionId?: string | nul
   const letGo = setTimeout(() => reading?.abort(), patience);
   reading?.signal.addEventListener("abort", () => clearTimeout(letGo));
   try {
-    for (let n = 0; n < 8 && !(await stopTurn(b)).stopped; n++) await new Promise((r) => setTimeout(r, 200));
+    for (let n = 0; n < 8 && !(await stopTurn(b)).stopped && b.turnId; n++) {
+      // again by the turn's own id only: by now it may have ended by itself, and the session be the next message's turn
+      b = { turnId: b.turnId };
+      await new Promise((r) => setTimeout(r, 200));
+    }
   } catch {
     reading?.abort();
   }

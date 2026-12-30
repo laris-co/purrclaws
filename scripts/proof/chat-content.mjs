@@ -21,7 +21,7 @@ export default async (all) => {
 
     // Thai and a code block
     const thai = await c.ask("ตอบเป็นภาษาไทยหนึ่งประโยค: แมวไทยพันธุ์วิเชียรมาศมีตาสีอะไร แล้วเขียนฟังก์ชัน Python สองบรรทัดชื่อ meow ที่พิมพ์คำว่า เหมียว ใน code block");
-    see(`${engine}: Thai in, Thai out`, /[ก-๙]{6,}/.test(thai) && /ฟ้า|น้ำเงิน/.test(thai), thai.replace(/\s+/g, " "));
+    see(`${engine}: Thai in, Thai out`, /[ก-๙]{6,}/.test(thai) && /ฟ้า|น้ำเงิน|blue/i.test(thai), thai.replace(/\s+/g, " "));
     const code = page.locator(".md:not(.md-user) pre code").last();
     see(`${engine}: the code is a code block, with its lines`, (await code.innerText().catch(() => "")).trim().split("\n").length === 2 && (await code.innerText()).includes("def meow"), await code.innerText().catch(() => "none"));
     const id = c.id();

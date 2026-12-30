@@ -523,6 +523,7 @@ mod tests {
         for raw in [
             r#"provider error: http 401 Unauthorized: {"error":{"code":"401","message":"token expired or incorrect made-up-key-123456"}}"#,
             r#"401 {"error":{"message":"token expired or incorrect made-up-key-123456","type":"1000"}}"#,
+            r#"401 {"message":"token expired or incorrect made-up-key-123456"}"#,
         ] {
             assert_eq!(
                 w(raw),
