@@ -38,8 +38,16 @@ function walk(root: string, at = ""): File[] {
 }
 
 const room = HOME_LENGTH - "/home".length - WORLDS.length - 1;
-/** why no home of the wanted length fits under WORLDS (a name of 14, a dash, 6 random letters), or null */
-export const noRoom = () => (room >= 21 ? null : `the folder for the test homes has too long a path (${WORLDS.length} characters, ${WORLDS.length - 21 + room} at most): ${WORLDS}\nName a shorter one:\n  CONTRACT_TMP=/var/tmp/contract bun scripts/contract ${process.argv.slice(2).join(" ")}`);
+/** why no home can be made under WORLDS, or null */
+export function noRoom(): string | null {
+  const another = `Name another one:\n  CONTRACT_TMP=/var/tmp/contract bun scripts/contract ${process.argv.slice(2).join(" ")}`;
+  // a name of 14, a dash, 6 random letters
+  if (room < 21) return `the folder for the test homes has too long a path (${WORLDS.length} characters, ${WORLDS.length - 21 + room} at most): ${WORLDS}\n${another}`;
+  // a folder of the test home that is in no repository would be in that one: a turn there works at its root, and writes there
+  for (let d = WORLDS; dirname(d) !== d; d = dirname(d))
+    if (existsSync(join(d, ".git"))) return `the folder for the test homes is inside a git repository (${d}), where the cases would write: ${WORLDS}\n${another}`;
+  return null;
+}
 /** a path of the wanted length under WORLDS, so <path>/home is HOME_LENGTH long */
 function place(name: string): World {
   const random = () => Math.random().toString(36).slice(2);

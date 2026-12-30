@@ -53,8 +53,9 @@ The server is started with these variables and **no others** (`environment()` in
 | `TS_SOCKET` | a file that is not there: this machine's own tailscale is never asked |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | an address where nobody listens, so an HTTP client that honours them reaches nothing outside this computer |
 
-The homes are made in `~/.cache/purrclaws-contract` (`CONTRACT_TMP` names another folder) and are gone when the check ends; `--keep`
-leaves them, with each server's log beside its home. More variables for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
+The homes are made in `~/.cache/purrclaws-contract` and are gone when the check ends; `--keep` leaves them, with each server's log
+beside its home. `CONTRACT_TMP` names another folder, which a home folder that is itself a git repository needs: a turn in a folder
+of the test home that is in no repository would work in that one. More variables for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
 stopped before anything else is asked.
 
 **The engines are stand-ins**, so no model is asked and every answer is the same each time. A server with an engine built in

@@ -1,7 +1,7 @@
 // The contract's own tools: marks, differences, what counts as wanted or missing. (The recorded answers are checked by
 // `bun scripts/contract check`, which starts servers; nothing here does.)
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groups } from "../../scripts/contract/cases/index";
@@ -175,6 +175,17 @@ describe("the command line", () => {
       const long = await bun(["scripts/contract/index.ts", "check", "bun"], { CONTRACT_TMP: join(dir, "x".repeat(60)) });
       expect([long.code, long.out]).toEqual([2, ""]);
       expect(long.err).toContain("CONTRACT_TMP=/var/tmp/contract bun scripts/contract check bun");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("no homes inside somebody's git repository: a turn in a plain folder would work, and write, at its root", async () => {
+    const dir = mkdtempSync("/tmp/contract-");
+    try {
+      mkdirSync(join(dir, ".git"));
+      const r = await bun(["scripts/contract/index.ts", "check", "bun"], { CONTRACT_TMP: join(dir, "a", "b") });
+      expect([r.code, r.out, readdirSync(dir)]).toEqual([2, "", [".git"]]);
+      expect(r.err).toContain(`inside a git repository (${realpathSync(dir)})`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
