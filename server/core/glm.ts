@@ -1,0 +1,25 @@
+// The one model key purrclaws needs: Z.ai's (GLM), for thClaws and omp. It comes from a file (compose mounts it as a
+// secret), is read at each turn and goes only into that turn's engine process: never into config.json, a log or an API
+// answer. A folder's .envrc or purrclaws' own environment may bring ZAI_API_KEY too; then that one is used.
+import { readFileSync } from "node:fs";
+import { dlog } from "./debug";
+
+export const GLM_MODEL = process.env.PURRCLAWS_GLM_MODEL || "zai/glm-5.4";
+export const glmKeyFile = () => process.env.PURRCLAWS_GLM_KEY_FILE || "/run/secrets/glm_key";
+
+/** the key in the file, or null (no file, or an empty one) */
+export function glmKey(): string | null {
+  try {
+    return readFileSync(glmKeyFile(), "utf8").split("\n")[0].trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** a turn's environment with the GLM key in it, for an engine that picks its own model (thClaws, omp) */
+export function withGlm(env: Record<string, string>): Record<string, string> {
+  if (env.ZAI_API_KEY) return env;
+  const key = glmKey();
+  dlog("glm.key", null, { from: key ? glmKeyFile() : "none" }); // where it came from, never what it is
+  return key ? { ...env, ZAI_API_KEY: key } : env;
+}

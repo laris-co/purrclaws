@@ -9,6 +9,8 @@ const dir = mkdtempSync(join(tmpdir(), "purr-engines-"));
 const lib = join(dir, "lib");
 process.env.PURRBOT_DATA_DIR = join(dir, "data");
 process.env.PURRBOT_PLUGIN_DIRS = lib;
+delete process.env.PURRBOT_ENGINE;
+process.env.PURRBOT_CLAUDE = process.execPath; // "this machine has a Claude Code" (never run here); one test takes it away
 const SDK = join(import.meta.dir, "..", "..", "..", "plugins", "sdk.ts");
 const engine = (id: string, label: string, state: "on" | "error") => {
   mkdirSync(join(lib, id), { recursive: true });
@@ -21,7 +23,7 @@ engine("broken", "Broken", "error");
 engine("pool", "Not the pool", "on");
 
 const pm = await import("../../../server/host/plugin-manager");
-const { engineViews, pickEngine, ownModelEngine } = await import("../../../server/engines/registry");
+const { defaultEngine, engineViews, pickEngine, ownModelEngine } = await import("../../../server/engines/registry");
 await pm.startPlugins({ port: 4792, machine: "testbox" });
 const until = async (ok: () => boolean) => {
   for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(50);
@@ -34,11 +36,29 @@ afterAll(async () => {
 });
 
 describe("engines", () => {
-  test("the built-ins come first; a plugin with a built-in's name is never listed", () => {
+  test("omp, then the plugins, then what runs on Claude Code; a plugin with a built-in's name is never listed", () => {
     const v = engineViews();
-    expect(v.map((e) => e.id)).toEqual(["cli", "pool", "oneshot", "omp", "broken", "good"]);
+    expect(v.map((e) => e.id)).toEqual(["omp", "broken", "good", "cli", "pool", "oneshot"]);
     expect(v.find((e) => e.id === "omp")).toMatchObject({ kind: "builtin", ready: true, ownModel: true });
     expect(v.find((e) => e.id === "good")).toMatchObject({ kind: "plugin", label: "Good", ready: false, on: false, status: "off", ownModel: true });
+  });
+
+  test("a turn that names no engine runs on thClaws; Settings' engine wins, is marked and comes first", async () => {
+    expect(defaultEngine()).toBe("thclaws");
+    const { writeConfig } = await import("../../../server/workspaces/config");
+    writeConfig({ engine: "good" });
+    expect(defaultEngine()).toBe("good");
+    expect(engineViews()[0]).toMatchObject({ id: "good", default: true });
+    expect(engineViews().filter((e) => e.default)).toHaveLength(1);
+    writeConfig({});
+  });
+
+  test("with no Claude Code on the machine its three engines are not offered", () => {
+    const had = { claude: process.env.PURRBOT_CLAUDE, path: process.env.PATH };
+    delete process.env.PURRBOT_CLAUDE;
+    process.env.PATH = dir; // no claude in here
+    expect(engineViews().map((e) => e.id)).toEqual(["omp", "broken", "good"]);
+    Object.assign(process.env, { PURRBOT_CLAUDE: had.claude, PATH: had.path });
   });
 
   test("built-in names run as before: cli and omp as asked, debug on one-shot, anything else on the warm pool", () => {

@@ -126,6 +126,7 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
 
 // the same, without stopping the server: every herdr session asked at once (Bun.spawn), the same cache filled
 export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
+  if (!Bun.which("herdr")) return []; // no herdr on this machine: no panes, and never a 500 (session status, session states)
   if (Date.now() - cache.at < 3000) return cache.agents;
   const run = async (args: string[]) => {
     const p = Bun.spawn(["herdr", ...args], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });

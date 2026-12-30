@@ -14,7 +14,7 @@ import { type SettingsState } from "./useSettings";
 import { t } from "../lib/i18n";
 
 export function ClaudeSettings({ s }: { s: SettingsState }) {
-  const { cfg, info, error, done, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug, section, setSection, dirty, changed, set, save, engineOptionsShort: engineOptions, modelOptions, credOptions, providers, kept, server, lookCards, siteLinks, sites, notSaved, theme, sidebar } = s;
+  const { cfg, info, error, done, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug, section, setSection, dirty, changed, set, save, engineNow, engineOptionsShort: engineOptions, modelOptions, credOptions, providers, kept, server, lookCards, siteLinks, sites, notSaved, theme, sidebar } = s;
   // The Claude look (flame) and Build with Oracle, its Paper design (c · 15): the serif heading, the sections on the
   // left (then Workspaces, Your data and Proof, which open their pages), one section on the right, the save bar below.
   const sec = SECTIONS.find((s) => s.id === section)!;
@@ -34,8 +34,8 @@ export function ClaudeSettings({ s }: { s: SettingsState }) {
             )}
           </p>
         </CRow>
-        <CRow label={t("Engine")} note={t("How a chat turn runs Claude Code. Warm pool skips the start on the next turn.")} dot={changed("engine")}>
-          <SelectBox aria-label={t("Engine")} className={`${cBox(changed("engine"))} pl-3`} value={cfg.engine ?? "cli"} onChange={(e) => set("engine", e.target.value)}>
+        <CRow label={t("Engine")} note={t("Which agent runs a chat turn. A folder or a team member can have its own.")} dot={changed("engine")}>
+          <SelectBox aria-label={t("Engine")} className={`${cBox(changed("engine"))} pl-3`} value={engineNow} onChange={(e) => set("engine", e.target.value)}>
             {engineOptions}
           </SelectBox>
         </CRow>
