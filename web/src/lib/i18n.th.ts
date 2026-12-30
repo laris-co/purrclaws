@@ -760,6 +760,7 @@ export const TH: Record<string, string> = {
   "Turn slowly around the office": "หมุนรอบ office ช้า ๆ",
   "Indexing the words of each memory, on this machine": "กำลังทำดัชนีคำของความจำแต่ละชิ้น บนเครื่องนี้",
   "Type a machine, like localhost:<port> or https://<machine>.": "พิมพ์เครื่อง เช่น localhost:<port> หรือ https://<machine>",
+  "It was not typed into @to: send it again": "พิมพ์ลง @to ไม่ได้ ส่งอีกครั้ง",
   "Typed into @to. This view follows its transcript.": "พิมพ์ลงใน @to แล้ว มุมมองนี้ตาม transcript ของมัน",
   "Unarchive": "เอาออกจากคลัง",
   "Undo": "ย้อนกลับ",

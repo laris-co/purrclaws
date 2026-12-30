@@ -1,12 +1,12 @@
 // Sending a message: into the terminal, into the queue, into a live writer, or as a streamed turn of its own.
 import { type Dispatch, type SetStateAction, useCallback } from "react";
-import { type Permission, type TurnEvent, type Writer, runTurn, sendToLive } from "../lib/api";
+import { type Permission, type TurnEvent, type Writer, getWriter, runTurn, sendToLive } from "../lib/api";
 import { type Route, type View } from "../lib/lib";
 import { t } from "../lib/i18n";
 import { addBlocks } from "../lib/transcript";
 import { type AppState } from "./useAppState";
 
-type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "abort" | "turn" | "setBusy" | "setPhase" | "setModel" | "refreshList"> & {
+type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "abort" | "turn" | "setBusy" | "setPhase" | "setModel" | "refreshList" | "setWriter"> & {
   view: View;
   sessionId: string | null;
   liveWriter: Writer;
@@ -21,20 +21,33 @@ type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "
   engineName: string; // what the turn starts on, for the line over the answer
 };
 
-export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, engineName, wsBot, wsId, permission, refreshList }: Deps) {
+// has the terminal that wrote this session ended? One that is ending gets a few seconds: its last words are written down
+async function writerGone(sessionId: string) {
+  for (let n = 0; n < 24; n++) {
+    const w = await getWriter(sessionId).catch(() => undefined);
+    if (w === null) return true;
+    if (w?.by !== "terminal") return false;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
+
+export function useSendTurn({ setWriter, view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, engineName, wsBot, wsId, permission, refreshList }: Deps) {
   const send = useCallback(
     async (prompt: string, attachments: { path: string; mediaType: string }[] = []) => {
       if (view === "terminal") return setInject(prompt);
       if (busyRef.current) return setQueue((q) => [...q, { prompt, attachments }]);
       if (sessionId && liveWriter) {
-        setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
-        try {
-          const r = await sendToLive(sessionId, prompt);
-          setItems((it) => [...it, { kind: "meta", id: `m${Date.now()}`, text: t("Typed into @to. This view follows its transcript.", { "@to": r.to }) }]);
-        } catch (err) {
-          setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: (err as Error).message, tone: "error" }]);
-        }
-        return;
+        const mine = `u${Date.now()}`;
+        setItems((it) => [...it, { kind: "user", id: mine, text: prompt }]);
+        const said = (text: string, tone?: "error") => setItems((it) => [...it, { kind: "meta", id: `m${Date.now()}`, text, tone }]);
+        const r = await sendToLive(sessionId, prompt).catch((err: Error) => ({ sent: false, to: "", error: err.message }));
+        if (r.sent) return said(t("Typed into @to. This view follows its transcript.", { "@to": r.to }));
+        // it ended a moment ago, or ends just now (back from the Terminal view, and the first message is out before this
+        // page heard of it): then nobody else writes the session, and the message is an ordinary one
+        if (!(await writerGone(sessionId))) return said("error" in r ? r.error : t("It was not typed into @to: send it again", { "@to": r.to }), "error");
+        setItems((it) => it.filter((x) => x.id !== mine));
+        setWriter(null);
       }
       const ctrl = new AbortController();
       abort.current = ctrl;

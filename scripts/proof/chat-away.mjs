@@ -54,8 +54,9 @@ export default async (all) => {
     see(`${engine}: the answer is there, without a reload`, came, (await c.answer()).slice(-60));
     await k.go(`/s/${id}`);
     await all.page.getByText(/THE END/).last().waitFor({ timeout: 15_000 });
-    const lines = (await c.answer()).split("\n").filter((l) => /\d/.test(l)).length;
-    see(`${engine}: whole, and once`, lines >= 38 && (await c.answer()).split("THE END").length === 2, `${lines} lines`);
+    const texts = (await k.api(`/api/sessions/${id}`)).flatMap((m) => (m.role === "assistant" ? m.blocks.filter((b) => b.type === "text").map((b) => b.text) : [])).join("\n");
+    const all40 = Array.from({ length: 40 }, (_, i) => new RegExp(`(^|\\D)${i + 1}(\\D|$)`, "m").test(texts)).filter(Boolean).length;
+    see(`${engine}: whole, and once`, all40 === 40 && texts.split("THE END").length === 2 && (await c.text()).split("THE END").length === 3, `${all40} of 40 lines`);
 
     // a card waits; the tab is closed; who comes back finds it
     const tab2 = await all.context.newPage();

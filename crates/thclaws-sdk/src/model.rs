@@ -98,12 +98,14 @@ fn version_of(id: &str) -> (u32, u32) {
     (n.next().unwrap_or(0), n.next().unwrap_or(0))
 }
 
-/// Does it see pictures? thClaws' catalogue does not say; Z.ai's vision models are the ones with a `v` behind the number
-/// (`glm-4.6v`). The others take a picture without an error and answer that they see nothing (tried with glm-5.4).
+/// Does it see pictures? thClaws' catalogue does not say, so Z.ai was asked (2026-12-30, a drawn cross): glm-5.4 and
+/// glm-5.3-flash name it and its colours, like the vision models with a `v` behind the number (`glm-4.6v`); glm-5.3, 5.2,
+/// 5.1, 5, 4.7 and 4.6 refuse the request. Newer ones are taken for seeing: when one is not, thClaws asks again without.
 pub fn sees(model: &str) -> bool {
-    let v = model.split("glm-").nth(1).unwrap_or_default();
+    let v = model.split("glm-").nth(1).unwrap_or_default().split(':').next().unwrap_or_default();
     let rest = v.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
-    rest.starts_with('v')
+    let number: Vec<u32> = v[..v.len() - rest.len()].split('.').filter_map(|n| n.parse().ok()).collect();
+    rest.starts_with('v') || v == "5.3-flash" || number >= vec![5, 4]
 }
 
 /// What one turn used, its helpers included.
@@ -258,8 +260,12 @@ mod tests {
 
     #[test]
     fn who_sees_pictures() {
-        assert!(sees("zai/glm-4.6v") && sees("zai/glm-5v-turbo"));
-        assert!(!sees("zai/glm-5.4") && !sees("zai/glm-5.3-flash"));
+        for m in ["zai/glm-4.6v", "zai/glm-5v-turbo", "zai/glm-5.4", "zai/glm-5.4:high", "zai/glm-5.3-flash", "zai/glm-6", "zai/glm-5.10"] {
+            assert!(sees(m), "{m}");
+        }
+        for m in ["zai/glm-5.3", "zai/glm-5.3:high", "zai/glm-5", "zai/glm-4.7", "zai/glm-4.7-flash", "zai/glm-4.6", "openai/gpt", ""] {
+            assert!(!sees(m), "{m}");
+        }
     }
 
     #[test]
