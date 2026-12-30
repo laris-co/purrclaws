@@ -1,0 +1,19 @@
+{
+  "case": "hub/tree-by-another-name",
+  "route": "GET /api/orchestra/tree",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/tree?ws=demo-team&bot=อัลฟ่า"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "alpha-oracle",
+      "name": "Alpha",
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+    }
+  }
+}

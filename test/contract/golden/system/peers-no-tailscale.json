@@ -1,0 +1,17 @@
+{
+  "case": "system/peers-no-tailscale",
+  "route": "GET /api/peers",
+  "request": {
+    "method": "GET",
+    "path": "/api/peers"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "tailnet": null
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "case": "events/what-a-user-hears",
+  "note": "only her own sessions; what is an admin's page never reaches her",
+  "routes": [
+    "GET /api/events"
+  ],
+  "asked": [
+    "[mai] GET /api/events",
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"Not for her\"}",
+    "POST /api/turn {\"prompt\":\"Hello\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\"}"
+  ],
+  "answer": {
+    "hello": 1,
+    "working.changed []": 2
+  }
+}

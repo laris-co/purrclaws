@@ -1,0 +1,35 @@
+{
+  "case": "teams/start-says-nothing-of-sleep",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/night-notes/start",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "bot": "notes",
+        "name": "Notes",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "no sleep: in its team file, left as it is",
+        "sleep": null
+      }
+    ]
+  }
+}

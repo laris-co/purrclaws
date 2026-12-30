@@ -1,0 +1,20 @@
+{
+  "case": "sessions/rename-nobody",
+  "route": "POST /api/sessions/:id/rename",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/e5000000-0000-4000-8000-00000000dead/rename",
+    "body": {
+      "title": "x"
+    }
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Session e5000000-0000-4000-8000-00000000dead not found (no projects directory)"
+    }
+  }
+}

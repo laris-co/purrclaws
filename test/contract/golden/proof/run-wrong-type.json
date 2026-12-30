@@ -1,0 +1,23 @@
+{
+  "case": "proof/run-wrong-type",
+  "note": "the good case would start real engines: not asked",
+  "route": "POST /api/proof/run",
+  "request": {
+    "method": "POST",
+    "path": "/api/proof/run",
+    "body": {
+      "token": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.token: must be string",
+      "on": "body",
+      "property": "token"
+    }
+  }
+}

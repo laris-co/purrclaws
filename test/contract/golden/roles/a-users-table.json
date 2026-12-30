@@ -1,0 +1,36 @@
+{
+  "case": "roles/a-users-table",
+  "route": "GET /api/sessions/table",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/table"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "builtAt": "<now>",
+      "buildMs": "<ms>",
+      "refreshing": false,
+      "rows": [
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000003",
+          "title": "When does the shop open?",
+          "who": "mai",
+          "whoKind": "owner",
+          "via": "web",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": ".purrbot-users/mai",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+          "engine": "thclaws",
+          "createdAt": 1796695200000,
+          "lastModified": 1796695206000
+        }
+      ]
+    }
+  }
+}

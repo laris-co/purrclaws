@@ -1,0 +1,62 @@
+{
+  "case": "mcp/whoami",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "whoami",
+        "arguments": {}
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "isError": false,
+      "says": [
+        {
+          "id": "u_mai000000002",
+          "login": "mai",
+          "name": "Mai",
+          "role": "user",
+          "how": "token",
+          "status": "approved",
+          "person": true,
+          "hasPassword": true,
+          "tokens": [
+            {
+              "id": "t_mai00001",
+              "name": "phone",
+              "createdAt": 1796083200000,
+              "lastUsed": "<now>"
+            },
+            {
+              "id": "t_mai00002",
+              "name": "old laptop",
+              "createdAt": 1796083200000
+            }
+          ],
+          "passkeys": [
+            {
+              "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+              "name": "Mai's phone",
+              "createdAt": 1796083200000
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

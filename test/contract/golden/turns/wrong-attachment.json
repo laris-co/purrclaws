@@ -1,0 +1,27 @@
+{
+  "case": "turns/wrong-attachment",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "attachments": [
+        {
+          "path": "/x"
+        }
+      ]
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.attachments.0.mediaType: required",
+      "on": "body",
+      "property": "attachments.0.mediaType"
+    }
+  }
+}

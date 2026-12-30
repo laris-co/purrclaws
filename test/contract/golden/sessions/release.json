@@ -1,0 +1,18 @@
+{
+  "case": "sessions/release",
+  "route": "POST /api/sessions/:id/release",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/release"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "released": "free",
+      "note": "no herdr pane holds this session"
+    }
+  }
+}

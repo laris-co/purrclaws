@@ -1,0 +1,45 @@
+{
+  "case": "turns/new-chat-timing",
+  "route": "GET /api/timings",
+  "request": {
+    "method": "GET",
+    "path": "/api/timings?limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "trace": "t-contract-1",
+        "session": "<chat>",
+        "oracle": "web",
+        "engine": "thclaws",
+        "model": "zai/glm-5.4",
+        "from": "iss",
+        "via": "web",
+        "direct": false,
+        "queuedAt": "<now>",
+        "startedAt": "<now>",
+        "firstTokenAt": "<now>",
+        "endedAt": "<now>",
+        "waitMs": "<ms>",
+        "wakeMs": "<ms>",
+        "workMs": "<ms>",
+        "totalMs": "<ms>",
+        "apiMs": null,
+        "costUsd": 0,
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        },
+        "numTurns": 1,
+        "ok": true,
+        "error": null
+      }
+    ]
+  }
+}

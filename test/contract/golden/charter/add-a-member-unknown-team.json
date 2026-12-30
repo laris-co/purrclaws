@@ -1,0 +1,20 @@
+{
+  "case": "charter/add-a-member-unknown-team",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/nobody/charter/members",
+    "body": {
+      "name": "omega"
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

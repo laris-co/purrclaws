@@ -1,0 +1,22 @@
+{
+  "case": "files/upload-as-user",
+  "route": "POST /api/upload",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload?name=x.txt",
+    "raw": "hers"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "path": "<a new file in uploads>",
+      "mediaType": "application/octet-stream",
+      "name": "x.txt",
+      "size": 4
+    }
+  }
+}

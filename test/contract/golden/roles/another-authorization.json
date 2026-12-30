@@ -1,0 +1,42 @@
+{
+  "case": "roles/another-authorization",
+  "as": "an Authorization that is none",
+  "answer": {
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+      }
+    }
+  }
+}

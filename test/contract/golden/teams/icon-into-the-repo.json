@@ -1,0 +1,22 @@
+{
+  "case": "teams/icon-into-the-repo",
+  "route": "PUT /api/bots/icon",
+  "request": {
+    "method": "PUT",
+    "path": "/api/bots/icon?key=notes&folder={home}/Code/notes",
+    "headers": {
+      "content-type": "image/webp"
+    },
+    "raw": "<70 bytes>"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "source": "repo",
+      "iconUrl": "/api/bots/icon?key=notes&folder=<home%>%2FCode%2Fnotes&v=<now>"
+    }
+  }
+}

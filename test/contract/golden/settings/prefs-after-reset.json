@@ -1,0 +1,21 @@
+{
+  "case": "settings/prefs-after-reset",
+  "route": "GET /api/prefs",
+  "request": {
+    "method": "GET",
+    "path": "/api/prefs"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "pinnedSessions": [],
+      "pinnedFolders": [],
+      "auth": {},
+      "model": {},
+      "args": {}
+    }
+  }
+}

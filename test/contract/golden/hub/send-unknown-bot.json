@@ -1,0 +1,22 @@
+{
+  "case": "hub/send-unknown-bot",
+  "route": "POST /api/orchestra/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/send",
+    "body": {
+      "ws": "demo-team",
+      "bot": "nobody",
+      "text": "hi"
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such bot in that workspace"
+    }
+  }
+}

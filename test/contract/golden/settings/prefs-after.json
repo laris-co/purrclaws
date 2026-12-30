@@ -1,0 +1,48 @@
+{
+  "case": "settings/prefs-after",
+  "route": "GET /api/prefs",
+  "request": {
+    "method": "GET",
+    "path": "/api/prefs"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "pinnedSessions": [
+        "a1000000-0000-4000-8000-000000000001"
+      ],
+      "pinnedFolders": [
+        "<home>/Code/notes"
+      ],
+      "auth": {
+        "<home>/Code/github.com/demo-org/beta-app": "folder"
+      },
+      "model": {
+        "<home>/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+        "oracle:alpha-oracle": "zai/glm-5.4"
+      },
+      "args": {
+        "<home>/Code/github.com/demo-org/beta-app": "--demo-flag two"
+      },
+      "bots": {
+        "oracle:new": {
+          "name": "New",
+          "color": "#fff"
+        }
+      },
+      "hiddenSessions": [
+        "a1000000-0000-4000-8000-000000000005"
+      ],
+      "archivedSessions": [],
+      "engine": {
+        "<home>/Code/notes": "cli"
+      },
+      "perm": {
+        "<home>/Code/github.com/demo-org/alpha-oracle": "bypassPermissions"
+      }
+    }
+  }
+}

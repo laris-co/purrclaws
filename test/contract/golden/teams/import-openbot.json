@@ -1,0 +1,54 @@
+{
+  "case": "teams/import-openbot",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "openbot",
+      "path": "{home}/Downloads/openbot.zip"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "day-shift",
+      "name": "Day shift",
+      "kind": "team",
+      "source": {
+        "type": "openbot",
+        "path": "<home>/Downloads/openbot.zip"
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "Day shift",
+          "brief": "Keep the shop open"
+        }
+      ],
+      "bots": [
+        {
+          "id": "alpha-oracle",
+          "name": "Alpha",
+          "title": "Keeps the login page",
+          "team": "Day shift",
+          "chief": true,
+          "soul": "You are Alpha.",
+          "model": "sonnet",
+          "cwd": "<home>/.purrbot-bots/alpha-oracle"
+        },
+        {
+          "id": "epsilon",
+          "name": "Epsilon",
+          "team": "Day shift",
+          "chief": false,
+          "soul": "You are Epsilon.",
+          "cwd": "<home>/.purrbot-bots/epsilon"
+        }
+      ]
+    }
+  }
+}

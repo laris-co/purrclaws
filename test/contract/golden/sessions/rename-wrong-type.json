@@ -1,0 +1,22 @@
+{
+  "case": "sessions/rename-wrong-type",
+  "route": "POST /api/sessions/:id/rename",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/rename",
+    "body": {
+      "title": 7
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.title: must be string",
+      "on": "body",
+      "property": "title"
+    }
+  }
+}

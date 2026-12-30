@@ -1,0 +1,22 @@
+{
+  "case": "hub/sync-report-wrong-type",
+  "route": "POST /api/orchestra/sync/:id/report",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/sync/abc123/report",
+    "body": {
+      "session": "a1"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.text: required",
+      "on": "body",
+      "property": "text"
+    }
+  }
+}

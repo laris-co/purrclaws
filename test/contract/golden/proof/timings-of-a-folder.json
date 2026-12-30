@@ -1,0 +1,45 @@
+{
+  "case": "proof/timings-of-a-folder",
+  "route": "GET /api/timings",
+  "request": {
+    "method": "GET",
+    "path": "/api/timings?oracle=WEB"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "trace": "t-demo-3",
+        "session": "a1000000-0000-4000-8000-000000000002",
+        "oracle": "web",
+        "engine": "thclaws",
+        "model": "zai/glm-5.4",
+        "from": null,
+        "via": "web",
+        "direct": false,
+        "queuedAt": null,
+        "startedAt": 1796608800000,
+        "firstTokenAt": 1796608802000,
+        "endedAt": 1796608860000,
+        "waitMs": null,
+        "wakeMs": 2000,
+        "workMs": 58000,
+        "totalMs": 60000,
+        "apiMs": null,
+        "costUsd": 0,
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        },
+        "numTurns": 9,
+        "ok": true,
+        "error": null
+      }
+    ]
+  }
+}

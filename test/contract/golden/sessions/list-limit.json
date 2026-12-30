@@ -1,0 +1,40 @@
+{
+  "case": "sessions/list-limit",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?limit=2"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "b2000000-0000-7000-8000-000000000001",
+        "summary": "The button's colour",
+        "lastModified": 1796781621000,
+        "customTitle": "The button's colour",
+        "firstPrompt": "Which colour is the button?",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "createdAt": 1796781600000,
+        "engine": "omp",
+        "origin": "human",
+        "humanAt": 1796781600000
+      },
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000003",
+        "summary": "When does the shop open?",
+        "lastModified": 1796695206000,
+        "firstPrompt": "When does the shop open?",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+        "createdAt": 1796695200000,
+        "engine": "thclaws",
+        "origin": "human",
+        "humanAt": 1796695200000,
+        "owner": "mai"
+      }
+    ]
+  }
+}

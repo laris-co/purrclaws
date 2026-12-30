@@ -1,0 +1,21 @@
+{
+  "case": "turns/a-file-is-no-folder",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes/todo.md"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such folder: <home>/Code/notes/todo.md"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "system/pair-wrong-type",
+  "route": "POST /api/pair",
+  "request": {
+    "method": "POST",
+    "path": "/api/pair",
+    "body": {
+      "renew": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.renew: must be boolean",
+      "on": "body",
+      "property": "renew"
+    }
+  }
+}

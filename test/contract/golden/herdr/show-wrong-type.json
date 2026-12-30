@@ -1,0 +1,22 @@
+{
+  "case": "herdr/show-wrong-type",
+  "route": "POST /api/herdr/show",
+  "request": {
+    "method": "POST",
+    "path": "/api/herdr/show",
+    "body": {
+      "hsession": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.hsession: must be string",
+      "on": "body",
+      "property": "hsession"
+    }
+  }
+}

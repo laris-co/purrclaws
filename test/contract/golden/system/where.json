@@ -1,0 +1,47 @@
+{
+  "case": "system/where",
+  "note": "a linked worktree is named, no branch is 'detached', a path that is not absolute is left out",
+  "route": "GET /api/where",
+  "request": {
+    "method": "GET",
+    "path": "/api/where?cwd={home}/Code/github.com/demo-org/alpha-oracle&cwd={home}/Code/github.com/demo-org/alpha-oracle/wt/login-fix&cwd={home}/Code/github.com/demo-org/alpha-oracle/web&cwd={home}/Code/github.com/demo-org/beta-app&cwd={home}/Code/notes&cwd={home}/not-there&cwd=relative/path"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "<home>/Code/github.com/demo-org/alpha-oracle": {
+        "git": true,
+        "branch": "main",
+        "worktree": null
+      },
+      "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix": {
+        "git": true,
+        "branch": "login-fix",
+        "worktree": "login-fix"
+      },
+      "<home>/Code/github.com/demo-org/alpha-oracle/web": {
+        "git": true,
+        "branch": "main",
+        "worktree": "alpha-oracle"
+      },
+      "<home>/Code/github.com/demo-org/beta-app": {
+        "git": true,
+        "branch": "detached",
+        "worktree": null
+      },
+      "<home>/Code/notes": {
+        "git": false,
+        "branch": null,
+        "worktree": null
+      },
+      "<home>/not-there": {
+        "git": false,
+        "branch": null,
+        "worktree": null
+      }
+    }
+  }
+}

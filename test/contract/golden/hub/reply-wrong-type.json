@@ -1,0 +1,22 @@
+{
+  "case": "hub/reply-wrong-type",
+  "route": "POST /api/orchestra/reply",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/reply",
+    "body": {
+      "session": "a1000000-0000-4000-8000-000000000001"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.text: required",
+      "on": "body",
+      "property": "text"
+    }
+  }
+}

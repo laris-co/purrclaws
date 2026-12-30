@@ -1,0 +1,925 @@
+{
+  "case": "roles/another-sites-page",
+  "note": "a page of another site in this computer's browser drives nothing",
+  "as": "a page of another site, on this computer",
+  "answer": {
+    "GET /api/nothing-here": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/agents": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/approvals": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/approvals/a1000000-0000-4000-8000-000000000005": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/approvals/ask": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/audit": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/auth": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/auth/invite": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/auth/login": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/auth/logout": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/auth/passkey/options": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/auth/passkey/verify": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/auth/signin/a1000000-0000-4000-8000-000000000005": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/auth/signin/a1000000-0000-4000-8000-000000000005/callback": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/bot-memory?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/bots": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/bots/icon": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/bots/identities": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/brain": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/brain": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/brain/build": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/brain/graph": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/brain/node": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/brain/overview": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/brain/search": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/config": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/config": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/data": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/data/export": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/data/import": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/debug": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/debug/client": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/debug/handlers": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/debug/routes": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/engines": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/engines/thclaws/models": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/events": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/file": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/github": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/herdr": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/herdr/layout": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/herdr/map": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/herdr/move": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/herdr/show": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/herdr/targets": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/info": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/keep": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/local/sleep": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/local/status": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/machines": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/machines/local/pane/w1:p1": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/me": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/me/passkeys": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/me/passkeys/a1000000-0000-4000-8000-000000000005": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/me/passkeys/options": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/me/passkeys/verify": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/me/password": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/me/tokens": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/me/tokens": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/me/tokens/t_ada00001": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/models": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/omp/models": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/orchestra/reply": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/orchestra/send": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/orchestra/sync": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/orchestra/sync/abc123": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/orchestra/sync/abc123/report": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/orchestra/tree?ws=demo-team&bot=alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/pair": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/pair": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/peer": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/peers": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/plugin-library": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/plugin-library/hello": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/plugin-library/hello/action/greet": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/plugins": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/plugins/ghost": {
+      "status": 500,
+      "body": {
+        "error": "the server's answer did not fit its schema (response.ok: required)"
+      }
+    },
+    "GET /api/pool": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/pool/omp": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/pool/release": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/prefs": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/prefs": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/proof": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/proof/run": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/proof/started": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/repos": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/reset": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/roles": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/rooms": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/rooms/0a0b0c01": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/rooms/0a0b0c01": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/rooms/0a0b0c01/messages": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/session-states": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/ask": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/file": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/fork-herdr": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/keep": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/meta": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/open-herdr": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/release": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/rename": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/send": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/status": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/summon": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/writer": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/sessions/table": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/spaces": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/tasks": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/tasks": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/tasks/0d0e0f01": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/tasks/0d0e0f01": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/tasks/0d0e0f01/run": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/tasks/stats": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/teams": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/term": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/timings": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/turn": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/turn/stop": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/upload": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/users": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/users/u_mai000000002": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/users/u_mai000000002": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/users/invite": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/users/settings": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/users/settings": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/users/signin": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/users/signin": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/where": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/working": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/workspaces": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/workspaces/demo-team": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "DELETE /api/workspaces/demo-team": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/workspaces/demo-team/live": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/demo-team/add": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "PUT /api/workspaces/demo-team/bots/alpha-oracle": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/sleep": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/demo-team/bots/alpha-oracle/trust": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "GET /api/workspaces/demo-team/charter/file": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/demo-team/charter/members": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/check": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/import": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    },
+    "POST /api/workspaces/new": {
+      "status": 403,
+      "body": {
+        "error": "origin not allowed"
+      }
+    }
+  }
+}

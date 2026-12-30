@@ -1,0 +1,22 @@
+{
+  "case": "files/upload",
+  "note": "the raw bytes are the body",
+  "route": "POST /api/upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload?name=my shot (1).png&type=image/png",
+    "raw": "<70 bytes>"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "path": "<upload>",
+      "mediaType": "image/png",
+      "name": "my_shot_1_.png",
+      "size": 70
+    }
+  }
+}

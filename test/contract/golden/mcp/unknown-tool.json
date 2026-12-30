@@ -1,0 +1,32 @@
+{
+  "case": "mcp/unknown-tool",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "api_get",
+        "arguments": {
+          "path": "/api/config"
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "it is an error": true
+    }
+  }
+}

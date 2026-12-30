@@ -1,0 +1,22 @@
+{
+  "case": "turns/stop-wrong-type",
+  "route": "POST /api/turn/stop",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn/stop",
+    "body": {
+      "turnId": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.turnId: must be string",
+      "on": "body",
+      "property": "turnId"
+    }
+  }
+}

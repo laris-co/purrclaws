@@ -1,0 +1,14 @@
+{
+  "name": "alpha",
+  "inputs": [
+    "ψ"
+  ],
+  "last_build": {
+    "built": "2026-12-01T09:30:00+0700",
+    "points": 12,
+    "total_seconds": 3.4
+  },
+  "serve": {
+    "port": 4801
+  }
+}

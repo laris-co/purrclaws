@@ -1,0 +1,17 @@
+{
+  "case": "rooms/bad-id",
+  "route": "GET /api/rooms/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/rooms/a.b"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "case": "teams/new-thai-name",
+  "note": "no English letter to make an id from: ws-<time>",
+  "route": "POST /api/workspaces/new",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/new",
+    "body": {
+      "name": "ทีมไทย"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<thai-team>",
+      "name": "ทีมไทย",
+      "kind": "team",
+      "source": {
+        "type": "manual",
+        "path": ""
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "ทีมไทย"
+        }
+      ],
+      "bots": []
+    }
+  }
+}

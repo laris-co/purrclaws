@@ -1,0 +1,15 @@
+{
+  "case": "system/working",
+  "route": "GET /api/working",
+  "request": {
+    "method": "GET",
+    "path": "/api/working"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

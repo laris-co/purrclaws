@@ -1,0 +1,20 @@
+{
+  "case": "charter/add-a-member-bad-name",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "No Spaces"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "name: lowercase letters, digits and - only"
+    }
+  }
+}

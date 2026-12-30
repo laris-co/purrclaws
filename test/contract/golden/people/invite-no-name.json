@@ -1,0 +1,20 @@
+{
+  "case": "people/invite-no-name",
+  "route": "POST /api/users/invite",
+  "request": {
+    "method": "POST",
+    "path": "/api/users/invite",
+    "body": {}
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.login: required",
+      "on": "body",
+      "property": "login"
+    }
+  }
+}

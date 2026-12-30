@@ -1,0 +1,39 @@
+{
+  "case": "people/invite",
+  "route": "POST /api/users/invite",
+  "request": {
+    "method": "POST",
+    "path": "/api/users/invite",
+    "body": {
+      "login": "New.Person",
+      "name": "New Person",
+      "role": "user"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "user": {
+        "id": "<new-person>",
+        "login": "new.person",
+        "name": "New Person",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": "<now>",
+        "hasPassword": false,
+        "inviteOpen": true,
+        "tokens": [],
+        "passkeys": []
+      },
+      "link": "https://testbox.example/?invite=<invite invite.1>",
+      "qr": "<an SVG picture of the link>",
+      "expiresAt": "<now + 7 days>"
+    }
+  }
+}
