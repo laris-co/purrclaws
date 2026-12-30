@@ -102,6 +102,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
           ]);
           if (route.page === "new") setRoute({ page: "session", id: e.sessionId });
         } else if (e.type === "error") {
+          if (turn.current) turn.current.failed = e.message;
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: e.message, tone: "error" }]);
         }
       };

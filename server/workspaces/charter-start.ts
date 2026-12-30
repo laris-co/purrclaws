@@ -12,7 +12,8 @@
 // a charter that cannot be read is said in the log and on the Team page, and the team stays as it was.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { dataDir } from "../core/datadir";
 import { git, hasCommit, identity } from "../core/git";
 import { listImports, sameTeam } from "./imports";
 import { expandPath, readTeams, setCharterInUse } from "./teams";
@@ -118,15 +119,40 @@ export function readCharter(dir: string): string[] {
   return out;
 }
 
+// Two servers that start on one home at the same moment would make the copy into each other's hands: the second waits
+// until the first is done (a tenth of a second). A server killed in between leaves its lock: older than this it is nobody's.
+const LOCK_MS = 5000;
+function oneAtATime<T>(work: () => T): T {
+  const lock = dataDir("charter.lock");
+  mkdirSync(dirname(lock), { recursive: true });
+  for (const since = Date.now(); ; Bun.sleepSync(50)) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "EEXIST") throw e;
+      const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+      if (age > LOCK_MS || Date.now() - since > LOCK_MS) rmSync(lock, { recursive: true, force: true });
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 /** at the server's start (app.ts), before it listens: the first page a person opens has the team */
 export function startCharter(env: Record<string, string | undefined> = process.env): string[] {
   if (!env.PURRBOT_CHARTER?.trim()) return [];
   const at = (s: string) => resolve(expandPath(s.trim()));
   try {
-    const from = at(env.PURRBOT_CHARTER);
-    const { dir, made, trouble } = takeCharter(from, at(env.PURRBOT_CHARTER_HOME?.trim() || join(homedir(), "charter")));
-    setCharterInUse(dir);
-    return [...(made ? [`${dir}: made from ${from}${trouble ? "" : ", a git repository of its own"}`] : []), ...(trouble ? [trouble] : []), ...readCharter(dir)];
+    const from = at(env.PURRBOT_CHARTER), copy = at(env.PURRBOT_CHARTER_HOME?.trim() || join(homedir(), "charter"));
+    return oneAtATime(() => {
+      const { dir, made, trouble } = takeCharter(from, copy);
+      setCharterInUse(dir);
+      return [...(made ? [`${dir}: made from ${from}${trouble ? "" : ", a git repository of its own"}`] : []), ...(trouble ? [trouble] : []), ...readCharter(dir)];
+    });
   } catch (e) {
     return [(e as Error).message];
   }

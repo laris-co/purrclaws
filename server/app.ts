@@ -43,7 +43,7 @@ import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
 import { defaultEngine, engineOf, memberEngine, memberModel, pickEngine } from "./engines/registry";
-import { GLM_MODEL, withGlm } from "./core/glm";
+import { failure, GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
@@ -756,7 +756,7 @@ async function turn(req: Request, body: TurnRequest) {
             // thClaws and omp say why a turn failed (no key, no network, a model nobody has) in the result alone: without
             // this line the page, a room and the CLI had a failed turn and not a word about it. Stop needs no reason.
             const why = (engine === "omp" || enginePlugin) && (m as { is_error?: boolean }).is_error && !abort.signal.aborted ? (m as { result?: unknown }).result : null;
-            if (typeof why === "string" && why) send({ type: "error", message: why });
+            if (typeof why === "string" && why) send({ type: "error", message: failure(why, env) });
             send({
               type: "result",
               subtype: m.subtype,

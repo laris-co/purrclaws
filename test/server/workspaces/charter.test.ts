@@ -2,7 +2,7 @@
 // losing what somebody changed in the app. Every charter here is written into a temp folder with homes beside it: no
 // member of these tests has a folder in this machine's home.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkTeamFile } from "../../../server/herdr/team-check";
@@ -366,6 +366,23 @@ describe("the first start", () => {
     rmSync(join(root, "config", "workspaces", "imports"), { recursive: true });
     expect(start().at(-1)).toBe("Cats: 2 members on thclaws, omp, nothing changed");
     expect(listImports()).toMatchObject([{ workspace: "cats", team: "Cats", file: "cats.yaml" }]);
+  });
+
+  test("two servers that start on one empty home at the same moment: one makes the team, the other finds it", async () => {
+    const one = `const { startCharter } = await import(${JSON.stringify(join(SHIPPED, "..", "server", "workspaces", "charter-start.ts"))}); console.log(JSON.stringify(startCharter()));`;
+    const env = { PATH: process.env.PATH!, HOME: root, PURRBOT_DATA_DIR: join(root, "config"), PURRBOT_CHARTER: charter, GIT_CONFIG_GLOBAL: "/dev/null" };
+    const all = Array.from({ length: 4 }, () => Bun.spawn([process.execPath, "-e", one], { env, stdout: "pipe", stderr: "pipe" }));
+    const said = (await Promise.all(all.map((p) => new Response(p.stdout).text()))).map((t) => JSON.parse(t) as string[]).sort((a, b) => b.length - a.length);
+    expect(said).toEqual([[`${mine()}: made from ${charter}, a git repository of its own`, "Cats: 2 members on thclaws, omp, new here"], ...Array.from({ length: 3 }, () => ["Cats: 2 members on thclaws, omp, nothing changed"])]);
+    expect(git(mine(), "status", "--porcelain")).toBe("");
+    expect(git(mine(), "rev-list", "--count", "HEAD")).toBe("1");
+    // a lock that a killed start left behind an hour ago is nobody's
+    mkdirSync(join(root, "config", "charter.lock"));
+    utimesSync(join(root, "config", "charter.lock"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+    const t0 = Date.now();
+    expect(start().at(-1)).toContain("nothing changed");
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(existsSync(join(root, "config", "charter.lock"))).toBe(false);
   });
 
   test("a copy whose first commit did not happen gets it, also below a folder that is a repository", () => {

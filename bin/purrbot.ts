@@ -266,21 +266,25 @@ async function findByName(ref: string): Promise<Oracle | null> {
     const a = byLabel.find((x) => x.cwd === labelDirs[0])!;
     return asOracle(labelDirs[0], `found open in herdr ${a.hsession} ${a.pane} (workspace ${a.workspace ?? a.name})`);
   }
-  const g = Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" });
-  const dirs = keep(g.stdout.toString().split("\n").filter((d) => d && squash(d.split("/").pop()!) === want), true);
+  const repos = Bun.which("ghq") ? Bun.spawnSync(["ghq", "list", "-p"], { stdout: "pipe", stderr: "ignore" }).stdout.toString() : "";
+  const dirs = keep(repos.split("\n").filter((d) => d && squash(d.split("/").pop()!) === want), true);
   if (dirs.length === 1) return asOracle(dirs[0], "found in the ghq tree");
   if (dirs.length > 1) die(`"${ref}" matches several repos: ${dirs.join(", ")}: give the path`);
   if (near.length) notThisOracle(ref, near);
   return null;
 }
 
+// a bot of a team by its id, its name, another name of it, or its folder
+function botIn(ws: Workspace, ref: string): { cwd: string; bot: WsBot; ws: Workspace } | null {
+  const low = ref.toLowerCase();
+  const bot = ws.bots.find((b) => b.id === ref || b.cwd === resolve(ref) || [b.name, ...(b.aliases ?? [])].some((n) => n.toLowerCase() === low || n.toLowerCase().replace(/ oracle$/, "") === low));
+  return bot ? { cwd: bot.cwd, bot, ws } : null;
+}
 async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?: Workspace; oracle?: Oracle }> {
   const id = wsId();
   if (id !== "local") {
-    const ws = await purr.workspaces.get(id);
-    const low = ref.toLowerCase();
-    const bot = ws.bots.find((b) => b.id === ref || b.cwd === resolve(ref) || [b.name, ...(b.aliases ?? [])].some((n) => n.toLowerCase() === low || n.toLowerCase().replace(/ oracle$/, "") === low));
-    if (bot) return { cwd: bot.cwd, bot, ws };
+    const hit = botIn(await purr.workspaces.get(id), ref);
+    if (hit) return hit;
   }
   // an explicit path (/, ./, ../, ~) is a folder; a bare name is an oracle first, then a folder here. Folder-first sent
   // "talk neo" run from /opt/tmp into /opt/tmp/neo, a scratch folder, not neo-oracle (2026-12-05)
@@ -313,6 +317,13 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (existsSync(p)) return { cwd: p };
   const found = await findByName(ref);
   if (found) return { cwd: found.local_path, oracle: found };
+  // nothing here has that name: somebody in a team, asked for without the team (purrbot ask siam, on a fresh install)
+  if (id === "local") {
+    const teams = (await purr.workspaces.list().catch(() => [])).filter((w) => w.id !== "local");
+    const hits = (await Promise.all(teams.map(async (w) => botIn(await purr.workspaces.get(w.id), ref)))).filter((x) => x !== null);
+    if (hits.length === 1) return hits[0];
+    if (hits.length) die(`"${ref}" is in ${hits.length} teams: ${hits.map((h) => h.ws.name).join(", ")}`, `say which one: --ws ${hits[0].ws.id}`);
+  }
   die(
     `no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`,
     id === "local" ? "name a folder (./repo, ~/x), an oracle maw knows, or a team bot with --ws <id>" : `purrbot bots --ws ${id} lists that team's bots`,

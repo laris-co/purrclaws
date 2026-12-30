@@ -60,7 +60,8 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
     localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0");
   }, [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
-  const turn = useRef<{ id: string; sessionId: string | null } | null>(null); // the turn this page started, for Stop
+  // the turn this page started, for Stop; failed: why it ended without an answer (useRouteHistory keeps it on the page)
+  const turn = useRef<{ id: string; sessionId: string | null; failed?: string } | null>(null);
   const busyRef = useRef(false);
   const sendRef = useRef<((p: string, a: { path: string; mediaType: string }[]) => void) | null>(null);
   const hadWriter = useRef(false);
