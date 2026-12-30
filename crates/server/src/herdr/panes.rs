@@ -182,7 +182,11 @@ pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec
 /// Did we start this session less than two minutes ago? Then herdr may just have restored its old panes, whose programs
 /// run without what we gave them (keys).
 pub fn is_fresh(app: &App, name: &str) -> bool {
-    lock(&app.panes.started).get(name).is_some_and(|t| t.elapsed() < FRESH_FOR)
+    started_at(app, name).is_some()
+}
+/// When we started it, while it is fresh ([`is_fresh`]): a pane opened after that is none of the restored ones.
+pub(super) fn started_at(app: &App, name: &str) -> Option<Instant> {
+    lock(&app.panes.started).get(name).copied().filter(|t| t.elapsed() < FRESH_FOR)
 }
 
 // ── who is live where ────────────────────────────────────────────────────────────────────────────────────────────────

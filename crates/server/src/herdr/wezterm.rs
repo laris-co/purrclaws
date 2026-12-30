@@ -93,8 +93,15 @@ async fn raise(app: &App, wezterm: &Path, hsession: &str) -> &'static str {
         // the command line focuses panes, not windows: a user variable written into the pane tells WezTerm's own config to
         // raise its window
         let now = base64::engine::general_purpose::STANDARD.encode(now_ms().to_string());
-        let told = w.tty_name.as_ref().map(|tty| write_to(tty, &format!("\x1b]1337;SetUserVar=purrbot_focus={now}\x07")));
-        if told.is_none_or(|r| r.is_err()) {
+        let told = match w.tty_name.clone() {
+            // a terminal that was stopped (Ctrl-S) takes nothing: it holds up its own thread, not this answer
+            Some(tty) => {
+                let write = move || write_to(&tty, &format!("\x1b]1337;SetUserVar=purrbot_focus={now}\x07")).is_ok();
+                matches!(tokio::time::timeout(WAIT, tokio::task::spawn_blocking(write)).await, Ok(Ok(true)))
+            }
+            None => false,
+        };
+        if !told {
             app.log.add("herdr.wezterm.raise", None, json!({ "tty": w.tty_name, "error": "tty not writable" }));
         }
         if cfg!(target_os = "macos") {

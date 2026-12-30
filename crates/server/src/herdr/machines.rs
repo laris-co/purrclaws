@@ -293,6 +293,10 @@ pub async fn of_peers(app: &App) -> Vec<Machine> {
 async fn peer_text(app: &App, label: &str, pane: &str, lines: u32) -> Option<String> {
     let (name, rest) = label.split_once("__")?;
     let peer = peer_of(app, name)?;
+    // `..` would leave this address for another one
+    if rest.bytes().all(|b| b == b'.') {
+        return None;
+    }
     // both are names of letters, digits, dots, dashes and a colon: nothing in them needs an escape
     let url = format!("{peer}/api/machines/{rest}/pane/{pane}?lines={lines}");
     let r = to_peer(app, reqwest::Method::GET, url, PEER).send().await.ok()?;

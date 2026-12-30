@@ -16,6 +16,7 @@ use purr_engine::CancellationToken;
 
 use crate::App;
 use crate::core::bus::BusEvent;
+use crate::sessions::home;
 
 /// What the running turns share.
 #[derive(Default)]
@@ -29,6 +30,8 @@ pub struct Chat {
     serial: AtomicU64,
     /// sessions a chat turn of this server writes
     busy: Mutex<HashSet<String>>,
+    /// the folders turns run in now, one entry per turn
+    answering: Mutex<Vec<PathBuf>>,
     /// people with a fenced turn that runs
     slots: Mutex<HashSet<String>>,
     /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
@@ -182,6 +185,17 @@ impl Chat {
     pub fn stop_all(&self) {
         lock(&self.running).values().for_each(|t| t.stop.cancel());
     }
+    /// A turn runs in this folder until the guard is dropped.
+    fn answers_in(&self, app: &Arc<App>, cwd: &Path) -> Answering {
+        let cwd = home::real(cwd);
+        lock(&self.answering).push(cwd.clone());
+        Answering { app: app.clone(), cwd }
+    }
+    /// Does a turn of this server run in this folder now?
+    pub fn is_answering_in(&self, cwd: &Path) -> bool {
+        let running = lock(&self.answering).clone();
+        !running.is_empty() && running.contains(&home::real(cwd))
+    }
     /// Wait until no turn runs any more, for so long at most: also those nobody reads have a last line to write.
     pub async fn ended(&self, at_most: Duration) {
         let none = async {
@@ -223,11 +237,22 @@ fn alive(pid: u32) -> bool {
 pub struct Claim {
     app: Arc<App>,
     pub session: String,
+    /// nobody is told: it is no turn
+    quiet: bool,
 }
 
 impl Claim {
     /// `None`: a chat turn writes it already, here or on another server of this machine.
     pub fn take(app: &Arc<App>, session: &str) -> Option<Self> {
+        let mut c = Self::quiet(app, session)?;
+        c.quiet = false;
+        app.bus.emit(BusEvent::TurnStarted { id: session.into() });
+        app.bus.emit(BusEvent::Working { ids: app.chat.busy() });
+        Some(c)
+    }
+
+    /// The same for a moment that is no turn (a session on its way into a pane): held, and nobody hears of a turn.
+    pub fn quiet(app: &Arc<App>, session: &str) -> Option<Self> {
         if !lock(&app.chat.busy).insert(session.into()) {
             return None;
         }
@@ -235,9 +260,7 @@ impl Claim {
             lock(&app.chat.busy).remove(session);
             return None;
         }
-        app.bus.emit(BusEvent::TurnStarted { id: session.into() });
-        app.bus.emit(BusEvent::Working { ids: app.chat.busy() });
-        Some(Self { app: app.clone(), session: session.into() })
+        Some(Self { app: app.clone(), session: session.into(), quiet: true })
     }
 }
 
@@ -251,6 +274,9 @@ impl Drop for Claim {
             let _ = std::fs::remove_file(f);
         }
         lock(&chat.busy).remove(&self.session);
+        if self.quiet {
+            return;
+        }
         self.app.bus.emit(BusEvent::TurnEnded { id: self.session.clone() });
         self.app.bus.emit(BusEvent::Working { ids: chat.busy() });
     }
@@ -267,6 +293,19 @@ impl Drop for Registered {
         // another turn may have taken the same turn id since
         if r.get(&self.key).is_some_and(|x| x.serial == self.serial) {
             r.remove(&self.key);
+        }
+    }
+}
+
+struct Answering {
+    app: Arc<App>,
+    cwd: PathBuf,
+}
+impl Drop for Answering {
+    fn drop(&mut self) {
+        let mut a = lock(&self.app.chat.answering);
+        if let Some(at) = a.iter().position(|c| *c == self.cwd) {
+            a.swap_remove(at);
         }
     }
 }
@@ -328,6 +367,16 @@ mod tests {
         std::fs::write(locks.join("cccccccc-2222-3333-4444-555555555555"), "999999999 4999").unwrap();
         std::fs::write(locks.join(format!(".done-{A}")), "1 1").unwrap();
         assert_eq!((app.chat.working(), app.chat.busy()), (vec![A.to_string(), B.to_string()], vec![B.to_string()]));
+    }
+
+    #[test]
+    fn a_folder_with_turns_in_it() {
+        let (app, d) = App::for_test();
+        let (one, two) = (app.chat.answers_in(&app, d.path()), app.chat.answers_in(&app, d.path()));
+        drop(one);
+        assert!(app.chat.is_answering_in(d.path()) && !app.chat.is_answering_in(Path::new("/x")));
+        drop(two);
+        assert!(!app.chat.is_answering_in(d.path()));
     }
 
     #[test]

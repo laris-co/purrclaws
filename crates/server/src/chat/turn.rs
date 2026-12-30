@@ -664,7 +664,9 @@ impl Ready {
         let approver = Arc::new(TurnApprover(self.asker.clone()));
         let named = self.app.chat.run(&self.app, &self.turn_id, &self.stop, Some(approver.clone()));
         drop(expected);
+        let here = self.app.chat.answers_in(&self.app, &self.turn.cwd);
         let end = self.play(approver).await;
+        drop(here);
         // the end row, then the session and the person's place are free, then the stream ends: whoever reads its end may
         // send the next message at once
         let clock = lock(&self.out.clock).take();

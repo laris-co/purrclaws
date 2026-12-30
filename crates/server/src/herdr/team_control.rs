@@ -5,10 +5,10 @@
 //! Waking types the engine's own terminal command into a new pane, on the member's newest talk. Only members of this
 //! machine are touched here: for the others the server on their machine is asked (`PURRBOT_PEERS`).
 
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use futures::future::join_all;
 use purr_engine::{Engine, Mode};
@@ -20,6 +20,7 @@ use super::machines::{self, Machine};
 use super::panes::{self, LiveAgent};
 use super::{map, procs, rooms};
 use crate::App;
+use crate::chat::Claim;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth, GLM_KEY};
@@ -67,7 +68,47 @@ pub struct Hint {
     pub pane: Option<String>,
 }
 
+/// Two who press Open at once, or a page and the keeper, must not start a member twice: what changes a member's pane
+/// holds its folder, and a room holds its herdr session.
+#[derive(Default)]
+pub struct Hands {
+    held: Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// the panes we typed a member's command into, by herdr session and pane
+    opened: Mutex<HashMap<(String, String), Instant>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Take this folder for a change of its panes. True: somebody else had it, so what was seen before may be over.
+async fn hold(app: &App, what: PathBuf) -> (tokio::sync::OwnedMutexGuard<()>, bool) {
+    let one = {
+        let mut all = lock(&app.herdr.hands.held);
+        // those nobody holds or waits for
+        all.retain(|_, m| Arc::strong_count(m) > 1);
+        all.entry(what).or_default().clone()
+    };
+    match one.clone().try_lock_owned() {
+        Ok(g) => (g, false),
+        Err(_) => (one.lock_owned().await, true),
+    }
+}
+
+/// Did herdr bring this pane back by itself, without the key we gave it? A pane we opened since is none of those.
+fn is_restored(app: &App, a: &LiveAgent) -> bool {
+    let ours = lock(&app.herdr.hands.opened).get(&(a.hsession.clone(), a.pane.clone())).copied();
+    panes::started_at(app, &a.hsession).is_some_and(|started| ours.is_none_or(|t| t < started))
+}
+fn remember_opened(app: &App, ran: &panes::Ran) {
+    let mut all = lock(&app.herdr.hands.opened);
+    // it matters for the first two minutes of a herdr session only
+    all.retain(|_, t| t.elapsed() < Duration::from_secs(600));
+    all.insert((ran.hsession.clone(), ran.pane.clone()), Instant::now());
+}
+
 /// A team with what runs of it now.
+#[derive(Clone)]
 pub struct Crew {
     app: Arc<App>,
     ws: Workspace,
@@ -94,6 +135,19 @@ pub async fn who_is_here(app: &App, fresh: bool) -> Vec<LiveAgent> {
     live
 }
 
+/// The agent of a member another machine names. The folder may have another path over there; where it does not exist here,
+/// the only agent in a folder of that name is the one that is meant. Two of them: neither.
+fn named_here<'a>(here: &'a [LiveAgent], cwd: &str) -> Option<&'a LiveAgent> {
+    let at = |same: &dyn Fn(&str) -> bool| here.iter().filter(|a| a.cwd.as_deref().is_some_and(same)).collect::<Vec<_>>();
+    if let Some(a) = at(&|c| same_folder(c, cwd)).first() {
+        return Some(a);
+    }
+    match at(&|c| last(c) == last(cwd))[..] {
+        [a] if !Path::new(cwd).exists() => Some(a),
+        _ => None,
+    }
+}
+
 fn with(mut row: Value, more: Value) -> Value {
     if let (Value::Object(r), Value::Object(m)) = (&mut row, more) {
         r.extend(m);
@@ -113,7 +167,15 @@ impl Crew {
         Self { app: app.clone(), ws, hint, here, others }
     }
 
+    /// The same team as it is now.
+    async fn again(&self) -> Self {
+        Self { here: who_is_here(&self.app, true).await, ..self.clone() }
+    }
+
     fn agent(&self, b: &WsBot) -> Option<&LiveAgent> {
+        if self.ws.id == LOCAL {
+            return named_here(&self.here, &b.cwd);
+        }
         self.here.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd)))
     }
 
@@ -122,9 +184,11 @@ impl Crew {
         let machine = b.machine.as_deref().unwrap_or(&self.app.settings.machine);
         if is_local(&self.app, b) {
             let a = self.agent(b);
+            // one that cannot stay open is awake while a chat turn of its own runs
+            let answers = a.is_none() && self.app.chat.is_answering_in(Path::new(&b.cwd)) && !self.can_open(b);
             let row = json!({
-                "bot": b.id, "name": b.name, "machine": machine, "local": true, "awake": a.is_some(),
-                "pane": a.map(|a| &a.pane), "status": a.map(|a| &a.status),
+                "bot": b.id, "name": b.name, "machine": machine, "local": true, "awake": a.is_some() || answers,
+                "pane": a.map(|a| &a.pane), "status": a.map(|a| a.status.as_str()).or(answers.then_some("working")),
                 "session": a.map(|a| &a.session_id).filter(|s| !s.is_empty()),
                 "herdr": a.map(|a| &a.hsession), "liveSession": a.map(|a| &a.hsession), "ws": a.and_then(|a| a.workspace.as_ref()),
             });
@@ -200,7 +264,7 @@ impl Crew {
 
     async fn wake(&self, b: &WsBot) -> Value {
         let row = self.row(b);
-        if row["awake"] == true {
+        if row["awake"] == true && !(is_local(&self.app, b) && self.agent(b).is_none()) {
             return did(row, "already awake");
         }
         if !is_local(&self.app, b) {
@@ -240,7 +304,7 @@ impl Crew {
         let mut shell = None;
         if let Some(there) = who_is_here(app, true).await.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd))) {
             // brought back by herdr itself, so without its key: that one is closed, and started again on the same talk
-            if !(panes::is_fresh(app, &there.hsession) && start.brings_key) {
+            if !(start.brings_key && is_restored(app, there)) {
                 return Ok(Opened::there(
                     &there.hsession,
                     &there.pane,
@@ -258,18 +322,24 @@ impl Crew {
             return Ok(Opened { awake: true, pane: None, hsession: None, did: format!("already {}: not started again", outside(&pids)) });
         }
 
-        if let Some(s) = &start.session {
-            if app.chat.is_busy(s) {
-                return Err(Fail::conflict("it answers in the chat right now: open it when that is done"));
+        // one writer: held until its program shows itself, so no message to the chat begins a turn meanwhile
+        let claim = match &start.session {
+            Some(s) => {
+                let busy = || Fail::conflict("it answers in the chat right now: open it when that is done");
+                let c = Claim::quiet(app, s).ok_or_else(busy)?;
+                // what the engine keeps warm of this talk lets go of it
+                engine.release(s).await;
+                Some(c)
             }
-            // one writer: what the engine keeps warm of this talk lets go of it
-            engine.release(s).await;
-        }
+            None => None,
+        };
         let ran = match &shell {
             Some(pane) => panes::run_in_pane(app, &hs, pane, &start.line).await?,
             None => panes::run_in_herdr(app, &hs, &b.cwd, &b.name, &start.line).await?,
         };
+        remember_opened(app, &ran);
         let up = came_up(app, &ran).await;
+        drop(claim);
         app.log.add(
             "team.wake",
             start.session.as_deref(),
@@ -310,12 +380,12 @@ impl Crew {
         let cwd = Path::new(&b.cwd);
         let talks = index::list_dir(app, cwd, 100).await;
         let session = talks.iter().find(|r| r.engine == engine.id()).map(|r| r.session_id.clone());
-        let p = prefs::read(app);
+        let models = prefs::read(app).model;
         let auth = Auth::parse(env::chosen(app, &b.cwd).as_deref());
         let turn = env::for_turn(app, cwd, &auth).await?;
         // our engines' models are provider/id; `sonnet` in an old team file means nothing to them
         let own = b.model.as_ref().filter(|_| b.engine.as_deref().is_none_or(|e| e == engine.id()));
-        let model = own.or(p.model.get(&b.cwd)).or(turn.model.as_ref()).filter(|m| m.contains('/'));
+        let model = own.or(models.get(&b.cwd)).or(turn.model.as_ref()).filter(|m| m.contains('/'));
         let Some(run) = engine.terminal(cwd, session.as_deref(), model.map(String::as_str)) else {
             return Err(Fail::conflict(format!("{} has no terminal of its own", engine.label())));
         };
@@ -340,14 +410,21 @@ impl Crew {
             words.extend(["direnv", "exec", "."].map(String::from));
         }
         words.extend(run.argv.iter().map(|a| quoted(a)));
-        let mode = p.perm.and_then(|p| p.get(&b.cwd).cloned()).or_else(|| config::read(app).default_permission);
-        words.extend(permission(engine.id(), Mode::of(mode.as_deref().unwrap_or_default())).map(String::from));
+        words.extend(permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).map(String::from));
         if session.is_none()
             && let Some(file) = self.soul_file(b, engine.id())?
         {
             words.push(format!("--append-system-prompt \"$(cat {})\"", quoted(&file)));
         }
-        Ok(Start { line: words.join(" "), session, brings_key })
+        let line = words.join(" ");
+        // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands
+        // behind it is a command of its own. A team file is often somebody else's
+        if line.chars().any(char::is_control) {
+            return Err(Fail::bad(
+                "the command that opens it has a control character in it (its folder, its model or its .envrc): not typed",
+            ));
+        }
+        Ok(Start { line, session, brings_key })
     }
 
     /// Who the member is, where its folder does not say it already (`AGENTS.md`, which both engines read) and its engine
@@ -366,16 +443,24 @@ impl Crew {
 
     async fn sleep(&self, b: &WsBot) -> Value {
         let row = self.row(b);
-        if row["awake"] != true {
+        // the server on its machine may see one that nobody sees from here
+        let asks = !is_local(&self.app, b) && !row["peer"].is_null();
+        if row["awake"] != true && !asks {
             return did(row, "already asleep");
         }
         if !is_local(&self.app, b) {
             let said = self.ask_peer(b, Act::Sleep).await;
             return did(row, said);
         }
-        let Some(a) = self.agent(b) else { return did(row, "already asleep") };
+        let Some(a) = self.agent(b) else { return did(row, "sleeps by itself after each answer") };
         // looked at now: the list may be seconds old, and closing ends what runs in the pane
-        let now = panes::pane_status(&self.app, &a.hsession, &a.pane).await.unwrap_or_else(|_| a.status.clone());
+        let now = match panes::pane_status(&self.app, &a.hsession, &a.pane).await {
+            Ok(s) => s,
+            Err(e) if e.status == 404 => {
+                return with(row, json!({ "did": "already asleep", "awake": false, "pane": null, "status": null }));
+            }
+            Err(_) => a.status.clone(),
+        };
         if now == "working" {
             return did(row, format!("it works right now in {} {}: close it when that is done", a.hsession, a.pane));
         }
@@ -394,9 +479,12 @@ impl Crew {
 
     /// Wake it or put it to sleep; for a long run the keeper is told, unless the keeper itself asks (it counts its tries).
     async fn act(&self, b: &WsBot, act: Act) -> Value {
+        let held = if is_local(&self.app, b) { Some(hold(&self.app, home::real(Path::new(&b.cwd))).await) } else { None };
+        let now = if held.as_ref().is_some_and(|(_, waited)| *waited) { Some(self.again().await) } else { None };
+        let crew = now.as_ref().unwrap_or(self);
         let r = match act {
-            Act::Wake => self.wake(b).await,
-            Act::Sleep => self.sleep(b).await,
+            Act::Wake => crew.wake(b).await,
+            Act::Sleep => crew.sleep(b).await,
         };
         let follows = b.sleep == Some(Sleep::Longrun) && self.hint.by.as_deref() != Some("keeper") && is_local(&self.app, b);
         // there is nothing to keep awake where it cannot be open
@@ -458,6 +546,12 @@ impl Crew {
 
     /// The awake members of this machine side by side in one herdr space, or each back to a space of its own.
     pub async fn room(&self, open: bool) -> Vec<Value> {
+        // a pane that moves gets another id: two at once would each move panes the other has moved already
+        let (_held, waited) = hold(&self.app, Path::new("rooms").join(&self.ws.id)).await;
+        let now = if waited { Some(self.again().await) } else { None };
+        now.as_ref().unwrap_or(self).move_room(open).await
+    }
+    async fn move_room(&self, open: bool) -> Vec<Value> {
         let mut by_session: BTreeMap<&str, Vec<rooms::Seat>> = BTreeMap::new();
         for b in self.bots().iter().filter(|b| is_local(&self.app, b)) {
             if let Some(a) = self.agent(b) {
@@ -496,7 +590,9 @@ impl Crew {
         let Some(peer) = machines::peer_of(&self.app, machine) else {
             return format!("on {machine}: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent");
         };
-        let body = json!({ "name": b.name, "cwd": b.cwd, "session": b.session.as_deref().unwrap_or_default() });
+        // its engine and model, too: over there nobody knows this team, and the default engine would open instead
+        let word = |w: &Option<String>| w.clone().unwrap_or_default();
+        let body = json!({ "name": b.name, "cwd": b.cwd, "session": word(&b.session), "engine": word(&b.engine), "model": word(&b.model) });
         let r = machines::to_peer(&self.app, Method::POST, format!("{peer}/api/local/{}", act.word()), PEER_WAKES).json(&body).send().await;
         let (code, said) = match r {
             Ok(r) => (r.status().as_u16(), r.json::<Value>().await.unwrap_or_default()),
@@ -579,7 +675,7 @@ fn slept_in(app: &App) -> BTreeMap<String, String> {
     files::read_json(&app.settings.data("slept.json"))
 }
 fn remember_slept(app: &App, cwd: &str, hsession: &str) {
-    let _one = app.herdr.slept.lock().unwrap_or_else(|p| p.into_inner());
+    let _one = lock(&app.herdr.slept);
     let mut all = slept_in(app);
     all.insert(cwd.into(), hsession.into());
     if let Err(e) = files::write_json(&app.settings.data("slept.json"), &all) {
@@ -633,10 +729,15 @@ pub struct Named {
     pub name: String,
     pub cwd: String,
     pub session: Option<String>,
+    /// not known to an older server: it opens the member on its default engine
+    pub engine: Option<String>,
+    pub model: Option<String>,
 }
 
 pub fn crew_of_one(m: Named) -> Workspace {
-    let bot = WsBot { id: "m".into(), name: m.name, cwd: m.cwd, session: m.session.filter(|s| !s.is_empty()), ..Default::default() };
+    let word = |w: Option<String>| w.filter(|w| !w.is_empty());
+    let (session, engine, model) = (word(m.session), word(m.engine), word(m.model));
+    let bot = WsBot { id: "m".into(), name: m.name, cwd: m.cwd, session, engine, model, ..Default::default() };
     Workspace { id: LOCAL.into(), name: "local".into(), bots: vec![bot], ..Default::default() }
 }
 
@@ -661,21 +762,16 @@ pub async fn status_here(app: &App, members: Vec<Named>) -> Vec<Here> {
     let here = who_is_here(app, true).await;
     let mut out: Vec<Here> = members
         .iter()
-        .map(|m| {
-            let by = |same: &dyn Fn(&str) -> bool| here.iter().find(|a| a.cwd.as_deref().is_some_and(same));
-            // the asker may know the folder by another path: its last name decides then
-            let a = by(&|c| same_folder(c, &m.cwd)).or_else(|| by(&|c| last(c) == last(&m.cwd)));
-            match a {
-                Some(a) => Here {
-                    name: m.name.clone(),
-                    awake: true,
-                    pane: Some(a.pane.clone()),
-                    status: Some(a.status.clone()),
-                    herdr: Some(a.hsession.clone()),
-                    pids: None,
-                },
-                None => Here { name: m.name.clone(), ..Default::default() },
-            }
+        .map(|m| match named_here(&here, &m.cwd) {
+            Some(a) => Here {
+                name: m.name.clone(),
+                awake: true,
+                pane: Some(a.pane.clone()),
+                status: Some(a.status.clone()),
+                herdr: Some(a.hsession.clone()),
+                pids: None,
+            },
+            None => Here { name: m.name.clone(), ..Default::default() },
         })
         .collect();
     if out.iter().all(|h| h.awake) {

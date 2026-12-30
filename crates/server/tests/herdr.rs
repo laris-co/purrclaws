@@ -330,6 +330,91 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
 }
 
 #[tokio::test]
+async fn two_who_open_a_member_at_once_get_one() {
+    let b = Box_::new().await;
+    // herdr is down: its program starts it, and this session is a fresh one then
+    b.program("sleep 20");
+    let (mali, kru) = (b.folder("mali"), b.folder("kru"));
+    b.0.app.engines.add(Arc::new(Omp(vec![])));
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    b.team(vec![b.bot("mali", &mali), b.bot("kru", &kru)]);
+    let starts = async {
+        while !b.asked().contains("--session demo server") {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let herdr = b.herdr("demo");
+        // it brings back a pane of kru's, started without the key; mali's comes when somebody opens it
+        let panes = Arc::new(std::sync::Mutex::new(vec![("w1:p1".to_string(), kru.clone())]));
+        let pane = |id: &str, cwd: &str| json!({ "pane_id": id, "workspace_id": &id[..2], "tab_id": "t1", "agent": "omp", "agent_status": "idle", "cwd": cwd });
+        let all = panes.clone();
+        herdr.on("pane.list", move |_| {
+            result(json!({ "panes": all.lock().unwrap().iter().map(|(id, cwd)| pane(id, cwd)).collect::<Vec<_>>() }))
+        });
+        herdr.on("agent.list", |_| result(json!({ "agents": [] })));
+        herdr.on("workspace.list", |_| result(json!({ "workspaces": [] })));
+        let all = panes.clone();
+        herdr.on("workspace.create", move |p| {
+            let mut all = all.lock().unwrap();
+            let (id, cwd) = (format!("w{}:p1", all.len() + 5), p["cwd"].as_str().unwrap().to_string());
+            all.push((id.clone(), cwd.clone()));
+            result(json!({ "workspace": { "workspace_id": &id[..2], "label": p["label"] }, "root_pane": pane(&id, &cwd), "tab": { "tab_id": "t1" } }))
+        });
+        let all = panes.clone();
+        herdr.on("pane.close", move |p| {
+            all.lock().unwrap().retain(|(id, _)| *id != p["pane_id"]);
+            result(json!({ "type": "ok" }))
+        });
+        // only what is in a pane runs: the restored one until it is closed
+        herdr.on("pane.process_info", |_| fake::recorded()["pane.process_info omp"].clone());
+        herdr
+    };
+    let wake = |bot: &'static str| b.0.ask(Method::POST, bot, &[], Some("{}"));
+    let (herdr, a, c, k) = tokio::join!(
+        starts,
+        wake("/api/workspaces/clowder/bots/mali/wake"),
+        wake("/api/workspaces/clowder/bots/mali/wake"),
+        wake("/api/workspaces/clowder/bots/kru/wake"),
+    );
+    let said = |r: Value| r["did"].as_str().unwrap().to_string();
+    let mut mali_said = [said(a.json().await.unwrap()), said(c.json().await.unwrap())];
+    mali_said.sort();
+    assert_eq!(mali_said, ["already awake", "omp is open in demo, on a new talk"]);
+    assert_eq!(said(k.json().await.unwrap()), "omp is open in demo, on a new talk");
+    let made: Vec<_> = herdr.asked("workspace.create").iter().map(|p| p["label"].as_str().unwrap().to_string()).collect();
+    assert_eq!(made.iter().filter(|l| *l == "mali").count(), 1, "{made:?}");
+    assert_eq!(herdr.asked("pane.close"), [json!({ "pane_id": "w1:p1" })], "only the one herdr brought back without its key");
+    assert_eq!(b.asked().matches("--session demo server").count(), 1);
+
+    // the same for Close
+    let sleep = "/api/workspaces/clowder/bots/mali/sleep";
+    herdr.on("pane.get", |p| result(json!({ "pane": { "pane_id": p["pane_id"], "agent": "omp", "agent_status": "idle" } })));
+    let (x, y) = tokio::join!(b.post(sleep, json!({})), b.post(sleep, json!({})));
+    let mut both = [said(x), said(y)];
+    both.sort();
+    assert_eq!(both, ["already asleep", "asleep (pane closed, the talk stays)"]);
+}
+
+#[tokio::test]
+async fn what_a_team_file_may_not_type() {
+    let b = Box_::new().await;
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    b.0.app.engines.add(Arc::new(Omp(vec![])));
+    // a Ctrl-C would end the line in front of it, quotes or not
+    let bad = WsBot { model: Some("zai/x\u{3}touch /tmp/not-typed\r".into()), ..b.bot("bad", &b.folder("bad")) };
+    let odd = WsBot { model: Some("zai/$(id)'; id".into()), ..b.bot("odd", &b.folder("odd")) };
+    let out = WsBot { session: Some("../../x".into()), ..b.bot("out", &b.folder("out")) };
+    b.team(vec![bad, odd, out, b.bot("gone", "/nowhere/gone")]);
+    let r = b.post("/api/workspaces/clowder/wake-all", json!({})).await;
+    let said: Vec<_> = r.as_array().unwrap().iter().map(|r| r["did"].as_str().unwrap()).collect();
+    assert!(said[0].contains("control character") && said[3] == "no such folder: /nowhere/gone", "{said:?}");
+    assert_eq!(said[2], "herdr session ../../x would not start");
+    let typed = herdr.asked("pane.send_input");
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert!(typed[0]["text"].as_str().unwrap().contains(r"--model 'zai/$(id)'\''; id'"), "{typed:?}");
+}
+
+#[tokio::test]
 async fn asked_by_another_machine() {
     let b = Box_::new().await;
     let _herdr = b.herdr("demo");
@@ -357,11 +442,15 @@ async fn asked_by_another_machine() {
     );
     assert_eq!((&live[1]["awake"], &live[2]["peer"]), (&json!(false), &Value::Null));
     let r = b.post("/api/workspaces/clowder/wake-all", json!({})).await;
+    // on its own engine, not on that server's default one
     assert_eq!(
         r[1]["did"],
-        format!("127 (its purrbot): {}", "no engine \"thclaws\" here (there is: fake): pick another one in Settings → Engine")
+        format!("127 (its purrbot): {}", "no engine \"omp\" here (there is: fake): pick another one in Settings → Engine")
     );
     assert_eq!(r[2]["did"], "on nobody: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent");
+    // the folder has another path over there: Close finds the one that is shown as awake
+    let r = b.post("/api/workspaces/clowder/bots/web/sleep", json!({})).await;
+    assert_eq!(r["did"], "127 (its purrbot): asleep (pane closed, the talk stays)");
     let m = b.get("/api/machines").await;
     let theirs = m.as_array().unwrap().iter().find(|m| m["label"] == "127__local").unwrap();
     assert_eq!((&theirs["host"], &theirs["via"], &theirs["ok"]), (&json!("127 (peer)"), &json!(far.0.base), &json!(true)));
