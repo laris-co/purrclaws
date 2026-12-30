@@ -5,14 +5,25 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "fs";
 import { dirname, join, relative } from "path";
 import { homedir } from "os";
+import { git, identity } from "../core/git";
 
-export type NewMember = { name: string; role?: string; body?: string; machine?: string; token?: string };
+export type NewMember = { name: string; role?: string; body?: string; machine?: string; engine?: string; model?: string; soul?: string; token?: string };
 
-const git = (cwd: string, args: string[]) => {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", timeout: 30000 });
-  if (r.exitCode !== 0) throw new Error(`git ${args[0]}: ${r.stderr.toString().trim().split("\n").pop()}`);
-  return r.stdout.toString().trim();
-};
+// one value as YAML writes it on its own line: plain when it can only be a word or a path, quoted when it could be
+// anything else to YAML (a number, a yes, a brace)
+const scalar = (v: string) => (/^[A-Za-z/~][\w./@-]*$/.test(v) && !/^(true|false|null|yes|no|on|off|y|n|~)$/i.test(v) ? v : JSON.stringify(v));
+// the member's own file (oracles/<name>/config.yaml)
+export function memberConfig(m: NewMember, by: string, date: string): string {
+  const soul = m.soul?.trim().split("\n").map((l) => (l.trim() ? `  ${l.trimEnd()}` : "")).join("\n");
+  return [
+    `# ${m.name}: added by ${by} on ${date}`,
+    ...(["body", "machine", "engine", "model"] as const).flatMap((k) => (m[k]?.trim() ? [`${k}: ${scalar(m[k]!.trim())}`] : [])),
+    ...(m.token ? [`claude_token: ${scalar(m.token)}`] : []),
+    "enabled: true",
+    ...(soul ? ["soul: |", soul] : []),
+    "",
+  ].join("\n");
+}
 
 // insert "  - name: x\n    role: y" after the last line of the members: block (a line starting with "  -" or 4+ spaces)
 export function addMemberText(yaml: string, m: NewMember): string {
@@ -51,13 +62,12 @@ export function charterAddMember(charter: string, teamFile: string, m: NewMember
       const cfgDir = join(wt, "oracles", m.name);
       if (!existsSync(join(cfgDir, "config.yaml"))) {
         mkdirSync(cfgDir, { recursive: true });
-        const cfg = [`# ${m.name}: added by ${by} on ${date}`, ...(m.body ? [`body: ${m.body}`] : []), ...(m.machine ? [`machine: ${m.machine}`] : []), ...(m.token ? [`claude_token: ${m.token}`] : []), "enabled: true", ""].join("\n");
-        writeFileSync(join(cfgDir, "config.yaml"), cfg);
+        writeFileSync(join(cfgDir, "config.yaml"), memberConfig(m, by, date));
         files.push(join("oracles", m.name, "config.yaml"));
       }
     }
     git(wt, ["add", ...files]);
-    git(wt, ["commit", "-q", "-m", `charter: add ${m.name}${m.role ? ` (${m.role})` : ""}\n\nAdded from purrbot (${by}). Push this branch and open a PR to make it part of the charter.`]);
+    git(wt, [...identity(wt), "commit", "-q", "-m", `charter: add ${m.name}${m.role ? ` (${m.role})` : ""}\n\nAdded from purrbot (${by}). Push this branch and open a PR to make it part of the charter.`]);
     const sha = git(wt, ["rev-parse", "--short", "HEAD"]);
     const diff = git(wt, ["show", "--stat", "--format=", "HEAD"]);
     return { repo, branch, commit: sha, files, diff };

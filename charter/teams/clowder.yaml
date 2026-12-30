@@ -1,0 +1,16 @@
+# The team that comes with purrclaws: five cats, one job each. README.md beside this folder says how to change it.
+name: Clowder
+purpose: Takes a job from a first idea to something that runs, and says what was really checked on the way.
+lead: siam
+bodies: ~/team/{name} # each member's home; purrclaws makes it and writes the member's soul there as AGENTS.md
+members:
+  - name: siam
+    role: Splits the work and keeps everyone honest · แบ่งงาน ตามงาน และไม่ให้ใครพูดเกินจริง
+  - name: supha
+    role: Builds it, small first and always running · ลงมือทำ เริ่มจากชิ้นเล็กที่ใช้ได้จริง
+  - name: korat
+    role: Reviews the work and tries to break it · ตรวจงาน และลองทำให้พังก่อนที่คนใช้จะเจอ
+  - name: manee
+    role: Writes it down in Thai and in English · เขียนเรื่องยากให้อ่านง่าย ทั้งไทยและอังกฤษ
+  - name: konja
+    role: Keeps the machine healthy · เฝ้าเครื่องให้แข็งแรง รู้ก่อนที่จะล่ม

@@ -20,7 +20,8 @@ const tasksFile = () => dataDir("tasks.json");
 const HANDOFFS = 6; // bot-to-bot hand-offs after one message of yours
 const CONTEXT_MAX = 12000; // characters of room history sent in one turn
 
-export type RoomMsg = { id: string; at: number; from: string; name: string; text: string; error?: boolean; on?: string }; // on: the machine whose bot wrote it
+// on: the machine whose bot wrote it; engine: the engine it answered on (thclaws, omp ...)
+export type RoomMsg = { id: string; at: number; from: string; name: string; text: string; error?: boolean; on?: string; engine?: string };
 const HERE = (process.env.PURRBOT_MACHINE || hostname().split(".")[0]).toLowerCase();
 export type Room = {
   id: string;
@@ -49,7 +50,7 @@ export type Task = {
 };
 
 // how a bot takes one turn: given by the server (local /api/turn, or the bot's machine's purrbot)
-export type BotTurn = (ws: string, bot: WsBot, prompt: string, sessionId?: string) => Promise<{ text: string; sessionId?: string }>;
+export type BotTurn = (ws: string, bot: WsBot, prompt: string, sessionId?: string) => Promise<{ text: string; sessionId?: string; engine?: string }>;
 
 const id = () => crypto.randomUUID().slice(0, 8);
 const save = (file: string, data: unknown) => {
@@ -178,7 +179,7 @@ async function runChain(rid: string, queue: string[], turn: BotTurn) {
       let reply: RoomMsg;
       try {
         const out = await turn(r.workspace, bot, prompt, r.sessions[who]);
-        reply = { id: id(), at: Date.now(), from: who, name: bot.name, text: out.text || "(no answer)", on: HERE };
+        reply = { id: id(), at: Date.now(), from: who, name: bot.name, text: out.text || "(no answer)", on: HERE, ...(out.engine ? { engine: out.engine } : {}) };
         const now = getRoom(rid)!;
         if (out.sessionId) now.sessions[who] = out.sessionId;
         Object.assign(r, { sessions: now.sessions, messages: now.messages });
