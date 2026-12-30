@@ -1,7 +1,7 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useMemo, useState } from "react";
-import { GitFork, Lock, SquareTerminal } from "lucide-react";
-import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
+import { GitFork, Lock, Square, SquareTerminal } from "lucide-react";
+import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopReading, stopTurn } from "../lib/api";
 import { engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { SleepPicker } from "../chat/SleepPicker";
@@ -227,6 +227,17 @@ export function AppRoutes(p: Props) {
                     ? t("A turn is still writing this session")
                     : t("@where is writing this session", { "@where": liveWriter?.by === "herdr" ? t("herdr pane @pane", { "@pane": liveWriter.pane ?? "" }) : t("The Terminal view") })}
                 </span>
+                {remoteTurn && (
+                  <button
+                    type="button"
+                    onClick={() => stopTurn({ sessionId }).catch((e) => alert((e as Error).message))}
+                    title={t("End this turn: what it wrote so far stays")}
+                    aria-label={t("Stop the turn")}
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
+                  >
+                    <Square size={11} fill="currentColor" /> {t("Stop")}
+                  </button>
+                )}
                 {liveWriter?.by === "herdr" && (
                   <button
                     type="button"
@@ -341,8 +352,9 @@ export function AppRoutes(p: Props) {
             onEngine={current?.engine || engineOwner || liveWriter ? undefined : setEngine}
             onStop={() => {
               const cur = turn.current;
-              if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});
-              abort.current?.abort();
+              if (!cur || cur.stopped) return abort.current?.abort(); // pressed again: do not wait
+              cur.stopped = true;
+              void stopReading({ turnId: cur.id, sessionId: cur.sessionId }, abort.current);
             }}
           />
         </>

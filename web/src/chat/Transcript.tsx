@@ -25,6 +25,13 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (pinned.current) end.current?.scrollIntoView({ block: "end" });
   }, [items]);
+  // a picture gets its height only when it is loaded: the end stays in view then too (`load` does not bubble, so: capture)
+  useEffect(() => {
+    const el = box.current;
+    const grown = () => pinned.current && end.current?.scrollIntoView({ block: "end" });
+    el?.addEventListener("load", grown, true);
+    return () => el?.removeEventListener("load", grown, true);
+  }, []);
 
   // While a turn runs, the newest thinking/tool box is open; a box pushed up by a newer one folds.
   let latest = -1;

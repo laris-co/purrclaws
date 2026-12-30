@@ -15,6 +15,7 @@ use thclaws_core::sandbox::Sandbox;
 use thclaws_core::tools::Tool;
 use thclaws_core::types::ToolResultContent;
 use thclaws_core::{Error, workdir};
+use tokio::sync::Notify;
 
 use crate::{lock, store};
 
@@ -23,6 +24,8 @@ use crate::{lock, store};
 #[derive(Default)]
 pub struct Calls {
     open: Mutex<VecDeque<Call>>,
+    /// rings when a tool begins its work: the model's message that called it is over
+    pub begun: Notify,
 }
 
 struct Call {
@@ -57,6 +60,7 @@ impl Calls {
         let mut open = lock(&self.open);
         let c = open.iter_mut().find(|c| !c.claimed && c.name == name && c.input == *input)?;
         c.claimed = true;
+        self.begun.notify_one();
         Some(c.id.clone())
     }
     fn images(&self, id: &str, images: Vec<Image>) {
