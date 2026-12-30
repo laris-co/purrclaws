@@ -253,7 +253,7 @@ function PluginRow({ p, reload }: { p: PluginInfo; reload: () => Promise<void> }
           )}
           <p className="text-[11.5px] text-faint">
             {p.id}
-            {p.version ? ` ${p.version}` : ""} · {p.from === "library" ? t("ships with purrbot") : p.from === "home" ? t("installed in @dir", { "@dir": "~/.config/purrbot/plugins" }) : t("not found")}
+            {p.version ? ` ${p.version}` : ""} · {p.from === "library" ? t("ships with purrclaws") : p.from === "home" ? t("installed in @dir", { "@dir": "~/.config/purrbot/plugins" }) : t("not found")}
             {p.since && p.on ? ` · ${t("running since @time", { "@time": new Date(p.since).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }) })}` : ""}
           </p>
         </div>

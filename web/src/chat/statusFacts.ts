@@ -1,11 +1,11 @@
 // The facts a session's status line holds, read out of its text so the chat page can show them as one row (Nat
-// 2026-12-07: "bring status line in"). A session held by a herdr pane has that pane's bottom lines: the Claude Code
-// statusline the machine runs (~/.claude/settings.json statusLine) plus Claude Code's own footer. Statuslines differ
-// from machine to machine, so every fact is optional and the full lines stay one click away; nothing here is invented.
+// 2026-12-07: "bring status line in"). A session held by a herdr pane has that pane's bottom lines: what the
+// program in it writes there. Those differ from program to program, so every fact is optional and the full lines stay
+// one click away; nothing here is invented.
 import { t } from "../lib/i18n";
 
 export type StatusFacts = {
-  model?: string; // "Opus 5.5"
+  model?: string; // "GLM-5.4"
   effort?: string; // "max"
   ctxPct?: number; // context used, 0-100
   ctxText?: string; // "255k of 1000k"
@@ -21,7 +21,9 @@ export function paneFacts(lines: string[]): StatusFacts {
   const text = lines.map((l) => l.replace(/\\~/g, "~")).join("\n");
   const f: StatusFacts = {};
   const m = text.match(MODEL);
-  if (m) f.model = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`;
+  const glm = text.match(/\bglm-\d[\w.-]*/i);
+  if (glm) f.model = modelName(glm[0]);
+  else if (m) f.model = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}`;
   const e = text.match(/🧠\s*(low|medium|high|xhigh|max)\b/i) ?? text.match(/\beffort[:\s]+(low|medium|high|xhigh|max)\b/i);
   if (e) f.effort = e[1].toLowerCase();
   const c = text.match(/\bctx\s+(\d{1,3})%(?:\s+(\d+(?:\.\d+)?[kM])\/(\d+(?:\.\d+)?[kM]))?/i);
@@ -29,7 +31,7 @@ export function paneFacts(lines: string[]): StatusFacts {
     f.ctxPct = Math.min(100, Number(c[1]));
     if (c[2]) f.ctxText = t("@used of @total", { "@used": c[2], "@total": c[3] });
   } else {
-    // Claude Code's own warning when no statusline says it: "Context left until auto-compact: 12%"
+    // the warning some programs give when no statusline says it: "Context left until auto-compact: 12%"
     const left = text.match(/Context left until auto-compact:\s*(\d{1,3})%/i);
     if (left) f.ctxPct = 100 - Math.min(100, Number(left[1]));
   }
@@ -46,9 +48,11 @@ export function paneFacts(lines: string[]): StatusFacts {
   return f;
 }
 
-// the line in the transcript's model id form ("claude-opus-5-5") read as a name ("Opus 5.5")
+// a model's id read as a name: "zai/glm-5.4" is GLM-5.4, "zai/glm-5.3-flash" GLM-5.3 flash, "claude-opus-5-5" Opus 5.5
 export function modelName(id: string | null | undefined): string | undefined {
   if (!id) return undefined;
+  const glm = id.match(/^(?:zai\/)?glm-(\d[\d.]*)(?:-(.+))?$/i);
+  if (glm) return `GLM-${glm[1]}${glm[2] ? ` ${glm[2].replace(/-/g, " ")}` : ""}`;
   const m = id.match(/(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?/i);
   if (!m) return id;
   return `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} ${m[2]}${m[3] && m[3].length < 3 ? `.${m[3]}` : ""}`;

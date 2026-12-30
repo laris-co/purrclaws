@@ -85,7 +85,7 @@ async fn default_models(State(app): State<Arc<App>>, Q(q): Q<Folder>) -> Result<
     if let Auth::Provider(id) = Auth::parse(q.auth.as_deref())
         && config::provider(&app, &id).is_none()
     {
-        return Err(Fail::new(502, format!("no provider \"{id}\" in Settings → Providers")));
+        return Err(Fail::new(502, format!("no provider \"{id}\" in Settings → Engines")));
     }
     engines::models(&app, &engines::default_id(&app)).await.map(Json)
 }

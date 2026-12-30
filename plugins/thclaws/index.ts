@@ -13,7 +13,7 @@ definePlugin({
     if (!version) return ctx.status({ state: "error", error: `${bin} --version did not answer: ${v.stderr.toString().trim().slice(0, 200) || `exit ${v.exitCode}`}` });
     ctx.status({
       state: "on",
-      summary: `${version}: pick thClaws in Settings → Engine, or per folder in the composer`,
+      summary: version,
       facts: [
         { label: "Binary", value: bin },
         { label: "Model", value: ctx.settings.model || "from the turn: a Z.ai provider gives zai/<its model>" },

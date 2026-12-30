@@ -10,7 +10,7 @@ import type { UnwrapSchema } from "elysia";
 import type { SystemPairLink } from "../../../server/models/system";
 type Pair = UnwrapSchema<typeof SystemPairLink>;
 
-const STEPS = [t("Open the camera on your iPhone or iPad, or the purrbot app"), t("Point it at this code"), t("Tap the link. The phone is paired and opens Today.")];
+const STEPS = [t("Open the camera on your iPhone or iPad"), t("Point it at this code"), t("Tap the link. The phone is paired and opens Today.")];
 
 export function PairPage() {
   const [p, setP] = useState<Pair | null>(null);
@@ -31,7 +31,7 @@ export function PairPage() {
   const renew = async () => {
     if (!confirm(t("A new code unpairs every phone and tablet paired before. Make a new one?"))) return;
     const r = await fetch(apiUrl("/api/pair"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ renew: true }) });
-    if (!r.ok) return setErr(t("Only the computer running purrbot can make a new code."));
+    if (!r.ok) return setErr(t("Only the computer running purrclaws can make a new code."));
     setP(null);
     load();
   };
@@ -45,7 +45,7 @@ export function PairPage() {
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
               <span className="text-[12px] leading-4 font-bold tracking-[0.08em] text-ginger uppercase">{t("Scan to pair")}</span>
-              <h1 className="text-[26px] leading-8 font-extrabold tracking-[-0.015em] text-ink">{t("Put purrbot on your phone")}</h1>
+              <h1 className="text-[26px] leading-8 font-extrabold tracking-[-0.015em] text-ink">{t("Put purrclaws on your phone")}</h1>
             </div>
             <button type="button" onClick={done} className="shrink-0 rounded-full bg-raise px-3.5 py-2 text-[14px] leading-[18px] font-semibold text-ink">
               {t("Done")}
@@ -81,7 +81,7 @@ export function PairPage() {
                 </button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] leading-[18px] text-soft">{t("Keep this code private: it opens purrbot.")}</span>
+                <span className="text-[13px] leading-[18px] text-soft">{t("Keep this code private: it opens purrclaws.")}</span>
                 {p.here && (
                   <button type="button" onClick={() => void renew()} className="text-[13px] leading-[18px] font-bold text-danger">
                     {t("New code (unpairs every phone)")}
@@ -94,7 +94,7 @@ export function PairPage() {
           {p && !p.link && (
             <div className="flex flex-col gap-3">
               <p className="text-[15px] leading-[22px] text-ink">
-                {t("A phone reaches purrbot through your tailnet, over HTTPS. Serve it there once, on this computer:")}
+                {t("A phone reaches purrclaws through your tailnet, over HTTPS. Serve it there once, on this computer:")}
               </p>
               <div className="flex items-center gap-2.5 rounded-[14px] bg-raise py-2.5 pr-2.5 pl-3.5">
                 <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-ink">{serve}</code>

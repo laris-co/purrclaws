@@ -33,7 +33,7 @@ export function readRoute(): Route {
   }
   if (h.startsWith("/awaken")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
-    return { page: "awaken", name: q.get("name") ?? "Purrbot", folder: q.get("f") ?? undefined, all: q.get("all") === "1", at: q.get("t") ? Number(q.get("t")) : undefined };
+    return { page: "awaken", name: q.get("name") ?? "Purrclaws", folder: q.get("f") ?? undefined, all: q.get("all") === "1", at: q.get("t") ? Number(q.get("t")) : undefined };
   }
   if (h.startsWith("/new")) {
     const q = new URLSearchParams(h.split("?")[1] ?? "");
