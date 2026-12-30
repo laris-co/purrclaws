@@ -1,11 +1,13 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
-import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { GitFork, Lock, SquareTerminal } from "lucide-react";
 import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopTurn } from "../lib/api";
 import { engineLabel, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { SleepPicker } from "../chat/SleepPicker";
 import { NewChatPick, SEARCH_ID } from "../chat/NewChatPick";
+import type { FolderRow } from "../chat/folderPick";
+import { membersHere, type NewChat } from "../chat/newChatWith";
 import { LOOK, NEW_FRAME } from "../lib/look";
 import { type Route, type View, titleOf } from "../lib/lib";
 import { ConfirmButton } from "../components/ui";
@@ -72,6 +74,7 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
     sessionId: string | null;
     cwd: string;
     current: SessionInfo | undefined;
+    starts: NewChat | null; // New chat: with whom, and where
     send: ReturnType<typeof useSendTurn>;
     setHerdrPick: Dispatch<SetStateAction<{ id: string; title: string } | null>>;
     onView: (v: View) => void;
@@ -98,13 +101,16 @@ export function AppRoutes(p: Props) {
   // New chat picks its folder above the composer in every look (chat/NewChatPick.tsx: your bots and every ghq repo);
   // Change reopens the picker. The looks used to have three New chat pages (Nat 2026-12-08: one UX in every look).
   const newChat = route.page === "new";
+  const members = useMemo(() => membersHere(ws, info?.machine ?? null), [ws, info?.machine]);
   const [picking, setPicking] = useState(false);
   useEffect(() => {
     setPicking(false);
   }, [cwd, route.page]);
-  const pickFolder = (f: string) => {
-    if (f === cwd) setPicking(false);
-    else location.hash = `#/new?cwd=${encodeURIComponent(f)}`;
+  // in a team: one of its members, or nobody (?bot= with no name), and any other folder as before
+  const pickFolder = (r: FolderRow) => {
+    setPicking(false);
+    const to = r.kind === "nobody" ? "bot=" : `cwd=${encodeURIComponent(r.folder)}${r.bot ? `&bot=${encodeURIComponent(r.bot)}` : ""}`;
+    if (r.folder !== cwd || (r.bot && r.bot !== wsBot?.id) || (r.kind === "nobody") !== Boolean(p.starts?.nobody)) location.hash = `#/new?${to}`;
     // then the message: the composer's box takes the keys (not on a phone, where it would raise the keyboard)
     if (!matchMedia("(pointer: coarse)").matches) requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea")?.focus());
   };
@@ -203,7 +209,7 @@ export function AppRoutes(p: Props) {
           ) : items.length ? (
             <Transcript items={items} busy={busy || remoteTurn} phase={remoteTurn ? { label: t("Still answering (it kept going while you were away)"), since: remoteSince.current } : phase} />
           ) : newChat ? (
-            <NewChatPick sessions={visible} herdr={herdr} folder={cwd} picking={picking} onPick={pickFolder} onChange={changeFolder} onCancel={() => setPicking(false)} />
+            <NewChatPick sessions={visible} herdr={herdr} folder={cwd} bot={wsBot} members={members} team={ws?.name} nobody={Boolean(p.starts?.nobody)} picking={picking || !p.starts?.chosen} onPick={pickFolder} onChange={changeFolder} onCancel={p.starts?.chosen ? () => setPicking(false) : undefined} />
           ) : (
             <Empty />
           )}

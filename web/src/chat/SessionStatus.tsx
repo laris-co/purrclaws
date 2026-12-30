@@ -1,11 +1,13 @@
 // The status line under the composer: what really runs this session now.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
-import { ChevronUp, ShieldOff } from "lucide-react";
+import { ChevronUp, CircleCheck, ShieldOff, TriangleAlert } from "lucide-react";
+import { getHealth } from "../lib/api";
 import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { DOT, TONE } from "../lib/lib";
+import { type HealthRow, healthRows } from "./healthWords";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
 // What really runs this session now, like an engine's own status line (Nat 2026-11-29: "can you show current like
@@ -18,6 +20,7 @@ const EVENTS: BusEventType[] = ["sessions.changed", "agents.changed", "turn.ende
 
 export function SessionStatus({ id }: { id: string }) {
   const [st, setSt] = useState<SessionStatusData | null>(null);
+  const [health, setHealth] = useState<HealthRow[]>([]);
   const shown = useRef(id);
   shown.current = id;
   // again when this session's transcript is written, a pane moves or a turn ends (bus), on focus and a slow safety poll
@@ -29,11 +32,20 @@ export function SessionStatus({ id }: { id: string }) {
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => shown.current === want && setSt(d))
         .catch(() => {});
+      // and why it may not answer: its plan, its key, a question in its pane (#62)
+      void getHealth(want)
+        .then((h) => shown.current === want && setHealth(healthRows(h)))
+        .catch(() => shown.current === want && setHealth([]));
     },
     { key: id, match: (e) => ("ids" in e && e.ids.includes(id)) || ("id" in e && e.id === id) },
   );
+  // another session: never the last one's words over this one
+  useEffect(() => {
+    setSt(null);
+    setHealth([]);
+  }, [id]);
   if (!st) return null;
-  return <ClassicStatus st={st} id={id} />;
+  return <ClassicStatus st={st} id={id} health={health} />;
 }
 
 // "thClaws · engine plugin (ACP)" is how the Bun server logs it: people call it thClaws
@@ -44,9 +56,11 @@ const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 // Every look (2026-12-07, Nat: "bring status line in"): the status line as one row of facts under the composer: the pane's
 // state, the pane, the model, how full the context is, the plan's usage, the branch, a permission mode worth seeing.
 // Before, the pane's six raw lines sat in a grey box under every session. Details opens them as they are.
-function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
+function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; health: HealthRow[] }) {
   const [open, setOpen] = useState(false);
-  if (st.kind === "turn" && !st.engine && !st.model) return null;
+  const worst = health.find((r) => r.level !== "ok");
+  const known = st.kind === "pane" || Boolean(st.engine || st.model);
+  if (!known && !worst) return null;
   const f = st.kind === "pane" ? paneFacts(st.lines) : {};
   const model = st.kind === "pane" ? f.model : modelName(st.model);
   const ctx = st.kind === "pane" ? f.ctxPct : undefined;
@@ -68,6 +82,15 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
         title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrclaws ran it. Click for the whole line.")}
         className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 text-[12px] leading-4 whitespace-nowrap text-soft hover:bg-side"
       >
+        {worst && (
+          <>
+            <span className={`flex shrink-0 items-center gap-1.5 font-semibold ${worst.level === "bad" ? "text-danger" : TONE.need}`}>
+              <TriangleAlert size={13} aria-hidden />
+              {worst.name}
+            </span>
+            {sep}
+          </>
+        )}
         {tone && (
           <span className={`flex shrink-0 items-center gap-1.5 font-medium ${TONE[tone]}`}>
             <span className={`size-1.5 rounded-full ${DOT[tone]}`} />
@@ -144,14 +167,43 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
         <ChevronUp size={13} className={`shrink-0 text-faint transition-transform ${open ? "" : "rotate-180"}`} aria-hidden />
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-20 mb-2 w-full overflow-x-auto rounded-xl border border-line bg-bg px-3 py-2 font-mono text-[11.5px] leading-[1.55] text-soft shadow-[0_10px_30px_-12px_rgb(0_0_0/0.3)]">
-          {raw.map((l, i) => (
-            <div key={i} className="whitespace-pre">
-              {l}
+        <div className="absolute bottom-full left-0 z-20 mb-2 max-h-[60vh] w-full overflow-y-auto rounded-xl border border-line bg-bg text-soft shadow-[0_10px_30px_-12px_rgb(0_0_0/0.3)]">
+          {health.length > 0 && <HealthList rows={health} />}
+          {known && (
+            <div className="overflow-x-auto px-3 py-2 font-mono text-[11.5px] leading-[1.55]">
+              {raw.map((l, i) => (
+                <div key={i} className="whitespace-pre">
+                  {l}
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+// "Why does this session not answer?": what is wrong first, each with what to do; what is fine in one quiet line each
+function HealthList({ rows }: { rows: HealthRow[] }) {
+  const wrong = rows.filter((r) => r.level !== "ok");
+  return (
+    <section aria-label={t("Why does it not answer?")} className="flex flex-col gap-2 border-b border-line px-3.5 py-3 text-[13px] leading-[18px]">
+      <h3 className="text-[13px] font-semibold text-ink">{wrong.length ? t("Why does it not answer?") : t("Nothing stands in its way")}</h3>
+      {rows.map((r) => (
+        <div key={r.key} className="flex items-start gap-2" title={r.proof}>
+          {r.level === "ok" ? (
+            <CircleCheck size={14} className="mt-0.5 shrink-0 text-[#198154] dark:text-[#4cc184]" aria-label={t("fine")} />
+          ) : (
+            <TriangleAlert size={14} className={`mt-0.5 shrink-0 ${r.level === "bad" ? "text-danger" : TONE.need}`} aria-label={t("not fine")} />
+          )}
+          <p className="min-w-0 [overflow-wrap:anywhere]">
+            <span className={r.level === "ok" ? "" : "font-semibold text-ink"}>{r.name}</span>
+            <span className={r.level === "ok" ? "text-faint" : ""}> · {r.say}</span>
+            {r.todo && <span className="block text-ink">{r.todo}</span>}
+          </p>
+        </div>
+      ))}
+    </section>
   );
 }

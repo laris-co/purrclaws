@@ -52,5 +52,15 @@ export function sessionsOf(sessions: SessionInfo[] | null, wsId: string): Sessio
   if (!sessions || wsId === "local") return sessions;
   return sessions.filter((s) => s.tag?.startsWith(tagPrefix(wsId)));
 }
+// ... and in a team, a person's chats that belong to no team at all (or to one that is gone): the History keeps them under a
+// line of their own (#59), so that a chat with nobody is not lost
+export function withoutTeam(sessions: SessionInfo[] | null, wsId: string, list: Pick<WorkspaceItem, "id">[]): SessionInfo[] {
+  if (!sessions || wsId === "local") return [];
+  const teams = new Set(list.map((w) => w.id));
+  return sessions.filter((s) => {
+    const team = s.tag?.match(/^purrbot:([^:]+):/)?.[1];
+    return !team || (teams.size > 0 && !teams.has(team));
+  });
+}
 export const botOfSession = (s: SessionInfo | undefined, ws: Workspace | null) =>
   ws && s?.tag?.startsWith(tagPrefix(ws.id)) ? ws.bots.find((b) => b.id === s.tag!.slice(tagPrefix(ws.id).length)) : undefined;

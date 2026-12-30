@@ -50,7 +50,7 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
     let glm = json!({ "from": app.glm_key().map(|_| "file"), "file": s.glm_key_file });
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
-        "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
+        "home": s.home, "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
         "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(),
     }))
 }

@@ -24,6 +24,7 @@ export const Info = t.Object(
     sites: t.Array(t.String(), { description: "hosted page origins CORS lets in (PURRBOT_SITES)" }),
     claude: t.String({ description: 'the claude binary path, or "bundled"' }),
     claudeVersion: t.Nullable(t.String({ description: "first word of `claude --version`; null when claude is bundled" })),
+    home: t.Optional(t.String({ description: "the home folder of whoever runs this server: where a chat runs that names no folder. Not for a person with role user", examples: ["/home/you"] })),
     configFile: t.String({ description: "absolute path of config.json" }),
     charter: t.Nullable(t.String({ description: "The team charter in use: PURRBOT_CHARTER, or the copy the first start made of it", examples: ["/home/you/charter"] })),
     uploads: t.Nullable(t.String({ description: "PURRBOT_UPLOADS" })),

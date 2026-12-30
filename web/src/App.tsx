@@ -17,7 +17,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { HerdrPicker } from "./components/HerdrPicker";
 import { Toasts } from "./components/Notifications";
 import { getHerdr } from "./lib/api";
-import { botOfSession, sessionsOf, useWorkspace } from "./components/workspace";
+import { botOfSession, sessionsOf, useWorkspace, withoutTeam } from "./components/workspace";
 import { readRoute } from "./app/routing";
 import { useShortcuts } from "./app/useShortcuts";
 import { useAppState } from "./app/useAppState";
@@ -30,6 +30,7 @@ import { useSendTurn } from "./app/useSendTurn";
 import { sessionActions } from "./app/sessionActions";
 import { TopBar } from "./app/TopBar";
 import { AppRoutes } from "./app/AppRoutes";
+import { newChatWith } from "./chat/newChatWith";
 import { useSize } from "./mobile/useSize";
 import { MobileTabs } from "./mobile/MobileTabs";
 import { MobileToday } from "./mobile/MobileToday";
@@ -41,7 +42,7 @@ import { PairPage } from "./pair/PairPage";
 // The app: state and effects live in the hooks under app/, the frame here, the top bar and the pages in app/ too.
 export function App() {
   const [route, setRoute] = useState<Route>(readRoute);
-  const { id: wsId, ws, reload: reloadWs } = useWorkspace();
+  const { id: wsId, ws, list: wsList, reload: reloadWs } = useWorkspace();
   const { sendBar, setSendBar, palette, setPalette, paletteNote, setPaletteNote, herdrPick, setHerdrPick } = useShortcuts();
   const menu = useMenu();
   const [config, setConfig] = useState<Config>({});
@@ -62,11 +63,14 @@ export function App() {
   const hidden = new Set(prefs.hiddenSessions ?? []);
   const visible = sessions ? sessions.filter((s) => !hidden.has(s.sessionId)) : null;
   const wsSessions = sessionsOf(visible, wsId);
+  const loose = withoutTeam(visible, wsId, wsList);
   // Today and Chats count a session working or asking in its herdr pane, as the Office and the Live sheet do
-  const phoneLive = withPanes(wsSessions ?? [], working, waiting, herdr);
+  const phoneLive = withPanes([...(wsSessions ?? []), ...loose], working, waiting, herdr);
+  // New chat in a team starts with its lead, until a person picks somebody else or nobody
+  const starts = route.page === "new" ? newChatWith(ws, info, route.bot, newCwd) : null;
   const wsBot = ws
-    ? route.page === "new" && route.bot
-      ? ws.bots.find((b) => b.id === route.bot)
+    ? starts
+      ? starts.bot
       : route.page === "wbot"
         ? ws.bots.find((b) => b.id === route.bot)
         : botOfSession(current, ws)
@@ -74,7 +78,7 @@ export function App() {
   const sessionId = route.page === "session" ? route.id : null;
   // a session opened in this browser counts as yours (lib/mine.ts): Home and History list it
   useEffect(() => markOpened(sessionId), [sessionId]);
-  const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
+  const cwd = route.page === "session" ? (current?.cwd ?? "") : (starts?.cwd ?? "");
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
   const { liveWriter, forkHere, remoteTurn, remoteSince, live } = useSessionLive({ sessionId, view, busy, setWriter, hadWriter, setItems, setModel, writer, refreshList, queue, setQueue, sendRef, herdr });
   const { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName, engineChoice, engineOwner, setEngine, setPermission, setModelChoice } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
@@ -122,6 +126,7 @@ export function App() {
         {/* one sidebar in every look (Nat 2026-12-08); each look draws it in its own sizes and colours */}
           <SiteSidebar
             sessions={wsSessions}
+            loose={loose}
             error={listError}
             activeId={sessionId}
             prefs={prefs}
@@ -168,9 +173,9 @@ export function App() {
         {route.page === "pair" ? (
           <PairPage />
         ) : route.page === "chats" ? (
-          <MobileChats sessions={wsSessions} working={phoneLive.working} waiting={phoneLive.waiting} onSearch={() => setPalette(true)} />
+          <MobileChats sessions={wsSessions} loose={loose} working={phoneLive.working} waiting={phoneLive.waiting} onSearch={() => setPalette(true)} />
         ) : phone && route.page === "home" ? (
-          <MobileToday sessions={wsSessions} working={phoneLive.working} waiting={phoneLive.waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
+          <MobileToday sessions={wsSessions} loose={loose} working={phoneLive.working} waiting={phoneLive.waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
         ) : (
         <AppRoutes
           route={route}
@@ -211,6 +216,7 @@ export function App() {
           liveWriter={liveWriter}
           forkHere={forkHere}
           current={current}
+          starts={starts}
           setHerdrPick={setHerdrPick}
           onView={onView}
           canTerminal={canTerminal}

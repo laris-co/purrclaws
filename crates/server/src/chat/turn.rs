@@ -295,6 +295,8 @@ struct Ready {
     recall: Option<(u64, Vec<brain::Hit>)>,
     workspace: Option<String>,
     bot: Option<store::WsBot>,
+    /// what a new session is filed under: the bot the turn names, else the member whose own folder this is
+    tag: Option<String>,
     speaker: Speaker,
     /// who runs a new session: a login, or local / pair
     by: String,
@@ -378,10 +380,20 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
             label(w)
         )));
     }
-    let member =
-        || bot.as_ref().and_then(|b| b.engine.clone()).or_else(|| store::for_path(app, &cwd_text, workspace.as_deref())?.bot.engine);
+    // a chat that names nobody in a member's own folder is that member's too: its team lists it, whoever started it
+    let tag = match workspace.as_deref().zip(bot.as_ref()) {
+        Some((ws, b)) => Some(store::session_tag(ws, &b.id)),
+        None if session.is_some() => None,
+        None => [&asked.to_string_lossy(), cwd_text.as_str()]
+            .into_iter()
+            .find_map(|dir| store::lives_in(app, dir, workspace.as_deref()))
+            .map(|m| store::session_tag(&m.workspace, &m.bot.id)),
+    };
+    // the member it runs as: the one the turn names, else the one whose folder this is
+    let member = bot.clone().or_else(|| Some(store::for_path(app, &cwd_text, workspace.as_deref())?.bot));
+    let members = || member.as_ref()?.engine.clone();
     let folder = || prefs::engine_of(app, &cwd_text).or_else(|| prefs::engine_of(app, &asked.to_string_lossy()));
-    let name = own.or(wanted).or_else(member).or_else(folder).unwrap_or_else(|| engines::default_id(app));
+    let name = own.or(wanted).or_else(members).or_else(folder).unwrap_or_else(|| engines::default_id(app));
     let engine = engines::pick(app, &name).await?;
     if person && !fence::KEEPS_THE_FENCE.contains(&engine.id()) {
         return Err(Fail::conflict(format!(
@@ -406,7 +418,11 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
     let kept = prefs::models_of(app, engine.id(), &cwd_text);
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
-    let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // a member's model is one of its own engine: a turn that another engine runs takes that engine's
+    let bots = || {
+        let m = member.as_ref().filter(|m| m.engine.as_deref().is_none_or(|e| e == engine.id()))?;
+        m.model.clone().filter(|m| !is_claudes(m))
+    };
     let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
     let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
@@ -550,6 +566,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         recall,
         workspace,
         bot,
+        tag,
         by: match who.how {
             How::Local => "local".into(),
             How::Pair => "pair".into(),
@@ -764,7 +781,7 @@ impl Ready {
         let (asked, trace, human, via) = (self.asked.clone(), self.trace.clone(), self.human, self.via.clone());
         let by = new.then(|| self.by.clone());
         let owner = self.owner.clone().filter(|_| new);
-        let (ws, bot) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()));
+        let (ws, bot, tag) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()), self.tag.clone());
         let (said, before, at) = (std::mem::take(&mut self.said), std::mem::take(&mut self.before), self.at);
         let recall = self.recall.take();
         let (prompt, key) = (self.turn.prompt.clone(), self.key.clone());
@@ -805,8 +822,8 @@ impl Ready {
                             purr_engine::Role::Assistant => w.assistant(content, m.model.as_deref(), m.at.unwrap_or(at))?,
                         }
                     }
-                    if let Some((ws, bot)) = ws.zip(bot) {
-                        w.tag(&store::session_tag(&ws, &bot))?;
+                    if let Some(tag) = &tag {
+                        w.tag(tag)?;
                     }
                 }
                 w.user(said.into(), at)?;

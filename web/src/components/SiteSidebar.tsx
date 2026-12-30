@@ -24,6 +24,7 @@ const P = LOOK === "purple";
 
 export function SiteSidebar({
   sessions,
+  loose,
   error,
   activeId,
   prefs,
@@ -34,6 +35,7 @@ export function SiteSidebar({
   onSearch,
 }: {
   sessions: SessionInfo[] | null;
+  loose: SessionInfo[]; // in a team: the chats that belong to no team
   error: string | null;
   activeId: string | null;
   prefs: Prefs;
@@ -107,7 +109,7 @@ export function SiteSidebar({
     );
   };
 
-  const historyRows = <History sessions={sessions} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
+  const historyRows = <History sessions={sessions} loose={loose} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
 
 
 

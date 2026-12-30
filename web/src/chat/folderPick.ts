@@ -4,14 +4,18 @@
 // Before (2026-12-07), Classic's New chat had one way to choose where a session runs: type the whole path into a small
 // box at the bottom of the composer. Nat: "the new chat is shitty". Now a search box finds a repo by any part of its
 // name or path, and a typed path still works ("Use this folder").
-import { type SessionInfo } from "../lib/api";
+import { type SessionInfo, type WsBot } from "../lib/api";
 import { t } from "../lib/i18n";
 import { type Group, botKeyOf, groupByBot, isScratchFolder } from "../lib/bots";
 
 export type FolderRow = {
   folder: string; // where the session starts
   name: string; // the bot's name ("Neo Oracle", "purrbot")
-  kind: "recent" | "oracle" | "repo" | "path";
+  kind: "recent" | "oracle" | "repo" | "path" | "member" | "nobody";
+  bot?: string; // a team member's id: the chat is with it, wherever its folder is
+  note?: string; // what stands under the name instead of the folder
+  lead?: boolean;
+  words?: string; // more to find it by: a member's other names and its role
   last?: number; // newest session in it (ms)
   sessions?: number;
 };
@@ -32,6 +36,14 @@ export function startRows(sessions: SessionInfo[], recent = 6, oracles = 8): { r
   return { recent: top, oracles: orc };
 }
 
+// A team's members, its lead first, then "nobody": a chat without the team (#59)
+export function teamRows(members: WsBot[]): FolderRow[] {
+  if (!members.length) return [];
+  const row = (b: WsBot): FolderRow => ({ folder: b.cwd, name: b.name, kind: "member", bot: b.id, note: b.title, lead: b.chief, words: [b.id, b.title, ...(b.aliases ?? [])].join(" ") });
+  const nobody: FolderRow = { folder: "", name: t("Nobody"), kind: "nobody", note: t("A chat without the team, in your home folder"), words: "nobody" };
+  return [...[...members].sort((a, b) => Number(Boolean(b.chief)) - Number(Boolean(a.chief))).map(row), nobody];
+}
+
 // A typed path rather than a search: "/opt/x", "~/x", "~"
 export const looksLikePath = (q: string) => /^(?:\/|~(?:\/|$))/.test(q.trim());
 
@@ -42,12 +54,12 @@ export function score(row: FolderRow, q: string): number {
   const words = norm(q).split(/\s+/).filter(Boolean);
   if (!words.length) return 0;
   const name = norm(row.name);
-  const path = norm(row.folder);
-  const tail = path.split("/").filter(Boolean).pop() ?? "";
+  const path = norm(`${row.folder} ${row.words ?? ""}`);
+  const tail = norm(row.folder).split("/").filter(Boolean).pop() ?? "";
   if (!words.every((w) => name.includes(w) || path.includes(w))) return 0;
   const w0 = words[0];
   const base = name.startsWith(w0) || tail.startsWith(w0) ? 400 : name.includes(w0) ? 300 : tail.includes(w0) ? 200 : 100;
-  const used = row.kind === "recent" || row.kind === "oracle" ? 50 : 0;
+  const used = row.kind === "recent" || row.kind === "oracle" ? 50 : row.kind === "member" ? 60 : 0;
   // a demo or temp folder still answers, below every real one (/opt/tmp/neo came before Neo Oracle for "neo")
   const scratch = isScratchFolder(row.folder) ? 350 : 0;
   // the shorter name wins a tie: "purrbot" before "purrbot-ios-tests" for "purr"
@@ -56,14 +68,14 @@ export function score(row: FolderRow, q: string): number {
 
 // The rows for a search: the bots you used (every one, not only the recent few) and the ghq repos, one row per folder,
 // best first. A repo that is also a bot shows once, as the bot. A typed path comes first as "Use this folder".
-export function searchRows(q: string, sessions: SessionInfo[], repos: string[], limit = 40): FolderRow[] {
+export function searchRows(q: string, sessions: SessionInfo[], repos: string[], limit = 40, team: FolderRow[] = []): FolderRow[] {
   const query = q.trim();
   if (!query) return [];
   const bots: FolderRow[] = groupByBot(sessions)
-    .filter((g) => g.folder)
+    .filter((g) => g.folder && !team.some((m) => m.folder === g.folder))
     .map((g) => ({ folder: g.folder, name: g.name, kind: g.kind === "oracle" ? "oracle" : "recent", last: g.last, sessions: g.sessions.length }));
-  const have = new Set(bots.map((b) => b.folder));
-  const all = [...bots, ...repos.filter((r) => !have.has(r)).map((r): FolderRow => ({ folder: r, name: botKeyOf(r).name, kind: "repo" }))];
+  const have = new Set([...team, ...bots].map((b) => b.folder));
+  const all = [...team, ...bots, ...repos.filter((r) => !have.has(r)).map((r): FolderRow => ({ folder: r, name: botKeyOf(r).name, kind: "repo" }))];
   const hits = all
     .map((r) => ({ r, s: score(r, query) }))
     .filter((x) => x.s > 0)
