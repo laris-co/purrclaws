@@ -50,6 +50,7 @@ pub struct App {
     pub herdr: herdr::State,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
     pub peers: http::peers::Peers,
     /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
@@ -76,12 +77,14 @@ impl App {
             herdr: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            brains: Default::default(),
             repos: Default::default(),
             peers: Default::default(),
             closing: Default::default(),
             rooms: Default::default(),
         });
         engines::install(&app);
+        host::manager::install(&app);
         app
     }
 
@@ -164,10 +167,18 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     println!("purrclaws {VERSION} on http://{at}");
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    let closing = app.closing.clone();
+    // beside the requests: a plugin may ask this server something as it starts, and as it stops
+    let running = app.clone();
+    let plugins = tokio::spawn(async move {
+        host::manager::apply(&running).await;
+        running.closing.cancelled().await;
+        host::manager::stop_all(&running).await;
+    });
+    let ending = app.clone();
     let stop = async move {
         stopped().await;
-        closing.cancel();
+        ending.closing.cancel();
+        brain::build::stop_all(&ending);
     };
     let closing = app.closing.clone();
     let late = async move {
@@ -179,6 +190,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
+    // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
+    let _ = plugins.await;
     for e in app.engines.list() {
         e.close().await;
     }
