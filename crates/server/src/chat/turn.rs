@@ -518,7 +518,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         turn.env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         turn.env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
     }
-    let pass = if person { None } else { a_pass(app, &cwd_text, workspace.as_deref(), bot.as_ref(), session.as_deref(), &turn_id) };
+    // what its commands may ask this server: the hub, as this member of this team, in this session
+    let whose = || pass::bearer_in(app, &cwd_text, workspace.as_deref(), bot.as_ref(), session.as_deref());
+    let pass = if person { None } else { pass::issue(app, pass::Kind::Turn, || pass::Bearer { turn: Some(turn_id.clone()), ..whose() }) };
     turn.env.extend(pass.iter().map(|p| (pass::VAR.to_string(), p.token().to_string())));
     let trace = clock.trace.clone();
     let out =
@@ -568,27 +570,6 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         before,
         at,
     })
-}
-
-/// What the commands of this turn may ask the server: the hub, as this member of this team, in this session. A chat in a
-/// member's folder is that member's, whoever opened it.
-fn a_pass(app: &App, cwd: &str, ws: Option<&str>, bot: Option<&store::WsBot>, session: Option<&str>, turn: &str) -> Option<pass::Held> {
-    if !app.settings.fenced {
-        return None;
-    }
-    let (workspace, bot) = match ws.zip(bot) {
-        Some((w, b)) => (Some(w.to_string()), Some(b.clone())),
-        None => store::for_path(app, cwd, ws).map(|f| (f.workspace, f.bot)).unzip(),
-    };
-    let bearer = pass::Bearer {
-        workspace,
-        name: bot.as_ref().map(|b| b.name.clone()).unwrap_or_default(),
-        bot: bot.map(|b| b.id),
-        session: session.map(String::from),
-        turn: Some(turn.into()),
-        ..Default::default()
-    };
-    pass::issue(app, pass::Kind::Turn, bearer)
 }
 
 /// The engine a session belongs to: its transcript names it. A talk that was started in a terminal has none of ours: then

@@ -50,6 +50,7 @@ pub struct App {
     pub origins: sessions::origin::Origins,
     pub transcripts: sessions::transcripts::Transcripts,
     pub sessions: sessions::Sessions,
+    pub lives: sessions::live::Lives,
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
@@ -85,6 +86,7 @@ impl App {
             origins: Default::default(),
             transcripts: Default::default(),
             sessions: Default::default(),
+            lives: Default::default(),
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
@@ -206,6 +208,9 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     owner::welcome(&app);
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
+    core::handover::start(&app);
+    sessions::keeper::start(&app);
+    sessions::catch_up::start(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     // beside the requests: a plugin may ask this server something as it starts, and as it stops
     let running = app.clone();

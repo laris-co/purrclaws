@@ -25,7 +25,7 @@ use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
-use super::{Fail, audit, pair, roles, tailnet};
+use super::{Fail, audit, pair, pass, roles, tailnet};
 use crate::App;
 use crate::core::debug::{ms1, num};
 
@@ -182,6 +182,11 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
             return with_cors(r, site.as_ref());
         }
     };
+    if let Some(p) = who.as_ref().and_then(|w| w.pass.as_ref())
+        && !pass::is_alive(&app, p).await
+    {
+        return pass::over().into_response();
+    }
     let mut body_seen = None;
     let traced = uri.path().starts_with("/api/") && !["/api/debug", "/api/debug/client"].contains(&uri.path());
     // the way back from a sign-in provider carries its one-time code: no query of a sign-in route is written down

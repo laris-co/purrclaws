@@ -134,9 +134,7 @@ pub fn identify(app: &App, method: &Method, uri: &Uri, h: &HeaderMap, ip: &str) 
     if key.starts_with(pass::PREFIX) {
         return match app.passes.find(&key).filter(|_| here) {
             Some(p) => Door::In(Some(Box::new(p.as_who()))),
-            None => {
-                Door::Answer(Fail::new(401, "that pass is over: the turn, the terminal or the plugin it was for has ended").into_response())
-            }
+            None => Door::Answer(pass::over().into_response()),
         };
     }
     if app.settings.fenced && here && !key.is_empty() && pair::is_owner(app, &key) {

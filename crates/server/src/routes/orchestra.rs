@@ -42,10 +42,9 @@ fn member(who: &Who, ws: &str) -> Result<Option<Bearer>, Fail> {
         )),
     }
 }
-/// Where the answers to a command inside go: to its own session or pane, whatever it asked for.
+/// Where the answers to a command inside go: to its own session, whatever it asked for.
 fn own_address(app: &App, b: &Bearer) -> Option<ReplyTo> {
-    let session = b.session.clone().or_else(|| app.chat.session_of_turn(b.turn.as_deref()?));
-    session.map(ReplyTo::Session).or_else(|| Some(ReplyTo::Pane { hsession: b.hsession.clone(), pane: b.pane.clone()? }))
+    b.session.clone().or_else(|| app.chat.session_of_turn(b.turn.as_deref()?)).map(ReplyTo::Session)
 }
 
 #[derive(Deserialize)]

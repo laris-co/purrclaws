@@ -382,7 +382,7 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
     ];
     env.extend(host);
     // the one thing it may ask this server by itself (`ctx.api`)
-    let pass = pass::issue(app, pass::Kind::Plugin, pass::Bearer { name: m.id.clone(), ..Default::default() });
+    let pass = pass::issue(app, pass::Kind::Plugin, || pass::Bearer { name: m.id.clone(), ..Default::default() });
     env.extend(pass.iter().map(|p| (pass::VAR.to_string(), p.token().to_string())));
     env.extend(own.clone());
 

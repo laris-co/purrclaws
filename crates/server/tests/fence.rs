@@ -331,7 +331,7 @@ async fn a_chat_in_no_team_has_no_hub() {
 #[tokio::test]
 async fn a_plugin_asks_for_the_states_and_nothing_else() {
     let r = Rig::new().await;
-    let held = pass::issue(&r.s.app, pass::Kind::Plugin, pass::Bearer { name: "mqtt".into(), ..Default::default() }).unwrap();
+    let held = pass::issue(&r.s.app, pass::Kind::Plugin, || pass::Bearer { name: "mqtt".into(), ..Default::default() }).unwrap();
     let (_, pass) = r.turn(json!({ "prompt": "wait", "cwd": r.home("mali"), "workspace": "shop", "bot": "mali" })).await;
     let (status, all) = r.ask(Method::GET, "/api/session-states", held.token(), Value::Null).await;
     assert_eq!((status, all.as_array().map(Vec::len)), (200, Some(1)), "every session's state, not only its own: {all}");
