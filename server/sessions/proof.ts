@@ -37,7 +37,7 @@ function childArgv(session: string, turn: string | null): string | null {
   return best;
 }
 
-// The provider a turn ran as (`--auth provider:<id>`, Settings → Providers): its id and the NAME of the pass entry its
+// The provider a turn ran as (`--auth provider:<id>`, Settings → Engines): its id and the NAME of the pass entry its
 // key was read from (the provider's keyRef). Two providers can stand on one door (zai and zai2: same host, another
 // key), so dest alone cannot tell their turns apart; these two can. null for server, folder and token credentials.
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,30}$/; // the shape Settings saves an id in (config.ts)

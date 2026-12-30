@@ -434,10 +434,12 @@ async function turn(req: Request, body: TurnRequest) {
   if (ownModel) env = withGlm(env);
   let model = body.model || args.model || wsBot?.model;
   // Settings > Engines keeps a model per engine ("thclaws:*" in prefs.model), and the composer one per bot
-  // ("thclaws:<bot>"): a turn that names none (a room, the hub, the CLI) runs on the same one as the page's
-  if (ownModel && !model?.includes("/")) {
+  // ("thclaws:<bot>"): a turn that names none (a room, the hub, the CLI) runs on the same one as the page's, which is the
+  // composer's, else the bot's own, else the engine's (web/src/app/useTurnSettings.ts)
+  if (ownModel && !(body.model || args.model)?.includes("/")) {
     const kept = readPrefs().model ?? {};
-    model = kept[`${engine}:${prefKeyOf(cwd)}`] || kept[`${engine}:*`] || model;
+    const bots = wsBot?.model?.includes("/") ? wsBot.model : undefined;
+    model = kept[`${engine}:${prefKeyOf(cwd)}`] || bots || kept[`${engine}:*`] || model;
   }
   // omp would pick its own first Z.ai model; name the one purrclaws runs on, unless the turn or the bot chose one
   if (engine === "omp" && !model?.includes("/") && env.ZAI_API_KEY) model = GLM_MODEL;

@@ -105,8 +105,9 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
   const d = direnvFor(cwd);
   // A folder that brings its own Claude credentials (a subscription token or an API key, or its own gateway) must not
   // keep the server's gateway: before this, a folder with only CLAUDE_CODE_OAUTH_TOKEN still carried the server's
-  // ANTHROPIC_BASE_URL / AUTH_TOKEN / MODEL (Z.ai), so a turn meant for Claude went to Z.ai.
-  const ownAuth = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string");
+  // ANTHROPIC_BASE_URL / AUTH_TOKEN / MODEL (Z.ai), so a turn meant for Claude went to Z.ai. The same for a folder with a
+  // GLM key of its own: glm.ts would take the server's gateway for the turn's chosen key.
+  const ownAuth = ["ZAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"].some((k) => typeof d.vars[k] === "string");
   if (ownAuth) for (const k of Object.keys(env)) if (GATEWAY.test(k)) delete env[k];
   for (const [k, v] of Object.entries(d.vars)) {
     if (k.startsWith("DIRENV_")) continue;

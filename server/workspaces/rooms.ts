@@ -294,8 +294,8 @@ export function dataMap() {
     { what: "Workspaces and bots", path: dataDir("workspaces"), ...dirSize(dataDir("workspaces")) },
     { what: "Rooms (group and one-to-one chats)", path: roomsDir(), ...dirSize(roomsDir()) },
     { what: "Tasks", path: tasksFile(), files: existsSync(tasksFile()) ? 1 : 0, bytes: existsSync(tasksFile()) ? size(tasksFile()) : 0 },
-    { what: "Settings (engine, defaults; the model key is not in it)", path: dataDir("config.json"), files: 1, bytes: size(dataDir("config.json")) },
-    { what: "Every conversation (JSONL)", path: projects, ...dirSize(projects) },
+    { what: "Settings (providers, defaults; keys stay in pass)", path: dataDir("config.json"), files: 1, bytes: size(dataDir("config.json")) },
+    { what: "Every conversation (thClaws and omp transcripts, JSONL)", path: projects, ...dirSize(projects) },
   ];
 }
 export function exportData() {
@@ -306,7 +306,7 @@ export function exportData() {
         .filter(Boolean)
     : [];
   const rooms = listRooms().map((r) => getRoom(r.id));
-  return { exportedAt: new Date().toISOString(), note: "purrclaws data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. The model key is not here.", workspaces: ws, rooms, tasks: readTasks() };
+  return { exportedAt: new Date().toISOString(), note: "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. API keys are not here.", workspaces: ws, rooms, tasks: readTasks() };
 }
 
 // bring an export back (this machine or another one): only what is missing is added, nothing here is overwritten

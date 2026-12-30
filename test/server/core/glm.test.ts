@@ -31,3 +31,14 @@ test("the file's key, unless the folder or the chosen key brings its own", () =>
   expect(withGlm({ ANTHROPIC_BASE_URL: "https://api.example.com", ANTHROPIC_AUTH_TOKEN: "x" }).ZAI_API_KEY).toBe("made-up-file-key");
   expect(withGlm({ ANTHROPIC_BASE_URL: "https://z.ai.example.com", ANTHROPIC_AUTH_TOKEN: "x" }).ZAI_API_KEY).toBe("made-up-file-key");
 });
+
+test("only the first line is the key, an empty file is none, and nobody's environment is written into", () => {
+  const env = { PATH: "/bin" };
+  writeFileSync(file, "made-up-file-key\nnot this line\n");
+  expect(withGlm(env)).toEqual({ PATH: "/bin", ZAI_API_KEY: "made-up-file-key" });
+  expect(env).toEqual({ PATH: "/bin" });
+  expect(process.env.ZAI_API_KEY).toBeUndefined();
+  writeFileSync(file, "\n");
+  expect(glmState()).toEqual({ from: null, file });
+  expect(withGlm(env)).toEqual({ PATH: "/bin" });
+});
