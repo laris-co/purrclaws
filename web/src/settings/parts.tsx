@@ -57,6 +57,6 @@ export const SECTIONS: { id: Sec; label: string; note: string }[] = [
 ];
 // which settings each section holds (its row in the list gets a dot while one of them is not saved)
 export const KEYS: Partial<Record<Sec, (keyof Config)[]>> = {
-  engines: ["engine", "defaultAuth", "orphanSeconds"],
+  engines: ["engine", "defaultAuth", "orphanSeconds", "providers"],
   import: ["teamFilePath", "charterPath"],
 };

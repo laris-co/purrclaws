@@ -6,10 +6,10 @@ import { defaultEngine, engineLabel, engineModelKey, modelsOf, ownModel, useEngi
 import { type Route } from "../lib/lib";
 import { type AppState } from "./useAppState";
 
-// Where a turn's environment comes from: the server's own, or the folder's .envrc. A config or a team file made for
-// purrbot may still name a Claude login ("token:<name>") or a gateway ("provider:<id>"): neither engine here uses one,
-// so it counts as no choice.
-const envChoice = (v: string | undefined) => (v === "server" || v === "folder" ? v : undefined);
+// Where a turn's environment and key come from: the server's own, the folder's .envrc, or another GLM key of Settings
+// ("provider:<id>"; one that is gone is refused by the server in words, never replaced here without a word). A config or a
+// team file made for purrbot may still name a Claude login ("token:<name>"): no engine here uses one, so it is no choice.
+const envChoice = (v: string | undefined) => (v === "server" || v === "folder" || v?.startsWith("provider:") ? v : undefined);
 
 type Deps = Pick<AppState, "authOpts" | "setAuthOpts" | "setModels"> & {
   cwd: string;

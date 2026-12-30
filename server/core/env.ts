@@ -117,7 +117,7 @@ export function envFor(cwd: string, auth: Auth): Record<string, string> {
   // Claude's own login and the server's gateway are dropped, so the turn can only go to that provider.
   if (auth.startsWith("provider:")) {
     const p = providerById(auth.slice(9));
-    if (!p) throw new Error(`no provider "${auth.slice(9)}" in Settings → Providers`);
+    if (!p) throw new Error(`no provider "${auth.slice(9)}" in Settings → Engines`);
     for (const k of Object.keys(env)) if (GATEWAY.test(k) || k === "CLAUDE_CODE_OAUTH_TOKEN" || k === "CLAUDE_TOKEN_NAME") delete env[k];
     env.ANTHROPIC_BASE_URL = p.baseUrl;
     env.ANTHROPIC_AUTH_TOKEN = readPass(p.keyRef);

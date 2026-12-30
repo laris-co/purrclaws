@@ -1,9 +1,9 @@
 // Settings > Engines: which engine a turn runs on, how each one is now and the model it answers with, and the one key
 // they share (GLM). An engine says its own state (GET /api/engines); where the key is comes with GET /api/info.
-import { RefreshCw } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { type EngineView } from "../lib/api";
-import { engineNote, engineStatus, loadEngines, ownModel, useEngines, useModelsOf } from "../lib/engines";
+import { type EngineView, type Provider } from "../lib/api";
+import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, useEngines, useModelsOf } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { CCard, CRow, cBox, type Info, SelectBox } from "./parts";
 import { type SettingsState } from "./useSettings";
@@ -18,6 +18,14 @@ export function EngineSettings({ s }: { s: SettingsState }) {
   const { cfg, info, changed, set, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, loadInfo } = s;
   const engines = useEngines();
   const glm = info?.glm;
+  const providers = cfg.providers ?? [];
+  const keys = providers.filter(isGlmProvider);
+  const setKeys = (id: string, k: Provider | null) => set("providers", providers.flatMap((p) => (p.id !== id ? [p] : k ? [k] : [])));
+  const addKey = () => {
+    let n = 2; // the server's own is the first
+    while (providers.some((p) => p.id === `glm-${n}`)) n++;
+    set("providers", [...providers, { id: `glm-${n}`, name: "", baseUrl: GLM_DOOR, keyRef: "" }]);
+  };
   const [test, setTest] = useState<{ busy: boolean; said?: string }>({ busy: false });
   // asks the server again: is each engine ready, is the key there. A model's own answer is the Proof page's check
   const check = async () => {
@@ -35,11 +43,17 @@ export function EngineSettings({ s }: { s: SettingsState }) {
             {engineOptions}
           </SelectBox>
         </CRow>
-        <CRow label={t("Environment")} note={t("Which variables a turn gets, in a folder with no choice of its own.")} dot={changed("defaultAuth")}>
-          <SelectBox aria-label={t("Environment")} className={`${cBox(changed("defaultAuth"))} pl-3`} value={cfg.defaultAuth === "server" || cfg.defaultAuth === "folder" ? cfg.defaultAuth : ""} onChange={(e) => set("defaultAuth", e.target.value)}>
+        <CRow label={t("Environment")} note={t("Which variables and which GLM key a turn gets, in a folder with no choice of its own.")} dot={changed("defaultAuth")}>
+          <SelectBox aria-label={t("Environment")} className={`${cBox(changed("defaultAuth"))} pl-3`} value={cfg.defaultAuth?.startsWith("token:") ? "" : (cfg.defaultAuth ?? "")} onChange={(e) => set("defaultAuth", e.target.value)}>
             <option value="">{t("Automatic")}</option>
             <option value="server">{t("Server env")}</option>
             <option value="folder">{t("Folder .envrc")}</option>
+            {keys.map((k) => (
+              <option key={k.id} value={`provider:${k.id}`}>
+                {k.name || k.id}
+              </option>
+            ))}
+            {cfg.defaultAuth?.startsWith("provider:") && !keys.some((k) => `provider:${k.id}` === cfg.defaultAuth) && <option value={cfg.defaultAuth}>{cfg.defaultAuth.slice(9)}</option>}
           </SelectBox>
           <p className="text-[12.5px] leading-4 text-faint">{t("Automatic: the folder's .envrc when it brings a model key of its own, else the server's.")}</p>
         </CRow>
@@ -76,6 +90,21 @@ export function EngineSettings({ s }: { s: SettingsState }) {
           ) : (
             <p className="text-[13px] leading-[18px] text-mute">{info ? t("This server does not say where its key is.") : "…"}</p>
           )}
+        </CRow>
+        <CRow label={t("More GLM keys")} note={t("A second account, say. The key stays in pass: only the entry's name is kept here. Pick one per folder in the box under a chat.")} dot={changed("providers")}>
+          {keys.map((k) => (
+            <div key={k.id} className="flex w-full flex-wrap items-center gap-2">
+              <input aria-label={t("Name")} placeholder={t("Name")} className={`${cBox(false)} min-w-[110px] flex-1 px-3`} value={k.name} onChange={(e) => setKeys(k.id, { ...k, name: e.target.value })} />
+              <input aria-label={t("pass entry")} placeholder={t("pass entry, e.g. glm/second")} className={`${cBox(false, true)} min-w-[130px] flex-1 px-3`} value={k.keyRef} onChange={(e) => setKeys(k.id, { ...k, keyRef: e.target.value })} />
+              <button type="button" aria-label={t("Remove @name", { "@name": k.name || k.id })} title={t("Remove @name", { "@name": k.name || k.id })} onClick={() => setKeys(k.id, null)} className="grid size-[38px] shrink-0 place-items-center rounded-[10px] text-faint hover:bg-raise hover:text-ink">
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+          {keys.some((k) => !k.name.trim() || !k.keyRef.trim()) && <p className="text-[12.5px] leading-4 text-faint">{t("Both fields are needed: a row without one is not kept.")}</p>}
+          <button type="button" onClick={addKey} className="flex items-center gap-1.5 rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise">
+            <Plus size={13} /> {t("Add a key")}
+          </button>
         </CRow>
         <CRow label={t("Test")} note={t("Asks the server again whether each engine is ready.")}>
           <button type="button" onClick={() => void check()} disabled={test.busy} className="flex items-center gap-2 rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise disabled:opacity-60">

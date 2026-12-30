@@ -2,7 +2,7 @@
 // the look picker): one hook, so each look's layout is its own component.
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Config, getConfig, type Prefs, putConfig } from "../lib/api";
+import { type Config, getConfig, type Prefs, type Provider, putConfig } from "../lib/api";
 import { defaultEngine, engineLabel, engineModelKey, engineStatus, loadEngines, useEngines } from "../lib/engines";
 import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
 import { hosted } from "../lib/host";
@@ -55,7 +55,7 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
   const changed = (k: keyof Config) => JSON.stringify(cfg[k]) !== JSON.stringify(saved[k]);
   const changes = Math.max(cfgDirty ? 1 : 0, (Object.keys({ ...saved, ...cfg }) as (keyof Config)[]).filter(changed).length) + modelsChanged.length;
   const sectionChanged = (s: Sec) => Boolean(KEYS[s]?.some(changed)) || (s === "engines" && modelsChanged.length > 0);
-  const set = (k: keyof Config, v: string | number | undefined) => {
+  const set = (k: keyof Config, v: string | number | Provider[] | undefined) => {
     setCfg({ ...cfg, [k]: v === "" ? undefined : v });
     setDone(false);
   };

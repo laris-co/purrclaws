@@ -85,3 +85,15 @@ const NOTE: Record<string, string> = {
   omp: t("oh-my-pi, the second engine. Answers on GLM"),
 };
 export const engineNote = (e: EngineView): string => NOTE[e.id] ?? e.note ?? t("An engine plugin");
+
+// Another GLM key is kept as a "provider" of config.json (the wire's name): a name, and the NAME of the pass entry the key
+// is read from. Only Z.ai's own address takes a GLM key, so a provider with another one is left alone and not offered.
+export const GLM_DOOR = "https://api.z.ai/api/anthropic";
+export const isGlmHost = (host: string) => /^([\w-]+\.)*z\.ai$/.test(host);
+export const isGlmProvider = (p: { baseUrl: string }): boolean => {
+  try {
+    return isGlmHost(new URL(p.baseUrl).host);
+  } catch {
+    return false;
+  }
+};

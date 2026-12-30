@@ -112,7 +112,7 @@ export function DataPage() {
         </div>
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <a href={apiUrl("/api/data/export")} className="flex h-9 items-center gap-2 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
+            <a href={apiUrl("/api/data/export")} className="flex min-h-9 items-center gap-2 rounded-[9px] bg-ginger-fill px-3.5 py-1.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover">
               <ArrowDownToLine size={15} strokeWidth={2} className="shrink-0" />
               {t("Download workspaces, bots, rooms and tasks (JSON)")}
             </a>

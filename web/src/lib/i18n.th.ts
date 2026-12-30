@@ -1247,7 +1247,6 @@ export const TH: Record<string, string> = {
   "Default engine": "engine เริ่มต้น",
   "Runs a chat that has none of its own. A folder can pick another one in the box under a chat.": "ใช้กับแชตที่ไม่ได้เลือก engine ไว้ ถ้าโฟลเดอร์ไหนอยากใช้ตัวอื่น เลือกได้ที่ช่องพิมพ์ใต้แชต",
   "Environment": "Environment",
-  "Which variables a turn gets, in a folder with no choice of its own.": "turn จะได้ตัวแปรชุดไหน สำหรับโฟลเดอร์ที่ยังไม่ได้เลือกเอง",
   "Automatic: the folder's .envrc when it brings a model key of its own, else the server's.": "อัตโนมัติ: ถ้า .envrc ของโฟลเดอร์มี key ของโมเดลมาเองก็ใช้อันนั้น ไม่งั้นใช้ของ server",
   "GLM key": "GLM key",
   "One key for thClaws and omp, from Z.ai. Read again for every turn, never shown here.": "key เดียวจาก Z.ai ใช้ได้ทั้ง thClaws และ omp ระบบอ่านใหม่ทุก turn และไม่เอามาโชว์ที่นี่",
@@ -1302,4 +1301,14 @@ export const TH: Record<string, string> = {
   "Every conversation (JSONL)": "บทสนทนาทั้งหมด (JSONL)",
   // an engine without its key
   "needs the GLM key (below)": "ขาด GLM key (ดูด้านล่าง)",
+  // more than one GLM key
+  "More GLM keys": "GLM key อื่น",
+  "This key instead of the server's, with the folder's variables": "ใช้ key นี้แทนของ server พร้อมตัวแปรของโฟลเดอร์",
+  "Not in Settings → Engines any more": "ไม่มีใน ตั้งค่า → Engines แล้ว",
+  "Which variables and which GLM key a turn gets, in a folder with no choice of its own.": "turn จะได้ตัวแปรชุดไหนและใช้ GLM key อันไหน สำหรับโฟลเดอร์ที่ยังไม่ได้เลือกเอง",
+  "A second account, say. The key stays in pass: only the entry's name is kept here. Pick one per folder in the box under a chat.": "เช่น key ของอีกบัญชี ตัว key อยู่ใน pass ที่นี่เก็บแค่ชื่อรายการ จะใช้กับโฟลเดอร์ไหนก็เลือกที่ช่องพิมพ์ใต้แชต",
+  "pass entry": "ชื่อรายการใน pass",
+  "pass entry, e.g. glm/second": "รายการใน pass เช่น glm/second",
+  "Both fields are needed: a row without one is not kept.": "ต้องใส่ครบทั้งสองช่อง แถวที่ขาดจะไม่ถูกบันทึก",
+  "Add a key": "เพิ่ม key",
 };

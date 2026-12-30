@@ -21,6 +21,10 @@ export const glmState = (): { from: "env" | "file" | null; file: string } => ({ 
 
 /** a turn's environment with the GLM key in it, for an engine that picks its own model (thClaws, omp) */
 export function withGlm(env: Record<string, string>): Record<string, string> {
+  // a turn told to run on another GLM key (Settings > Engines, More GLM keys) carries it as env.ts envFor writes a
+  // provider: without this line the file's key was used and the choice did nothing
+  const { ANTHROPIC_BASE_URL: door, ANTHROPIC_AUTH_TOKEN: own } = env;
+  if (own && /^https:\/\/([\w-]+\.)*z\.ai(\/|$)/.test(door ?? "")) return { ...env, ZAI_API_KEY: own };
   if (env.ZAI_API_KEY) return env;
   const key = glmKey();
   dlog("glm.key", null, { from: key ? glmKeyFile() : "none" }); // where it came from, never what it is

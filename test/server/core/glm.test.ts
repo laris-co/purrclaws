@@ -1,41 +1,33 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+// Which GLM key a turn of thClaws or omp carries (server/core/glm.ts), and what the page is told about it.
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { glmKey, withGlm } from "../../../server/core/glm";
+import { glmState, withGlm } from "../../../server/core/glm";
 
-// The GLM key (core/glm.ts): from a file, only into the turn's own environment.
-const dir = mkdtempSync(join(tmpdir(), "purr-glm-"));
-const file = join(dir, "glm_key");
-const had = process.env.PURRCLAWS_GLM_KEY_FILE;
-process.env.PURRCLAWS_GLM_KEY_FILE = file;
-afterAll(() => {
-  if (had === undefined) delete process.env.PURRCLAWS_GLM_KEY_FILE;
-  else process.env.PURRCLAWS_GLM_KEY_FILE = had;
-  rmSync(dir, { recursive: true, force: true });
+const was = { file: process.env.PURRCLAWS_GLM_KEY_FILE, key: process.env.ZAI_API_KEY };
+const put = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
+afterAll(() => (put("PURRCLAWS_GLM_KEY_FILE", was.file), put("ZAI_API_KEY", was.key)));
+const file = join(mkdtempSync(join(tmpdir(), "glm-")), "key");
+put("PURRCLAWS_GLM_KEY_FILE", file);
+put("ZAI_API_KEY", undefined);
+
+test("no key, a key in the file, a key in the environment: said, never shown", () => {
+  expect(glmState()).toEqual({ from: null, file });
+  writeFileSync(file, "made-up-file-key\n");
+  expect(glmState()).toEqual({ from: "file", file });
+  put("ZAI_API_KEY", "made-up-env-key");
+  expect(glmState()).toEqual({ from: "env", file });
+  put("ZAI_API_KEY", undefined);
 });
 
-describe("the GLM key", () => {
-  test("no file: no key, and the environment stays as it was", () => {
-    expect(glmKey()).toBeNull();
-    const env = { PATH: "/bin" };
-    expect(withGlm(env)).toEqual({ PATH: "/bin" });
-  });
-
-  test("its first line is the key, for the turn's environment only", () => {
-    writeFileSync(file, "made-up-key\nnot this line\n");
-    const env = { PATH: "/bin" };
-    expect(withGlm(env)).toEqual({ PATH: "/bin", ZAI_API_KEY: "made-up-key" });
-    expect(env).toEqual({ PATH: "/bin" }); // the caller's own is not touched
-    expect(process.env.ZAI_API_KEY).toBeUndefined();
-  });
-
-  test("a key the folder or the server brings wins over the file", () => {
-    expect(withGlm({ ZAI_API_KEY: "the-folders-own" })).toEqual({ ZAI_API_KEY: "the-folders-own" });
-  });
-
-  test("an empty file is no key", () => {
-    writeFileSync(file, "\n");
-    expect(glmKey()).toBeNull();
-  });
+test("the file's key, unless the folder or the chosen key brings its own", () => {
+  expect(withGlm({ A: "1" })).toEqual({ A: "1", ZAI_API_KEY: "made-up-file-key" });
+  expect(withGlm({ ZAI_API_KEY: "folder" }).ZAI_API_KEY).toBe("folder");
+  // auth provider:<id> as env.ts envFor writes it: that key, whatever else is there
+  const door = { ANTHROPIC_BASE_URL: "https://api.z.ai/api/anthropic", ANTHROPIC_AUTH_TOKEN: "second", ZAI_API_KEY: "server" };
+  expect(withGlm(door).ZAI_API_KEY).toBe("second");
+  // another service's door is no GLM key
+  expect(withGlm({ ANTHROPIC_BASE_URL: "https://api.example.com", ANTHROPIC_AUTH_TOKEN: "x" }).ZAI_API_KEY).toBe("made-up-file-key");
+  expect(withGlm({ ANTHROPIC_BASE_URL: "https://z.ai.example.com", ANTHROPIC_AUTH_TOKEN: "x" }).ZAI_API_KEY).toBe("made-up-file-key");
 });
