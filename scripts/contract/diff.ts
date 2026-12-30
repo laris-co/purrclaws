@@ -17,7 +17,8 @@ function rowKey(a: unknown[], b: unknown[]): string | null {
 
 export function compare(was: unknown, now: unknown, at = ""): Difference[] {
   if (Object.is(was, now)) return [];
-  if (typeof was === "number" && typeof now === "number" && Math.abs(was - now) <= Math.abs(was) * 1e-9) return [];
+  // a fraction may be rounded another way in its last digits; a whole number, a time in ms for one, is exact
+  if (typeof was === "number" && typeof now === "number" && Math.abs(was - now) <= Math.min(1e-6, Math.abs(was) * 1e-9)) return [];
   if (Array.isArray(was) && Array.isArray(now)) return compareLists(was, now, at);
   if (isObject(was) && isObject(now))
     return [...new Set([...Object.keys(was), ...Object.keys(now)])].flatMap((k) =>

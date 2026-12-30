@@ -79,6 +79,9 @@ describe("differences", () => {
     expect(compare({ a: 1, b: [1, 2] }, { b: [1, 2], a: 1 })).toEqual([]);
     expect(compare([1, 2], [2, 1]).map((d) => d.at)).toEqual(["[0]", "[1]"]);
   });
+  test("a time is exact to the millisecond, a fraction to its last digits", () => {
+    expect([compare(1796436001000, 1796436001001).length, compare(1796436001000, 1796436001000.5).length, compare(0.3, 0.1 + 0.2).length, compare(0.3, 0.30001).length]).toEqual([1, 1, 0, 1]);
+  });
   test("rows are matched by what they are: one that is gone is one difference", () => {
     const row = (id: string, n = 0) => ({ id, n });
     expect(compare([row("a"), row("b"), row("c")], [row("b"), row("c", 1)])).toEqual([{ at: "[id=a]", was: row("a") }, { at: "[id=c].n", was: 0, now: 1 }]);
