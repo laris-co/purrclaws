@@ -40,7 +40,10 @@ impl Repos {
 async fn walk(app: &Arc<App>) -> Arc<List> {
     let (home, set, xdg) = (app.settings.home.clone(), app.env.var("GHQ_ROOT"), app.env.var("XDG_CONFIG_HOME"));
     let t0 = Instant::now();
-    let list = tokio::task::spawn_blocking(move || read(&home, set.as_deref(), xdg.as_deref())).await.unwrap_or_default();
+    let Ok(list) = tokio::task::spawn_blocking(move || read(&home, set.as_deref(), xdg.as_deref())).await else {
+        // it broke off: what is kept stays
+        return app.repos.kept().map(|(_, l)| l).unwrap_or_default();
+    };
     app.log.add("repos.walk", None, serde_json::json!({ "repos": list.repos.len(), "ms": t0.elapsed().as_millis() as u64 }));
     let list = Arc::new(list);
     *app.repos.kept.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), list.clone()));

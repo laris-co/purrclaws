@@ -15,6 +15,7 @@ use std::time::Duration;
 use purr_engine::{Engine, Key, Turn};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::secret::Secret;
 use crate::App;
@@ -135,27 +136,76 @@ pub fn clean(app: &App) -> Vars {
     v
 }
 
+/// What is kept of a program's output; the rest is read and thrown away.
+const KEEP_OUT: usize = 4 * 1024 * 1024;
+/// How long to read on after the program ended: one it left running may hold the pipe open.
+const LAST_WORDS: Duration = Duration::from_millis(300);
+
 enum Ran {
-    Done { ok: bool, out: String, err: String },
+    Done {
+        ok: bool,
+        out: String,
+        err: String,
+    },
     Missing,
+    /// it is there and could not be started
+    Failed(std::io::Error),
     TooLong,
+}
+
+/// A program and what it started, as one process group: all of it is stopped when nobody waits for it any more.
+struct Group(Option<rustix::process::Pid>);
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Some(leader) = self.0 {
+            let _ = rustix::process::kill_process_group(leader, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+async fn take(from: Option<impl AsyncRead + Unpin>, into: &mut Vec<u8>) {
+    let Some(mut from) = from else { return };
+    let mut b = vec![0; 16 * 1024];
+    while let Ok(n @ 1..) = from.read(&mut b).await {
+        into.extend_from_slice(&b[..n.min(KEEP_OUT - into.len())]);
+    }
 }
 
 // direnv and pass are programs and have no library: started here, with a time limit, and stopped when it is over
 async fn run(argv: &[&str], cwd: Option<&Path>, env: &Vars, wait: Duration) -> Ran {
     let mut c = tokio::process::Command::new(argv[0]);
-    c.args(&argv[1..]).env_clear().envs(env).stdin(Stdio::null()).kill_on_drop(true);
+    c.args(&argv[1..]).env_clear().envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.process_group(0).kill_on_drop(true);
     if let Some(d) = cwd {
         c.current_dir(d);
     }
-    match tokio::time::timeout(wait, c.output()).await {
+    let mut child = match c.spawn() {
+        Ok(p) => p,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ran::Missing,
+        Err(e) => return Ran::Failed(e),
+    };
+    let mut group = Group(child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)));
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let done = async {
+        let mut read = std::pin::pin!(async { tokio::join!(take(stdout, &mut out), take(stderr, &mut err)) });
+        tokio::select! {
+            _ = &mut read => child.wait().await,
+            end = child.wait() => {
+                let _ = tokio::time::timeout(LAST_WORDS, read).await;
+                end
+            }
+        }
+    };
+    match tokio::time::timeout(wait, done).await {
         Err(_) => Ran::TooLong,
-        Ok(Err(_)) => Ran::Missing,
-        Ok(Ok(o)) => Ran::Done {
-            ok: o.status.success(),
-            out: String::from_utf8_lossy(&o.stdout).into_owned(),
-            err: String::from_utf8_lossy(&o.stderr).into_owned(),
-        },
+        Ok(Err(e)) => Ran::Failed(e),
+        Ok(Ok(end)) => {
+            // it ended by itself: what it left running on purpose (an agent for ssh keys) may stay
+            group.0 = None;
+            let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+            Ran::Done { ok: end.success(), out: text(&out), err: text(&err) }
+        }
     }
 }
 
@@ -192,6 +242,8 @@ impl Folder {
 
 /// `.envrc` of this folder or of one above it, as direnv looks for it (`.env` counts when its config says so).
 fn has_envrc(cwd: &Path) -> bool {
+    // the real path, as direnv takes it: a link can lead into a folder that has one
+    let Ok(cwd) = cwd.canonicalize() else { return false };
     cwd.ancestors().any(|d| d.join(".envrc").is_file() || d.join(".env").is_file())
 }
 
@@ -205,15 +257,20 @@ async fn folder(app: &App, cwd: &Path) -> Folder {
     // sets the same one would seem to bring none
     let (ok, out, err) = match run(&["direnv", "export", "json"], Some(cwd), &clean(app), DIRENV_WAIT).await {
         Ran::Missing => return Folder::default(),
+        Ran::Failed(e) => return Folder::failed(format!("direnv could not be started: {e}")),
         Ran::TooLong => return Folder::failed(format!("direnv did not finish the folder's .envrc in {} s.", DIRENV_WAIT.as_secs())),
         Ran::Done { ok, out, err } => (ok, out, err),
     };
-    if err.contains("is blocked") {
+    if !ok && err.contains("is blocked") {
         return Folder {
             status: FolderStatus::Blocked,
             message: Some("The folder's .envrc is not allowed yet (run `direnv allow`).".into()),
             ..Default::default()
         };
+    }
+    // an .envrc that stops in the middle sets nothing; direnv then prints only notes of its own
+    if !ok {
+        return Folder::failed("The folder's .envrc failed (run `direnv reload` in it to see why).");
     }
     let loaded = err.contains("loading");
     match serde_json::from_str::<Map<String, Value>>(out.trim()) {
@@ -223,8 +280,7 @@ async fn folder(app: &App, cwd: &Path) -> Folder {
             message: None,
         },
         Err(_) if !out.trim().is_empty() => Folder::failed("direnv returned something that is not JSON."),
-        // it ran and changed nothing, or it stopped in the middle (direnv says so on stderr and prints nothing)
-        Err(_) if loaded && !ok => Folder::failed("The folder's .envrc failed (run `direnv reload` in it to see why)."),
+        // it ran and changed nothing
         Err(_) => Folder { status: if loaded { FolderStatus::Allowed } else { FolderStatus::None }, ..Default::default() },
     }
 }
@@ -239,6 +295,7 @@ pub async fn read_pass(app: &App, entry: &str) -> Result<Secret, Fail> {
     match run(&["pass", "show", entry], None, &base(app), PASS_WAIT).await {
         Ran::Done { ok: true, out, .. } => out.lines().next().map(str::trim).filter(|l| !l.is_empty()).map(Secret::new).ok_or_else(failed),
         Ran::Done { .. } => Err(failed()),
+        Ran::Failed(e) => Err(Fail::bad(format!("could not read \"{entry}\" from pass: {e}"))),
         Ran::Missing => Err(Fail::bad(format!("could not read \"{entry}\" from pass: pass is not installed here"))),
         Ran::TooLong => Err(Fail::bad(format!("could not read \"{entry}\" from pass: no answer in {} s", PASS_WAIT.as_secs()))),
     }
@@ -551,10 +608,32 @@ mod tests {
         assert_eq!(status(blocked).await, (FolderStatus::Blocked, "The folder's .envrc is not allowed yet (run `direnv allow`).".into()));
         assert_eq!(status(place(&d, "nothing", Some("exit 0"))).await.0, FolderStatus::Allowed);
         assert_eq!(status(place(&d, "noise", Some("echo hello"))).await.1, "direnv returned something that is not JSON.");
-        assert_eq!(status(place(&d, "fails", Some("exit 1"))).await.0, FolderStatus::Error);
+        // direnv itself, on an .envrc that stops in the middle: its own notes, and an exit code
+        assert_eq!(status(place(&d, "fails", Some("echo '{\"DIRENV_DIR\":\"-x\"}'; exit 1"))).await.0, FolderStatus::Error);
+        std::os::unix::fs::symlink(place(&d, "blocked/inside", None), d.path().join("link")).unwrap();
+        assert!(has_envrc(&d.path().join("link")) && !has_envrc(&d.path().join("blocked/../plain")), "above the real folder");
         // no direnv on this machine: as if there were no .envrc
         app.env.set("PATH", "/nowhere");
         assert_eq!(status(d.path().join("noise")).await.0, FolderStatus::None);
+    }
+
+    #[tokio::test]
+    async fn a_program_that_does_not_end_goes_with_all_it_started() {
+        let d = tempdir::Dir::new();
+        let env = Vars::from([("PATH".into(), "/usr/bin:/bin".into())]);
+        let sh = async |script: &str, ms: u64| run(&["sh", "-c", script], Some(d.path()), &env, Duration::from_millis(ms)).await;
+        // the inner one would write its file after the time is over
+        let late = d.path().join("late");
+        assert!(matches!(sh("(sleep 1; touch late) & sleep 30", 300).await, Ran::TooLong));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!late.exists(), "nothing of it is left");
+        // one that is left behind on purpose holds the pipe, and nobody waits for it
+        let t0 = std::time::Instant::now();
+        assert!(matches!(sh("sleep 5 & echo said", 20_000).await, Ran::Done { ok: true, out, .. } if out == "said\n"));
+        assert!(t0.elapsed() < Duration::from_secs(3));
+        // much output is read to its end and not kept
+        let Ran::Done { ok: true, err, .. } = sh("head -c 20000000 /dev/zero >&2", 20_000).await else { panic!("it ended well") };
+        assert_eq!(err.len(), KEEP_OUT);
     }
 
     #[tokio::test]

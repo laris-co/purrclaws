@@ -61,6 +61,15 @@ pub struct Tailnet {
 #[derive(Default)]
 pub struct Peers {
     kept: Mutex<Option<(Instant, String, Tailnet)>>,
+    /// one round of questions at a time: every machine is asked at three ports
+    asking: tokio::sync::Mutex<()>,
+}
+
+impl Peers {
+    fn kept(&self, page: &str) -> Option<Tailnet> {
+        let kept = self.kept.lock().unwrap_or_else(|p| p.into_inner());
+        kept.as_ref().filter(|(at, o, _)| o == page && at.elapsed() < KEEP).map(|(_, _, v)| v.clone())
+    }
 }
 
 fn sockets(app: &App) -> Vec<PathBuf> {
@@ -212,11 +221,12 @@ fn best(own: Option<&str>, own_port: u16, answers: Vec<(Address, Option<Found>)>
 /// GET /api/peers. `None`: no tailscale on this machine, or it is stopped.
 pub async fn tailnet(app: &App, origin: Option<&str>) -> Option<Tailnet> {
     let page = origin.unwrap_or_default();
-    if let Some((at, o, v)) = &*app.peers.kept.lock().unwrap_or_else(|p| p.into_inner())
-        && o == page
-        && at.elapsed() < KEEP
-    {
-        return Some(v.clone());
+    if let Some(v) = app.peers.kept(page) {
+        return Some(v);
+    }
+    let _one = app.peers.asking.lock().await;
+    if let Some(v) = app.peers.kept(page) {
+        return Some(v);
     }
     let status = status(app).await?;
     if status["BackendState"].as_str().is_some_and(|s| !s.is_empty() && s != "Running") {

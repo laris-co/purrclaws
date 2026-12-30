@@ -1,5 +1,6 @@
 //! Start over: the server's own files are moved aside, never deleted. Sessions and repositories stay where they are.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -24,64 +25,80 @@ pub struct Moved {
 
 pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
     let s = &app.settings;
-    let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
-    // twice in one second: the first backup is not written into
-    let backup = (0..)
-        .map(|n| s.data("backups").join(if n == 0 { stamp.clone() } else { format!("{stamp}-{n}") }))
-        .find(|p| !p.exists())
-        .unwrap_or_default();
     let all = [
         (what.workspaces, s.data("workspaces"), "workspaces"),
         (what.prefs, s.data("prefs.json"), "prefs.json"),
         (what.prefs, s.data("icons"), "icons"),
         (what.uploads, s.uploads.clone(), "uploads"),
     ];
+    let all: Vec<_> = all.into_iter().filter(|(on, from, _)| *on && from.exists()).collect();
+    if all.is_empty() {
+        return Ok(Moved { backup: None, moved: vec![] });
+    }
+    let backup = new_folder(&s.data("backups"))?;
     let mut moved = Vec::new();
-    for (_, from, name) in all.into_iter().filter(|(on, from, _)| *on && from.exists()) {
-        std::fs::create_dir_all(&backup)?;
-        shift(&from, &backup.join(name))
-            .map_err(|e| Fail::new(500, format!("could not move {} to {}: {e}", from.display(), backup.display())))?;
-        moved.push(name);
-    }
-    Ok(Moved { backup: (!moved.is_empty()).then_some(backup), moved })
-}
-
-/// Move a file or folder. The uploads may be on another disk (a volume of their own), where a rename cannot go: then
-/// everything is copied first, and the old one goes only when that worked.
-fn shift(from: &Path, to: &Path) -> std::io::Result<()> {
-    match std::fs::rename(from, to) {
-        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {}
-        done => return done,
-    }
-    copy(from, to)?;
-    if !from.is_dir() {
-        return std::fs::remove_file(from);
-    }
-    // the folder itself may be a mount point: it stays, empty
-    for e in std::fs::read_dir(from)? {
-        let e = e?;
-        if e.file_type()?.is_dir() { std::fs::remove_dir_all(e.path())? } else { std::fs::remove_file(e.path())? }
-    }
-    let _ = std::fs::remove_dir(from);
-    Ok(())
-}
-
-fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
-    for e in walkdir::WalkDir::new(from) {
-        let e = e?;
-        let at = match e.path().strip_prefix(from) {
-            Ok(rel) if !rel.as_os_str().is_empty() => to.join(rel),
-            _ => to.to_path_buf(),
-        };
-        if e.file_type().is_dir() {
-            std::fs::create_dir_all(&at)?;
-        } else if e.file_type().is_symlink() {
-            std::os::unix::fs::symlink(std::fs::read_link(e.path())?, &at)?;
-        } else {
-            std::fs::copy(e.path(), &at)?;
+    for (_, from, name) in all {
+        // no pin or choice is saved while its file is on the way out
+        let _saving = (name == "prefs.json").then(|| app.saving());
+        match shift(&from, &backup.join(name)) {
+            Ok(()) => moved.push(name),
+            // another reset was faster
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(Fail::new(500, format!("could not move {} to {}: {e}", from.display(), backup.display()))),
         }
     }
-    Ok(())
+    if moved.is_empty() {
+        let _ = std::fs::remove_dir(&backup);
+        return Ok(Moved { backup: None, moved });
+    }
+    Ok(Moved { backup: Some(backup), moved })
+}
+
+/// A folder named after this second that nobody else has: two resets at once never write into the same one.
+fn new_folder(backups: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(backups)?;
+    let stamp = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
+    let mut at = backups.join(&stamp);
+    for n in 1.. {
+        match std::fs::create_dir(&at) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => at = backups.join(format!("{stamp}-{n}")),
+            done => return done.map(|()| at),
+        }
+    }
+    Ok(at)
+}
+
+/// Move a file or folder. The uploads may be on another disk, or be a disk of their own (a volume), where a rename cannot
+/// go: then it goes piece by piece, and each piece is removed only after its own copy. Whatever goes wrong or is written in
+/// the meantime, every file is in one of the two places.
+fn shift(from: &Path, to: &Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Err(e) if matches!(e.kind(), ErrorKind::CrossesDevices | ErrorKind::ResourceBusy) => {}
+        done => return done,
+    }
+    let kind = from.symlink_metadata()?;
+    if kind.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            match shift(&e.path(), &to.join(e.file_name())) {
+                Err(gone) if gone.kind() == ErrorKind::NotFound => {}
+                done => done?,
+            }
+        }
+        std::fs::set_permissions(to, kind.permissions())?;
+        // a mount point stays, empty; so does a folder that got a new file just now
+        let _ = std::fs::remove_dir(from);
+        return Ok(());
+    }
+    if kind.is_symlink() {
+        std::os::unix::fs::symlink(std::fs::read_link(from)?, to)?;
+    } else if kind.is_file() {
+        std::fs::copy(from, to)?;
+    } else {
+        return Ok(()); // a pipe or a socket holds nothing
+    }
+    std::fs::remove_file(from)
 }
 
 #[cfg(test)]
@@ -110,13 +127,50 @@ mod tests {
         assert_ne!(again, b, "a second one in the same second has its own folder");
     }
 
+    // /dev/shm is a disk of its own on Linux: a rename from there cannot work
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_copy_is_whole() {
+    fn from_another_disk_piece_by_piece() {
+        use std::os::unix::fs::PermissionsExt;
         let d = crate::tempdir::Dir::new();
-        std::fs::create_dir_all(d.path().join("a/b")).unwrap();
-        std::fs::write(d.path().join("a/b/c"), "x").unwrap();
-        std::os::unix::fs::symlink("b/c", d.path().join("a/l")).unwrap();
-        copy(&d.path().join("a"), &d.path().join("z")).unwrap();
-        assert_eq!(std::fs::read_to_string(d.path().join("z/l")).unwrap(), "x");
+        let from = PathBuf::from(format!("/dev/shm/purrclaws-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(from.join("b")).unwrap();
+        std::fs::write(from.join("b/c"), "x").unwrap();
+        std::os::unix::fs::symlink("b/c", from.join("l")).unwrap();
+        std::fs::set_permissions(from.join("b"), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let to = d.path().join("z");
+        assert_eq!(std::fs::rename(&from, &to).unwrap_err().kind(), ErrorKind::CrossesDevices);
+        shift(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(to.join("l")).unwrap(), "x");
+        assert_eq!(std::fs::metadata(to.join("b")).unwrap().permissions().mode() & 0o777, 0o700, "private stays private");
+        assert!(!from.exists());
+    }
+
+    #[test]
+    fn many_at_once_lose_nothing() {
+        let (app, _d) = App::for_test();
+        let prefs = app.settings.data("prefs.json");
+        std::fs::create_dir_all(app.settings.data("backups")).unwrap();
+        let written = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let (app, prefs, written) = (&app, &prefs, &written);
+                s.spawn(move || {
+                    for i in 0..10 {
+                        // a new file under the name, only where none is
+                        let f = std::fs::OpenOptions::new().write(true).create_new(true).open(prefs);
+                        if let Ok(mut f) = f {
+                            std::io::Write::write_all(&mut f, format!("{n}-{i}").as_bytes()).unwrap();
+                            written.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        reset(app, What { prefs: true, ..Default::default() }).unwrap();
+                    }
+                });
+            }
+        });
+        let _ = reset(&app, What { prefs: true, ..Default::default() }).unwrap();
+        let kept =
+            std::fs::read_dir(app.settings.data("backups")).unwrap().filter(|e| e.as_ref().unwrap().path().join("prefs.json").exists());
+        assert_eq!(kept.count(), written.load(std::sync::atomic::Ordering::Relaxed));
     }
 }

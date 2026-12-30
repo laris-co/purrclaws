@@ -1,5 +1,6 @@
 //! Where a folder stands in git, read from its `.git` (no git process): asked for by every card and row of the page.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -22,17 +23,22 @@ pub struct Checkout {
     pub common: PathBuf,
 }
 
+// The first line of one of git's small files. Any folder can be asked about, so what lies there under git's names is not
+// trusted: a pipe would hold this thread for ever, a huge file the memory.
 fn line(file: &Path) -> Option<String> {
-    let t = std::fs::read_to_string(file).ok()?;
-    Some(t.lines().next()?.trim().to_string())
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut t = Vec::new();
+    std::fs::File::open(file).ok()?.take(8192).read_to_end(&mut t).ok()?;
+    Some(String::from_utf8_lossy(&t).lines().next()?.trim().to_string())
 }
 
 /// The checkout a folder is in, looking upwards as git does. A linked worktree and a submodule have a `.git` file that
 /// names the real folder.
 pub fn checkout(dir: &Path) -> Option<Checkout> {
-    if !dir.is_dir() {
-        return None;
-    }
+    // the real path, as git takes it: "above" a link or a "/.." is not what its text says
+    let dir = dir.canonicalize().ok().filter(|d| d.is_dir())?;
     dir.ancestors().find_map(|top| {
         let dot = top.join(".git");
         let git = if dot.is_dir() { dot } else { top.join(line(&dot)?.strip_prefix("gitdir:")?.trim()) };
@@ -100,6 +106,12 @@ mod tests {
         assert_eq!(is("wt/login-fix"), (true, s("fix"), s("login-fix")));
         assert_eq!(is("loose"), (true, s("detached"), s("")));
         assert_eq!(is("repo/sub"), (true, s("main"), s("")), "a submodule is no worktree");
+        std::os::unix::fs::symlink(at("repo/web"), at("link")).unwrap();
+        assert_eq!(is("link"), (true, s("feat/one"), s("")), "a link into a repository");
+        assert_eq!(is("repo/../empty"), (false, s(""), s("")), "the repository is not above it");
+        std::fs::create_dir_all(at("pipe")).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(at("pipe/.git")).status().unwrap().success());
+        assert_eq!(is("pipe"), (false, s(""), s("")), "and nobody waits for it");
         assert_eq!((is("empty"), is("gone")), ((false, s(""), s("")), (false, s(""), s(""))));
     }
 }
