@@ -66,12 +66,13 @@ does not call it, so nobody pays for a host before somebody uses omp.
 - **It asks.** omp runs in its mode `always-ask`, and its permission event goes to the `Approver`. A second check
   (`tool_call_final`, the last thing before a tool runs, with the input that really runs) asks for what omp itself calls
   harmless: web pages and web search. A yes counts for one call with that very input. "Always" is remembered by the server;
-  omp only ever hears "once". No answer, a lost channel and a stop are a no; the reason of a no reaches the model. If the
+  omp only ever hears "once". A tool that does more than its name says asks under another name: a web page is
+  `read (fetch)`, so "always" for web pages does not open `ssh://` addresses. No answer, a lost channel and a stop are a no; the reason of a no reaches the model. If the
   gate did not load, the turn fails before the model is called.
 - **The key** goes over the host's stdin and lives in omp's in-memory auth. It is in no variable, argument, file or log.
   On Linux the host closes `/proc/<its pid>` to other processes of the same user. A key that a command prints is cut out
-  before the model, the session file or the page gets it. *Not covered:* the file the key comes from. If a command of the
-  agent can read that file, an approved command can use it. That is for the deployment to separate.
+  before the model, the session file or the page gets it. The file tools do not open `/run/secrets`. *Not covered:* `bash`. If a command
+  of the agent can read the key's file, an approved command can use it. That is for the deployment to separate.
 - **omp's things.** Settings, caches and the model list are in the data folder (`<data>/omp/agent`), so a person's own
   `~/.omp` neither steers this engine nor is changed by it, with one exception on purpose: sessions (and their pictures)
   are in `~/.omp/agent/sessions` and `blobs`, so `omp --resume <id>` in a terminal and the page work on the same ones.
@@ -79,9 +80,12 @@ does not call it, so nobody pays for a host before somebody uses omp.
 - **A fence**: our own file tools, which work out the real place (symlinks followed) and refuse any other, without a card;
   no shell, no web, no helpers. `@file` in a prompt is not read. omp's own system prompt looks around in the folders above,
   so a fenced turn gets a short one of ours, with the folder's `AGENTS.md` as plain text.
+- **A session goes on as it was**: with its own model when none is chosen, and also when its first turn was stopped before
+  omp had written a file for it (as long as the server was not restarted in between).
 - **One turn cannot take the others down.** A dead host fails the running turns with a reason, its commands are stopped,
   and the next turn starts a new one from omp's files. A host that stands still for 45 s is replaced. A turn that says more
-  than 64 MB that nobody reads is stopped. After a `kill -9` of the server the host and its commands were gone in 57 ms.
+  than 64 MB that nobody reads is stopped. A turn that does not end after Stop keeps its session busy until no other turn
+  runs; then the host is replaced. Stop while omp loads does not stop the load. After a `kill -9` of the program that owns it, the host and its command were gone in 57 and 39 ms.
 
 ## Left out
 
@@ -97,5 +101,5 @@ option), so a new omp version needs the tests below before it is used.
 ```bash
 cargo test -p omp-sdk                     # against a scripted host (tests/fake_host.py, needs python3): no omp, no model
 bun test crates/omp-sdk/host              # what asks, the fence, commands: no omp
-cargo test -p omp-sdk --test real -- --ignored --test-threads 1 --nocapture     # the real omp and a key: about 30 short turns
+cargo test -p omp-sdk --test real -- --ignored --test-threads 1 --nocapture     # the real omp and a key: about 45 short turns
 ```
