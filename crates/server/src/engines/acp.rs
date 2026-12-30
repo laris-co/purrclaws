@@ -29,12 +29,15 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::core::env::{Env, base_env};
 use crate::core::files;
+use crate::host::manifest::cut;
 use crate::host::program::Program;
 
 /// How long an agent stays after a turn, unless `PURRBOT_WARM_MS` says otherwise.
 pub const WARM: Duration = Duration::from_secs(5 * 60);
 /// How long a stopped agent may take to say so before it is let go of.
 const STOPPING: Duration = Duration::from_secs(10);
+/// How much of one line on its stderr is kept.
+const LINE: usize = 4000;
 
 /// How an agent is started, and what it is called.
 #[derive(Debug, Clone)]
@@ -71,6 +74,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// One agent process.
 struct Agent {
     label: &'static str,
+    hide: Hide,
     program: Program,
     next: AtomicU64,
     /// requests that wait for their answer; `None` once the agent is gone
@@ -94,6 +98,37 @@ struct Session {
     model: Option<String>,
     /// what it was told about itself (a team member's soul)
     told: Option<String>,
+}
+
+/// The plugin's secrets, cut out of all the agent says: it may print its own environment. One that comes in two pieces of
+/// an answer is not seen.
+#[derive(Clone)]
+struct Hide(Arc<[String]>);
+impl Hide {
+    fn of(spec: &Spec) -> Self {
+        Self(spec.env.iter().filter(|(k, _)| k.starts_with("PURRBOT_SECRET_")).map(|(_, v)| v.clone()).collect())
+    }
+    fn text(&self, t: &str) -> String {
+        without_secrets(t, &self.0.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+    fn json(&self, v: Value) -> Value {
+        match v {
+            Value::String(s) => Value::String(self.text(&s)),
+            Value::Array(a) => a.into_iter().map(|v| self.json(v)).collect(),
+            Value::Object(o) => o.into_iter().map(|(k, v)| (k, self.json(v))).collect(),
+            other => other,
+        }
+    }
+    fn event(&self, e: Event) -> Event {
+        match e {
+            Event::Text(t) => Event::Text(self.text(&t)),
+            Event::Thinking(t) => Event::Thinking(self.text(&t)),
+            Event::Note(t) => Event::Note(self.text(&t)),
+            Event::ToolStart { id, name, input } => Event::ToolStart { id, name: self.text(&name), input: self.json(input) },
+            Event::ToolEnd { id, ok, output, images } => Event::ToolEnd { id, ok, output: self.text(&output), images },
+            e => e,
+        }
+    }
 }
 
 enum Heard {
@@ -124,13 +159,14 @@ impl Agent {
             },
             move |l| {
                 if let Some(a) = hear(&err) {
-                    a.complain(l);
+                    a.complain(&l);
                 }
             },
         )
         .map_err(|e| format!("{}: could not start {program}: {e}", spec.label))?;
         let a = Arc::new(Self {
             label: spec.label,
+            hide: Hide::of(spec),
             program,
             next: AtomicU64::new(0),
             pending: Mutex::new(Some(HashMap::new())),
@@ -167,11 +203,13 @@ impl Agent {
         }
     }
 
-    fn complain(&self, line: String) {
-        if line.trim().is_empty() {
+    fn complain(&self, line: &str) {
+        let line = self.hide.text(line);
+        let line = cut(line.trim(), LINE).to_string();
+        if line.is_empty() {
             return;
         }
-        *lock(&self.last_error) = line.trim().to_string();
+        *lock(&self.last_error) = line.clone();
         if let Some(t) = lock(&self.turn).as_ref() {
             let _ = t.send(Heard::Line(line));
         }
@@ -421,7 +459,9 @@ async fn open(spec: &Spec, pool: &Pool, a: &Agent, turn: &Turn, warm: bool) -> s
             notes.push(format!("thinking {t}: {e}"));
         }
     }
-    let (mode, now) = (turn.mode.name(), a.session(&theirs));
+    let (wanted, now) = (turn.mode.name(), a.session(&theirs));
+    // an agent without this mode goes to the one that asks, and the approver decides: never on in what the last turn had
+    let mode = if now.modes.contains(wanted) { wanted } else { Mode::Ask.name() };
     if now.modes.contains(mode) && now.mode.as_deref() != Some(mode) {
         let m = a.ask("session/set_mode", json!({ "sessionId": theirs, "modeId": mode })).await;
         // it would run with what the last turn was allowed: rather not at all
@@ -429,7 +469,12 @@ async fn open(spec: &Spec, pool: &Pool, a: &Agent, turn: &Turn, warm: bool) -> s
             return Err(format!("{label} could not take the permission mode {mode}: {e}"));
         }
         a.keep(&theirs, |s| s.mode = Some(mode.into()));
-    } else if turn.mode == Mode::Plan && !now.modes.contains(mode) {
+    }
+    let now_in = a.session(&theirs).mode;
+    if now_in.as_deref() == Some(Mode::SkipAll.name()) && turn.mode != Mode::SkipAll {
+        return Err(format!("{label} skips all questions in this session and offers no way back: start a new session"));
+    }
+    if turn.mode == Mode::Plan && !now.modes.contains(wanted) {
         notes.push(format!("{label} has no plan mode: what it asks for is refused, what it does without asking is not seen"));
     }
     Ok(Opened { id, model: a.session(&theirs).model, theirs, notes })
@@ -629,8 +674,7 @@ impl Engine for AcpEngine {
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
         let (spec, behind, pool) = (self.spec.clone(), self.behind.clone(), self.pool.clone());
-        let secrets: Vec<String> = spec.env.iter().filter(|(k, _)| k.starts_with("PURRBOT_SECRET_")).map(|(_, v)| v.clone()).collect();
-        let hide = move |t: &str| without_secrets(t, &secrets.iter().map(String::as_str).collect::<Vec<_>>());
+        let hide = Hide::of(&spec);
         async_stream::stream! {
             // another program cannot be kept inside a person's folder from here
             if turn.fence.is_some() {
@@ -650,32 +694,48 @@ impl Engine for AcpEngine {
             *lock(&agent.turn) = Some(tx);
             let mut hold = Hold { pool: pool.clone(), agent: agent.clone(), key: key.clone(), session: String::new(), done: false };
 
-            let opened = tokio::select! {
-                o = open(&spec, &pool, &agent, &turn, warm) => o,
-                _ = cancel.cancelled() => {
-                    // in the middle of opening: `hold` ends the agent
-                    yield Event::Done(Outcome::cancelled());
-                    return;
+            // what comes while the session opens: a replay of the history (dropped), a question (answered at once, or the
+            // agent and this turn would wait for each other), a word on stderr (told after the session)
+            let mut early = Vec::new();
+            let opened = {
+                let opening = open(&spec, &pool, &agent, &turn, warm);
+                tokio::pin!(opening);
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => break None,
+                        Some(h) = heard.recv() => match h {
+                            Heard::Line(l) if early.len() < 100 => early.push(l),
+                            Heard::Line(_) => {}
+                            Heard::Message(m) => agent.refuse(&m),
+                        },
+                        o = &mut opening => break Some(o),
+                    }
                 }
+            };
+            let Some(opened) = opened else {
+                // in the middle of opening: `hold` ends the agent
+                yield Event::Done(Outcome::cancelled());
+                return;
             };
             let s = match opened {
                 Ok(s) => s,
                 Err(e) => {
-                    yield Event::Done(Outcome::failed(hide(&e)));
+                    yield Event::Done(Outcome::failed(hide.text(&e)));
                     return;
                 }
             };
             hold.session = s.theirs.clone();
             yield Event::Session { id: s.id.clone(), model: s.model.clone(), version: format!("{} acp", spec.label) };
-            for n in &s.notes {
-                yield Event::Note(hide(n));
-            }
-            // what came while the session opened: a replay of the history (dropped), or a word on stderr
+            // and what came together with the answer that opened it
             while let Ok(h) = heard.try_recv() {
                 match h {
-                    Heard::Line(l) => yield Event::Note(hide(&l)),
+                    Heard::Line(l) => early.push(l),
                     Heard::Message(m) => agent.refuse(&m),
                 }
+            }
+            for n in s.notes.into_iter().chain(early) {
+                yield Event::Note(hide.text(&n));
             }
 
             let prompt = content(&agent, &s.theirs, &turn).await;
@@ -688,14 +748,21 @@ impl Engine for AcpEngine {
             tokio::pin!(deadline);
             let result = loop {
                 tokio::select! {
-                    // what it said before its answer comes before its answer
+                    // a stop comes first, also when the agent never stops talking; and what it said before its answer comes
+                    // before its answer
                     biased;
+                    _ = cancel.cancelled(), if !stopping => {
+                        stopping = true;
+                        agent.tell("session/cancel", json!({ "sessionId": s.theirs }));
+                        deadline.as_mut().reset(tokio::time::Instant::now() + STOPPING);
+                    }
+                    () = &mut deadline, if stopping => break None,
                     Some(h) = heard.recv() => match h {
-                        Heard::Line(l) => yield Event::Note(hide(&l)),
+                        Heard::Line(l) => yield Event::Note(l),
                         Heard::Message(m) if m["params"]["sessionId"].as_str().is_some_and(|x| x != s.theirs) => agent.refuse(&m),
                         Heard::Message(m) if m["method"] == "session/update" => {
                             for e in reader.update(&m["params"]["update"]) {
-                                yield e;
+                                yield hide.event(e);
                             }
                         }
                         Heard::Message(m) if m["method"] == "session/request_permission" && m.get("id").is_some() && !stopping => {
@@ -709,7 +776,7 @@ impl Engine for AcpEngine {
                                 k => k.into(),
                             });
                             let input = call.get("rawInput").filter(|i| !i.is_null()).cloned().unwrap_or_else(|| json!({}));
-                            let ask = Ask { tool, kind: kind_of(kind), input, tool_use_id: id };
+                            let ask = Ask { tool: hide.text(&tool), kind: kind_of(kind), input: hide.json(input), tool_use_id: id };
                             let (approver, cancel) = (approver.clone(), cancel.clone());
                             let read_only = turn.mode == Mode::Plan && ask.kind.needs_a_person();
                             cards.push(async move {
@@ -731,13 +798,7 @@ impl Engine for AcpEngine {
                         };
                         agent.reply(&id, json!({ "outcome": outcome }));
                     }
-                    _ = cancel.cancelled(), if !stopping => {
-                        stopping = true;
-                        agent.tell("session/cancel", json!({ "sessionId": s.theirs }));
-                        deadline.as_mut().reset(tokio::time::Instant::now() + STOPPING);
-                    }
                     r = &mut answer => break Some(r),
-                    () = &mut deadline, if stopping => break None,
                 }
             };
             let error = result.as_ref().and_then(failure).map(|e| match lock(&agent.last_error).clone() {
@@ -770,7 +831,7 @@ impl Engine for AcpEngine {
                 steps: reader.steps,
                 cost_usd: 0.0,
                 api_ms: None,
-                error: if stop == Stop::Failed { error.map(|e| hide(&e)) } else { None },
+                error: if stop == Stop::Failed { error.map(|e| hide.text(&e)) } else { None },
             });
         }
         .boxed()

@@ -184,6 +184,50 @@ async fn the_mode_is_told_and_a_turn_does_not_run_in_another() {
 }
 
 #[tokio::test]
+async fn a_mode_it_does_not_have_is_never_the_wide_one_of_the_last_turn() {
+    // it goes back to the mode that asks, and the approver decides
+    let h = here("uuid", &[("AGENT_MODES", "default,bypassPermissions")], WARM);
+    let (id, _) = session(&h.run(Turn { mode: Mode::SkipAll, ..h.turn("one") }, Arc::new(DenyAll)).await);
+    let ev = h.run(Turn { resume: Some(id), mode: Mode::AcceptEdits, ..h.turn("two") }, Arc::new(DenyAll)).await;
+    assert_eq!(done(&ev).stop, Stop::End);
+    let modes: Vec<Value> = h.got("session/set_mode").iter().map(|m| m["params"]["modeId"].clone()).collect();
+    assert_eq!(modes, ["bypassPermissions", "default"]);
+    // no such mode either: the turn does not run
+    let h = here("uuid", &[("AGENT_MODES", "bypassPermissions")], WARM);
+    let (id, _) = session(&h.run(Turn { mode: Mode::SkipAll, ..h.turn("one") }, Arc::new(DenyAll)).await);
+    let ev = h.run(Turn { resume: Some(id), ..h.turn("two") }, Arc::new(DenyAll)).await;
+    assert!(done(&ev).error.as_deref().unwrap().contains("offers no way back"), "{ev:?}");
+    assert_eq!(h.got("session/prompt").len(), 1);
+}
+
+#[tokio::test]
+async fn an_agent_that_asks_before_it_opens_gets_an_answer() {
+    let h = here("nosy", &[], WARM);
+    assert_eq!(done(&h.run(h.turn("one"), Arc::new(DenyAll)).await).stop, Stop::End);
+}
+
+#[tokio::test]
+async fn an_agent_that_prints_its_variables_does_not_tell_the_secret() {
+    let h = here("uuid", &[("PURRBOT_SECRET_KEY", "s3cret-value")], WARM);
+    let ev = h.run(h.turn("leak"), Arc::new(DenyAll)).await;
+    let all = format!("{ev:?}");
+    assert!(!all.contains("s3cret-value"), "{all}");
+    assert_eq!(all.matches("<key>").count(), 4, "the answer, the call, its output and stderr");
+}
+
+#[tokio::test]
+async fn stop_works_on_an_agent_that_never_stops_talking() {
+    let h = here("uuid", &[], WARM);
+    let stop = CancellationToken::new();
+    let mut s = h.engine.run(h.turn("flood"), Arc::new(DenyAll), stop.clone());
+    while !matches!(s.next().await, Some(Event::Text(_))) {}
+    stop.cancel();
+    let rest = tokio::time::timeout(Duration::from_secs(15), s.collect::<Vec<_>>()).await.expect("the turn ends");
+    assert_eq!(done(&rest).stop, Stop::Cancelled);
+    h.idle().await;
+}
+
+#[tokio::test]
 async fn stop_ends_it_and_the_agent_can_go_on() {
     let h = here("uuid", &[], WARM);
     let stop = CancellationToken::new();

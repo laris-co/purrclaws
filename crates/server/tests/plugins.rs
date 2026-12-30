@@ -40,13 +40,14 @@ const FAKE: &str = r#"{
     echo: () => "echo from " + process.pid,
     crash: () => { setTimeout(() => process.exit(3), 20); return "bye"; },
     sleep: () => new Promise(() => {}),
+    tell: (ctx) => "x".repeat(495) + ctx.secret("key"),
   },
 }"#;
 
 fn library(app: &App) {
     let lib = &app.settings.plugin_dirs[0];
     let fields = json!([{ "key": "name", "label": "Name" }, { "key": "key", "label": "Key", "type": "pass" }]);
-    let actions = json!([{ "id": "echo", "label": "Echo" }, { "id": "crash", "label": "Crash" }, { "id": "sleep", "label": "Sleep" }]);
+    let actions = json!([{ "id": "echo", "label": "Echo" }, { "id": "crash", "label": "Crash" }, { "id": "sleep", "label": "Sleep" }, { "id": "tell", "label": "Tell" }]);
     plugin(lib, "fake", json!({ "id": "fake", "name": "Fake", "entry": "index.ts", "fields": fields, "actions": actions }), FAKE);
     plugin(
         lib,
@@ -152,6 +153,7 @@ async fn on_new_settings_a_crash_and_off() {
 
     let before = say(&app, "echo").await.unwrap();
     assert!(before.starts_with("echo from "));
+    assert_eq!(say(&app, "tell").await.unwrap(), format!("{}<key>", "x".repeat(495)), "no part of the secret in an answer");
     assert_eq!(say(&app, "nope").await.unwrap_err(), "404 Fake has no action \"nope\"");
     // the same settings again: the same process. Others: a new one
     set(&app, "fake", json!({ "settings": { "key": "test/key", "name": " Nat " } })).await.unwrap();
@@ -202,6 +204,42 @@ async fn without_bun_it_says_so() {
     set(&app, "fake", json!({ "on": true })).await.unwrap();
     let why = one(&app, "fake").await.status.error.unwrap();
     assert!(why.starts_with("bun is not on the PATH") && why.contains("curl -fsSL https://bun.sh/install"), "{why}");
+}
+
+#[tokio::test]
+async fn a_server_that_stops_does_not_wait_for_a_passphrase() {
+    let (app, d) = app();
+    // a `pass` that waits for somebody to type
+    std::fs::write(d.path().join("bin/pass"), "#!/bin/sh\nexec sleep 30\n").unwrap();
+    let on = {
+        let app = app.clone();
+        tokio::spawn(async move { set(&app, "fake", json!({ "on": true, "settings": { "key": "test/key" } })).await })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let t = std::time::Instant::now();
+    manager::stop_all(&app).await;
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    on.await.unwrap().unwrap();
+    manager::apply(&app).await;
+    assert_eq!(one(&app, "tailnetish").await.since, None, "nothing starts any more");
+}
+
+#[tokio::test]
+async fn many_switches_at_once_end_with_one_process() {
+    let (app, d) = app();
+    let all = (0..12).map(|n| {
+        let app = app.clone();
+        tokio::spawn(async move { set(&app, "fake", json!({ "on": true, "settings": { "name": format!("n{n}") } })).await })
+    });
+    for r in futures::future::join_all(all).await {
+        r.unwrap().unwrap();
+    }
+    let v = until(&app, "fake", |v| v.status.state == "on").await;
+    assert_eq!(v.status.summary.unwrap(), format!("hello {}", v.settings["name"]), "it runs with what was saved last");
+    let entry = d.path().join("root/plugins/fake/index.ts").display().to_string();
+    let ps = std::process::Command::new("ps").args(["-eo", "args"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ps.stdout).lines().filter(|l| l.contains(&entry)).count(), 1);
+    manager::stop_all(&app).await;
 }
 
 #[tokio::test]

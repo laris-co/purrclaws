@@ -12,13 +12,17 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use super::manager::NO_BUN;
 use super::manifest::text;
+use super::program::code_of;
 use crate::App;
 use crate::core::env::which;
 
 const PATIENCE: Duration = Duration::from_secs(60);
+/// What is kept of its output, and of its errors.
+const KEPT: usize = 8 * 1024 * 1024;
 /// What bun runs: the plugin in a process of its own, so one that calls `process.exit` takes nothing with it.
 const HOST: &str = include_str!("maw-host.ts");
 
@@ -63,13 +67,13 @@ pub fn allowed(app: &App) -> Vec<String> {
     list.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
 }
 
-fn find(app: &App, name: &str) -> Option<Info> {
-    let packages = app.settings.root.join("node_modules");
+fn find(root: &Path, home: &Path, name: &str) -> Option<Info> {
+    let packages = root.join("node_modules");
     let places = [
         (packages.join(format!("maw-{name}")), "package"),
         (packages.join(name), "package"),
         (packages.join(format!("maw-{name}-plugin")), "package"),
-        (app.settings.home.join(".maw/plugins").join(name), "maw"),
+        (home.join(".maw/plugins").join(name), "maw"),
     ];
     places.into_iter().find_map(|(dir, from)| {
         let m: Value = serde_json::from_slice(&std::fs::read(dir.join("plugin.json")).ok()?).ok()?;
@@ -88,9 +92,25 @@ fn find(app: &App, name: &str) -> Option<Info> {
     })
 }
 
-pub fn list(app: &App) -> Vec<Info> {
+/// Every one of these names: found, or marked missing. Reads the disk, so not on the async threads.
+async fn look(app: &App, names: Vec<String>) -> Vec<Info> {
+    let (root, home) = (app.settings.root.clone(), app.settings.home.clone());
     let gone = |name: String| Info { name, missing: Some(true), ..Default::default() };
-    allowed(app).into_iter().map(|n| find(app, &n).unwrap_or_else(|| gone(n))).collect()
+    let all = move || names.into_iter().map(|n| find(&root, &home, &n).unwrap_or_else(|| gone(n))).collect();
+    tokio::task::spawn_blocking(all).await.unwrap_or_default()
+}
+
+pub async fn list(app: &App) -> Vec<Info> {
+    look(app, allowed(app)).await
+}
+
+/// The first [`KEPT`] bytes a program says; the rest is read and thrown away.
+async fn first(from: Option<impl AsyncRead + Unpin>, kept: &mut Vec<u8>) {
+    let Some(mut from) = from else { return };
+    let mut b = vec![0; 16 * 1024];
+    while let Ok(n @ 1..) = from.read(&mut b).await {
+        kept.extend_from_slice(&b[..n.min(KEPT - kept.len())]);
+    }
 }
 
 /// Run what `maw <name> <args…>` runs.
@@ -98,24 +118,33 @@ pub async fn call(app: &App, name: &str, args: &[String]) -> Ran {
     if !allowed(app).iter().any(|a| a == name) {
         return Ran::no(403, format!("plugin \"{name}\" is not allowed (PURRBOT_PLUGINS)"));
     }
-    let Some((dir, entry)) = find(app, name).and_then(|p| Some((p.dir?, p.entry?))) else {
+    let Some((dir, entry)) = look(app, vec![name.into()]).await.pop().and_then(|p| Some((p.dir?, p.entry?))) else {
         return Ran::no(404, format!("plugin \"{name}\" not found in node_modules or ~/.maw/plugins"));
     };
     let env = app.plugins.env();
     let Some(bun) = which("bun", &env) else { return Ran::no(127, NO_BUN.into()) };
     let mut c = tokio::process::Command::new(bun);
     c.args(["-e", HOST, "--"]).arg(entry).args(args).current_dir(dir).env_clear().envs(&env);
-    c.stdin(Stdio::null()).kill_on_drop(true);
-    match tokio::time::timeout(PATIENCE, c.output()).await {
-        Ok(Ok(o)) => Ran {
-            ok: o.status.success(),
-            code: o.status.code().unwrap_or(-1),
-            output: String::from_utf8_lossy(&o.stdout).into(),
-            error: String::from_utf8_lossy(&o.stderr).into(),
-        },
-        Ok(Err(e)) => Ran::no(126, format!("could not start bun: {e}")),
-        Err(_) => Ran::no(124, format!("plugin \"{name}\" did not end in 60 s: stopped")),
-    }
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = match c.spawn() {
+        Ok(p) => p,
+        Err(e) => return Ran::no(126, format!("could not start bun: {e}")),
+    };
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let (mut output, mut error) = (Vec::new(), Vec::new());
+    let all = async { tokio::join!(child.wait(), first(stdout, &mut output), first(stderr, &mut error)).0 };
+    let end = tokio::time::timeout(PATIENCE, all).await;
+    let said = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let (output, mut error) = (said(&output), said(&error));
+    let code = match end {
+        Ok(status) => status.map_or(-1, code_of),
+        // what it said until then is still worth reading
+        Err(_) => {
+            error.push_str(&format!("plugin \"{name}\" did not end in 60 s: stopped\n"));
+            124
+        }
+    };
+    Ran { ok: code == 0, code, output, error }
 }
 
 /// Any JSON value as a command line argument, as JavaScript's `String(x)` writes it.

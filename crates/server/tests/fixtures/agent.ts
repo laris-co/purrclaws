@@ -3,6 +3,8 @@
 //   uuid (default)  session ids are UUIDs, session/resume works, it offers modes
 //   named           session ids of its own ("sess-1"), and only session/load, which replays the history first
 //   shy             offers no modes and no "no" on its cards
+//   nosy            asks its client something before it opens a session, and waits for the answer
+// AGENT_MODES (a comma list) are the modes it offers instead of all four.
 import { appendFileSync } from "node:fs";
 
 const way = process.env.AGENT_WAY ?? "uuid";
@@ -14,7 +16,7 @@ const answers = new Map<number, (m: any) => void>();
 const stopped = new Set<string>();
 let asked = 1000;
 let model = "test/one";
-const opened = way === "shy" ? {} : { modes: { currentModeId: "default", availableModes: ["default", "acceptEdits", "bypassPermissions", "plan"].map((id) => ({ id, name: id })) }, models: { currentModelId: model } };
+const opened = way === "shy" ? {} : { modes: { currentModeId: "default", availableModes: (process.env.AGENT_MODES?.split(",") ?? ["default", "acceptEdits", "bypassPermissions", "plan"]).map((id) => ({ id, name: id })) }, models: { currentModelId: model } };
 
 async function prompt(s: string, blocks: any[]) {
   const text = blocks.map((b) => b.text ?? "").join("\n");
@@ -37,6 +39,14 @@ async function prompt(s: string, blocks: any[]) {
     const a = await new Promise<any>((r) => answers.set(id, r));
     say(s, `outcome ${a.result.outcome.optionId ?? a.result.outcome.outcome}`);
   }
+  if (text.includes("leak")) {
+    const all = JSON.stringify(process.env);
+    say(s, all);
+    update(s, { sessionUpdate: "tool_call", toolCallId: "env", title: "env", kind: "execute", rawInput: { command: all } });
+    update(s, { sessionUpdate: "tool_call_update", toolCallId: "env", status: "completed", rawOutput: all });
+    console.error(all);
+  }
+  if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), r));
   if (text.includes("slow")) {
     for (let n = 0; n < 400 && !stopped.has(s); n++) say(s, `${n} `), await Bun.sleep(25);
     if (stopped.delete(s)) return { stopReason: "cancelled" };
@@ -47,6 +57,8 @@ async function prompt(s: string, blocks: any[]) {
   return { stopReason: "end_turn", usage: { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 5 } };
 }
 
+const newSession = () => ({ sessionId: way === "named" ? "sess-1" : crypto.randomUUID(), ...opened });
+
 async function handle(m: any) {
   log(m);
   if (!m.method) return answers.get(m.id)?.(m);
@@ -54,7 +66,14 @@ async function handle(m: any) {
   if (m.method === "session/cancel") return void stopped.add(p.sessionId);
   const all: Record<string, () => unknown> = {
     initialize: () => ({ protocolVersion: 1, agentCapabilities: { loadSession: way === "named", promptCapabilities: { image: true } } }),
-    "session/new": () => ({ sessionId: way === "named" ? "sess-1" : crypto.randomUUID(), ...opened }),
+    "session/new": async () => {
+      if (way === "nosy") {
+        const id = ++asked;
+        send({ id, method: "fs/read_text_file", params: { path: "/etc/hostname" } });
+        await new Promise((r) => answers.set(id, r));
+      }
+      return newSession();
+    },
     ...(way === "named" ? { "session/load": () => (say(p.sessionId, "an old answer"), opened) } : { "session/resume": () => opened }),
     "session/set_mode": () => {
       if (process.env.AGENT_STUCK) throw { code: -32000, message: "no mode today" };

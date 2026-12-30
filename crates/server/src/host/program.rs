@@ -8,7 +8,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
@@ -17,10 +17,15 @@ use tokio::sync::{mpsc, watch};
 const PATIENCE: Duration = Duration::from_secs(3);
 /// Its last words may still be in the pipe when it ended; a program it left behind may hold the pipe for ever.
 const LAST_WORDS: Duration = Duration::from_millis(500);
+/// The longest line that is read (an agent's picture is one line). A longer one is thrown away: a program that prints
+/// without an end does not fill this server's memory.
+const LONGEST: usize = 32 * 1024 * 1024;
+/// Lines that may wait for a program that does not read its stdin.
+const WAITING: usize = 256;
 
 pub struct Program {
     /// lines for its stdin; `None` closes it
-    lines: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    lines: Mutex<Option<mpsc::Sender<String>>>,
     /// true, or gone with this struct: it has to end
     go: watch::Sender<bool>,
     /// its exit code, once it ended (128 + the signal, when one ended it)
@@ -34,8 +39,11 @@ impl Program {
         out: impl FnMut(String) + Send + 'static,
         err: impl FnMut(String) + Send + 'static,
     ) -> std::io::Result<Self> {
+        // a group of its own: when it has to be made to go, what it started goes with it
+        #[cfg(unix)]
+        command.process_group(0);
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+        let (tx, mut rx) = mpsc::channel::<String>(WAITING);
         if let Some(mut stdin) = child.stdin.take() {
             tokio::spawn(async move {
                 // the end of this task drops its stdin: closed, which tells it to go
@@ -57,12 +65,16 @@ impl Program {
                     Ok(s) => s,
                     Err(_) => {
                         // not waited for yet, so the number is still this process
-                        if let Some(p) = child.id().and_then(|p| Pid::from_raw(p as i32)) {
-                            let _ = kill_process(p, Signal::TERM);
+                        let group = child.id().and_then(|p| Pid::from_raw(p as i32));
+                        if let Some(p) = group {
+                            let _ = kill_process_group(p, Signal::TERM);
                         }
                         match tokio::time::timeout(PATIENCE, child.wait()).await {
                             Ok(s) => s,
                             Err(_) => {
+                                if let Some(p) = group {
+                                    let _ = kill_process_group(p, Signal::KILL);
+                                }
                                 let _ = child.start_kill();
                                 child.wait().await
                             }
@@ -79,10 +91,10 @@ impl Program {
         Ok(Self { lines: Mutex::new(Some(tx)), go, code })
     }
 
-    /// One line for its stdin. False: it was told to go already.
+    /// One line for its stdin. False: it was told to go already, or it does not read what it is told.
     pub fn say(&self, line: &str) -> bool {
         let l = self.lines.lock().unwrap_or_else(|p| p.into_inner());
-        l.as_ref().is_some_and(|tx| tx.send(format!("{line}\n")).is_ok())
+        l.as_ref().is_some_and(|tx| tx.try_send(format!("{line}\n")).is_ok())
     }
 
     /// Close its stdin: a program that does not go by itself gets SIGTERM after 3 seconds and SIGKILL after 6.
@@ -106,7 +118,8 @@ impl Program {
     }
 }
 
-fn code_of(s: ExitStatus) -> i32 {
+/// The exit code of a program, 128 + the signal when one ended it.
+pub fn code_of(s: ExitStatus) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
@@ -120,11 +133,28 @@ async fn read(from: Option<impl AsyncRead + Unpin>, mut each: impl FnMut(String)
     let Some(from) = from else { return };
     let mut from = BufReader::new(from);
     let mut line = Vec::new();
+    let mut too_long = false;
     loop {
-        line.clear();
-        match from.read_until(b'\n', &mut line).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => each(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']).to_string()),
+        let Ok(part) = from.fill_buf().await else { return };
+        let end = part.iter().position(|b| *b == b'\n');
+        let n = end.unwrap_or(part.len());
+        let last = part.is_empty();
+        too_long |= line.len() + n > LONGEST;
+        if too_long {
+            line = Vec::new();
+        } else {
+            line.extend_from_slice(&part[..n]);
+        }
+        from.consume(end.map_or(n, |n| n + 1));
+        if end.is_some() || (last && !line.is_empty()) {
+            if !std::mem::take(&mut too_long) {
+                each(String::from_utf8_lossy(&line).trim_end_matches('\r').to_string());
+            }
+            // a long one does not stay in memory for the short ones after it
+            line = Vec::new();
+        }
+        if last {
+            return;
         }
     }
 }
@@ -166,6 +196,41 @@ mod tests {
         p.let_go();
         assert_eq!(p.ended().await, 143, "SIGTERM");
         assert!(t.elapsed() >= PATIENCE && t.elapsed() < PATIENCE * 2);
+    }
+
+    #[tokio::test]
+    async fn a_line_without_an_end_is_thrown_away_and_the_next_one_read() {
+        let (p, said) = sh("head -c 40000000 /dev/zero; echo; echo after; echo; printf '\\r\\n'; printf end");
+        assert_eq!(p.ended().await, 0);
+        assert_eq!(*said.lock().unwrap(), ["after", "", "", "end"]);
+    }
+
+    #[tokio::test]
+    async fn one_that_does_not_read_does_not_collect_lines() {
+        let (p, _) = sh("exec sleep 60");
+        let line = "x".repeat(1000);
+        // some go into the pipe, the queue takes its number, and then it is a no
+        assert!((0..2000).any(|_| !p.say(&line)));
+        assert!(p.is_running());
+    }
+
+    #[tokio::test]
+    async fn what_it_started_goes_with_it() {
+        let (p, said) = sh("trap '' TERM; sleep 61 >/dev/null 2>&1 & echo $!; wait; sleep 60");
+        while said.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let child = Pid::from_raw(said.lock().unwrap()[0].parse().unwrap()).unwrap();
+        assert!(rustix::process::test_kill_process(child).is_ok());
+        p.let_go();
+        assert_eq!(p.ended().await, 137, "SIGKILL");
+        for _ in 0..100 {
+            if rustix::process::test_kill_process(child).is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("its child is still there");
     }
 
     #[tokio::test]

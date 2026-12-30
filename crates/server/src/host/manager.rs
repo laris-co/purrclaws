@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use purr_engine::{EngineError, Model, without_secrets};
+use purr_engine::{CancellationToken, EngineError, Model, without_secrets};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -34,6 +34,7 @@ use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::env::{Env, base_env, read_pass, which};
+use crate::core::files;
 use crate::engines::{self, acp};
 use crate::http::{Fail, Who};
 use crate::workspaces::config::{self, PluginConfig};
@@ -156,9 +157,10 @@ pub struct Plugins {
     pass: tokio::sync::Mutex<()>,
     /// one writer of the switches
     saving: Mutex<()>,
-    warned: Mutex<HashSet<PathBuf>>,
+    warned: Arc<Mutex<HashSet<PathBuf>>>,
     seq: AtomicU64,
-    closing: AtomicBool,
+    /// the server goes down: nothing starts any more
+    closing: CancellationToken,
     knobs: RwLock<Knobs>,
 }
 
@@ -212,9 +214,14 @@ impl Plugins {
 // ── finding plugins ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// Every plugin folder, in the order of the page. The first one with an id wins. What is wrong with a folder is said once.
+/// Reads the disk: on the async threads use [`look`].
 pub fn discover(app: &App) -> Vec<Found> {
+    find(&app.settings.plugin_dirs, &app.plugins.warned)
+}
+
+fn find(roots: &[PathBuf], warned: &Mutex<HashSet<PathBuf>>) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
-    for (i, root) in app.settings.plugin_dirs.iter().enumerate() {
+    for (i, root) in roots.iter().enumerate() {
         let Ok(names) = std::fs::read_dir(root) else { continue };
         let mut dirs: Vec<PathBuf> = names.flatten().map(|e| e.path()).filter(|d| d.join("plugin.json").is_file()).collect();
         dirs.sort();
@@ -222,7 +229,7 @@ pub fn discover(app: &App) -> Vec<Found> {
             match look_at(&dir, i == 0, &out) {
                 Ok(f) => out.extend(f),
                 Err(why) => {
-                    if lock(&app.plugins.warned).insert(dir.clone()) {
+                    if lock(warned).insert(dir.clone()) {
                         eprintln!("plugin {}: {why}", dir.display());
                     }
                 }
@@ -264,11 +271,23 @@ fn pick(m: &Manifest, c: Option<&PluginConfig>) -> IndexMap<String, String> {
     m.fields.iter().filter_map(|f| Some((f.key.clone(), given?.get(&f.key).filter(|v| !v.is_empty())?.clone()))).collect()
 }
 
-/// The folders and the switches as they are now. Reads the disk, so not on the async threads.
-async fn look(app: &Arc<App>) -> (Vec<Found>, IndexMap<String, PluginConfig>) {
-    let app = app.clone();
-    let both = move || (discover(&app), config::read(&app).plugins.unwrap_or_default());
-    tokio::task::spawn_blocking(both).await.unwrap_or_default()
+/// The plugins that were found, and the switches and settings of config.json.
+type Seen = (Vec<Found>, IndexMap<String, PluginConfig>);
+
+/// The folders and the switches as they are now. Reads the disk, so not on the async threads. `None`: it could not look,
+/// which is not the same as "there are none".
+async fn try_look(app: &App) -> Option<Seen> {
+    let (roots, warned, file) = (app.settings.plugin_dirs.clone(), app.plugins.warned.clone(), config::file(app));
+    let both = move || (find(&roots, &warned), files::read_json::<config::Config>(&file).plugins.unwrap_or_default());
+    tokio::task::spawn_blocking(both).await.ok()
+}
+async fn look(app: &App) -> Seen {
+    try_look(app).await.unwrap_or_default()
+}
+
+/// The plugin with this id, on or off.
+pub async fn plugin(app: &App, id: &str) -> Option<Found> {
+    look(app).await.0.into_iter().find(|p| p.manifest.id == id)
 }
 
 fn proxies_of(found: &[Found], cfg: &IndexMap<String, PluginConfig>) -> Vec<String> {
@@ -294,18 +313,19 @@ pub async fn apply(app: &Arc<App>) {
     let app = app.clone();
     let _ = tokio::spawn(async move {
         let _one = app.plugins.pass.lock().await;
-        if !app.plugins.closing.load(Ordering::Relaxed) {
-            apply_now(&app).await;
-        }
+        apply_now(&app).await;
     })
     .await;
 }
 
 async fn apply_now(app: &Arc<App>) {
-    let (found, cfg) = look(app).await;
+    let Some((found, cfg)) = try_look(app).await else { return };
     let me = &app.plugins;
     *me.proxies.write().unwrap_or_else(|p| p.into_inner()) = proxies_of(&found, &cfg);
     for p in &found {
+        if me.closing.is_cancelled() {
+            return;
+        }
         let id = &p.manifest.id;
         let c = cfg.get(id);
         let (want, settings) = (is_on(p, c), pick(&p.manifest, c));
@@ -351,7 +371,12 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
     let mut secrets = Vec::new();
     for f in m.fields.iter().filter(|f| f.kind == FieldType::Pass) {
         let Some(name) = settings.get(&f.key) else { continue };
-        match read_pass(name, &env).await {
+        // it may wait a minute for a passphrase: a server that is told to stop does not
+        let value = tokio::select! {
+            v = read_pass(name, &env) => v,
+            () = me.closing.cancelled() => return,
+        };
+        match value {
             Ok(v) => {
                 own.insert(format!("PURRBOT_SECRET_{}", f.key.to_uppercase()), v.clone());
                 secrets.push(v);
@@ -515,7 +540,7 @@ async fn stop(app: &Arc<App>, run: &Arc<Run>) {
 
 /// The server goes down on purpose: let every plugin stop cleanly. Nothing starts after this.
 pub async fn stop_all(app: &Arc<App>) {
-    app.plugins.closing.store(true, Ordering::Relaxed);
+    app.plugins.closing.cancel();
     let _one = app.plugins.pass.lock().await;
     let runs: Vec<Arc<Run>> = lock(&app.plugins.runs).values().cloned().collect();
     futures::future::join_all(runs.iter().map(|r| stop(app, r))).await;
@@ -523,14 +548,22 @@ pub async fn stop_all(app: &Arc<App>) {
 
 // ── what they say ────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/// What a plugin says, without its own secrets. Before it is cut to size: half a secret is not found any more.
+fn hide(t: &str, secrets: &[String]) -> String {
+    without_secrets(t, &secrets.iter().map(String::as_str).collect::<Vec<_>>())
+}
+/// A text of its answer or status, for a person to read.
+fn say(v: &Value, max: usize, secrets: &[String]) -> Option<String> {
+    text(&Value::String(hide(v.as_str()?, secrets)), max)
+}
+
 /// One line for a plugin's log: colour codes out, anything shaped like a token cut, the plugin's own secrets too, short.
 fn clean(line: &str, secrets: &[String]) -> String {
     static COLOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").expect("a fixed pattern"));
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"eyJ[A-Za-z0-9_-]{20,}").expect("a fixed pattern"));
     let l = COLOUR.replace_all(line, "");
     let l = TOKEN.replace_all(&l, "<token>");
-    let l = without_secrets(&l, &secrets.iter().map(String::as_str).collect::<Vec<_>>());
-    cut(l.trim(), 400).to_string()
+    cut(hide(&l, secrets).trim(), 400).to_string()
 }
 
 fn note(app: &App, run: &Run, line: &str) {
@@ -573,8 +606,7 @@ fn heard(app: &App, run: &Run, line: &str) {
 }
 
 fn status_of(m: &Value, secrets: &[String]) -> Status {
-    let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
-    let say = |v: &Value, max| text(v, max).map(|t| without_secrets(&t, &secrets));
+    let say = |v: &Value, max| say(v, max, secrets);
     let facts = m["facts"].as_array().map(|all| {
         all.iter().take(12).filter_map(|f| Some(Fact { label: say(&f["label"], 40)?, value: say(&f["value"], 300)? })).collect()
     });
@@ -586,7 +618,7 @@ fn status_of(m: &Value, secrets: &[String]) -> Status {
         error: say(&m["error"], 500),
         facts,
         copy: say(&m["copy"], 400),
-        actions: m["actions"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).take(10).collect()),
+        actions: m["actions"].as_array().map(|a| a.iter().filter_map(|x| say(x, 40)).take(10).collect()),
     }
 }
 
@@ -652,14 +684,18 @@ pub async fn views(app: &Arc<App>) -> Vec<View> {
 /// Settings or the CLI: switch a plugin and/or change its settings, checked against its plugin.json.
 pub async fn set(app: &Arc<App>, id: &str, body: &Value) -> Result<View, Fail> {
     let (found, cfg) = look(app).await;
-    let save = |patch: PluginConfig| {
-        let _one = lock(&app.plugins.saving);
-        config::set_plugin(app, id, patch).map(|_| ())
+    let save = async |patch: PluginConfig| {
+        let (app, id) = (app.clone(), id.to_string());
+        let write = move || {
+            let _one = lock(&app.plugins.saving);
+            config::set_plugin(&app, &id, patch).map(|_| ())
+        };
+        tokio::task::spawn_blocking(write).await.unwrap_or_else(|e| Err(anyhow::Error::from(e).into()))
     };
     let Some(p) = found.iter().find(|p| p.manifest.id == id) else {
         // a plugin that went away can still be switched off
         if body["on"] == Value::Bool(false) && cfg.contains_key(id) {
-            save(PluginConfig { on: Some(false), settings: None })?;
+            save(PluginConfig { on: Some(false), settings: None }).await?;
             apply(app).await;
             return Ok(missing(id, false, IndexMap::new(), Status::of("off")));
         }
@@ -675,9 +711,9 @@ pub async fn set(app: &Arc<App>, id: &str, body: &Value) -> Result<View, Fail> {
         Some(Value::Object(s)) => Some(checked(&p.manifest, s)?),
         Some(_) => return Err(Fail::bad("settings is an object of strings")),
     };
-    save(PluginConfig { on, settings })?;
+    save(PluginConfig { on, settings }).await?;
     apply(app).await;
-    let cfg = config::read(app).plugins.unwrap_or_default();
+    let (_, cfg) = look(app).await;
     Ok(view(app, p, cfg.get(id)))
 }
 
@@ -712,9 +748,8 @@ pub struct Said {
 }
 
 /// A plugin that must be there and on.
-async fn running(app: &Arc<App>, id: &str) -> Result<(Found, Option<Arc<Run>>), Fail> {
-    let (found, _) = look(app).await;
-    let p = found.into_iter().find(|p| p.manifest.id == id).ok_or_else(|| Fail::not_found(format!("no plugin \"{id}\"")))?;
+async fn running(app: &App, id: &str) -> Result<(Found, Option<Arc<Run>>), Fail> {
+    let p = plugin(app, id).await.ok_or_else(|| Fail::not_found(format!("no plugin \"{id}\"")))?;
     Ok((p, app.plugins.run(id)))
 }
 
@@ -730,8 +765,18 @@ pub async fn action(app: &Arc<App>, id: &str, action: &str) -> Result<Said, Fail
         return Ok(Said { ok: false, message: format!("{name} did not answer in 20 s") });
     };
     let ok = m["ok"] == Value::Bool(true);
-    let message = text(&m["message"], 500).unwrap_or_else(|| if ok { "done".into() } else { "failed".into() });
+    let message = say(&m["message"], 500, &run.secrets).unwrap_or_else(|| if ok { "done".into() } else { "failed".into() });
     Ok(Said { ok, message })
+}
+
+/// Somebody waits for an answer. Gone with who waits, also when that is a request that was cut off.
+struct Waits<'a>(&'a Run, u64);
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        if let Some(p) = lock(&self.0.pending).as_mut() {
+            p.remove(&self.1);
+        }
+    }
 }
 
 /// One message to a running plugin and its answer; `None`: none in time.
@@ -742,13 +787,16 @@ async fn ask(app: &App, run: &Run, mut message: Value, patience: Duration) -> Op
     if let Some(p) = lock(&run.pending).as_mut() {
         p.insert(id, tx);
     }
-    if let Some(p) = run.program.get() {
-        p.say(&message.to_string());
+    let _waits = Waits(run, id);
+    if let Some(p) = run.program.get()
+        && !p.say(&message.to_string())
+        && p.is_running()
+        && !run.stopping.load(Ordering::Relaxed)
+    {
+        let why = "the plugin does not read what it is told: switch it off and on again";
+        return Some(json!({ "ok": false, "message": why, "error": why }));
     }
     let answer = tokio::time::timeout(patience, rx).await;
-    if let Some(p) = lock(&run.pending).as_mut() {
-        p.remove(&id);
-    }
     let stopped = || json!({ "ok": false, "message": "the plugin stopped", "error": "the plugin stopped" });
     Some(answer.ok()?.unwrap_or_else(|_| stopped()))
 }
@@ -770,7 +818,9 @@ pub async fn call(app: &Arc<App>, id: &str, method: &str, params: Value, who: Op
         return Err(Fail::new(504, format!("{name} did not answer in {} s", patience.as_secs_f64().round())));
     };
     if m["ok"] != Value::Bool(true) {
-        let why = text(&m["error"], 500).or_else(|| text(&m["message"], 500)).unwrap_or_else(|| format!("{name} failed"));
+        let why = say(&m["error"], 500, &run.secrets)
+            .or_else(|| say(&m["message"], 500, &run.secrets))
+            .unwrap_or_else(|| format!("{name} failed"));
         return Err(Fail::new(502, why));
     }
     Ok(m["value"].take())
@@ -778,14 +828,12 @@ pub async fn call(app: &Arc<App>, id: &str, method: &str, params: Value, who: Op
 
 /// The redirect sign-in plugin with this id, on or off.
 pub async fn signin_plugin(app: &Arc<App>, id: &str) -> Option<Found> {
-    let (found, _) = look(app).await;
-    found.into_iter().find(|p| p.manifest.id == id && p.manifest.signin.as_ref().is_some_and(|s| s.kind == SigninKind::Redirect))
+    plugin(app, id).await.filter(|p| p.manifest.signin.as_ref().is_some_and(|s| s.kind == SigninKind::Redirect))
 }
 
 /// Every engine plugin found, and whether it is on.
 pub async fn engine_library(app: &App) -> Vec<(Found, bool)> {
-    // small files, a few of them: read here, as config.json is
-    let (found, cfg) = (discover(app), config::read(app).plugins.unwrap_or_default());
+    let (found, cfg) = look(app).await;
     found
         .into_iter()
         .filter(|p| p.manifest.engine.is_some())
@@ -872,5 +920,8 @@ mod tests {
         assert_eq!((s.state.as_str(), s.summary.as_deref()), ("on", Some("hi")));
         assert_eq!((s.facts.unwrap().len(), s.actions.unwrap()), (1, vec!["go".to_string()]));
         assert_eq!(serde_json::to_value(status_of(&json!({ "state": "off" }), &[])).unwrap(), json!({ "state": "off" }));
+        // a secret at the place where the text is cut: no part of it stays
+        let s = status_of(&json!({ "summary": format!("{}s3cret-value", "x".repeat(195)) }), &["s3cret-value".into()]);
+        assert_eq!(s.summary.unwrap(), format!("{}<key>", "x".repeat(195)));
     }
 }

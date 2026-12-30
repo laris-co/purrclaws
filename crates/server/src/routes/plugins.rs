@@ -60,8 +60,9 @@ async fn still_a_way_in(app: &Arc<App>, id: &str, who: &Who) -> Result<(), Fail>
     if who.how != How::Tailnet || who.user.is_none() {
         return Ok(());
     }
-    let found = manager::discover(app).into_iter().find(|f| f.manifest.id == id);
-    let proxy = found.filter(|f| f.manifest.signin.as_ref().is_some_and(|s| s.kind == SigninKind::Proxy && s.provider == "tailnet"));
+    let proxy = manager::plugin(app, id)
+        .await
+        .filter(|f| f.manifest.signin.as_ref().is_some_and(|s| s.kind == SigninKind::Proxy && s.provider == "tailnet"));
     match proxy {
         None => Ok(()),
         Some(f) => Err(Fail::conflict(format!(
@@ -77,7 +78,7 @@ async fn act(State(app): State<Arc<App>>, P(p): P<Name>) -> Result<Json<Said>, F
 }
 
 async fn maw_plugins(State(app): State<Arc<App>>) -> Json<Vec<maw::Info>> {
-    Json(maw::list(&app))
+    Json(maw::list(&app).await)
 }
 
 async fn maw_call(State(app): State<Arc<App>>, P(p): P<Name>, B(body): B<Value>) -> Result<Response, Fail> {
