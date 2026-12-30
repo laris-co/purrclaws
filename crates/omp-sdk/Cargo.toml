@@ -7,14 +7,26 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-stream.workspace = true
 async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
 futures.workspace = true
 purr-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+# to stop a command's whole process group
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
