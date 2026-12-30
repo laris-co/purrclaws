@@ -50,12 +50,11 @@ maw purr sessions                                  # sessions, newest first
 ## Notes
 
 - The same CLI as `purrbot` (`bin/purrbot.ts`): the same commands, flags, `--json` answers and exit codes
-  (0 ok, 1 error, 2 usage, 3 a turn that gave up on an API error). Only the name in its help and hints changes.
+  (0 ok, 1 error, 2 usage, 3 a turn that ran and failed). Only the name in its help and hints changes.
 - It only calls the server's HTTP API, through the purr SDK (`sdk/`); no server code runs inside maw.
 - maw answers `maw purr version` itself, from `plugin.json` and the plugin's commit.
 - Ctrl-C: maw ends the plugin process, so in `maw purr chat` it ends the chat. `purrbot chat` stops only the running reply.
-- `maw purr pair` draws its QR code with `qrencode` when it is installed; otherwise with `uqr`, which needs `bun install`
-  in the plugin folder (`~/.maw/plugins/purr`). Every other command runs without installing anything.
+- `maw purr pair` draws its QR code with `uqr`, which needs `bun install` in the plugin folder (`~/.maw/plugins/purr`). Every other command runs without installing anything.
 
 ## Development
 
