@@ -103,6 +103,7 @@
     {"case": "hub/sync", "at": "[\"when all are in\"].reports[session=a1000000-0000-4000-8000-000000000005].text", "instead": "no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea", "why": "there is no HTTP call inside the server any more, so no \"turn failed: HTTP 400\" stands around the reason (#47)"},
     {"case": "hub/sync", "at": "[\"what main was told\"][2][1]", "instead": "   no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea", "why": "there is no HTTP call inside the server any more, so no \"turn failed: HTTP 400\" stands around the reason (#47)"},
     {"case": "tasks/run-where-the-folder-is-gone", "at": "result", "instead": "no such folder: <home>/.purrbot-bots/gamma-oracle", "why": "there is no HTTP call inside the server any more, so no \"turn failed: HTTP 400\" stands around the reason (#47)"},
+    {"case": "term/refused#GET /api/term?session=a1000000-0000-4000-8000-000000000001", "instead": {"status": 409, "body": {"error": "thClaws has nothing of this session yet: write to it here first"}}, "why": "a thClaws session opens in a terminal here; this one is only a transcript, and thClaws would start another, empty talk under its name (#57)"},
     {"case": "claude-code/*", "why": "purrclaws keeps no Claude Code transcripts. These answers are here to show what a rename, a fork, a file and a 304 look like where the old backend could do them"}
   ]
 }

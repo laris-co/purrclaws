@@ -4698,6 +4698,7 @@ dependencies = [
  "thiserror 2.0.27",
  "tokio",
  "tokio-stream",
+ "tokio-tungstenite",
  "tokio-util",
  "tower",
  "unicode-segmentation",
