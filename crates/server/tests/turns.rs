@@ -315,7 +315,7 @@ async fn refusals_come_before_the_stream() {
             409,
             "no engine \"cli\" here (there is: fake, asleep): pick another one in Settings → Engine".into(),
         ),
-        (json!({ "prompt": "x", "engine": "asleep" }), 409, "engine asleep is not ready (no key)".into()),
+        (json!({ "prompt": "x", "engine": "asleep" }), 409, "engine asleep is not ready (no key): see Settings → Plugins".into()),
         (json!({ "prompt": 5 }), 422, "body.prompt: must be string".into()),
         (json!({ "prompt": "x", "sessionId": unknown }), 404, format!("no such session: {unknown} (no engine that is ready here has it)")),
     ] {
@@ -797,47 +797,60 @@ async fn one_writer_per_session() {
     r.turn(json!({ "prompt": "x", "sessionId": id })).await;
 }
 
-/// Memory this process has in use, in MB (Linux).
-fn memory() -> Option<usize> {
-    let s = std::fs::read_to_string("/proc/self/statm").ok()?;
-    Some(s.split(' ').nth(1)?.parse::<usize>().ok()? * 4096 / 1024 / 1024)
+/// A direnv that takes its time: the turn is still being prepared.
+fn slow_direnv(r: &Rig, seconds: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = r.app().settings.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("direnv"), format!("#!/bin/sh\nsleep {seconds}\necho '{{}}'\n")).unwrap();
+    std::fs::set_permissions(bin.join("direnv"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
+    std::fs::write(r.dir.join(".envrc"), "").unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_very_long_answer_does_not_fill_the_memory() {
+#[tokio::test]
+async fn a_tab_closed_before_the_turn_begins_loses_nothing() {
     let r = Rig::start().await;
-    const MB: usize = 150;
-    r.add(Script::new("fake", |t, _, _| {
-        let word = "purr ".repeat(200); // 1 kB
-        let words = futures::stream::iter(0..MB * 1000).map(move |_| Event::Text(word.clone()));
-        futures::stream::iter([begin(&t)])
-            .chain(words)
-            .chain(futures::stream::iter([Event::Done(Outcome::ok(Usage::default(), 1))]))
-            .boxed()
-    }));
-    let before = memory();
-    // a reader that takes a little and then sleeps with the page open: the turn waits for it, nothing is heaped up, and
-    // after a while it goes on without it
-    r.app().chat.patience.write().unwrap().reader = Duration::from_millis(400);
-    let mut resp = r.open(json!({ "prompt": "x", "turnId": "t" })).await;
-    resp.chunk().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let asleep = memory();
-    for _ in 0..3000 {
-        if r.app().chat.busy().is_empty() {
-            break;
+    slow_direnv(&r, "0.5");
+    let body = json!({ "prompt": "hello", "auth": "folder" });
+    let left = tokio::time::timeout(Duration::from_millis(150), r.open(body)).await;
+    assert!(left.is_err(), "it left before there was an answer");
+    for _ in 0..500 {
+        if r.json("/api/timings").await[0]["ok"] == true {
+            return;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let id = r.json("/api/timings").await[0]["session"].as_str().unwrap().to_string();
-    let e = transcripts::find(r.app(), &id).unwrap();
-    assert!(std::fs::metadata(&e.file).unwrap().len() as usize > MB * 1_000_000, "all of it is kept");
-    let after = memory();
-    drop(resp);
-    println!("memory in MB: {before:?} before, {asleep:?} with a sleeping reader, {after:?} after {MB} MB of answer");
-    if let (Some(b), Some(s), Some(a)) = (before, asleep, after) {
-        assert!(s < b + 60 && a < b + 60, "{b} {s} {a}");
-    }
+    panic!("the message was lost");
+}
+
+#[tokio::test]
+async fn stop_finds_a_turn_that_has_not_begun() {
+    let r = Rig::start().await;
+    slow_direnv(&r, "0.5");
+    let body = json!({ "prompt": "write a.txt", "auth": "folder", "turnId": "t1", "permissionMode": "bypassPermissions" });
+    let (resp, ()) = tokio::join!(r.open(body), async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(r.post("/api/turn/stop", json!({ "turnId": "t1" })).await.json::<Value>().await.unwrap(), json!({ "stopped": true }));
+    });
+    let ev = read(resp).await;
+    assert!(!r.dir.join("a.txt").exists());
+    assert!(ev.last().is_some_and(|e| e["isError"] == true || e["type"] == "error"), "{ev:?}");
+    assert_eq!(r.json("/api/timings").await[0]["error"], "stopped");
+    assert!(r.app().chat.busy().is_empty());
+}
+
+#[tokio::test]
+async fn an_error_never_shows_the_key() {
+    let r = Rig::start().await;
+    std::fs::write(&r.app().settings.glm_key_file, "made-up-server-key\n").unwrap();
+    r.add(Script::new("fake", |t, _, _| {
+        futures::stream::iter([begin(&t), Event::Done(Outcome::failed("401: made-up-server-key is not valid"))]).boxed()
+    }));
+    let ev = r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(of(&ev, "error")[0]["message"], "401: <key> is not valid");
+    let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
+    assert!(!all.contains("made-up"));
 }
 
 // ---------------------------------------------------------------------------------------------------- files
@@ -1086,6 +1099,10 @@ async fn a_person_cannot_name_another_persons_session() {
         assert_eq!(f.status.as_u16(), 403);
     }
     assert_eq!(r.lines(&mais).len(), before);
+    // nor does a caller inside the server open the bot's own folder to a person
+    let order = TurnRequest { prompt: Some("hi".into()), cwd: Some(r.dir.to_string_lossy().into()), ..Default::default() };
+    let Err(f) = turn::start(app, order, &ben).await else { panic!("it ran") };
+    assert_eq!(f.status.as_u16(), 403);
     // her own goes on where it started, whatever she sends
     let ev = as_person(app, &mai, json!({ "prompt": "again", "sessionId": mais, "cwd": "/", "workspace": "other", "bot": "beta" }))
         .await

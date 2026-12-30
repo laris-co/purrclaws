@@ -11,7 +11,7 @@ use futures::StreamExt;
 use purr_engine::{CancellationToken, Engine, Event, Fence, Mode, Outcome, Stop, Turn};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::task::TaskTracker;
 
@@ -168,11 +168,27 @@ impl Out {
 
 /// Start a turn. An early refusal is the `Fail`; after that everything comes on the stream. Dropping the stream only
 /// detaches the reader: the turn runs to its end, and Stop ends it.
-pub async fn start(app: &Arc<App>, order: TurnRequest, who: &Who) -> Result<TurnStream, Fail> {
-    let ready = Box::pin(prepare(app, order, who, now_ms())).await?;
+pub async fn start(app: &Arc<App>, mut order: TurnRequest, who: &Who) -> Result<TurnStream, Fail> {
     let (tx, rx) = mpsc::channel(WAITING);
-    lock(&ready.out.tx).replace(tx);
-    tokio::spawn(ready.run());
+    let (say, hear) = oneshot::channel();
+    let (app, who, at) = (app.clone(), who.clone(), now_ms());
+    let turn_id: String =
+        order.turn_id.take().filter(|t| !t.is_empty()).map_or_else(purr_engine::new_session_id, |t| t.chars().take(64).collect());
+    // a task of its own from the first step on: a tab that is closed while the folder's .envrc is read, or the brain asked,
+    // does not lose the message. And Stop finds the turn already then
+    tokio::spawn(async move {
+        let stop = CancellationToken::new();
+        let named = app.chat.expect(&app, &turn_id, &stop);
+        match Box::pin(prepare(&app, order, &who, at, turn_id, stop)).await {
+            Ok(ready) => {
+                lock(&ready.out.tx).replace(tx);
+                let _ = say.send(Ok(()));
+                ready.run(named).await;
+            }
+            Err(f) => drop(say.send(Err(f))),
+        }
+    });
+    hear.await.unwrap_or_else(|_| Err(Fail::new(500, "the turn could not be started")))?;
     Ok(ReceiverStream::new(rx).boxed())
 }
 
@@ -292,7 +308,7 @@ struct Ready {
     at: u64,
 }
 
-async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Result<Ready, Fail> {
+async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id: String, stop: CancellationToken) -> Result<Ready, Fail> {
     let prompt = given(&order.prompt).ok_or_else(|| Fail::bad("empty prompt"))?.to_string();
     let asked = app.settings.expand(order.cwd.as_deref().unwrap_or_default());
     let asked = std::path::absolute(&asked).unwrap_or(asked);
@@ -322,6 +338,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
     // fenced: a person with role user, and ANY turn in a person's folder, an admin's too
     let scratch = fence::scratch_of(its.as_deref().unwrap_or(&asked));
     let person = !who.is_admin() || scratch.is_some();
+    // the route's guard puts them there; a caller inside the server must not open the bot's own folder to them
+    if !who.is_admin() && scratch.as_ref().is_none_or(|s| s.name.is_empty()) {
+        return Err(Fail::new(403, "start a chat with one of the team's bots (workspace + bot)"));
+    }
     let home = match its {
         Some(cwd) => {
             let sub = home::real(&asked).strip_prefix(home::real(&cwd)).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -384,9 +404,12 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
     // the model: this turn's, the bot's, the one the session last answered on, Settings' for a new session, the engine's
     let chosen = given(&order.model).map(String::from).or(model_arg);
     let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
-    let last = || known.as_ref().and_then(|k| transcripts::last_model(&k.file));
     let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
-    let model = chosen.or_else(bots).or_else(last).or_else(settings).filter(|m| m != "default");
+    let model = match (chosen.or_else(bots), known.as_ref().map(|k| k.file.clone())) {
+        (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
+        (m, _) => m.or_else(settings),
+    }
+    .filter(|m| m != "default");
 
     // one writer per session
     let claim = match &session {
@@ -419,8 +442,6 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         name: if who.user.is_some() { who.name.clone() } else { "the admin".into() },
         role: if who.is_admin() { "admin" } else { "user" },
     };
-    let turn_id: String =
-        order.turn_id.filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect()).unwrap_or_else(purr_engine::new_session_id);
 
     // what goes behind the engine's own system prompt
     let mut system: Vec<String> = Vec::new();
@@ -492,7 +513,6 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         turn.env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
     }
     let trace = clock.trace.clone();
-    let stop = CancellationToken::new();
     let out =
         Arc::new(Out { app: app.clone(), tx: Mutex::default(), clock: Mutex::new(Some(clock)), session: Mutex::new(session.clone()) });
     let asker = Arc::new(Asker {
@@ -639,9 +659,10 @@ struct Written {
 }
 
 impl Ready {
-    async fn run(mut self) {
+    async fn run(mut self, expected: Option<super::Registered>) {
         let approver = Arc::new(TurnApprover(self.asker.clone()));
         let named = self.app.chat.run(&self.app, &self.turn_id, &self.stop, Some(approver.clone()));
+        drop(expected);
         let end = self.play(approver).await;
         // the end row, then the session and the person's place are free, then the stream ends: whoever reads its end may
         // send the next message at once
@@ -856,7 +877,11 @@ impl Ready {
     async fn finish(&self, w: Written, o: Outcome, over_time: bool) -> End {
         let stopped = o.stop != Stop::End && self.stop.is_cancelled() || o.stop == Stop::Cancelled;
         let failed = !stopped && o.stop != Stop::End;
-        let said = o.error.clone().filter(|e| !e.trim().is_empty());
+        // an engine keeps its key out of its words; what goes into a file and to the page is looked at once more
+        let keys = [self.app.glm_key().map(|k| k.expose().to_string()), self.turn.key.as_ref().map(|k| k.expose().to_string())];
+        let keys: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
+        let error = o.error.as_deref().map(|e| purr_engine::without_secrets(e, &keys));
+        let said = error.clone().filter(|e| !e.trim().is_empty());
         let why = match o.stop {
             _ if stopped && over_time => {
                 let min = self.limit.map_or(0.0, |l| l.as_secs_f64() / 60.0).ceil();
@@ -872,7 +897,7 @@ impl Ready {
             self.out.send(TurnEvent::Error { message: why.unwrap_or_else(|| "The turn failed.".into()) }).await;
             return if stopped { End::Stopped } else { End::Failed };
         };
-        self.out.log("engine.done", json!({ "stop": format!("{:?}", o.stop), "steps": o.steps, "usage": o.usage, "error": o.error }));
+        self.out.log("engine.done", json!({ "stop": format!("{:?}", o.stop), "steps": o.steps, "usage": o.usage, "error": error }));
         if let Some(t) = &mut open.transcript {
             if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
                 let _ = t.failed(why);
