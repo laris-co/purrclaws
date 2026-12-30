@@ -188,8 +188,18 @@ A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, 
 the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
 this folder?" in a terminal, so the button never types into a pane.
 
+Reading a charter again (`imports.rs`; `charter/README.md` has the rules for people): a team is known by its file, else by its
+name, else by who is in it, and its workspace keeps its id. Ask `store::charter_team`, not the team's name: the file may have
+another one since. Members are matched by their name in the charter, then by folder, then by id. Ids are ASCII and unique, so two
+members with Thai names are `gang` and `gang-2`: never make one from a name again. `store::is_home` says that a folder is
+somebody's own; a new chat in it is not lifted to a git repository's root.
+
+A home that cannot be written does not stop an import: it is a line in `changes`. A change of one bot answers 400 with "saved,
+but ...": the change is kept.
+
 The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
-and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+and moves up when it is whole, so a server stopped half way finishes on its next start. Two servers that start at once wait for
+each other at the folder `charter.lock` in the data folder (the Bun server takes the same one). Whatever somebody else wrote (a team
 file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
 holds `Teams::one_writer`.
 

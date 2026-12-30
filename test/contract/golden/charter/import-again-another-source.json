@@ -1,0 +1,23 @@
+{
+  "case": "charter/import-again-another-source",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/github.com/demo-org/demo-charter",
+      "workspace": "demo-team",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Demo team came from <home>/Code/github.com/demo-org/alpha-oracle/team.yaml, not from <home>/Code/github.com/demo-org/demo-charter"
+    }
+  }
+}
