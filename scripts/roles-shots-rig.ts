@@ -35,7 +35,8 @@ const proxy = (port: number, add: Record<string, string>) =>
       const u = new URL(req.url);
       const h = new Headers(req.headers);
       for (const [k, v] of Object.entries(add)) h.set(k, v);
-      h.set("host", `localhost:${port}`);
+      // a tailnet login counts only by the server's own outside name (server/http/pair.ts fromServe)
+      h.set("host", add["tailscale-user-login"] ? REMOTE.host : `localhost:${port}`);
       const r = await fetch(`${s.base}${u.pathname}${u.search}`, { method: req.method, headers: h, body: req.body, redirect: "manual", timeout: false } as RequestInit);
       return new Response(r.body, { status: r.status, headers: r.headers });
     },

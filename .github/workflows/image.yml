@@ -1,0 +1,82 @@
+# What a person does to install purrclaws, on a machine that has nothing of it yet, x86-64 and ARM: build, start, open
+# the printed link. The key is made up, so no model is asked and no chat is tried here.
+name: image
+on:
+  push:
+    branches: [main]
+    # everything the image is made of: a server that does not start in it is found here, not by the person who installs it
+    paths: &image
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - .github/workflows/image.yml
+      - "docker/**"
+      - "secrets/**"
+      - package.json
+      - bun.lock
+      - tsconfig.json
+      - vite.config.ts
+      - server.ts
+      - "server/**"
+      - "web/**"
+      - "bin/**"
+      - "mcp/**"
+      - "plugins/**"
+      - "sdk/**"
+      - "charter/**"
+      - scripts/prune-assets.ts
+      - scripts/prove-engine.ts
+  pull_request:
+    paths: *image
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      APP: http://127.0.0.1:4747
+      KEY: made-up-key-for-this-check
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install as the README says
+        run: |
+          (umask 077; echo "$KEY" > secrets/glm_key)
+          docker compose up -d --build --wait
+          docker compose images
+      - name: The printed link opens it, and nothing else does
+        run: |
+          link=$(docker compose logs | grep pair= | tail -1 | grep -o 'http://.*')
+          test "$(curl -s -o /dev/null -w '%{http_code}' $APP/api/info)" = 401
+          test "$(curl -sL -c jar -b jar -o page.html -w '%{http_code}' "$link")" = 200
+          grep -q '<div id="root">' page.html
+          curl -sf -b jar $APP/api/engines | jq -e 'map(select(.ready).id) | contains(["thclaws", "omp"])'
+          curl -sf -b jar $APP/api/workspaces | jq -e 'map(select(.source.type == "charter").bots) == [5]'
+      - name: The key is in its file and nowhere else
+        run: |
+          box=$(docker compose ps -q purrclaws)
+          # (a line that starts with ! never fails a step, so each one says it)
+          without_key() { if grep -qF "$KEY"; then echo "the key is in: $1"; exit 1; fi; }
+          docker inspect "$box" | without_key "docker inspect"
+          docker history --no-trunc "$(docker inspect -f '{{.Image}}' "$box")" | without_key "the image"
+          docker compose logs | without_key "the logs"
+          docker compose exec -T -u purr purrclaws grep -qxF "$KEY" /run/purrclaws/glm_key
+      - name: The server has no rights, and thClaws' shell is confined
+        run: |
+          docker compose exec -T -u purr purrclaws sh -c 'grep -q "CapBnd:.*0000000000000000" /proc/$(pgrep -f server.ts | head -1)/status'
+          docker compose exec -T -u purr purrclaws thclaws __confine --selftest
+      - name: What was there outlives the container
+        run: |
+          docker compose exec -T -u purr purrclaws sh -c 'mkdir ~/kept && echo yes > ~/kept/file'
+          docker compose down && docker compose up -d --wait
+          docker compose exec -T -u purr purrclaws grep -q yes /home/purr/kept/file
+          test "$(curl -s -b jar -o /dev/null -w '%{http_code}' $APP/api/info)" = 200
+      - if: failure()
+        run: docker compose logs | sed -E 's/(pair=.{4}).*/\1…/'
