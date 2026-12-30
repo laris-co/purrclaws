@@ -12,7 +12,7 @@
 //! - A program with the server's own rights (the same user) could still look into the server: [`enter`] closes that as well
 //!   (no `/proc/<pid>/mem`, `environ` or `fd`, no debugger).
 //!
-//! Why not `setpriv --egid=den` in the entrypoint: until Linux 6.17 or so an exec under no-new-privileges puts the effective
+//! Why not `setpriv --egid=den` in the entrypoint: before Linux 6.17 an exec under no-new-privileges puts the effective
 //! group back to the real one, so the server would start without `den` on most kernels in use, and only say that the fence
 //! is off. (Tried on 6.8 and on 7.0: `scripts/proof/den.c`.)
 //!

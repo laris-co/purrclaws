@@ -108,10 +108,29 @@ Claude logins from team files are not in it.
 there, and the tests play every session themselves (`hub/tests.rs`). Lines to one session wait for each other and for a turn
 that runs, at most 15 minutes. `hub/git.rs` reads a checkout with gix: `git::state` gives what `git status --porcelain` counts.
 
+## The fence: data, commands, passes
+
+In the container a command of an agent is the same user as the server ([security.md](security.md#inside-the-container) says what
+keeps them apart). For code that means:
+
+- **A file of ours** is `app.settings.data("x.json")`: a `DenPath`, which only `core::files` opens (`read_json`, `write_json`, `open`,
+  `append_line`, …, and `.list()`). `std::fs` does not take one; for several steps at once: `den::inside(|| …)` with `.path()`,
+  never over an await. On your computer both work, in the container only the first, so do not get around the type.
+- **A file that a program we start has to reach** is `app.settings.open("x")`. Every command can read and change it: trust
+  nothing in it.
+- **A path somebody else wrote** (a team file, a bot.json, a request) is a plain `Path`, and is opened as anybody would.
+- **A program that holds something of ours** is started with `den::private(|| command.spawn())`.
+- **A program that has to ask us something** gets a pass: `pass::issue(app, Kind::…, || Bearer { … })`, its token in `PURRBOT_TOKEN`,
+  and you keep the `Held` for as long as the program lives. A new route for passes goes into the list in `http/pass.rs`, and
+  its handler asks `who.pass` what is the asker's own.
+- `Settings::for_test` has no fence; `tests/fence.rs` says `fenced = true` for the HTTP side. What the kernel does is tried in the
+  container: `scripts/proof/fence.sh`.
+
 ## Who gets in
 
-`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), the pairing
-token (admin), this computer (admin), a tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
+`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), a pass (what a
+program we started may do), the pairing token (admin), this computer (admin; behind the fence only with the owner's token), a
+tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
 approval), a public sign-in route, else the sign-in page or a 401. What a header is worth is decided in `http/pair.rs`:
 
 - **This computer** is a connection from loopback that was asked by a loopback name (`localhost`, `127.0.0.1`), without any
@@ -120,7 +139,7 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
   serve` answers under no other, and a page that points its own name here may send any header but not that Host. A tailnet
   with a domain of its own (Headscale) pairs or signs in instead.
 - **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
-  our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
+  our proxies are: loopback (not behind the fence), and in a container its gateway, because `tailscale serve` of the host comes in there.
   `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
   only: Docker Desktop shows every visitor as the gateway. A container on the host's own network (`--network host`, macvlan)
   has the router of the house as its gateway: set `PURRCLAWS_PROXIES=none` there.
