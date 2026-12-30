@@ -3,7 +3,7 @@
 //!
 //! | prompt contains | what it does |
 //! |---|---|
-//! | `write <name>` | asks to write a file, writes it when allowed, says what happened |
+//! | `write <name.ext>` | asks to write a file, writes it when allowed, says what happened |
 //! | `think` | thinks before it answers |
 //! | `fail` | ends with an error |
 //! | `slow` | says a word every 50 ms for a long time (to be stopped) |
@@ -85,7 +85,7 @@ impl Engine for FakeEngine {
                         _ = tokio::time::sleep(Duration::from_millis(50)) => {}
                     }
                 }
-            } else if let Some(name) = turn.prompt.split("write ").nth(1).and_then(|r| r.split_whitespace().next()) {
+            } else if let Some(name) = turn.prompt.split("write ").nth(1).and_then(|r| r.split_whitespace().next()).filter(|n| n.contains('.')) {
                 let (call, input) = (format!("call-{}", uuid::Uuid::new_v4().simple()), json!({ "file_path": turn.cwd.join(name), "content": "made by the fake engine\n" }));
                 yield Event::ToolStart { id: call.clone(), name: "Write".into(), input: input.clone() };
                 let answer = tokio::select! {
