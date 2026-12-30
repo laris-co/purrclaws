@@ -8,7 +8,7 @@ import { BrainCard } from "../components/Brain";
 import { EngineChip } from "../components/EngineChip";
 import { shortPath } from "../lib/util";
 import { useWorkspace, tagPrefix } from "./context";
-import { PURPLE, siteBtn, NewChatLink, LeadBadge, BotPageHead, BotSessions } from "./siteParts";
+import { PURPLE, siteBtn, NewChatLink, LeadBadge, PANEL, BotPageHead, BotSessions } from "./siteParts";
 import { SoulBlock, AwakenBlock, TeamFileBlock } from "./BotBlocks";
 import { LiveNow } from "./LiveNow";
 import { t } from "../lib/i18n";
@@ -93,7 +93,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
       {settings ? (
         <BotSettings bot={bot} onClose={() => showSettings(false)} />
       ) : (
-        <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line sp-px-22 sp-pt-26 pb-8 max-lg:w-auto max-lg:overflow-visible max-lg:border-t max-lg:border-l-0">
+        <aside className={PANEL}>
           {soul}
           {brain}
           {awaken}

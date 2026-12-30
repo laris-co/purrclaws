@@ -3,14 +3,15 @@
 // the recent bots and the oracles listed under it, arrow keys and Enter to choose, a typed path as it is. With a
 // folder it is a card: the bot, where it is, its last sessions to pick up instead, and Change.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CornerDownLeft, FolderOpen, Search, X } from "lucide-react";
-import { type HerdrAgent, type SessionInfo } from "../lib/api";
+import { CornerDownLeft, FolderOpen, Search, UserRoundX, X } from "lucide-react";
+import { type HerdrAgent, type SessionInfo, type WsBot } from "../lib/api";
 import { botKeyOf, worktreeOf } from "../lib/bots";
 import { t } from "../lib/i18n";
 import { BotAvatar } from "../components/identity";
 import { DOT, TONE, botState, botsFrom, titleOf } from "../lib/lib";
 import { ago, pathTail, shortPath } from "../lib/util";
-import { type FolderRow, looksLikePath, searchRows, startRows } from "./folderPick";
+import { LeadBadge } from "../workspace/siteParts";
+import { type FolderRow, searchRows, startRows, teamRows } from "./folderPick";
 
 import { loadRepos, type Repos } from "./repos";
 
@@ -23,6 +24,10 @@ export function NewChatPick({
   sessions,
   herdr,
   folder,
+  bot,
+  members,
+  team,
+  nobody,
   picking,
   onPick,
   onChange,
@@ -31,18 +36,22 @@ export function NewChatPick({
   sessions: SessionInfo[] | null;
   herdr: HerdrAgent[];
   folder: string;
-  picking: boolean; // Change was pressed: the picker again, with the card's folder kept until a new one is chosen
-  onPick: (folder: string) => void;
+  bot: WsBot | undefined; // the team member this chat is with
+  members: WsBot[]; // of the open team, those that can answer here
+  team: string | undefined; // the open team's name
+  nobody: boolean; // a chat without the team was picked: its home is the home folder
+  picking: boolean; // nothing is chosen yet, or Change was pressed: then the card's folder is kept until a new one is chosen
+  onPick: (row: FolderRow) => void;
   onChange: () => void; // the card's Change
-  onCancel: () => void; // the picker's Cancel, back to the card
+  onCancel?: () => void; // the picker's Cancel, back to the card
 }) {
   const list = sessions ?? [];
   const bots = useMemo(() => botsFrom(list, herdr), [list, herdr]);
-  if (folder && !picking) return <Starting folder={folder} sessions={list} bots={bots} onChange={onChange} />;
-  return <Picker sessions={list} loading={sessions === null} bots={bots} folder={folder} onPick={onPick} onCancel={folder ? onCancel : undefined} />;
+  if (!picking) return <Starting folder={nobody ? "" : folder} bot={bot} team={team} sessions={list} bots={bots} onChange={onChange} />;
+  return <Picker sessions={list} loading={sessions === null} bots={bots} folder={folder} members={members} team={team} onPick={onPick} onCancel={onCancel} />;
 }
 
-function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { sessions: SessionInfo[]; loading: boolean; bots: ReturnType<typeof botsFrom>; folder: string; onPick: (f: string) => void; onCancel?: () => void }) {
+function Picker({ sessions, loading, bots, folder, members, team, onPick, onCancel }: { sessions: SessionInfo[]; loading: boolean; bots: ReturnType<typeof botsFrom>; folder: string; members: WsBot[]; team: string | undefined; onPick: (f: FolderRow) => void; onCancel?: () => void }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [repos, setRepos] = useState<Repos | null>(null);
@@ -53,10 +62,12 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
     // a phone keeps its keyboard down until the box is tapped: it would cover the list
     if (!matchMedia("(pointer: coarse)").matches) input.current?.focus();
   }, []);
-  const start = useMemo(() => startRows(sessions), [sessions]);
-  const hits = useMemo(() => searchRows(q, sessions, repos?.repos ?? []), [q, sessions, repos]);
+  const crew = useMemo(() => teamRows(members), [members]);
+  // a member's folder stands under the team already
+  const start = useMemo(() => startRows(sessions.filter((s) => !crew.some((m) => m.folder && m.folder === botKeyOf(s.cwd).key))), [sessions, crew]);
+  const hits = useMemo(() => searchRows(q, sessions, repos?.repos ?? [], 40, crew), [q, sessions, repos, crew]);
   const searching = q.trim().length > 0;
-  const rows: FolderRow[] = searching ? hits : [...start.recent, ...start.oracles];
+  const rows: FolderRow[] = searching ? hits : [...crew, ...start.recent, ...start.oracles];
   useEffect(() => {
     setActive(0);
   }, [q]);
@@ -78,7 +89,7 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
     } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault();
       const r = rows[active];
-      if (r) onPick(r.folder);
+      if (r) onPick(r);
     } else if (e.key === "Escape") {
       if (q) setQ("");
       else onCancel?.();
@@ -90,27 +101,34 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
     const st = bot ? botState(bot) : null;
     const on = i === active;
     return (
-      <li key={`${r.kind}:${r.folder}`}>
+      <li key={`${r.kind}:${r.bot ?? ""}:${r.folder}`}>
         <button
           type="button"
           ref={(el) => {
             rowsRef.current[i] = el;
           }}
-          onClick={() => onPick(r.folder)}
+          onClick={() => onPick(r)}
           onMouseMove={() => i !== active && setActive(i)}
-          title={r.folder}
+          title={r.folder || undefined}
           className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left ${on ? "bg-side" : ""}`}
         >
           {r.kind === "path" ? (
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-soft">
               <FolderOpen size={16} />
             </span>
+          ) : r.kind === "nobody" ? (
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-raise text-soft">
+              <UserRoundX size={16} />
+            </span>
           ) : (
             <BotAvatar of={r.folder} size={32} />
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] leading-5 font-medium text-ink">{r.name}</span>
-            <span className="block truncate text-[12px] leading-4 text-faint">{r.kind === "path" ? shortPath(r.folder) : pathTail(r.folder)}</span>
+            <span className="flex min-w-0 items-center gap-2 text-[14px] leading-5 font-medium text-ink">
+              <span className="truncate">{r.name}</span>
+              {r.lead && <LeadBadge />}
+            </span>
+            <span className="block truncate text-[12px] leading-4 text-faint">{r.note ?? (r.kind === "path" ? shortPath(r.folder) : pathTail(r.folder))}</span>
           </span>
           {st && st.tone !== "rest" ? (
             <span className={`flex shrink-0 items-center gap-1.5 text-[12px] ${TONE[st.tone]}`}>
@@ -131,8 +149,8 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[600px]">
-        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{t("Where should it run?")}</h2>
-        <p className="mt-1 text-[13.5px] leading-5 text-soft">{t("Pick a bot or a repo. The new session starts in its folder.")}</p>
+        <h2 className="text-[20px] leading-7 font-semibold tracking-[-0.01em] text-ink">{crew.length ? t("Who should answer?") : t("Where should it run?")}</h2>
+        <p className="mt-1 text-[13.5px] leading-5 text-soft">{crew.length ? t("Pick a member of the team, nobody, or any folder on this computer.") : t("Pick a bot or a repo. The new session starts in its folder.")}</p>
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-bg px-3 focus-within:border-[color-mix(in_oklab,var(--ginger-fill)_55%,var(--line))]">
           <Search size={15} className="shrink-0 text-faint" />
           <input
@@ -171,10 +189,12 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
             </>
           ) : (
             <>
+              {crew.length > 0 && <li className={SECTION}>{team ?? t("Team")}</li>}
+              {crew.map((r, i) => row(r, i))}
               {start.recent.length > 0 && <li className={SECTION}>{t("Recent")}</li>}
-              {start.recent.map((r, i) => row(r, i))}
+              {start.recent.map((r, i) => row(r, crew.length + i))}
               {start.oracles.length > 0 && <li className={SECTION}>{t("Oracles")}</li>}
-              {start.oracles.map((r, i) => row(r, start.recent.length + i))}
+              {start.oracles.map((r, i) => row(r, crew.length + start.recent.length + i))}
               {!rows.length && <li className="px-1 py-3 text-[13px] text-soft">{loading ? t("Loading your bots…") : t("No sessions on this computer yet. Search a repo, or type a path.")}</li>}
             </>
           )}
@@ -182,27 +202,34 @@ function Picker({ sessions, loading, bots, folder, onPick, onCancel }: { session
         <p className="mt-3 px-1 text-[12px] leading-4 text-faint">
           {repoCount ? `${t("@repos in ghq", { "@repos": repoWord })}${repos?.root ? ` (${shortPath(repos.root)})` : ""} · ` : ""}
           <span className="max-sm:hidden">{t("↑ ↓ to move, Enter to choose")} · </span>
-          {folder ? t("now: @folder", { "@folder": pathTail(folder) }) : t("no folder: runs in your home folder")}
+          {onCancel ? t("now: @folder", { "@folder": pathTail(folder) }) : t("no folder: runs in your home folder")}
         </p>
       </div>
     </div>
   );
 }
 
-function Starting({ folder, sessions, bots, onChange }: { folder: string; sessions: SessionInfo[]; bots: ReturnType<typeof botsFrom>; onChange: () => void }) {
+function Starting({ folder, bot: member, team, sessions, bots, onChange }: { folder: string; bot: WsBot | undefined; team: string | undefined; sessions: SessionInfo[]; bots: ReturnType<typeof botsFrom>; onChange: () => void }) {
   const k = botKeyOf(folder);
   const bot = bots.get(k.key);
   const st = bot ? botState(bot) : null;
-  const here = sessions.filter((s) => s.cwd && botKeyOf(s.cwd).key === k.key).sort((a, b) => b.lastModified - a.lastModified);
+  const here = !folder ? [] : sessions.filter((s) => s.cwd && botKeyOf(s.cwd).key === k.key).sort((a, b) => b.lastModified - a.lastModified);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[600px]">
-        <p className="px-1 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">{t("New session in")}</p>
+        <p className="px-1 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">{folder && !member ? t("New session in") : t("New chat with")}</p>
         <div className="mt-2 flex items-center gap-3 rounded-2xl border border-line p-3.5">
-          <BotAvatar of={folder} size={40} />
+          {folder ? (
+            <BotAvatar of={folder} size={40} />
+          ) : (
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-raise text-soft">
+              <UserRoundX size={19} />
+            </span>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[16px] leading-6 font-semibold text-ink">{bot?.name ?? k.name}</span>
+              <span className="truncate text-[16px] leading-6 font-semibold text-ink">{member?.name ?? (folder ? (bot?.name ?? k.name) : t("Nobody"))}</span>
+              {member?.chief && <LeadBadge />}
               {st && st.tone !== "rest" && (
                 <span className={`flex shrink-0 items-center gap-1.5 text-[12px] ${TONE[st.tone]}`}>
                   <span className={`size-1.5 rounded-full ${DOT[st.tone]}`} />
@@ -210,9 +237,10 @@ function Starting({ folder, sessions, bots, onChange }: { folder: string; sessio
                 </span>
               )}
             </div>
-            <p className="truncate text-[12.5px] leading-4 text-faint" title={folder}>
-              {pathTail(folder)}
+            <p className="truncate text-[12.5px] leading-4 text-faint" title={folder || undefined}>
+              {folder ? [member && team, pathTail(folder)].filter(Boolean).join(" · ") : t("A chat without the team, in your home folder")}
             </p>
+            {member?.title && <p className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-soft">{member.title}</p>}
           </div>
           <button type="button" onClick={onChange} className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-[13px] font-medium text-soft hover:border-[color-mix(in_oklab,var(--ink)_35%,var(--line))] hover:text-ink">
             {t("Change")}

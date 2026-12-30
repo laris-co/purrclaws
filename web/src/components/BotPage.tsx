@@ -10,6 +10,7 @@ import { BrainCard } from "./Brain";
 import { LOOK, NEW_FRAME } from "../lib/look";
 import { t } from "../lib/i18n";
 import { AwakenBlock, BotPageHead, BotSessions, LiveNow, NewChatLink, siteBtn } from "./workspace";
+import { PANEL } from "../workspace/siteParts";
 
 const PURPLE = LOOK === "purple";
 // the state as a coloured word in the Claude look's header (the Bots page cards use the same colours)
@@ -139,7 +140,7 @@ export function BotPage({
         </div>
       </div>
       {bot.folder && (
-        <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-line sp-px-22 sp-pt-26 pb-8 max-lg:w-auto max-lg:overflow-visible max-lg:border-t max-lg:border-l-0">
+        <aside className={PANEL}>
           {brain}
           {awaken}
         </aside>

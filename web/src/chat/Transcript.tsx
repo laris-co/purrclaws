@@ -66,7 +66,7 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
     return (
       <div
         className={`md md-user ml-auto max-w-[85%] bg-user [overflow-wrap:anywhere] ${PURPLE ? "rounded-[18px] sp-px-18 sp-py-11" : "rounded-2xl px-4 py-2.5"}`}
-        dangerouslySetInnerHTML={{ __html: markdown(item.text, { breaks: true }) }}
+        dangerouslySetInnerHTML={{ __html: markdown(item.text, { breaks: true, typed: true }) }}
       />
     );
   if (item.kind === "assistant")

@@ -10,8 +10,10 @@
 // its chat in the background, so a click opens it at once (lib/api.ts cachedHistory).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listSessionTable, prefetchSession, type SessionTableRow, type SessionTableSnapshot } from "../lib/api";
+import { engineLabel, useEngines } from "../lib/engines";
 import { ago } from "../lib/util";
 import { t } from "../lib/i18n";
+import { subjectOf } from "../lib/subject";
 
 /** one project's rows, as the table draws them */
 export type ProjectGroup = { project: string; name: string; rows: SessionTableRow[] };
@@ -73,9 +75,13 @@ const CELL = "border border-line px-3 py-2 align-top text-[13px] leading-[18px]"
 const HEAD = "border border-line px-3 py-2 text-left text-[12px] leading-4 font-medium text-mute";
 const FIELD = "h-9 rounded-[10px] border border-line bg-bg px-3 text-[13px] leading-4 text-ink outline-none focus:border-ginger";
 
+// the server says who in English; the filter keeps its words
+const whoWord = (w: string) => (w === "you" ? t("you") : w);
+
 export function SessionsPage() {
+  const engines = useEngines();
   const [snap, setSnap] = useState<SessionTableSnapshot | null>(readCachedTable);
-  const rows = snap?.rows ?? null;
+  const rows = useMemo(() => snap?.rows.map((r) => ({ ...r, title: subjectOf(r.title) ?? r.title })) ?? null, [snap]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -183,7 +189,7 @@ export function SessionsPage() {
         ) : !rows ? (
           <p className="text-[14px] leading-5 text-mute">{t("Loading…")}</p>
         ) : !shown ? (
-          <p className="text-[14px] leading-5 text-mute">{t("No session matches.")}</p>
+          <p className="text-[14px] leading-5 text-mute">{rows?.length ? t("No session matches.") : t("No sessions yet.")}</p>
         ) : (
           <>
             {/* desktop and tablet: one table, a header row per project */}
@@ -193,7 +199,7 @@ export function SessionsPage() {
                   <th className={`${HEAD} w-[150px]`}>{t("Created")}</th>
                   <th className={`${HEAD} w-[130px]`}>{t("Who")}</th>
                   <th className={`${HEAD} w-[180px]`}>{t("Folder")}</th>
-                  <th className={HEAD}>{t("Title")}</th>
+                  <th className={HEAD}>{t("Chat title")}</th>
                   <th className={`${HEAD} w-[90px]`}>{t("Engine")}</th>
                   <th className={`${HEAD} w-[90px]`}>{t("Last used")}</th>
                 </tr>
@@ -210,7 +216,7 @@ export function SessionsPage() {
                   {g.rows.map((r) => (
                     <tr key={r.sessionId} data-sid={r.sessionId} onClick={() => open(r.sessionId)} onPointerEnter={() => prefetchSession(r.sessionId)} className="cursor-pointer even:bg-code/50 hover:bg-ginger-wash">
                       <td className={`${CELL} whitespace-nowrap text-mute tabular`}>{dateTime(r.createdAt)}</td>
-                      <td className={`${CELL} ${r.whoKind === "unknown" ? "text-faint" : ""}`}>{r.who}</td>
+                      <td className={`${CELL} ${r.whoKind === "unknown" ? "text-faint" : ""}`}>{whoWord(r.who)}</td>
                       <td className={`${CELL} font-mono text-[12px] text-mute`}>
                         <span className="line-clamp-2 break-all" title={r.cwd ?? r.folder}>
                           {r.folder}
@@ -225,7 +231,7 @@ export function SessionsPage() {
                           {r.branch ? ` · ${r.branch}` : ""}
                         </span>
                       </td>
-                      <td className={`${CELL} text-mute`}>{r.engine}</td>
+                      <td className={`${CELL} text-mute`}>{engineLabel(engines, r.engine)}</td>
                       <td className={`${CELL} whitespace-nowrap text-mute tabular`} title={dateTime(r.lastModified)}>
                         {ago(r.lastModified)}
                       </td>
@@ -246,7 +252,7 @@ export function SessionsPage() {
                     <a key={r.sessionId} data-sid={r.sessionId} href={`#/s/${r.sessionId}`} onPointerDown={() => prefetchSession(r.sessionId)} className="flex flex-col gap-1 border-b border-line px-3 py-2.5 last:border-b-0 even:bg-code/50">
                       <span className="line-clamp-2 text-[14px] leading-5 text-ink">{r.title || t("(untitled)")}</span>
                       <span className="text-[12px] leading-4 text-mute">
-                        {r.who} · <span className="font-mono">{r.folder}</span> · {r.engine}
+                        {whoWord(r.who)} · <span className="font-mono">{r.folder}</span> · {engineLabel(engines, r.engine)}
                       </span>
                       <span className="text-[12px] leading-4 text-faint tabular">
                         {dateTime(r.createdAt)} · {t("last used @ago", { "@ago": ago(r.lastModified) })}

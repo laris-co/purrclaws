@@ -76,7 +76,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[904px] flex-col sp-gap-26 px-8 sp-pt-52 pb-16">
         <div className="flex flex-wrap items-end gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-2">
             <h2 className="page-title text-[34px] leading-10">{ws.name}</h2>
             <p className="text-[14px] leading-[18px] text-mute tabular">{counts}</p>
           </div>

@@ -33,7 +33,7 @@ A sign-in plugin is one of two kinds (`plugin.json` `"signin": {"kind": ...}`):
   `signin/finish`).
 - `proxy` (this one): a front proxy names the person on every request. Asking a process every time would be slow and
   would shut people out while it restarts, so purrbot reads the request itself
-  ([`server/http/signin-proxy.ts`](../../server/http/signin-proxy.ts)). This process only reports and answers Check.
+  ([`signin_proxy.rs`](../../crates/server/src/http/signin_proxy.rs)). This process only reports and answers Check.
 
 Which header to trust, and only from which proxy, is purrbot's own code. `tailscale serve` strips any
 `Tailscale-User-Login` a client sends and a Cloudflare tunnel does not, so the header counts only through tailscale

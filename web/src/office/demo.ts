@@ -3,7 +3,7 @@
 // seconds some cats change what they are doing, as real ones would. Nothing here reaches the server.
 import type { AgentLike, KeepEntry, SessionLike } from "./model";
 
-const ROOMS = ["purrbot", "neo-oracle", "shop-site", "ledger", "mobile-app", "docs", "agentbox", "pigment-oracle", "brain", "infra", "research", "data-pipeline", "calendar", "voice-notes"];
+const ROOMS = ["front-desk", "shop-site", "ledger", "mobile-app", "docs", "agentbox", "colour-lab", "brain", "infra", "research", "data-pipeline", "calendar", "voice-notes", "flower-shop"];
 const TASKS = [
   "Fix the login redirect", "Weekly report", "Tests green", "Refactor the router", "Release notes for 0.7", "Tidy the README",
   "Find the slow query", "Ship the iPad layout", "Review PR #41", "Count the stock", "Make the book cover", "Chapter 3 draft",

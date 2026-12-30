@@ -6,7 +6,7 @@
 import { t } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronsUpDown, Download, type LucideIcon, Plus, Search, Settings, Settings2 } from "lucide-react";
-import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn, segmentOfHash } from "../lib/nav";
+import { NAV, type NavId, SEARCH, SETTINGS_ON, SIDEBAR_MAIN, SIDEBAR_REST, isOn } from "../lib/nav";
 import { type HerdrAgent, type Prefs, type SessionInfo } from "../lib/api";
 import { go } from "../lib/lib";
 import { useWorkspace } from "./workspace";
@@ -24,31 +24,29 @@ const P = LOOK === "purple";
 
 export function SiteSidebar({
   sessions,
+  loose,
   error,
   activeId,
   prefs,
   herdr,
   working = [],
   waiting = [],
+  page,
   machine,
   onSearch,
 }: {
   sessions: SessionInfo[] | null;
+  loose: SessionInfo[]; // in a team: the chats that belong to no team
   error: string | null;
   activeId: string | null;
   prefs: Prefs;
   herdr: HerdrAgent[];
   working?: string[];
   waiting?: string[];
+  page: string; // the first segment of the address (nav.ts), which row is current
   machine: string | null; // the server's machine name (/api/info), when it sends one
   onSearch: () => void;
 }) {
-  const [page, setPage] = useState(() => segmentOfHash(location.hash));
-  useEffect(() => {
-    const f = () => setPage(segmentOfHash(location.hash));
-    addEventListener("hashchange", f);
-    return () => removeEventListener("hashchange", f);
-  }, []);
 
   // rows from the one menu (nav.ts); Search opens the palette, so it is this sidebar's own row
   const navRow = (id: NavId): Row => {
@@ -107,7 +105,7 @@ export function SiteSidebar({
     );
   };
 
-  const historyRows = <History sessions={sessions} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
+  const historyRows = <History sessions={sessions} loose={loose} error={error} activeId={activeId} prefs={prefs} herdr={herdr} working={working} waiting={waiting} />;
 
 
 
@@ -134,9 +132,10 @@ export function SiteSidebar({
           <div className="flex items-center justify-between gap-2">
             <button type="button" disabled={!hosted} onClick={changeMachine} title={machineTitle} className="-m-1 flex min-w-0 items-center sp-gap-9 rounded-md p-1 text-left enabled:hover:bg-select/60">
               <span className="size-2 shrink-0 rounded-full bg-[#198154]" />
-              <span className="truncate text-[14px] leading-[18px] font-medium">
-                <span className="font-semibold">{name}</span>
-                <span className="text-soft"> · {where}</span>
+              {/* wraps only when a look's font does not fit: "this computer" must not end in "…" */}
+              <span className="flex min-w-0 flex-wrap text-[14px] leading-[18px] font-medium">
+                <span className="max-w-full truncate font-semibold">{name}</span>
+                <span className="max-w-full truncate whitespace-pre text-soft"> · {where}</span>
               </span>
             </button>
             <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${SETTINGS_ON.includes(page) ? "bg-select text-ginger" : "text-soft"}`}>

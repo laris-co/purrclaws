@@ -29,7 +29,11 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
   const sessionsRef = useRef<SessionInfo[] | null>(null);
   sessionsRef.current = sessions;
   const wasWorking = useRef<Set<string> | null>(null);
-  const addNotes = useCallback((ids: string[], kind: Note["kind"]) => {
+  const addNotes = useCallback((all: string[], kind: Note["kind"]) => {
+    // a card has one note, however often the page is loaded while it waits: its id is the card's
+    const card = (sid: string) => waitInfo.current.find((x) => x.session === sid)?.id;
+    const had = new Set(kind === "waiting" ? loadNotes().map((n) => n.id) : []);
+    const ids = all.filter((sid) => !had.has(`waiting:${card(sid)}`));
     if (!ids.length) return;
     const at = Date.now();
     const made = ids.map((sid): Note => {
@@ -38,7 +42,7 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
       const cwd = s?.cwd ?? w?.cwd ?? "";
       // a session too new for the list: its bot's name (and the tool it asks for), never a bare id
       const title = s ? titleOf(s) : cwd ? `${botName(botKeyOf(cwd).key)}${w?.tool ? ` · ${w.tool}` : ""}` : sid.slice(0, 8);
-      return { id: `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: kind === "done" || onScreen(sid) };
+      return { id: (kind === "waiting" && w && `waiting:${w.id}`) || `${kind}:${sid}:${at}`, kind, sessionId: sid, title, cwd, at, read: kind === "done" || onScreen(sid) };
     });
     // a session too new for the page's list: ask the server for its folder and title, then rename the note
     for (const n of made)
@@ -67,7 +71,7 @@ export function useLiveStatus({ sessions, setHerdr }: { sessions: SessionInfo[] 
     for (const n of loud) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 8000);
   }, []);
   const [toasts, setToasts] = useState<Note[]>([]);
-  const waitInfo = useRef<{ session: string | null; cwd?: string; tool: string }[]>([]);
+  const waitInfo = useRef<{ id: string; session: string | null; cwd?: string; tool: string }[]>([]);
   // each list is fetched again when the server's bus says it changed (lib/bus.ts), on focus, and on a slow safety poll
   useLive(AGENT_EVENTS, () => void getHerdr().then(setHerdr).catch(() => {}), { gapMs: 3000 });
   useLive(WORKING_EVENTS, () =>

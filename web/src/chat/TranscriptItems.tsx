@@ -140,6 +140,7 @@ export function Thinking({ text, live = false }: { text: string; live?: boolean;
       <Fold open={shown}>
         <div
           ref={box}
+          data-said // the model's words, not a label of ours (scripts/proof/pages.mjs)
           className={`mt-2 border-l-2 border-line pl-4 leading-[1.6] whitespace-pre-wrap text-soft ${
             "max-h-[11em] overflow-y-auto overscroll-contain pr-2 text-[13px]"
           }`}

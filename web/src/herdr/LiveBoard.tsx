@@ -125,9 +125,12 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
     return P ? (
       <div key={o.key} className="flex items-center gap-3 border-b border-select px-4 sp-py-9 last:border-b-0">
         <span className={`size-2 shrink-0 rounded-full border-[1.5px] ${isDown ? "border-dashed border-danger" : "border-[#9a9bad]"}`} />
-        <span className="flex w-[170px] min-w-0 shrink-0 text-[14px] leading-[18px] font-semibold">{name}</span>
-        <span title={tip} className={`min-w-0 grow truncate font-mono text-[11.5px] leading-[15px] ${isDown ? "text-danger" : "text-soft"}`}>
-          {meta}
+        {/* on a phone the reason stands under the name: beside a name column it had no room ("purrclaws · a…") */}
+        <span className="flex min-w-0 grow items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+          <span className="flex w-[170px] min-w-0 shrink-0 text-[14px] leading-[18px] font-semibold max-sm:w-auto max-sm:max-w-full">{name}</span>
+          <span title={tip} className={`min-w-0 max-w-full grow truncate font-mono text-[11.5px] leading-[15px] ${isDown ? "text-danger" : "text-soft"}`}>
+            {meta}
+          </span>
         </span>
         {isDown && (
           <button type="button" disabled={loading} onClick={() => void load(true)} className="shrink-0 rounded-[9px] border border-[#dcddeb] px-3 sp-py-5 text-[12.5px] leading-4 font-semibold hover:border-ginger/40 disabled:opacity-50 dark:border-line">
@@ -140,9 +143,11 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         <span className="flex w-2.5 shrink-0 justify-center">
           <span className={`size-2 rounded-full border-[1.5px] ${isDown ? "border-dashed border-danger" : "border-faint"}`} />
         </span>
-        <span className="flex w-[170px] min-w-0 shrink-0 text-[14px] leading-[18px] font-medium">{name}</span>
-        <span title={tip} className={`min-w-0 grow truncate text-[13px] leading-4 ${isDown ? "text-danger" : "text-faint"}`}>
-          {meta}
+        <span className="flex min-w-0 grow items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0.5">
+          <span className="flex w-[170px] min-w-0 shrink-0 text-[14px] leading-[18px] font-medium max-sm:w-auto max-sm:max-w-full">{name}</span>
+          <span title={tip} className={`min-w-0 max-w-full grow truncate text-[13px] leading-4 ${isDown ? "text-danger" : "text-faint"}`}>
+            {meta}
+          </span>
         </span>
         {isDown && (
           <button type="button" disabled={loading} onClick={() => void load(true)} className="h-7 shrink-0 rounded-[7px] border border-select px-3 text-[13px] leading-4 hover:bg-raise disabled:opacity-50">
