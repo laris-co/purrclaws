@@ -32,12 +32,14 @@ mod documents;
 mod gate;
 mod model;
 mod prompt;
+mod running;
 pub mod script;
 mod search;
 mod shell;
 mod store;
 pub mod tools;
 mod turn;
+mod walls;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -47,11 +49,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
 pub use thclaws_core;
-/// Call this first in `main` of every program that uses this crate: thClaws runs shell commands in a kernel sandbox by
-/// starting the program again, with `__confine` as its first argument.
-pub use thclaws_core::confine::maybe_handle_confine_subcommand;
 use thclaws_core::providers::Provider;
 use tokio_util::task::TaskTracker;
+pub use walls::maybe_handle_confine_subcommand;
 
 /// The GLM Coding Plan's address.
 pub const CODING_PLAN: &str = "https://api.z.ai/api/coding/paas/v4";
@@ -81,6 +81,7 @@ struct Inner {
     /// the clients of the keys used last, the newest first, for the next turns
     clients: Mutex<Vec<(String, Arc<dyn Provider>)>>,
     store: store::Store,
+    running: Arc<running::Running>,
     /// sessions a turn is writing now
     busy: Mutex<HashSet<String>>,
     /// the program is going down
@@ -108,6 +109,7 @@ impl ThClaws {
                 provider: None,
                 clients: Mutex::default(),
                 store: store::Store::default(),
+                running: Arc::default(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
                 turns: TaskTracker::new(),
@@ -130,6 +132,7 @@ impl ThClaws {
                 provider: shared.provider.clone(),
                 clients: Mutex::default(),
                 store: shared.store.clone(),
+                running: shared.running.clone(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
                 turns: TaskTracker::new(),
@@ -169,6 +172,11 @@ impl ThClaws {
     /// Without it only the folders of this run are known.
     pub fn folders_file(self, file: impl Into<PathBuf>) -> Self {
         self.with(|i| i.store = store::Store::at(file.into()))
+    }
+    /// A file with the commands that run now. When the server is killed hard they run on; the next one that is given the same
+    /// file ends them first.
+    pub fn commands_file(self, file: impl Into<PathBuf>) -> Self {
+        self.with(|i| i.running = Arc::new(running::Running::at(file.into())))
     }
     /// Another model than Z.ai's behind the turns: a script in a test.
     pub fn provider(self, make: impl Fn() -> Arc<dyn Provider> + Send + Sync + 'static) -> Self {

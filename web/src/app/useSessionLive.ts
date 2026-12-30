@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { type View } from "../lib/lib";
 import { fromHistory, lastModel, withCards } from "../lib/transcript";
 import { type AppState } from "./useAppState";
@@ -50,7 +51,7 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
           // a chat turn running here but started elsewhere may be waiting for an approval: show its cards too
           const pend = w?.by === "chat" ? await getApprovals(sessionId).catch(() => []) : [];
           if (stop()) return;
-          const cards = pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const }));
+          const cards = pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const, ...hintsOf(p) }));
           if (msgs) {
             setItems([...fromHistory(msgs), ...cards]);
             setModel(lastModel(msgs));

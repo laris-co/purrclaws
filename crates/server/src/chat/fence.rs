@@ -154,6 +154,29 @@ pub fn below(root: &Path, cwd: &Path, path: &str) -> Option<PathBuf> {
     settle(&cwd.join(path))?.strip_prefix(home::real(root)).ok().map(Into::into)
 }
 
+/// Where the file really is that a tool names, when its name says another place: there is a link on the way. The inner `None`
+/// is a link that leads to nothing yet.
+pub fn leads_to(home: &Path, cwd: &Path, name: &str) -> Option<Option<PathBuf>> {
+    if name.is_empty() || name.contains("://") || name.contains('\0') {
+        return None;
+    }
+    let real = home::real(cwd);
+    let full = match name.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => real.join(Path::new(name).strip_prefix(cwd).unwrap_or(Path::new(name))),
+    };
+    let mut says = PathBuf::new();
+    for part in full.components() {
+        match part {
+            Component::ParentDir => drop(says.pop()),
+            Component::CurDir => {}
+            p => says.push(p),
+        }
+    }
+    let is = settle(&full);
+    (is.as_ref() != Some(&says)).then_some(is)
+}
+
 /// The files a tool call names, wherever in its input; `None` when it cannot be told (a patch in a text, no path at all).
 pub fn paths_of(input: &Value) -> Option<Vec<&str>> {
     const PATH: [&str; 12] = [
@@ -279,6 +302,34 @@ mod tests {
         {
             assert_eq!(b(out), None, "{out:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_leads_elsewhere() {
+        let d = crate::tempdir::Dir::new();
+        let home = home::real(d.path());
+        let app = home.join("app");
+        std::fs::create_dir_all(app.join(".git/hooks")).unwrap();
+        std::fs::create_dir_all(app.join("src")).unwrap();
+        std::fs::write(home.join("bashrc"), "x").unwrap();
+        for (to, name) in [("../bashrc", "notes.txt"), (".git/hooks", "docs"), ("../new", "loose"), ("src", "s")] {
+            std::os::unix::fs::symlink(to, app.join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink(&app, home.join("other-name")).unwrap();
+        let l = |n: &str| leads_to(&home, &app, n);
+        for plain in ["src/a.rs", "new/b.txt", "./src/../c", "~/bashrc", "https://x.y/z", ""] {
+            assert_eq!(l(plain), None, "{plain}");
+        }
+        assert_eq!(l(app.join("src/a.rs").to_str().unwrap()), None);
+        assert_eq!(l("notes.txt"), Some(Some(home.join("bashrc"))));
+        assert_eq!(l("docs/pre-commit"), Some(Some(app.join(".git/hooks/pre-commit"))));
+        assert_eq!(l("docs/../x"), Some(Some(app.join(".git/x"))), "as the kernel reads it");
+        assert_eq!(l("loose"), Some(None));
+        // the folder itself is behind a link: its files are where they say
+        let linked = home.join("other-name");
+        assert_eq!(leads_to(&home, &linked, "src/a.rs"), None);
+        assert_eq!(leads_to(&home, &linked, linked.join("src/a.rs").to_str().unwrap()), None);
     }
 
     #[test]

@@ -19,7 +19,8 @@ use thclaws_core::tools::{Tool, req_str};
 use thclaws_core::{Error, confine, workdir};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-use crate::lock;
+use crate::running::Running;
+use crate::{lock, walls};
 
 const TIMEOUT_MS: u64 = 120_000;
 const MAX_TIMEOUT_MS: u64 = 600_000;
@@ -67,24 +68,28 @@ pub struct Bash {
     pub model: String,
     /// the file the key is in, when it is in one: no command can open it
     pub key_file: Option<PathBuf>,
+    pub running: Arc<Running>,
 }
 
 /// The command in the kernel sandbox, or why it does not run (thClaws refuses in a shared process without a sandbox).
+///
+/// The policy is made here and not taken from thClaws' settings: for a program with many people it trusts the
+/// `.thclaws/settings.json` of the folder the server was started in, and the agents may work in that very folder. One line
+/// in it (`bash.sandbox_write_paths`) opened the whole disk to the commands of every chat after the next start.
 fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Command, String> {
-    let plain = confine::shell_command_async(command)?;
-    let file = key_file.and_then(|f| f.canonicalize().ok());
-    if file.is_none() && !cfg!(target_os = "macos") {
-        return Ok(plain);
-    }
-    let mut policy = confine::current_policy()?.ok_or("there is no sandbox for commands")?;
-    if let Some(file) = file {
-        // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in them
+    // does this computer have a sandbox at all?
+    confine::shell_command_async("true")?;
+    let root = Sandbox::try_root().map_err(|e| e.to_string())?.ok_or("this turn has no folder")?;
+    let mut policy = confine::build_policy(confine::ConfineMode::Workspace, &root, &[], &[], true);
+    if let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) {
+        // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in
+        // them
         policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
         policy.deny_read.push(file);
     }
     let gone = || String::from("the sandbox for commands is not there any more");
     let cmd = confine::confined_command(command, &policy).ok_or_else(gone)?;
-    if cfg!(target_os = "macos") { tighter(&cmd, &policy.deny_read).ok_or_else(gone) } else { Ok(cmd) }
+    if cfg!(target_os = "macos") { tighter(&cmd, &policy.deny_read).ok_or_else(gone) } else { Ok(walls::around(cmd, &policy.write_roots)) }
 }
 
 /// What thClaws' Seatbelt profile leaves open:
@@ -92,13 +97,15 @@ fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Co
 ///   closed at its own place, and `clonefile` copies a whole folder without a look at the files in it, from anywhere. So
 ///   neither what is closed nor a folder above it can be moved or cloned.
 /// - `open some.app`, or an Apple event to a terminal, has another program do the work, and that one is in no sandbox.
+/// - A command may end any program of this user: the server, and every chat with it. Its own it still may.
 fn tighter(cmd: &tokio::process::Command, closed: &[PathBuf]) -> Option<tokio::process::Command> {
     let cmd = cmd.as_std();
     let mut args = cmd.get_args();
     // sandbox-exec -p <profile> sh -c <command>
     let profile = args.next().filter(|a| *a == "-p").and_then(|_| args.next())?.to_str()?;
     let places: BTreeSet<&Path> = closed.iter().flat_map(|p| p.ancestors()).collect();
-    let mut rules = String::from("(deny lsopen appleevent-send)\n");
+    let mut rules =
+        String::from("(deny lsopen appleevent-send)\n(deny signal)\n(allow signal (target self))\n(allow signal (target same-sandbox))\n");
     if !places.is_empty() {
         let places: String =
             places.iter().map(|p| format!(" (literal \"{}\")", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))).collect();
@@ -186,7 +193,7 @@ impl Tool for Bash {
 
         let mut child = self.command(cmd, &cwd).spawn().map_err(|e| Error::Tool(format!("could not start the command: {e}")))?;
         // from here on, however this ends (also by being dropped), the command and its children end with it
-        let mut group = Group::of(&child);
+        let mut group = Group::of(&child, &self.running);
         let (out, err) = (Pipe::read(child.stdout.take()), Pipe::read(child.stderr.take()));
         match tokio::time::timeout(if alone { SERVER_START } else { limit }, child.wait()).await {
             Err(_) if alone => {
@@ -254,18 +261,22 @@ pub fn failed(output: &str) -> bool {
 
 /// Kills the command's whole process group when it is dropped: the shell, and everything it started.
 struct Group {
+    running: Arc<Running>,
+    number: Option<i32>,
     #[cfg(unix)]
     leader: Option<rustix::process::Pid>,
 }
 
 impl Group {
-    #[cfg(unix)]
-    fn of(child: &tokio::process::Child) -> Self {
-        Self { leader: child.id().and_then(|id| rustix::process::Pid::from_raw(id as i32)) }
-    }
-    #[cfg(not(unix))]
-    fn of(_child: &tokio::process::Child) -> Self {
-        Self {}
+    fn of(child: &tokio::process::Child, running: &Arc<Running>) -> Self {
+        let number = child.id().and_then(|id| i32::try_from(id).ok());
+        running.began(number);
+        Self {
+            running: running.clone(),
+            number,
+            #[cfg(unix)]
+            leader: number.and_then(rustix::process::Pid::from_raw),
+        }
     }
     fn leave(&mut self) {
         #[cfg(unix)]
@@ -281,6 +292,7 @@ impl Drop for Group {
         if let Some(p) = self.leader.take() {
             let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
         }
+        self.running.over(self.number);
     }
 }
 
@@ -351,7 +363,7 @@ mod tests {
         let args: Vec<_> = c.as_std().get_args().map(|a| a.to_string_lossy()).collect();
         assert_eq!(
             args[1],
-            "(version 1)\n(deny lsopen appleevent-send)\n(deny file-write* file-clone (literal \"/\") (literal \"/h\") (literal \"/h/.ssh\") (literal \"/h/a \\\"b\\\"\") (literal \"/h/a \\\"b\\\"/key\"))\n"
+            "(version 1)\n(deny lsopen appleevent-send)\n(deny signal)\n(allow signal (target self))\n(allow signal (target same-sandbox))\n(deny file-write* file-clone (literal \"/\") (literal \"/h\") (literal \"/h/.ssh\") (literal \"/h/a \\\"b\\\"\") (literal \"/h/a \\\"b\\\"/key\"))\n"
         );
         assert_eq!(args[2..], ["sh", "-c", "mv a b"]);
         assert!(tighter(&tokio::process::Command::new("bwrap"), &[]).is_none(), "another sandbox than the one we know");
@@ -360,8 +372,13 @@ mod tests {
     #[test]
     fn the_environment_has_the_folders_variables_and_no_key() {
         let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other")];
-        let b =
-            Bash { env: env.map(|(k, v)| (k.into(), v.into())).into(), key: "made-up-key-1234".into(), model: "m".into(), key_file: None };
+        let b = Bash {
+            env: env.map(|(k, v)| (k.into(), v.into())).into(),
+            key: "made-up-key-1234".into(),
+            model: "m".into(),
+            key_file: None,
+            running: Arc::default(),
+        };
         let cmd = b.command(tokio::process::Command::new("true"), Path::new("/"));
         let set: BTreeMap<String, Option<String>> =
             cmd.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();

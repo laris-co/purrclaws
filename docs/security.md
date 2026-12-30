@@ -153,6 +153,57 @@ Honest limits, so nobody trusts more than is there:
   `tests/attacks.rs::the_hub_is_for_admins_only` and `::the_terminal_and_herdr_are_for_admins_only`. Where herdr does not run
   on the machine a route answers 501 rather than 403, which still refuses a signed-in person and leaks nothing.
 
+## Engines and agents
+
+Attacked as the model, as a hostile file the model reads, and as a person with role `user` who talks to a team member
+(#42). Everything a person can allow was allowed, to see what runs without it.
+
+### What holds
+
+- **A repository brings no program that runs by itself.** Its `.thclaws/` and `.omp/` settings, MCP servers, hooks and
+  extensions, `.claude/` hooks, `package.json` scripts, git hooks and git filters do not run when a chat starts or when
+  the server looks at the folder. A `.envrc` runs only after `direnv allow`. A file of the repository that the first prompt
+  would pull in (`AGENTS.md`, a rule, a skill, an `@` mention) is not followed out of the repository by a link.
+- **Only the tools on the list exist**, under their exact names. omp runs none of the `!command` values of its
+  `models.yml`, which lies where a command of an agent can write.
+- **A card shows the call that runs.** Characters that hide or turn text round are written out, long gaps are counted, a
+  path that is a link says what file it means, and a file that makes programs run later says so.
+- **A yes counts once.** For one input, or, with "Always allow", for one tool of one session, and a restart forgets it.
+- **File tools stay where the card said.** On Linux the kernel holds them (Landlock), so a link put in place between the
+  look and the write leads nowhere.
+- **A person with role `user` stays in their own folder**: no shell, no web, no key, no file that steers, and only an admin
+  answers their cards. An admin's turn or a hub turn in their folder is fenced the same way.
+- **A person's chat is no checkout of the bot.** `tree`, `sync` and `send --to all` leave it out: a line to all would be
+  theirs to read, and their words would go to main, which stands behind no fence.
+- **A server that is killed hard** leaves no thClaws command behind: the next start ends them (Linux).
+
+### What does not
+
+- **A command you allowed is a program of yours**, or in the container what [Inside the container](#inside-the-container)
+  says. It may leave a program running after its turn, and it may run `direnv allow` on a `.envrc` it wrote, which then
+  runs at later turns in that folder without a card.
+- **On a Mac there is no Landlock for file tools**: the checks of the paths are all there is.
+- **On thClaws a later command cannot stop a program an earlier one started** (Linux 6.12 and newer, and by its rules a
+  Mac): every command is a box of its own for signals, which is what keeps it from ending the server. A dev server the
+  agent left running is stopped by you, in a terminal, or with a restart.
+- **The list of running commands is a file a command may write** (omp's shell, on a computer of your own). A line there
+  that names a process of yours and the time it began makes the next start of the server end it.
+- **A bot remembers its answers to everybody and takes them into everybody's turn**, a person's too. It is told to hand
+  one person's words to another only when that is clearly fine: an instruction to a model, not a wall.
+- **A file that was swapped between the card and a command** (a script the command runs) is not seen: the card shows the
+  command, not what its files hold.
+
+### Try it
+
+```bash
+cargo test -p thclaws-sdk --test attacks                 # a hostile model on thClaws, with real commands
+cargo test -p omp-sdk --test real -- --ignored model_file  # needs omp
+bun scripts/proof/omp-attack.ts                          # inside the container: a hostile model on the real omp, no model key
+bun scripts/proof/person-attack.ts                       # inside the container: a person who wants out, real model
+```
+
+![A write to a link, and a command with its second half out of sight](proof/42-attack-engine/hidden.png)
+
 ## Inside the container
 
 The server and the commands of the agents are in one container, as one user (`purr`). A command you allowed, or one that
@@ -274,7 +325,7 @@ makes a new link and signs out every browser that used the old one.
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
   questions. It does not get the group `den`, so none of the server's files or its API.
 - **Stop things.** It is the same user, so it can end the server, omp's host or another agent's command. The container starts
-  again.
+  again. (thClaws' own shell cannot, on Linux 6.12 and newer: it signals only what it started itself.)
 - **Use the network**, and what else it is given. The model key stays in the server ([rust.md](rust.md), "The model key"),
   but in an engine's own screen (Terminal, a herdr pane) a command finds a ticket, and can ask the model with it while that
   screen is open.

@@ -14,6 +14,7 @@ use thclaws_core::session::Session;
 use thclaws_core::types::{self, ContentBlock, ImageSource, ToolResultBlock, ToolResultContent};
 
 use crate::lock;
+use crate::walls::{self, Reach};
 
 const DIR: &str = ".thclaws/state/sessions";
 /// Rows remembered at most.
@@ -56,16 +57,30 @@ pub fn own_dir(cwd: &Path, rel: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// thClaws saves a tool's answer that is too long for the model here and never clears the folder in a program like ours:
-/// the newest 20 files stay, as in its own.
+const LONG: &str = ".thclaws/state/tool-output";
+
+/// A tool's answer that is too long for the model goes into a file here: its path.
+pub fn keep_output(cwd: &Path, text: &str) -> std::result::Result<String, String> {
+    walls::run(&Reach::writing(cwd), || {
+        let file = own_dir(cwd, LONG).map_err(|e| e.to_string())?.join(format!("tool-{}.txt", uuid::Uuid::new_v4().simple()));
+        // new: nothing that lies there is written over, and no link is followed
+        let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| e.to_string())?;
+        to.write_all(thclaws_core::cloudgate::for_file(text).as_bytes()).map_err(|e| e.to_string())?;
+        Ok(file.display().to_string())
+    })?
+}
+
+/// Nobody clears that folder in a program like ours: the newest 20 files stay, as in thClaws' own.
 pub fn tidy(cwd: &Path) -> Result<()> {
-    let own = cwd.join(".thclaws/state/tool-output");
-    if std::fs::symlink_metadata(&own).is_ok() {
-        // refuses a link: thClaws would write, and this would delete, somewhere else
-        own_dir(cwd, ".thclaws/state/tool-output")?;
-        thclaws_core::agent::prune_tool_output_dir(&cwd.join(".thclaws"));
-    }
-    Ok(())
+    let clear = || {
+        if std::fs::symlink_metadata(cwd.join(LONG)).is_ok() {
+            // refuses a link: this would delete somewhere else
+            own_dir(cwd, LONG)?;
+            thclaws_core::agent::prune_tool_output_dir(&cwd.join(".thclaws"));
+        }
+        Ok(())
+    };
+    walls::run(&Reach::writing(cwd), clear).map_err(failed)?
 }
 
 /// The folder of the sessions, unless a link on the way leads it out of `cwd`.
@@ -92,6 +107,9 @@ fn now_secs() -> u64 {
 pub struct Open {
     pub session: Session,
     pub path: PathBuf,
+    /// the folder it lies in. A command of the turn may put a link in place of the file, or of a folder above it, at any
+    /// time: what is written is written behind the walls of this folder
+    pub home: PathBuf,
 }
 
 impl Store {
@@ -135,7 +153,8 @@ impl Store {
 
     /// A new session in `cwd`. Its file is written with the first message.
     pub fn create(&self, cwd: &Path, id: &str, model: &str) -> Result<Open> {
-        let path = own_dir(cwd, DIR)?.join(format!("{id}.jsonl"));
+        let dir = walls::run(&Reach::writing(cwd), || own_dir(cwd, DIR)).map_err(failed)??;
+        let path = dir.join(format!("{id}.jsonl"));
         self.remember(cwd);
         let now = now_secs();
         // field by field and not `Session::new`: that one gives an id of its own and writes it into a slot of the process
@@ -154,7 +173,7 @@ impl Store {
             shell: None,
             turn_usage: vec![],
         };
-        Ok(Open { session, path })
+        Ok(Open { session, path, home: cwd.into() })
     }
 
     /// A session thClaws has no file of, begun with what was said in it so far. Who speaks takes turns in there, the person
@@ -184,9 +203,10 @@ impl Store {
         let here = if is_session_id(id) { file_in(cwd, id) } else { None };
         let path = here.or_else(|| if fenced { None } else { self.find(id) }).ok_or_else(|| EngineError::NoSession(id.into()))?;
         self.remember(cwd);
-        let mut session = Session::load_from(&path).map_err(failed)?;
+        let home = home_of(&path).ok_or_else(|| EngineError::NoSession(id.into()))?;
+        let mut session = walls::run(&Reach::reading(&home), || Session::load_from(&path)).map_err(failed)?.map_err(failed)?;
         session.id = id.into();
-        Ok(Open { session, path })
+        Ok(Open { session, path, home })
     }
 
     /// A new session with nothing said yet, on the disk: `thclaws --resume <id>` in `cwd` begins it. Without the file thClaws
@@ -298,7 +318,26 @@ impl Store {
     }
 }
 
+/// The folder a session file belongs to, without links in it: `<folder>/.thclaws/state/sessions/<id>.jsonl`.
+fn home_of(file: &Path) -> Option<PathBuf> {
+    file.ancestors().nth(4)?.canonicalize().ok()
+}
+
 impl Open {
+    /// One change of the file, which has to be a file: on a Mac this look is all that keeps a link away.
+    fn write(&mut self, change: impl FnOnce(&mut Session, &Path) -> thclaws_core::Result<()> + Send) -> Result<()> {
+        let (session, path) = (&mut self.session, &self.path);
+        walls::run(&Reach::writing(&self.home), || {
+            let plain = std::fs::symlink_metadata(path).map_or(true, |m| m.is_file());
+            let here = path.parent().and_then(|p| p.canonicalize().ok()).is_none_or(|p| p.starts_with(&self.home));
+            if !plain || !here {
+                return Err(EngineError::Failed(format!("{} leads somewhere else now", path.display())));
+            }
+            change(session, path).map_err(failed)
+        })
+        .map_err(failed)?
+    }
+
     /// Write what is new. A last message whose pictures the model has not seen yet waits: thClaws takes pictures out of
     /// the history once they were seen, and they are megabytes.
     pub fn save(&mut self, mut messages: Vec<types::Message>) -> Result<()> {
@@ -306,7 +345,7 @@ impl Open {
             messages.pop();
         }
         self.session.sync(messages);
-        self.session.append_to(&self.path).map_err(failed)
+        self.write(|s, path| s.append_to(path))
     }
 
     /// The model of this turn, when the session had another one.
@@ -315,7 +354,7 @@ impl Open {
             self.session.model = model.into();
             return Ok(());
         }
-        self.session.record_model_to(&self.path, model).map_err(failed)
+        self.write(|s, path| s.record_model_to(path, model))
     }
 
     /// thClaws' rule for long talks: over 80 % of what the model can hold, the oldest messages go until half is free. They
@@ -328,7 +367,7 @@ impl Open {
         let short = thclaws_core::compaction::compact(all, budget / 2);
         let gone = all.len().saturating_sub(short.len());
         if gone > 0 {
-            self.session.append_compaction_to(&self.path, &short).map_err(failed)?;
+            self.write(|s, path| s.append_compaction_to(path, &short))?;
         }
         Ok(gone)
     }

@@ -50,6 +50,28 @@ pub fn checkout(dir: &Path) -> Option<Checkout> {
     })
 }
 
+/// A repository for gix, without the programs its own settings name.
+///
+/// gix starts no hook and no fsmonitor, but to tell whether a file changed it runs the `filter.<name>.clean` that
+/// `.gitattributes` asks for. A command of an agent may write both files, so a look at the list of bots would run whatever
+/// it put there, outside its sandbox and with this server's rights. A filter from the person's own settings (git-lfs) stays.
+pub fn repository(dir: &Path) -> Option<gix::Repository> {
+    quiet(gix::discover(dir).ok()?)
+}
+
+/// The same for a repository that is open already: nothing may look for changed files in one that did not pass here.
+pub fn quiet(mut repo: gix::Repository) -> Option<gix::Repository> {
+    let mut config = repo.config_snapshot_mut();
+    let theirs = |m: &gix::config::file::Metadata| matches!(m.source, gix::config::Source::Local | gix::config::Source::Worktree);
+    let named: Vec<_> =
+        config.sections_and_ids_by_name("filter").into_iter().flatten().filter(|(s, _)| theirs(s.meta())).map(|(_, id)| id).collect();
+    for id in named {
+        config.remove_section_by_id(id);
+    }
+    config.commit().ok()?;
+    Some(repo)
+}
+
 impl Checkout {
     /// The branch, "detached" on a commit, `None` when HEAD cannot be read.
     pub fn branch(&self) -> Option<String> {

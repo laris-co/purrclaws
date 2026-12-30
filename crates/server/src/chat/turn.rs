@@ -16,7 +16,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::task::TaskTracker;
 
 use super::approver::{Asker, TurnApprover, Walls};
-use super::{Claim, Slot, blocks, fence, lock};
+use super::{Claim, Slot, approvals, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
 use crate::http::{Fail, How, Who, pass, roles, users};
@@ -104,6 +104,8 @@ pub enum TurnEvent {
         tool_use_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         for_admin: Option<bool>,
+        #[serde(flatten)]
+        hints: approvals::Hints,
     },
     ApprovalDone {
         id: String,
@@ -576,6 +578,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         over: stop.child_token(),
         cards: TaskTracker::new(),
         mode,
+        folder: prefs::permission_of(app, &cwd_text),
         cwd: cwd.clone(),
         walls: own_folder.map(|root| Walls { root }),
         session: Mutex::new(session.clone()),

@@ -13,6 +13,7 @@ import { ArrowLeft, Moon, Plus, Send, Square, Sun, UserRound } from "lucide-reac
 import { t } from "../lib/i18n";
 import { sessionWords } from "../lib/subject";
 import { getApprovals, getWorkspace, getWorkspaces, getWriter, listSessions, loadSession, loadSessionIfChanged, runTurn, stopReading, type SessionInfo, type TurnEvent, type WsBot } from "../lib/api";
+import { hintsOf } from "../lib/call";
 import { addBlocks, fromHistory, type Item, withCards } from "../lib/transcript";
 import { Transcript } from "../chat/Transcript";
 import { Lightbox } from "../components/Lightbox";
@@ -212,7 +213,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
     setAway(on);
     if (!on && !ended) return;
     const [msgs, waiting] = await Promise.all([loadSessionIfChanged(id), on ? getApprovals(id) : []]);
-    const cards = waiting.map((c) => ({ kind: "approval" as const, id: c.id, tool: c.tool, input: c.input, state: "waiting" as const, forAdmin: true }));
+    const cards = waiting.map((c) => ({ kind: "approval" as const, id: c.id, tool: c.tool, input: c.input, state: "waiting" as const, forAdmin: true, ...hintsOf(c) }));
     setItems((it) => withCards(msgs ? fromHistory(msgs) : it, cards));
   };
   useLive(FOLLOW_EVENTS, () => void follow().catch(() => {}), { enabled: Boolean(id) && !busy, key: id, match: (e) => ("ids" in e && e.ids.includes(id!)) || ("id" in e && e.id === id) });
@@ -241,7 +242,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
       else if (e.type === "assistant" || e.type === "user") {
         live = "";
         setItems((it) => addBlocks(it.filter((x) => !(x.kind === "assistant" && x.live)), e.type, e.blocks));
-      } else if (e.type === "approval") setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting", forAdmin: e.forAdmin }]);
+      } else if (e.type === "approval") setItems((it) => [...it, { kind: "approval", id: e.id, tool: e.tool, input: e.input, state: "waiting", forAdmin: e.forAdmin, ...hintsOf(e) }]);
       else if (e.type === "approval_done") setItems((it) => it.map((x) => (x.kind === "approval" && x.id === e.id ? { ...x, state: e.allow ? "allowed" : "denied" } : x)));
       else if (e.type === "error") setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: e.message, tone: "error" }]);
     };

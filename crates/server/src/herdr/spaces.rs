@@ -283,7 +283,8 @@ fn count_changes(spaces: &mut [Space], stop: &Arc<AtomicBool>, at_most: Duration
 
 /// The lines of `git status --porcelain` of this checkout, counted as the hub counts them.
 fn changes(dir: &Path, stop: Arc<AtomicBool>) -> Option<usize> {
-    crate::hub::git::changed(&gix::open(dir).ok()?, stop)
+    // `quiet`: a repository's own filters would run here, with the server's rights
+    crate::hub::git::changed(&crate::core::git::quiet(gix::open(dir).ok()?)?, stop)
 }
 
 fn outside(procs: &[Proc], held: &HashMap<u32, String>) -> Vec<Outside> {
@@ -376,6 +377,26 @@ mod tests {
         std::fs::write(repo.join("src/3"), "").unwrap();
         assert_eq!((n(&repo), lines_of_git(&repo)), (Some(5), 5));
         assert_eq!((n(&repo.join("wt/x")), n(d.path())), (Some(0), None));
+    }
+
+    /// The list of spaces counts the changed files of every checkout: a filter the repository names must not run for that.
+    #[cfg(unix)]
+    #[test]
+    fn counting_changes_runs_nothing() {
+        let d = crate::tempdir::Dir::new();
+        let repo = repository(d.path());
+        let mark = d.path().join("it-ran");
+        let config = repo.join(".git/config");
+        let trap = format!("[filter \"x\"]\n\tclean = touch {} && cat\n", mark.display());
+        std::fs::write(&config, std::fs::read_to_string(&config).unwrap() + &trap).unwrap();
+        std::fs::write(repo.join(".gitattributes"), "* filter=x\n").unwrap();
+        // as long as before: only its text tells
+        std::fs::write(repo.join("a.txt"), "two\n").unwrap();
+        assert!(changes(&repo, Arc::default()).is_some_and(|n| n > 0));
+        assert!(!mark.exists(), "counting the changes ran the repository's filter");
+        // the trap is a good one: git itself steps into it
+        lines_of_git(&repo);
+        assert!(mark.exists());
     }
 
     #[tokio::test]

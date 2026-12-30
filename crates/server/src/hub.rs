@@ -23,6 +23,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 
 use crate::App;
+use crate::chat::fence;
 use crate::core::debug::now_ms;
 use crate::http::{Fail, How, Who};
 use crate::sessions::home;
@@ -218,11 +219,17 @@ fn checkouts(w: &Workspace, bot: &WsBot, rows: Vec<Row>) -> Checkouts {
     let whole_repo = worktrees.iter().any(|(p, _)| *p == home);
     let tag = store::session_tag(&w.id, &bot.id);
 
-    let mut known: HashMap<Option<String>, (PathBuf, bool)> = HashMap::new();
+    // none: the folder of a person with role user
+    let mut known: HashMap<Option<String>, Option<(PathBuf, bool)>> = HashMap::new();
     let mut by_cwd: IndexMap<PathBuf, Vec<Row>> = IndexMap::new();
     for row in rows {
-        let (place, in_reach) = known.entry(row.cwd.clone()).or_insert_with_key(|cwd| {
-            let Some(cwd) = cwd else { return (home.clone(), false) };
+        let found = known.entry(row.cwd.clone()).or_insert_with_key(|cwd| {
+            let Some(cwd) = cwd else { return Some((home.clone(), false)) };
+            // A person's chat is theirs, tagged with this bot or not: a line "to all" would be theirs to read, and their
+            // session's words would go to main, which stands behind no fence
+            if fence::scratch_of(Path::new(cwd)).is_some() {
+                return None;
+            }
             let place = home::real(Path::new(cwd));
             let place = if Some(&place) == root.as_ref() { home.clone() } else { place };
             let mine = match bot_at(w, cwd) {
@@ -230,8 +237,9 @@ fn checkouts(w: &Workspace, bot: &WsBot, rows: Vec<Row>) -> Checkouts {
                 // a worktree of the bot's repository, wherever it is on the disk
                 None => whole_repo && place != home && worktrees.iter().any(|(p, _)| *p == place),
             };
-            (place, mine)
+            Some((place, mine))
         });
+        let Some((place, in_reach)) = found else { continue };
         // `in_reach` through the list of worktrees says nothing about a session another bot started there
         let others = row.tag.as_deref().is_some_and(|t| t != tag) && row.cwd.as_deref().is_none_or(|c| bot_at(w, c).is_none());
         if row.tag.as_deref() == Some(&tag) || (*in_reach && !others) {

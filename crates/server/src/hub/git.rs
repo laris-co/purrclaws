@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gix::bstr::{BStr, BString};
 use gix::remote::Direction;
-use gix::status::{Item, UntrackedFiles};
+use gix::status::{Item, Submodule, UntrackedFiles};
 use serde::Serialize;
 
 use crate::core::debug::now_ms;
@@ -68,7 +68,7 @@ pub fn worktrees(dir: &Path) -> Vec<(PathBuf, Option<String>)> {
 }
 
 fn open(dir: &Path) -> Option<gix::Repository> {
-    if dir.is_dir() { gix::discover(dir).ok() } else { None }
+    if dir.is_dir() { crate::core::git::repository(dir) } else { None }
 }
 
 fn read_state(dir: &Path, stop: Arc<AtomicBool>) -> Option<State> {
@@ -86,6 +86,9 @@ pub(crate) fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<u
         .ok()?
         .untracked_files(if every { UntrackedFiles::Files } else { UntrackedFiles::Collapsed })
         .should_interrupt_owned(stop.clone())
+        // a submodule is a repository with settings of its own (`core::git::repository`): gix looks at its commit only, and
+        // what changed in it is looked at below
+        .index_worktree_submodules(Submodule::Given { ignore: gix::submodule::config::Ignore::Dirty, check_dirty: false })
         .into_iter(None::<BString>)
         .ok()?;
     let index = repo.index_or_empty().ok()?;
@@ -112,6 +115,20 @@ pub(crate) fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<u
                     paths.insert((new, if new { shown(c.rela_path()) } else { c.rela_path().to_owned() }));
                 }
             }
+        }
+    }
+    // changes inside a submodule are one line, as git shows them
+    for sub in repo.submodules().ok()?.into_iter().flatten() {
+        use gix::submodule::config::Ignore;
+        let (Ok(path), Ok(dir)) = (sub.path(), sub.work_dir()) else { continue };
+        let looked_at = !matches!(sub.ignore(), Ok(Some(Ignore::All | Ignore::Dirty)));
+        // one that is not checked out has no `.git`, and looking for it upwards would find this repository again. The list is
+        // a file of the repository, so it can say `path = .` too, or name a link to a folder above: round and round
+        let real = |p: &Path| std::fs::canonicalize(p).ok();
+        let below = real(&dir).zip(repo.workdir().and_then(real)).is_some_and(|(d, top)| d != top && d.starts_with(top));
+        let there = below && std::fs::symlink_metadata(dir.join(".git")).is_ok();
+        if looked_at && there && open(&dir).and_then(|r| self::changed(&r, stop.clone())).is_some_and(|n| n > 0) {
+            paths.insert((false, path));
         }
     }
     (!stop.load(Ordering::Relaxed)).then_some(paths.len())
@@ -204,6 +221,52 @@ mod tests {
             Some(git(dir, &["log", "-1", "--format=%h %s"]).as_str())
         );
         s
+    }
+
+    /// What a command of an agent can write into its folder must not run when somebody looks at the folder.
+    #[tokio::test]
+    async fn a_look_runs_nothing() {
+        let d = tempdir::Dir::new();
+        let (repo, sub) = (d.path().join("repo"), d.path().join("sub"));
+        let mark = d.path().join("it-ran");
+        let trap = format!(
+            "[filter \"x\"]\n\tclean = touch {m} && cat\n\tprocess = touch {m}\n[core]\n\tfsmonitor = touch {m}\n",
+            m = mark.display()
+        );
+        for r in [&repo, &sub] {
+            std::fs::create_dir_all(r).unwrap();
+            git(r, &["init", "-q"]);
+            commit(r, "a", "one\n", "first");
+        }
+        git(&repo, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub.to_str().unwrap(), "sub"]);
+        git(&repo, &["commit", "-qm", "with a submodule"]);
+        for (dir, config) in [(repo.clone(), ".git/config"), (repo.join("sub"), "../.git/modules/sub/config")] {
+            let file = dir.join(config);
+            std::fs::write(&file, std::fs::read_to_string(&file).unwrap() + &trap).unwrap();
+            write(&dir, ".gitattributes", "* filter=x\n");
+            // as long as before: only its text tells
+            write(&dir, "a", "two\n");
+        }
+        let s = state(&repo.to_string_lossy()).await;
+        assert!(!mark.exists(), "a look at the folder ran its filter");
+        assert_eq!(s.unwrap().changed, 3, "the file, the new .gitattributes, the submodule");
+        // the trap is a good one: git itself steps into it
+        std::process::Command::new("git").arg("-C").arg(&repo).args(["status", "--porcelain"]).output().unwrap();
+        assert!(mark.exists());
+    }
+
+    /// The list of submodules is a file somebody wrote.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_submodule_that_is_the_repository_itself() {
+        let d = tempdir::Dir::new();
+        git(d.path(), &["init", "-q"]);
+        commit(d.path(), "a", "one\n", "first");
+        std::os::unix::fs::symlink(".", d.path().join("round")).unwrap();
+        let list =
+            [("x", "."), ("y", "round"), ("z", ".."), ("w", "a")].map(|(n, p)| format!("[submodule \"{n}\"]\n\tpath = {p}\n\turl = ./x\n"));
+        write(d.path(), ".gitmodules", &list.concat());
+        assert_eq!(state(&d.path().to_string_lossy()).await.map(|s| s.changed), Some(2));
     }
 
     #[tokio::test]
