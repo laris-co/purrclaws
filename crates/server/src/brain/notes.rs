@@ -10,8 +10,6 @@ use std::time::UNIX_EPOCH;
 use chrono::{DateTime, NaiveDate};
 use regex::Regex;
 
-use crate::App;
-
 /// the bot's folder of notes
 pub const PSI: &str = "ψ";
 /// a passage: at most this many characters; shorter ones than LEAST join the next
@@ -138,16 +136,17 @@ pub struct Source {
 
 /// Where a bot's notes really are. A team's bot often points at a sandbox folder with an empty ψ/, and the ghq tree can
 /// hold several repos of the same name (an empty mirror next to the real one), so every candidate ψ/ is measured and the
-/// one with the most notes comes first.
-pub fn sources(app: &App, folder: &Path, name: &str, stop: &AtomicBool) -> Vec<Source> {
+/// one with the most notes comes first. `all`: every repository in the ghq tree.
+pub fn sources(all: &[String], folder: &Path, name: &str, stop: &AtomicBool) -> Vec<Source> {
     static NOT_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^a-z0-9]+").expect("a pattern"));
     let base = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let lower = name.to_lowercase();
     let slug = NOT_WORD.replace_all(lower.strip_suffix(" oracle").unwrap_or(&lower).trim(), "-").trim_matches('-').to_string();
     let want = [base, if slug.is_empty() { slug } else { format!("{slug}-oracle") }];
     let mut repos = vec![folder.to_path_buf()];
-    repos
-        .extend(ghq_repos(app).into_iter().filter(|r| r.file_name().and_then(|n| n.to_str()).is_some_and(|n| want.iter().any(|w| w == n))));
+    repos.extend(
+        all.iter().map(PathBuf::from).filter(|r| r.file_name().and_then(|n| n.to_str()).is_some_and(|n| want.iter().any(|w| w == n))),
+    );
     let (mut seen, mut out) = (Vec::new(), Vec::new());
     for repo in repos {
         let Ok(real) = std::fs::canonicalize(repo.join(PSI)) else { continue };
@@ -159,26 +158,6 @@ pub fn sources(app: &App, folder: &Path, name: &str, stop: &AtomicBool) -> Vec<S
         out.push(Source { path: real, repo, notes: notes.len(), bytes: notes.iter().map(|n| n.bytes).sum() });
     }
     out.sort_by_key(|s| std::cmp::Reverse(s.notes));
-    out
-}
-
-/// What `ghq list -p` prints, read from its folders: root/host/owner/repo.
-fn ghq_repos(app: &App) -> Vec<PathBuf> {
-    static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*root\s*=\s*(.+?)\s*$").expect("a pattern"));
-    let mut roots: Vec<PathBuf> = std::env::var_os("GHQ_ROOT").map(|r| std::env::split_paths(&r).collect()).unwrap_or_default();
-    if roots.is_empty() {
-        let config = std::fs::read_to_string(app.settings.home.join(".gitconfig")).unwrap_or_default();
-        let ghq = config.split("\n[").find(|s| s.trim_start_matches('[').starts_with("ghq]")).unwrap_or_default();
-        roots = ROOT.captures_iter(ghq).map(|c| app.settings.expand(c[1].trim_matches('"'))).collect();
-    }
-    if roots.is_empty() {
-        roots.push(app.settings.home.join("ghq"));
-    }
-    let below = |dirs: Vec<PathBuf>| -> Vec<PathBuf> {
-        dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|d| d.flatten().map(|e| e.path())).collect()
-    };
-    let mut out = below(below(below(roots)));
-    out.sort();
     out
 }
 
@@ -333,6 +312,23 @@ mod tests {
         // a "heading" that is a whole page goes in front of every piece of what is under it
         let p = passages(&note("a.md"), &format!("# {}\n{}", "long ".repeat(20_000), "word ".repeat(2_000)));
         assert!(p.iter().all(|p| p.text.chars().count() <= CAP + HEADING + 1 && p.title.chars().count() <= HEADING), "{}", p[0].text.len());
+    }
+
+    #[test]
+    fn the_repository_with_the_most_notes_comes_first() {
+        let d = crate::tempdir::Dir::new();
+        let at = |p: &str| d.path().join(p);
+        for f in ["bot/ψ/a.md", "gh/me/bot/ψ/a.md", "gh/me/bot/ψ/b/c.md", "gh/me/mali-oracle/ψ/a.txt", "gh/me/other/ψ/a.md"] {
+            std::fs::create_dir_all(at(f).parent().unwrap()).unwrap();
+            std::fs::write(at(f), "text").unwrap();
+        }
+        let all: Vec<String> =
+            ["gh/me/bot", "gh/me/mali-oracle", "gh/me/other"].iter().map(|r| at(r).to_string_lossy().into_owned()).collect();
+        let s = sources(&all, &at("bot"), "Mali Oracle", &AtomicBool::new(false));
+        assert_eq!(
+            s.iter().map(|s| (s.repo.clone(), s.notes)).collect::<Vec<_>>(),
+            [(at("gh/me/bot"), 2), (at("bot"), 1), (at("gh/me/mali-oracle"), 1)]
+        );
     }
 
     #[test]

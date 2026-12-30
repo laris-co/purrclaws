@@ -80,10 +80,11 @@ pub fn stop_all(app: &App) {
 /// Build on a thread that may take its time. `say` gets every line as it happens.
 pub async fn build(app: &Arc<App>, seed: Seed, say: impl FnMut(&str) + Send + 'static) -> anyhow::Result<Built> {
     let app = app.clone();
+    let repos = crate::workspaces::repos::list(&app).await;
     tokio::task::spawn_blocking(move || {
         let t = Instant::now();
         let folder = seed.folder.clone();
-        let done = now(&app, &seed, say);
+        let done = now(&app, &seed, &repos.repos, say);
         let mut row = json!({ "folder": folder, "code": i32::from(done.is_err()), "ms": t.elapsed().as_millis() as u64 });
         if let Err(e) = &done {
             row["error"] = json!(e.to_string());
@@ -95,7 +96,7 @@ pub async fn build(app: &Arc<App>, seed: Seed, say: impl FnMut(&str) + Send + 's
     .map_err(|_| anyhow::anyhow!("the build broke off: see the server's log"))?
 }
 
-fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Built> {
+fn now(app: &App, seed: &Seed, repos: &[String], mut say: impl FnMut(&str)) -> anyhow::Result<Built> {
     let folder = &seed.folder;
     anyhow::ensure!(folder.is_dir(), "this bot's folder is not on this machine: {}", folder.display());
     let turn = Turnstile::enter(&app.brains, folder)?;
@@ -104,7 +105,7 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
     let mut log: Vec<String> = Vec::new();
 
     // where the notes are
-    let sources = notes::sources(app, folder, &seed.name, stop);
+    let sources = notes::sources(repos, folder, &seed.name, stop);
     for (i, s) in sources.iter().enumerate() {
         say(&format!("source {} {}  ({} notes, {})", if i == 0 { "✓" } else { "·" }, s.path.display(), commas(s.notes), human(s.bytes)));
     }
