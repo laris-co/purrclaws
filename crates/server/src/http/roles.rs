@@ -422,7 +422,7 @@ pub fn filter(app: &App, f: Filter, who: &Who, v: Value, asked: Option<usize>) -
         }
         (Filter::CleanInfo, v) => json!({
             "host": v["host"], "port": v["port"], "machine": v["machine"], "version": v["version"], "sites": v["sites"], "claude": "",
-            "claudeVersion": v["claudeVersion"], "configFile": "", "charter": null, "uploads": null, "gateway": null, "terminals": { "open": 0 }
+            "claudeVersion": v["claudeVersion"], "configFile": "", "charter": null, "uploads": null, "gateway": null, "terminals": []
         }),
         (_, v) => v,
     }
