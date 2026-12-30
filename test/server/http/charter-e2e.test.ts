@@ -150,6 +150,20 @@ test("a turn that fails says why, in the stream and in a room: a fresh install w
   expect(said[1]).toMatchObject({ name: "Siam", error: true, text: expect.stringMatching(/^could not answer: .*no API key found/) });
 });
 
+test("purrbot ask siam: found without its team's name, on a machine that has no ghq, maw or herdr", async () => {
+  const cli = async (...args: string[]) => {
+    const p = Bun.spawn([process.execPath, join(ROOT, "bin", "purrbot.ts"), ...args], { cwd: tmp, env: { HOME: home, PATH: [bin, "/usr/bin", "/bin"].join(":"), PURRBOT_DATA_DIR: join(tmp, "cli"), PURRBOT_HOME: join(tmp, "purrbot-home"), PURRBOT_URL: s.base }, stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { out, err, code };
+  };
+  const a = await cli("ask", "siam", "hello");
+  expect(a).toMatchObject({ code: 0, out: expect.stringContaining("first: hello") });
+  expect(a.err).toContain('"siam" -> workspace bot Siam (clowder)');
+  expect((await cli("ask", "ศุภา", "hello")).out).toContain("omp: # Supha");
+  expect(await cli("ask", "siam", "FAIL")).toMatchObject({ code: 1, err: expect.stringContaining("no API key found") });
+  expect(await cli("ask", "nobody", "hello")).toMatchObject({ code: 1, err: expect.stringContaining('no bot "nobody" in workspace local') });
+});
+
 test("Add a member: a commit on a branch of the charter, and in the team at once, in a home of its own", async () => {
   const add = (b: object) => s.call("POST", "/api/workspaces/clowder/charter/members", b);
   expect(await add({ name: "mee", engine: "gpt" })).toMatchObject({ status: 400, body: { error: expect.stringContaining("is not one of: thclaws, omp") } });
