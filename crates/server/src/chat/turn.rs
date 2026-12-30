@@ -19,7 +19,7 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
-use crate::http::{Fail, How, Who, pass, roles};
+use crate::http::{Fail, How, Who, pass, roles, users};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
 use crate::sessions::transcripts::{self, Entry, Writer};
@@ -302,6 +302,7 @@ struct Ready {
     by: String,
     /// a person of users.json: a new chat is theirs
     owner: Option<String>,
+    who: Who,
     human: bool,
     via: Option<String>,
     trace: String,
@@ -568,6 +569,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
             _ => who.login.clone(),
         },
         owner: who.user.as_ref().map(|_| who.login.clone()),
+        who: who.clone(),
         speaker,
         human,
         via: order.via,
@@ -679,7 +681,9 @@ impl Ready {
         let approver = Arc::new(TurnApprover(self.asker.clone()));
         let named = self.app.chat.run(&self.app, &self.turn_id, &self.stop, Some(approver.clone()));
         drop(expected);
+        let here = self.app.chat.answers_in(&self.app, &self.turn.cwd);
         let end = self.play(approver).await;
+        drop(here);
         // the end row, then the session and the person's place are free, then the stream ends: whoever reads its end may
         // send the next message at once
         let clock = lock(&self.out.clock).take();
@@ -709,8 +713,11 @@ impl Ready {
             stop.cancelled().await;
             tokio::time::sleep(patience).await;
         };
-        tokio::pin!(over, hung);
-        let mut over_time = false;
+        // blocked, removed, no admin any more: what they began ends with that (signing out ends nothing)
+        let (app, who) = (self.app.clone(), self.who.clone());
+        let not_theirs = async move { users::no_longer(&app, &who, users::may_go_on).await };
+        tokio::pin!(over, hung, not_theirs);
+        let (mut over_time, mut taken) = (false, false);
         let mut w = Written::default();
         let outcome = loop {
             let e = tokio::select! {
@@ -718,6 +725,12 @@ impl Ready {
                 () = &mut over, if !over_time => {
                     over_time = true;
                     self.out.log("turn.wallclock", json!({ "s": limit.map(|l| l.as_secs()) }));
+                    self.stop.cancel();
+                    continue;
+                }
+                () = &mut not_theirs, if !taken => {
+                    taken = true;
+                    self.out.log("turn.not_theirs", json!({ "login": self.who.login }));
                     self.stop.cancel();
                     continue;
                 }

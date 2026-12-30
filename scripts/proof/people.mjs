@@ -23,7 +23,9 @@ export default async ({ page, context, shot, api }) => {
   await page.fill("input[name=password]", "a made-up password");
   await page.fill("input[name=again]", "a made-up password");
   await Promise.all([page.waitForURL(`${base}/`), page.click("button")]);
-  ok("an invite link signs in", (await context.cookies(base)).some((c) => c.name === "purrbot_user" && c.httpOnly && c.secure));
+  // a visitor (x-forwarded-for, so "remote") gets the __Host- cookie: Secure, Path=/, no Domain, so a neighbour on another
+  // loopback port cannot plant one (tests/attacks.rs::a_neighbour_cannot_put_its_own_sign_in_into_a_browser)
+  ok("an invite link signs in", (await context.cookies(base)).some((c) => c.name === "__Host-purrbot_user" && c.httpOnly && c.secure));
   await page.goto(`${base}/#/settings?s=people`);
   await page.waitForTimeout(1500);
   await shot("people");

@@ -92,6 +92,22 @@ its id. An engine plugin may not be named like an engine that is built in, so `p
 needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
 needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
 
+## herdr
+
+herdr (the terminal manager) is optional. Where it is missing, every route about it answers with empty lists and a `note` that
+says so. `herdr/panes.rs` says which talk is live in which pane, `herdr/map.rs` (`everyone`) every agent and space of this
+machine, thClaws too, which herdr itself does not know.
+
+- **Its program is started in two places only**: `Home::ensure` (a session whose server is down) and `herdr/machines.rs` (other
+  machines, over ssh; never one that is switched off in `herdr machine list`). Everything else goes over its socket.
+- **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. The
+  pane's shell reads the model key from its file (`ZAI_API_KEY="$(cat …)"`), so the key is in no command line and no log.
+- **One at a time**: whatever opens or closes a member's pane holds its folder (`team_control::Hands`), and its talk is claimed
+  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered
+  (`panes::is_restored`), so it is never taken for one that herdr brought back without its key.
+- **Processes** (`herdr/procs.rs`) come from the crate `sysinfo`: no `ps`, no `lsof`.
+- To see it: `scripts/proof/make-herdr.sh` makes panes and a team inside the app's container.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
@@ -148,11 +164,28 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
 server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
 written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
-too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
-that `User` and look again, so a reset in the meantime wins.
+too, and so does a sign-out or a new password — a `tokio::sync::watch` wakes every open stream of that cookie. A check that
+takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take that `User` and
+look again, so a reset in the meantime wins.
+
+- **Cookies**: the sign-in cookie and the cookie of a sign-in under way are `__Host-purrbot_user` / `__Host-purrbot_signin`
+  (Secure, Path=/, no Domain) over HTTPS, so another machine of the same tailnet or domain cannot plant one the server will
+  read. Over plain loopback they keep the plain names, where Safari drops a Secure cookie. `purrbot_pair` is one name
+  everywhere. The hash of the credential is kept on `Who.key`, so what stays open ends with it.
+- **The browser** (`http/browser.rs`): a state-changing call must come from our own page (Origin + `Sec-Fetch-*`); a form
+  content type (`multipart`, `x-www-form-urlencoded`, `text/plain`) cannot stand in for a JSON call (415); every page carries
+  a CSP with `frame-ancestors 'none'`, the sign-in pages with a per-request nonce. So a cross-site fetch, a form in
+  a message, a cross-origin WebSocket, framing and DNS rebinding are all refused.
+- **Limits** (`http/crowd.rs`): a body is read only to a cap by role (413), a body with too many JSON values is refused before
+  it is expanded (413), a person's daily uploads are capped (429), and the audit lines that can be made without end are
+  capped per name and overall (`http/audit.rs`).
+
+The whole picture — what the server trusts, what each role may do, and what is **not** protected — is in `docs/security.md`,
+with the attack table in `docs/proof/13-attack-web/`.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
-per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled),
+`tests/attacks.rs` (attacks from outside over real HTTP; `scripts/proof/attacks.mjs` does them again in a browser).
 
 ## Programs that embed thClaws
 

@@ -18,7 +18,7 @@ use super::Fail;
 use super::pair::random;
 use super::who::{How, Role, Who};
 use crate::App;
-use crate::herdr::panes;
+use crate::herdr::{panes, team_control};
 use crate::workspaces::store::{self, WsBot};
 
 /// How every pass begins, so a refusal can say what the sender has in its hand.
@@ -61,6 +61,8 @@ pub struct Bearer {
     pub session: Option<String>,
     /// the turn it was made for
     pub turn: Option<String>,
+    /// the folder of a pane whose talk is new: herdr knows no session to look for yet
+    pub folder: Option<String>,
 }
 
 #[derive(Debug)]
@@ -107,7 +109,17 @@ impl Pass {
             Kind::Plugin => "a plugin",
         };
         let name = if b.name.is_empty() { what.to_string() } else { format!("{what} of {}", b.name) };
-        Who { id, login: "inside".into(), name, role: Role::User, how: How::Pass, session: None, user: None, pass: Some(self.clone()) }
+        Who {
+            id,
+            login: "inside".into(),
+            name,
+            role: Role::User,
+            how: How::Pass,
+            session: None,
+            user: None,
+            key: None,
+            pass: Some(self.clone()),
+        }
     }
 }
 
@@ -178,6 +190,7 @@ pub fn bearer_in(app: &App, cwd: &str, ws: Option<&str>, bot: Option<&WsBot>, se
         bot: bot.map(|b| b.id),
         session: session.map(String::from),
         turn: None,
+        folder: None,
     }
 }
 
@@ -189,16 +202,34 @@ pub fn for_pane(app: &App, cwd: &str, session: &str) -> Option<(String, String)>
     Some(var)
 }
 
+/// The same for a member woken from the team's page, where the talk may be new and have no id yet.
+pub fn for_member(app: &App, cwd: &str, ws: &str, bot: &WsBot, session: Option<&str>) -> Option<String> {
+    let folder = session.is_none().then(|| cwd.to_string());
+    let held = issue(app, Kind::Pane, || Bearer { folder, ..bearer_in(app, cwd, Some(ws), Some(bot), session) })?;
+    let token = held.token().to_string();
+    let key = session.map(String::from).unwrap_or_else(|| cwd.to_string());
+    lock(&app.passes.panes).insert(key, (held, Instant::now()));
+    Some(token)
+}
+
 /// Is what this pass was made for still there? The one of a pane ends with the pane, which is looked for here.
 pub async fn is_alive(app: &App, pass: &Pass) -> bool {
-    let (Kind::Pane, Some(session)) = (pass.kind, pass.bearer().session) else { return true };
-    if panes::agents(app, false).await.iter().any(|a| a.session_id == session) {
+    let b = pass.bearer();
+    let Some(key) = b.session.as_ref().or(b.folder.as_ref()).filter(|_| pass.kind == Kind::Pane) else { return true };
+    let there = match &b.session {
+        Some(s) => panes::agents(app, false).await.iter().any(|a| a.session_id == *s),
+        // a program on a new talk is listed with those that have none yet
+        None => {
+            team_control::who_is_here(app, false).await.iter().any(|a| a.cwd.as_deref().is_some_and(|c| team_control::same_folder(c, key)))
+        }
+    };
+    if there {
         return true;
     }
     let mut all = lock(&app.passes.panes);
-    let coming = all.get(&session).is_some_and(|(_, since)| since.elapsed() < COMES_UP);
+    let coming = all.get(key).is_some_and(|(_, since)| since.elapsed() < COMES_UP);
     if !coming {
-        all.remove(&session);
+        all.remove(key);
     }
     coming
 }

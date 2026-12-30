@@ -3,6 +3,7 @@
 // A session on this machine starts the fork right there; another machine is refused (409) until its transcript can travel.
 import { Monitor, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { why } from "../herdr/model";
 import { t } from "../lib/i18n";
 
 import type { UnwrapSchema } from "elysia";
@@ -10,7 +11,7 @@ import type { HerdrTarget } from "../../../server/models/herdr";
 
 type Target = UnwrapSchema<typeof HerdrTarget>;
 // GET /api/herdr/targets; `local` is the older servers' answer (no board), turned into sessions below
-type Targets = { board: boolean; machine: string; sessions?: Target[]; local?: { name: string; status: string; workspaces: string[]; agents: number; botHere: number; originalHere: boolean }[]; suggested: string | null };
+type Targets = { board: boolean; machine: string; sessions?: Target[]; local?: { name: string; status: string; workspaces: string[]; agents: number; botHere: number; originalHere: boolean }[]; suggested: string | null; note?: string };
 
 export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: string; title: string; onClose: () => void; onDone: () => void }) {
   const [targets, setTargets] = useState<Targets | null>(null);
@@ -82,6 +83,8 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
         </div>
         <div className="max-h-[60vh] overflow-y-auto px-2 py-2">
           {!targets && !error && <p className="px-3 py-3 text-[13px] text-faint">{t("Reading herdr on every machine…")}</p>}
+          {/* no herdr, or none that runs: the server says which, in a sentence */}
+          {targets?.note && !targets.sessions?.some((s) => s.ok) && <p className="px-3 py-3 text-[13px] text-soft">{why(targets.note)}</p>}
           
           {machines.map((m) => (
             <div key={m} className="mb-2">

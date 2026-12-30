@@ -62,7 +62,7 @@ pub fn line(
 }
 
 /// A pipe that gives `text` to the first who reads it, and is gone then, or after two minutes.
-fn offer(app: &App, text: String) -> std::io::Result<PathBuf> {
+pub fn offer(app: &App, text: String) -> std::io::Result<PathBuf> {
     let dir = folder(app);
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]

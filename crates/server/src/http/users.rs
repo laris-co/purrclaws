@@ -9,21 +9,27 @@
 //!   - a changed password: every other sign-in; the API tokens too when asked
 //!   - a changed role: nothing ends, it counts from the next request on (nothing here remembers a role)
 //!   - a removed person: everything; their sessions stay, for admins only
+//!
+//! What is open at that moment ends with it: event streams, the debug log, a terminal, the stream of a turn
+//! ([`no_longer`], [`still_in`]). A turn itself ends too, but not when its person only signs out ([`may_go_on`]).
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params};
+use axum::http::HeaderMap;
 use indexmap::IndexMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
-use super::pair::{random, same};
+use super::identity::cookie;
+use super::pair::{self, plain_loopback, random, same, set_cookie};
 use super::who::{How, Role, SessionHow, Who};
 use super::{Fail, passkeys, signin};
 use crate::App;
@@ -138,7 +144,7 @@ impl User {
     }
     pub fn as_who(&self, how: How, session: Option<SessionHow>) -> Who {
         let (id, login, name) = (self.id.clone(), self.login.clone(), self.name.clone());
-        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()), pass: None }
+        Who { id, login, name, role: self.role, how, session, user: Some(self.clone()), key: None, pass: None }
     }
 }
 
@@ -159,6 +165,9 @@ struct Session {
     /// the sign-in plugin that made it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plugin: Option<String>,
+    /// good only under a name that is ours alone ([`Shown`]). A cookie of an older server does not say so
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ours: bool,
 }
 fn by_password() -> SessionHow {
     SessionHow::Password
@@ -179,6 +188,15 @@ pub struct People {
     hashing: Hashing,
     pub challenges: passkeys::Challenges,
     pub signin: signin::State,
+    /// says that one of the files changed, to everything that stays open
+    changed: watch::Sender<()>,
+    /// sign-ins that were ended for their person, by hash: what they began ends as well
+    ended: Mutex<HashSet<String>>,
+}
+impl People {
+    pub(super) fn say_changed(&self) {
+        self.changed.send_replace(());
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -260,6 +278,7 @@ pub fn update<T>(app: &App, f: impl FnOnce(&mut Vec<User>) -> Result<T, Fail>) -
     if users != was.users {
         files::write_private_json(&users_file(app), &UsersFile { users })?;
         app.people.users.forget();
+        app.people.say_changed();
     }
     Ok(out)
 }
@@ -406,8 +425,8 @@ pub async fn knows_password(app: &App, u: &User, password: &str) -> Result<bool,
     Ok(good)
 }
 /// A new password for `was`, the person as they were when they showed the old one. When an admin blocked them or reset the
-/// password since, that counts, not this. The person as they are now.
-pub async fn set_password(app: &App, was: &User, password: &str, revoke_tokens: bool) -> Result<User, Fail> {
+/// password since, that counts, not this. The person as they are now. `mine`: the key they came with ([`Who::key`]).
+pub async fn set_password(app: &App, was: &User, password: &str, revoke_tokens: bool, mine: Option<&str>) -> Result<User, Fail> {
     let hash = new_hash(app, password).await?;
     let u = update(app, |users| {
         let u = find(users, &was.id)?;
@@ -420,7 +439,7 @@ pub async fn set_password(app: &App, was: &User, password: &str, revoke_tokens: 
         }
         Ok(u.clone())
     })?;
-    end_sessions(app, &u.id)?;
+    end_sessions(app, &u.id, mine)?;
     Ok(u)
 }
 fn changed_since() -> Fail {
@@ -545,7 +564,7 @@ pub fn invite(app: &App, login: &str, name: Option<&str>, role: Option<Role>, by
         last_admin(users, by)?;
         Ok(u)
     })?;
-    end_sessions(app, &user.id)?;
+    end_sessions(app, &user.id, None)?;
     Ok((user, token))
 }
 fn is_open(i: Option<&Invite>, hash: &str) -> bool {
@@ -580,15 +599,42 @@ fn update_sessions<T>(app: &App, f: impl FnOnce(&mut Sessions) -> T) -> Result<T
     if now != *was {
         files::write_private_json(&sessions_file(app), &now)?;
         app.people.sessions.forget();
+        app.people.say_changed();
     }
     Ok(out)
 }
-/// A new sign-in cookie of `u`, the person as they were when they proved who they are; `plugin` is the sign-in plugin that
-/// made it. Checking a password takes a while, and longer in a queue: when it was reset, or the person blocked, in the
+/// The sign-in cookie. A browser takes a `__Host-` name only from this very address. Any other name also from a neighbour:
+/// another machine of the same tailnet, another name of the same domain could put a sign-in of its own into this browser, and
+/// the person would go on in somebody else's account without a sign of it. That name needs Secure, which Safari does not keep
+/// over plain http from this computer itself: there the old name does it, and nobody but this computer can set it.
+const COOKIE: &str = "purrbot_user";
+const HOST_COOKIE: &str = "__Host-purrbot_user";
+
+/// A sign-in cookie as a request brought it.
+pub struct Shown {
+    sid: String,
+    /// under a name nobody else can set in this browser
+    ours: bool,
+}
+impl Shown {
+    pub fn of(h: &HeaderMap) -> Option<Self> {
+        let of = |name, ours| Some(cookie(h, name)).filter(|c| !c.is_empty()).map(|sid| Self { sid, ours });
+        of(HOST_COOKIE, true).or_else(|| of(COOKIE, plain_loopback(h)))
+    }
+}
+/// `Set-Cookie` that takes the sign-in cookie away, under both its names.
+pub fn no_session_cookie(h: &HeaderMap) -> Vec<String> {
+    let safe = (!plain_loopback(h)).then_some(HOST_COOKIE);
+    std::iter::once(COOKIE).chain(safe).map(|name| set_cookie(name, "", 0, h)).collect()
+}
+
+/// A new sign-in of `u`, the person as they were when they proved who they are: its `Set-Cookie` for the browser that sent
+/// `h`. `plugin` is the sign-in plugin that made it. Checking a password takes a while, and longer in a queue: when it was reset, or the person blocked, in the
 /// meantime, their sign-ins have ended already, and this one must not be the one that stays.
-pub fn start_session(app: &App, u: &User, how: SessionHow, plugin: Option<&str>) -> Result<String, Fail> {
+pub fn start_session(app: &App, u: &User, how: SessionHow, plugin: Option<&str>, h: &HeaderMap) -> Result<String, Fail> {
     let (sid, now) = (random(32), now_ms());
-    let s = Session { user: u.id.clone(), created: now, expires: now + SESSION_DAYS * DAY, how, plugin: plugin.map(String::from) };
+    let expires = now + SESSION_DAYS * DAY;
+    let s = Session { user: u.id.clone(), created: now, expires, how, plugin: plugin.map(String::from), ours: true };
     let still = |x: &User| {
         x.is_approved()
             && match how {
@@ -606,27 +652,38 @@ pub fn start_session(app: &App, u: &User, how: SessionHow, plugin: Option<&str>)
         }
         may
     })?;
-    if started { Ok(sid) } else { Err(changed_since()) }
+    let name = if plain_loopback(h) { COOKIE } else { HOST_COOKIE };
+    if started { Ok(set_cookie(name, &sid, SESSION_DAYS * 86400, h)) } else { Err(changed_since()) }
 }
-/// The person of a sign-in cookie and how it was made; `None`: unknown, over, or a person who is not let in now.
-pub fn of_session(app: &App, sid: &str) -> Option<(User, SessionHow)> {
-    if sid.is_empty() || sid.len() > 100 {
+fn session(app: &App, hash: &str) -> Option<Session> {
+    let all = app.people.sessions.load(&sessions_file(app)).ok()?;
+    all.get(hash).filter(|s| s.expires >= now_ms()).cloned()
+}
+/// Who comes in with this sign-in cookie; `None`: unknown, over, not ours to believe, or a person who is not let in now.
+pub fn of_session(app: &App, c: &Shown) -> Option<Who> {
+    if c.sid.len() > 100 {
         return None;
     }
-    let all = app.people.sessions.load(&sessions_file(app)).ok()?;
-    let s = all.get(&sha(sid)).filter(|s| s.expires >= now_ms())?;
-    by_id(app, &s.user).filter(User::is_approved).map(|u| (u, s.how))
+    let s = session(app, &sha(&c.sid)).filter(|s| c.ours || !s.ours)?;
+    by_id(app, &s.user).filter(User::is_approved).map(|u| u.as_who(How::Session, Some(s.how)).by_key(&c.sid))
 }
-pub fn end_session(app: &App, sid: &str) -> Result<(), Fail> {
-    update_sessions(app, |all| drop(all.shift_remove(&sha(sid))))
+/// Signing out: this one sign-in, under whichever name it came.
+pub fn end_session(app: &App, h: &HeaderMap) -> Result<(), Fail> {
+    let all = [HOST_COOKIE, COOKIE].map(|name| sha(&cookie(h, name)));
+    update_sessions(app, |sessions| all.iter().for_each(|k| drop(sessions.shift_remove(k))))
 }
-pub fn end_sessions(app: &App, user: &str) -> Result<(), Fail> {
-    update_sessions(app, |all| all.retain(|_, s| s.user != user))
+/// Every sign-in of this person ends, and what somebody began with one of them; but not what `mine` ([`Who::key`]) began:
+/// who changes their own password works on.
+pub fn end_sessions(app: &App, user: &str, mine: Option<&str>) -> Result<(), Fail> {
+    let gone: Vec<String> = update_sessions(app, |all| {
+        let gone = all.iter().filter(|(_, s)| s.user == user).map(|(k, _)| k.clone()).collect();
+        all.retain(|_, s| s.user != user);
+        gone
+    })?;
+    lock(&app.people.ended).extend(gone.into_iter().filter(|k| Some(k.as_str()) != mine));
+    app.people.say_changed();
+    Ok(())
 }
-pub fn session_cookie(sid: &str) -> String {
-    format!("purrbot_user={sid}; Path=/; Max-Age={}; HttpOnly; Secure; SameSite=Lax", SESSION_DAYS * 86400)
-}
-pub const NO_SESSION_COOKIE: &str = "purrbot_user=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
 
 // ── personal API tokens: "Authorization: Bearer pbt_..." is that person ──
 
@@ -816,11 +873,44 @@ pub fn of_identity(app: &App, i: &Identity, admins: &[String]) -> Result<User, F
     })
 }
 
-/// Is this person still let in, the way they came and with the role they came with? For a connection that stays open (a
-/// terminal, an event stream): a block, another role or another sign-in mode counts there too, not only at the next request.
+/// Is this person still let in, the way they came, with the role and the key they came with? For a connection that stays open
+/// (a terminal, an event stream): a block, another role, signing out, a new password, another sign-in mode or a new pairing
+/// token count there too, not only at the next request.
 pub fn still_in(app: &App, who: &Who) -> bool {
+    let key = who.key.as_deref();
+    let Some(was) = &who.user else {
+        return who.how != How::Pair || key.is_none_or(|k| pair::token(app, false).is_ok_and(|t| same(&sha(&t), k)));
+    };
+    let Some(u) = by_id(app, &was.id).filter(|u| u.is_approved() && u.role == who.role) else { return false };
+    let key_counts = match who.how {
+        How::Session => key.is_none_or(|k| session(app, k).is_some_and(|s| s.user == u.id)),
+        How::Token => key.is_none_or(|k| u.tokens.iter().any(|t| same(&t.hash, k))),
+        _ => true,
+    };
+    key_counts && signin::way_of(who).is_none_or(|w| signin::open(app, w))
+}
+
+/// May what this person began go on without them (a turn that runs)? Not after a block, a removal, a reset, with another role,
+/// when the way they came by is closed, or when the key they began it with was taken from them. Signing out ends nothing here:
+/// whoever closes the page finds the answer later, and so does whoever signs out.
+pub fn may_go_on(app: &App, who: &Who) -> bool {
     let Some(was) = &who.user else { return true };
-    by_id(app, &was.id).is_some_and(|u| u.is_approved() && u.role == who.role) && signin::way_of(who).is_none_or(|w| signin::open(app, w))
+    let Some(u) = by_id(app, &was.id).filter(|u| u.is_approved() && u.role == who.role) else { return false };
+    let taken = who.key.as_ref().is_some_and(|k| match who.how {
+        How::Token => !u.tokens.iter().any(|t| same(&t.hash, k)),
+        _ => lock(&app.people.ended).contains(k),
+    });
+    !taken && signin::way_of(who).is_none_or(|w| signin::open(app, w))
+}
+
+/// Returns when `counts` ([`still_in`], [`may_go_on`]) says no for the first time: at once when somebody's rights change here,
+/// within `BEAT` when a file was changed by hand.
+pub async fn no_longer(app: &App, who: &Who, counts: fn(&App, &Who) -> bool) {
+    const BEAT: Duration = Duration::from_secs(5);
+    let mut changed = app.people.changed.subscribe();
+    while counts(app, who) {
+        let _ = tokio::time::timeout(BEAT, changed.changed()).await;
+    }
 }
 
 #[cfg(test)]
@@ -843,7 +933,7 @@ mod tests {
             let a = app.clone();
             let late = tokio::spawn(async move { sign_in(&a, "mai", "correct horse battery", "198.51.100.9").await });
             let (a, was) = (app.clone(), mai.clone());
-            let change = tokio::spawn(async move { set_password(&a, &was, "the thief's password", false).await });
+            let change = tokio::spawn(async move { set_password(&a, &was, "the thief's password", false, None).await });
             tokio::time::sleep(Duration::from_millis(50)).await;
             if block {
                 update(&app, |all| {
@@ -856,7 +946,7 @@ mod tests {
             }
             drop(queue);
             let u = late.await.unwrap().expect("the password was right when it was asked");
-            assert_eq!(start_session(&app, &u, SessionHow::Password, None).unwrap_err().status.as_u16(), 401);
+            assert_eq!(start_session(&app, &u, SessionHow::Password, None, &HeaderMap::new()).unwrap_err().status.as_u16(), 401);
             assert_eq!(change.await.unwrap().unwrap_err().status.as_u16(), 401);
             assert_eq!(by_id(&app, &mai.id).unwrap().password.is_some(), block, "the reset stands");
             assert!(app.people.sessions.load(&sessions_file(&app)).unwrap().is_empty());
@@ -878,9 +968,9 @@ mod tests {
         };
         add_passkey(&app, &mai.id, key).unwrap();
         let mai = by_id(&app, &mai.id).unwrap();
-        assert!(start_session(&app, &mai, SessionHow::Passkey, None).is_ok());
+        assert!(start_session(&app, &mai, SessionHow::Passkey, None, &HeaderMap::new()).is_ok());
         remove_passkey(&app, &mai.id, "k").unwrap();
-        assert!(start_session(&app, &mai, SessionHow::Passkey, None).is_err());
-        assert!(start_session(&app, &mai, SessionHow::Password, None).is_ok(), "the password is still theirs");
+        assert!(start_session(&app, &mai, SessionHow::Passkey, None, &HeaderMap::new()).is_err());
+        assert!(start_session(&app, &mai, SessionHow::Password, None, &HeaderMap::new()).is_ok(), "the password is still theirs");
     }
 }

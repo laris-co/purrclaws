@@ -460,7 +460,7 @@ mod tests {
     use crate::http::who::{How, Role};
 
     fn person(role: Role) -> Who {
-        Who { id: "u1".into(), login: "ann".into(), name: "Ann".into(), role, how: How::Session, session: None, user: None, pass: None }
+        Who { id: "u1".into(), login: "ann".into(), name: "Ann".into(), role, how: How::Session, ..Who::local() }
     }
 
     #[test]
