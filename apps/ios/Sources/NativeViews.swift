@@ -3,7 +3,7 @@ import SwiftUI
 let ginger = Color(red: 0.91, green: 0.54, blue: 0.17)
 let ink = Color(red: 0.086, green: 0.075, blue: 0.059)
 
-// purrbot, native: Bots -> sessions -> chat (streaming, approval cards), Chats, the 3D Office, Machines, and the full web
+// purrclaws, native: Bots -> sessions -> chat (streaming, approval cards), Chats, the 3D Office, Machines, and the full web
 // app as the first tab.
 struct MainTabs: View {
     let server: Server; let client: PurrClient
@@ -11,8 +11,8 @@ struct MainTabs: View {
     @StateObject private var model = PurrModel()
     @Environment(\.horizontalSizeClass) var hsc
     // the tab to open on: home, bots, chats, office or machines. A launch argument picks it for tests and screenshots
-    // (`xcrun simctl launch <device> co.laris.purrbot -PurrbotTab office`).
-    @State private var tab = UserDefaults.standard.string(forKey: "PurrbotTab") ?? "home"
+    // (`xcrun simctl launch <device> co.laris.purrclaws -PurrclawsTab office`).
+    @State private var tab = UserDefaults.standard.string(forKey: "PurrclawsTab") ?? "home"
     var body: some View {
         // Nat 2026-11-29: "the web is best ... we should back to the web". The web app is the first tab and the
         // home; the native tabs are what the web cannot do on a tablet (Ghostty terminal, other machines).
@@ -20,7 +20,7 @@ struct MainTabs: View {
         // phone tab bar call them.
         TabView(selection: $tab) {
             WebScreen(server: server, showAdd: $showAdd)
-                .tabItem { Label("purrbot", systemImage: "cat.fill") }.tag("home")
+                .tabItem { Label("purrclaws", systemImage: "cat.fill") }.tag("home")
             Group {
                 if hsc == .regular { SplitBots(model: model, client: client, showAdd: $showAdd) }
                 else { NavigationStack { BotsView(model: model, client: client, showAdd: $showAdd) } }
@@ -45,11 +45,11 @@ struct MainTabs: View {
 struct SplitBots: View {
     @ObservedObject var model: PurrModel; let client: PurrClient
     @Binding var showAdd: Bool
-    // the bot to open on, like PurrbotTab: a launch argument for tests and screenshots (-PurrbotBot neo-oracle)
-    @State private var bot: String? = UserDefaults.standard.string(forKey: "PurrbotBot")
+    // the bot to open on, like PurrclawsTab: a launch argument for tests and screenshots (-PurrclawsBot neo-oracle)
+    @State private var bot: String? = UserDefaults.standard.string(forKey: "PurrclawsBot")
     @State private var pick: String?     // a session id, or "new" for a new session in this bot's folder
     @State private var columns: NavigationSplitViewVisibility = .all
-    var group: BotGroup? { model.bots.first { $0.name == bot } }
+    var group: BotGroup? { model.bots.first { $0.id == bot } }
     var body: some View {
         GeometryReader { geo in
             if geo.size.width > geo.size.height { threeColumns } else { twoColumns }
@@ -58,7 +58,8 @@ struct SplitBots: View {
     }
     var botList: some View {
         List(model.bots, selection: $bot) { b in
-            BotRow(model: model, client: client, bot: b).tag(b.name)
+            BotRow(model: model, client: client, bot: b).tag(b.id)
+                .listRowBackground(RoundedRectangle(cornerRadius: 18).fill(b.id == bot ? ginger.opacity(0.26) : .clear))   // the solid tint hides the grey lines
         }
         .navigationTitle("Bots").refreshable { await model.load(client) }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "qrcode.viewfinder") } } }
@@ -87,7 +88,7 @@ struct SplitBots: View {
                         SessionRow(s: s, working: model.working.contains(s.sessionId), waiting: model.waiting.contains(s.sessionId)).tag(s.sessionId)
                     }
                 }
-                .navigationTitle(prettyBot(g.name)).refreshable { await model.load(client) }
+                .navigationTitle(g.title).refreshable { await model.load(client) }
             } else {
                 ContentUnavailableView("Pick a bot", systemImage: "cat")
             }
@@ -98,7 +99,7 @@ struct SplitBots: View {
     @ViewBuilder var detail: some View {
         if let g = group, let p = pick {
             if p == "new" {
-                ChatView(client: client, title: "New chat", sessionId: nil, cwd: g.sessions.first?.cwd ?? "").id("new-" + g.name)
+                ChatView(client: client, title: "New chat", sessionId: nil, cwd: g.cwd).id("new-" + g.id)
             } else if let s = g.sessions.first(where: { $0.sessionId == p }) {
                 ChatView(client: client, title: s.title, sessionId: s.sessionId, cwd: s.cwd ?? "").id(s.sessionId)
             }
@@ -113,10 +114,11 @@ struct BotRow: View {
     let bot: BotGroup
     var body: some View {
         HStack(spacing: 14) {
-            BotAvatar(name: bot.name, cwd: bot.sessions.first?.cwd ?? "", client: client)
+            BotAvatar(name: bot.title, cwd: bot.cwd, client: client)
             VStack(alignment: .leading, spacing: 2) {
-                Text(prettyBot(bot.name)).font(.headline)
-                Text("\(bot.sessions.count) \(bot.sessions.count == 1 ? "session" : "sessions") · \(bot.sessions.first.map { $0.date.formatted(.relative(presentation: .named)) } ?? "")")
+                Text(bot.title).font(.headline)
+                if !bot.say.isEmpty { Text(bot.say).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                Text(bot.sessions.first.map { "\(bot.sessions.count) \(bot.sessions.count == 1 ? "session" : "sessions") · \($0.date.formatted(.relative(presentation: .named)))" } ?? "no chat yet")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -129,14 +131,19 @@ struct BotRow: View {
     }
 }
 
-struct BotGroup: Identifiable, Hashable { let name: String; let sessions: [SessionInfo]; var id: String { name } }
+/// a bot: a member of a team, or a folder that has chats
+struct BotGroup: Identifiable, Hashable {
+    let id: String; let title: String; let cwd: String; let say: String; let sessions: [SessionInfo]
+}
 
 @MainActor final class PurrModel: ObservableObject {
     @Published var sessions: [SessionInfo] = []
+    @Published var members: [PurrClient.Member] = []
     @Published var working: Set<String> = []
     @Published var waiting: Set<String> = []
     @Published var error: String?
     func load(_ c: PurrClient) async {
+        members = await c.members()
         do { sessions = try await c.sessions(); working = Set((try? await c.working()) ?? []); waiting = Set((try? await c.waiting()) ?? []); error = nil }
         catch { self.error = error.localizedDescription }
     }
@@ -149,8 +156,18 @@ struct BotGroup: Identifiable, Hashable { let name: String; let sessions: [Sessi
         }
     }
     var bots: [BotGroup] {
-        Dictionary(grouping: sessions, by: \.bot).map { BotGroup(name: $0.key, sessions: $0.value.sorted { $0.lastModified > $1.lastModified }) }
-            .sorted { ($0.sessions.first?.lastModified ?? 0) > ($1.sessions.first?.lastModified ?? 0) }
+        // a chat in a member's home is that member's; every other one belongs to its folder
+        func member(_ s: SessionInfo) -> PurrClient.Member? {
+            members.first { m in m.cwd.map { s.cwd == $0 || s.cwd?.hasPrefix($0 + "/") == true } ?? false }
+        }
+        let newest = { (l: [SessionInfo]) in l.sorted { $0.lastModified > $1.lastModified } }
+        let theirs = Dictionary(grouping: sessions, by: { member($0)?.id })
+        let team = members.map { BotGroup(id: $0.id, title: $0.name, cwd: $0.cwd ?? "", say: $0.title ?? "", sessions: newest(theirs[$0.id] ?? [])) }
+        let folders = Dictionary(grouping: theirs[nil] ?? [], by: \.bot).map { name, l in
+            let l = newest(l)
+            return BotGroup(id: name, title: prettyBot(name), cwd: l.first?.cwd ?? "", say: "", sessions: l)
+        }
+        return team + folders.sorted { ($0.sessions.first?.lastModified ?? 0) > ($1.sessions.first?.lastModified ?? 0) }
     }
 }
 
@@ -191,12 +208,12 @@ struct BotsView: View {
         List {
             if let e = model.error { Text(e).foregroundStyle(.red).font(.footnote) }
             ForEach(model.bots) { bot in
-                NavigationLink(value: bot.name) { BotRow(model: model, client: client, bot: bot) }
+                NavigationLink(value: bot.id) { BotRow(model: model, client: client, bot: bot) }
             }
         }
         .navigationTitle("Bots")
-        .navigationDestination(for: String.self) { name in
-            SessionsView(model: model, client: client, bot: name)
+        .navigationDestination(for: String.self) { id in
+            SessionsView(model: model, client: client, bot: id)
         }
         .refreshable { await model.load(client) }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "qrcode.viewfinder") } } }
@@ -220,10 +237,11 @@ struct SessionRow: View {
 
 struct SessionsView: View {
     @ObservedObject var model: PurrModel; let client: PurrClient; let bot: String
-    var list: [SessionInfo] { model.bots.first { $0.name == bot }?.sessions ?? [] }
+    var group: BotGroup? { model.bots.first { $0.id == bot } }
+    var list: [SessionInfo] { group?.sessions ?? [] }
     var body: some View {
         List {
-            if let cwd = list.first?.cwd {
+            if let cwd = group?.cwd, !cwd.isEmpty {
                 NavigationLink { ChatView(client: client, title: "New chat", sessionId: nil, cwd: cwd) } label: {
                     Label("New chat", systemImage: "square.and.pencil").foregroundStyle(ginger).font(.headline)
                 }
@@ -234,7 +252,7 @@ struct SessionsView: View {
                 }
             }
         }
-        .navigationTitle(prettyBot(bot))
+        .navigationTitle(group?.title ?? prettyBot(bot))
         .refreshable { await model.load(client) }
     }
 }

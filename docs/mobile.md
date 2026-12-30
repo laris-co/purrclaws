@@ -1,4 +1,4 @@
-# purrbot on a phone and a tablet
+# purrclaws on a phone and a tablet
 
 Nat, 2026-12-07: "design our app in mobile … ipad mini, iphone duo, iphone and ipad pro … make server scan to pair".
 Designed first in Paper (file "purrbot — Chat skin", page "m · Mobile — phone + tablet": M1 Today, M2 Chat,
@@ -43,12 +43,30 @@ A phone reaches purrbot over the tailnet (`tailscale serve`, HTTPS) and must be 
 - On the computer: sidebar → the phone icon, or Settings → Phone → **Pair a phone** (`#/pair`). The page shows a QR
   code of the pairing link (`GET /api/pair`: link + SVG, made at run time; only this computer or a device already
   paired gets it). **New code** (unpairs every device) works only on the computer itself.
-- On the phone: point the camera (or the purrbot app's Pair a computer) at the code and tap the link.
+- On the phone: point the camera (or the purrclaws app's Pair a computer) at the code and tap the link.
   The page puts the QR code beside the steps only when its card is wide enough (a container query), so an iPad mini
   in portrait gets the code above the steps.
 - In a terminal: `purrbot pair` prints the same link and QR code (`qrencode` if installed, otherwise `uqr`).
 - `PURRBOT_PAIR_BASE=https://name:port` overrides the address when something else than `tailscale serve` is in front
   of purrbot (also used for test servers, so screenshots show no real address).
+
+## The app for iPhone and iPad
+
+`apps/ios` is a small native app: the web page as its first tab, and native screens for bots, chats, the office and other
+machines. It is an app of its own (`co.laris.purrclaws`, `purrclaws://` links) and lies beside purrbot's.
+
+```
+xcrun devicectl list devices                                                   # the id of your iPhone or iPad
+apps/ios/install.sh <device-id> https://<machine>.<tailnet>.ts.net:<port>      # build, sign, install, open
+VIA=you@other-mac apps/ios/install.sh <device-id> https://…                    # the device is paired with another Mac
+```
+
+With the address the first start opens your server, without a scan: over the tailnet it knows you by your login
+(`PURRBOT_TAILNET_USERS`). Without one the app asks for the pairing code. The address stays in the app that you build; nothing
+of it is in the repo. The device needs Developer Mode (Settings > Privacy & Security).
+
+`apps/ios/sign.py` signs with a permit that lies on the Mac already: the app's own, or the team's wildcard, and a certificate
+that is in it and not revoked. Where there is none, Xcode makes one. A new build over the old one keeps the servers in it.
 
 ## Checking it
 
