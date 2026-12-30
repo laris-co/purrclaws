@@ -83,7 +83,7 @@ mod unix {
         let mut c = Command::new(std::env::current_exe().unwrap());
         let mut child = c.arg("serve").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
-        let mut pids = Vec::new();
+        let mut pids: Vec<Vec<i32>> = Vec::new();
         loop {
             let mut l = String::new();
             assert!(out.read_line(&mut l).unwrap() > 0, "the server ended early");
