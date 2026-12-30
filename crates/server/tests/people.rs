@@ -853,7 +853,9 @@ async fn a_user_reaches_no_admin_route() {
             let r = p.call(m, path, body, h).await;
             assert_eq!((r.status, r.error()), (403, "admins only"), "{m} {path}");
         }
-        assert_eq!(p.get("/api/info", h).await.body["configFile"], "", "no path of this computer");
+        let info = p.get("/api/info", h).await.body;
+        assert_eq!(info["configFile"], "", "no path of this computer");
+        assert_eq!(info["terminals"], json!([]), "a list, as the page reads it");
     }
     // another site's page with her cookie
     let h = with(mai.clone(), &[("origin", "https://evil.example")]);
