@@ -133,10 +133,13 @@ pub fn last_lines(file: &Path, max: usize) -> Vec<Vec<u8>> {
     all.split_off(all.len().saturating_sub(max))
 }
 
-/// The model of the session's last answer, read from the end of its file.
+/// The model of the session's last answer, read from the end of its file. Blocking.
 pub fn last_model(file: &Path) -> Option<String> {
-    let mut last = last_lines(file, 60).into_iter().rev().filter_map(|l| serde_json::from_slice::<Value>(&l).ok());
-    last.find_map(|l| l["message"]["model"].as_str().filter(|m| m.contains('/')).map(String::from))
+    // a line may be megabytes long (pictures): a few first, more only when none of them says it
+    [3, 15, 60].into_iter().find_map(|n| {
+        let mut last = last_lines(file, n).into_iter().rev().filter_map(|l| serde_json::from_slice::<Value>(&l).ok());
+        last.find_map(|l| l["message"]["model"].as_str().filter(|m| m.contains('/')).map(String::from))
+    })
 }
 
 /// Writes one session's transcript. Every call adds one line; the file is readable by its owner only.
