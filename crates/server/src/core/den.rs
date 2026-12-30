@@ -143,7 +143,8 @@ impl Drop for Back {
 /// A path in the data folder. `Settings::data` makes them and nobody else, so the type says what may be opened from inside: a
 /// path that came from a team file, a bot's folder or a request is a plain `Path`, and `core::files` opens it as anybody,
 /// also when it names a file in here. (A soul in a charter that says `/var/lib/purrclaws/data/owner-token` is refused, like
-/// the command that wrote it there.) `std::fs` does not take one, on purpose: in the container it could not open it.
+/// the command that wrote it there.) It does not turn into a `&Path` by itself, on purpose: whoever takes one opens the file as
+/// anybody, which works on your computer and is refused in the container.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DenPath(PathBuf);
 
@@ -160,16 +161,20 @@ impl DenPath {
     pub fn with_file_name(&self, name: &str) -> Self {
         Self(self.0.parent().unwrap_or(&self.0).to_path_buf()).join(name)
     }
+    // what a name says without a look at the disk
+    pub fn file_name(&self) -> Option<&std::ffi::OsStr> {
+        self.0.file_name()
+    }
+    pub fn extension(&self) -> Option<&std::ffi::OsStr> {
+        self.0.extension()
+    }
+    pub fn display(&self) -> std::path::Display<'_> {
+        self.0.display()
+    }
     /// What is in this folder, in no order; nothing when there is no folder.
     pub fn list(&self) -> Vec<Self> {
         let names = |d: std::fs::ReadDir| d.flatten().map(|e| Self(e.path())).collect();
         inside(|| std::fs::read_dir(&self.0).map(names).unwrap_or_default())
-    }
-}
-impl std::ops::Deref for DenPath {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
     }
 }
 /// For the tests in this crate, which have no fence. Without it `std::fs` takes no path of the data folder, on purpose.

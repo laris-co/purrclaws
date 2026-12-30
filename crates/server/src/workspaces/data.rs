@@ -11,7 +11,8 @@ use super::rooms::{self, Room, RoomMsg, is_id};
 use super::store;
 use super::tasks::{self, Status, Task};
 use crate::App;
-use crate::core::den::{self, DenPath};
+use crate::core::den::{self, DenPath, Place};
+use crate::core::files;
 use crate::http::Fail;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -33,7 +34,7 @@ fn size(path: &Path) -> (u64, u64) {
 
 /// Walks folders that may hold thousands of transcripts: not on an async thread.
 pub fn map(app: &App) -> Vec<Kept> {
-    let ours = |what, p: DenPath| (what, den::inside(|| size(&p)), p.to_path_buf());
+    let ours = |what, p: DenPath| (what, den::inside(|| size(p.path())), p.path().to_path_buf());
     let theirs = |what, p: PathBuf| (what, size(&p), p);
     [
         ours("Workspaces and bots", app.settings.data("workspaces")),
@@ -107,7 +108,7 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
             skip("workspace", raw, "an id that is not a name");
             continue;
         }
-        if store::file(app, &w.id).exists() {
+        if files::exists(&store::file(app, &w.id)) {
             out.kept += 1;
         } else {
             store::save(app, &w)?;
@@ -132,7 +133,7 @@ pub fn import(app: &App, d: &Value) -> Result<Added, Fail> {
             .filter_map(|m| serde_json::from_value::<RoomMsg>(m.clone()).ok())
             .filter(|m| !m.id.is_empty() && had.insert(m.id.clone()))
             .collect();
-        if file.exists() {
+        if files::exists(&file) {
             let Some(here) = rooms::get(app, id) else { continue };
             match merged(here, messages) {
                 (_, 0) => out.kept += 1,

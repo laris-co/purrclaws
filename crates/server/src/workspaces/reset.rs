@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::App;
-use crate::core::den;
+use crate::core::den::{self, Place};
 use crate::http::Fail;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
@@ -30,16 +30,16 @@ pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
 fn reset_here(app: &App, what: What) -> Result<Moved, Fail> {
     let s = &app.settings;
     let all = [
-        (what.workspaces, s.data("workspaces").to_path_buf(), "workspaces"),
-        (what.prefs, s.data("prefs.json").to_path_buf(), "prefs.json"),
-        (what.prefs, s.data("icons").to_path_buf(), "icons"),
+        (what.workspaces, s.data("workspaces").path().to_path_buf(), "workspaces"),
+        (what.prefs, s.data("prefs.json").path().to_path_buf(), "prefs.json"),
+        (what.prefs, s.data("icons").path().to_path_buf(), "icons"),
         (what.uploads, s.uploads.clone(), "uploads"),
     ];
     let all: Vec<_> = all.into_iter().filter(|(on, from, _)| *on && from.exists()).collect();
     if all.is_empty() {
         return Ok(Moved { backup: None, moved: vec![] });
     }
-    let backup = new_folder(&s.data("backups"))?;
+    let backup = new_folder(s.data("backups").path())?;
     let mut moved = Vec::new();
     for (_, from, name) in all {
         // no team, face, pin or choice is saved while its file is on the way out
@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(r.moved, ["workspaces", "prefs.json", "uploads"], "no icons were there");
         let b = r.backup.unwrap();
         assert!(b.join("workspaces/a.json").is_file() && b.join("prefs.json").is_file() && b.join("uploads/one.png").is_file());
-        assert!(!s.uploads.exists() && !s.data("workspaces").exists());
+        assert!(!s.uploads.exists() && !s.data.join("workspaces").exists());
         put(s.data.join("prefs.json"));
         let again = reset(&app, What { prefs: true, ..Default::default() }).unwrap().backup.unwrap();
         assert_ne!(again, b, "a second one in the same second has its own folder");

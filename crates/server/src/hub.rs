@@ -5,6 +5,7 @@
 //! What the hub reaches the sessions with is a trait ([`Hands`]), so every path has a test: live, idle, busy, failing,
 //! slow, gone.
 
+pub mod cli;
 pub mod git;
 mod hands;
 mod send;

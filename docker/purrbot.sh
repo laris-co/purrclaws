@@ -4,8 +4,13 @@
 #     owner's token, becomes purr for good and only then runs the command line, where no command of an agent can look in
 #     (crates/server/src/owner.rs)
 #   - a command of an agent: what its pass allows, the hub (docs/security.md)
-cli=${PURRCLAWS_CLI:-/app/bin/purrbot.ts}
-if [ "$(id -u)" != 0 ]; then exec bun "$cli" "$@"; fi
+cli=/app/bin/purrbot
+[ -f "$cli" ] || cli=/app/bin/purrbot.ts
+if [ "$(id -u)" != 0 ]; then
+  # a small program of its own: thClaws' sandbox shows its commands neither /app nor /proc, and bun does not start without
+  case "${PURRBOT_TOKEN:-}" in pbh_*) exec purrclaws hub "$@" ;; esac
+  exec bun "$cli" "$@"
+fi
 # an image with the old server: there everybody inside is the owner
 command -v purrclaws > /dev/null || exec setpriv --reuid=purr --regid=purr --init-groups --no-new-privs env HOME=/home/purr bun "$cli" "$@"
 # no .env and no bunfig.toml of the folder this is called in: an agent may have written them

@@ -319,6 +319,38 @@ async fn in_the_hub_it_speaks_as_itself() {
 }
 
 #[tokio::test]
+async fn purrbot_inside_a_chat() {
+    use purrclaws::hub::cli::{self, No};
+    let r = Rig::new().await;
+    let (_, pass) = r.turn(json!({ "prompt": "wait", "cwd": r.home("mali"), "workspace": "shop", "bot": "mali" })).await;
+    let me = cli::Server::new(&r.s.base, &pass);
+    let run = |line: &'static str| {
+        let me = &me;
+        async move {
+            let mut out = Vec::new();
+            let done = cli::run(me, line.split('|').map(String::from).collect(), &mut out).await;
+            done.map(|()| String::from_utf8(out).unwrap())
+        }
+    };
+    let said = run("send|ben|are you there?|--ws|shop").await.unwrap();
+    assert!(said.starts_with("sent to ben · the answer comes back to this session") && said.contains("✓ new session · turn"), "{said}");
+    let said = run("tree|mali|--ws|shop").await.unwrap();
+    assert!(said.starts_with("main: ") && said.contains("worktree"), "{said}");
+    let said = run("sync|mali|--ws|shop|--minutes|1|--no-wait").await.unwrap();
+    assert!(said.contains("0 worktree sessions of mali") && said.contains("(not waiting)"), "{said}");
+    let no = |e: No| match e {
+        No::Error(e) | No::Usage(e) => e,
+    };
+    assert!(no(run("send|ann|x|--ws|bank").await.unwrap_err()).contains("your team is shop"));
+    assert!(no(run("report|abc123|11111111|done").await.unwrap_err()).contains("no such sync"));
+    assert!(no(run("ask|ben|x").await.unwrap_err()).contains("so not \"ask\""));
+    assert_eq!(run("send|ben|x").await, Err(No::Usage("add --ws <team>".into())));
+    r.engine.go.notify_waiters();
+    r.over(&pass).await;
+    assert!(no(run("tree|mali|--ws|shop").await.unwrap_err()).contains("that pass is over"));
+}
+
+#[tokio::test]
 async fn a_chat_in_no_team_has_no_hub() {
     let r = Rig::new().await;
     std::fs::create_dir_all(r.home("alone")).unwrap();

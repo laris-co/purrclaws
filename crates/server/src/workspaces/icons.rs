@@ -65,19 +65,19 @@ fn ours(app: &App, icon: &str) -> Option<DenPath> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Picture {
     Theirs(PathBuf),
-    DenPath(DenPath),
+    Here(DenPath),
 }
 impl Place for Picture {
     fn path(&self) -> &Path {
         match self {
             Self::Theirs(p) => p,
-            Self::DenPath(p) => p,
+            Self::Here(p) => p.path(),
         }
     }
     fn work<T>(&self, work: impl FnOnce() -> T) -> T {
         match self {
             Self::Theirs(p) => p.work(work),
-            Self::DenPath(p) => p.work(work),
+            Self::Here(p) => p.work(work),
         }
     }
 }
@@ -88,7 +88,7 @@ pub fn path(app: &App, key: &str, folder: &str) -> Option<Picture> {
     if let Some(p) = repo.and_then(|i| inside(&repo_dir(folder), &repo_dir(folder).join(i))) {
         return Some(Picture::Theirs(p));
     }
-    ours(app, &local_look(app, key)?.icon?).map(Picture::DenPath)
+    ours(app, &local_look(app, key)?.icon?).map(Picture::Here)
 }
 
 // encodeURIComponent
@@ -139,7 +139,7 @@ pub fn set(app: &App, key: &str, folder: &str, local: bool, content_type: &str, 
         if let Some(old) = old.filter(|o| o.file_name() != file.file_name()) {
             let _ = files::remove(&old); // the one it had, of another type
         }
-        change_local(app, key, |l| l.icon = Some(file.to_string_lossy().into_owned()))?;
+        change_local(app, key, |l| l.icon = Some(file.path().to_string_lossy().into_owned()))?;
     } else {
         if folder.is_empty() || !Path::new(folder).is_dir() {
             return Err(Fail::bad(format!("no such folder: {folder}")));

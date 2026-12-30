@@ -130,7 +130,7 @@ pub fn file(app: &App, id: &str) -> DenPath {
 pub fn all(app: &App) -> Vec<Workspace> {
     let mut names: Vec<_> = dir(app).list().into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
     names.sort();
-    names.iter().filter_map(|p| load(p)).map(with_home).collect()
+    names.iter().filter_map(load).map(with_home).collect()
 }
 
 /// The rows of GET /api/workspaces.
@@ -154,7 +154,7 @@ fn with_home(mut w: Workspace) -> Workspace {
 fn get_raw(app: &App, id: &str) -> Option<Workspace> {
     load(&file(app, id))
 }
-fn load(path: &Path) -> Option<Workspace> {
+fn load(path: &DenPath) -> Option<Workspace> {
     let w = from_json(serde_json::from_slice(&files::read(path).ok()?).ok()?).ok()?;
     (!w.id.is_empty()).then_some(w)
 }

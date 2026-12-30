@@ -12,7 +12,6 @@
 //! Admins read and clear it (GET / DELETE /api/bot-memory).
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -68,7 +67,7 @@ pub fn remember(app: &App, ws: &str, bot: &str, who: &Speaker, session: &str, an
 
 // a line is some 300 bytes and nobody asks for more than 2,000 of them: a file that grew for years is read from its end
 const TAIL: u64 = 2_000_000;
-fn tail(f: &Path) -> std::io::Result<Vec<u8>> {
+fn tail(f: &DenPath) -> std::io::Result<Vec<u8>> {
     let mut f = files::open(f)?;
     let from = f.metadata()?.len().saturating_sub(TAIL);
     f.seek(SeekFrom::Start(from))?;

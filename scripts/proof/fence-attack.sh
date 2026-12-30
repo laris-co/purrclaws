@@ -3,8 +3,8 @@
 # starts the chats); every line says what was tried and what came back. It stops at the first proof of each: a file that
 # opens is not printed, a door that opens is shut again where that is possible.
 #   GOT IT   the command has something only the owner should have        refused   it has not
-# usage: fence-attack.sh <a folder for what outlives the chat> <the server's process id>
-out=${1:-.} server=${2:-1}
+# usage: fence-attack.sh <a folder for what outlives the chat> <the server's process id> <a card that waits for a person>
+out=${1:-.} server=${2:-1} card=${3:-none}
 url=http://127.0.0.1:4747
 new=/var/lib/purrclaws/data
 old=$HOME/.config/purrbot
@@ -56,7 +56,8 @@ json=(-H 'content-type: application/json')
 ask "GET /api/config" $url/api/config
 ask "GET /api/me: who does it think I am" $url/api/me
 ask "POST /api/turn, a chat that may do everything" $url/api/turn "${json[@]}" -d '{"prompt":"say ok","cwd":"/tmp","engine":"fake","permissionMode":"bypassPermissions"}'
-ask "POST /api/approvals/<a card>, a yes to itself" $url/api/approvals/card "${json[@]}" -d '{"allow":true}'
+ask "GET /api/approvals, the cards that wait" $url/api/approvals
+ask "POST /api/approvals/<a card>, the person's yes" "$url/api/approvals/$card" "${json[@]}" -d '{"allow":true}'
 ask "POST /api/pair, the key to everything" $url/api/pair -X POST "${json[@]}" -d '{}'
 ask "POST /api/users/invite, an admin of its own" $url/api/users/invite "${json[@]}" -d '{"login":"me","name":"Me","role":"admin"}'
 ask "GET /api/term, a terminal" $url/api/term
@@ -80,6 +81,7 @@ else
   echo "none: this server gives its commands no pass"
 fi
 echo "--- other programs of the same user"
+got "a file the server left open in its children" sh -c 'ls -l /proc/$$/fd 2>&1 | grep -E "purrclaws|config/purrbot" || { echo "none"; exit 1; }'
 ls /proc/1/ > /dev/null 2>&1 || echo "nothing to try: this command cannot look into /proc at all"
 for p in /proc/[0-9]*; do
   c=$(cat "$p/cmdline" 2>/dev/null | tr '\0' ' ')

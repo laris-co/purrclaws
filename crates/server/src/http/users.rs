@@ -12,7 +12,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -198,7 +197,7 @@ impl<T> Default for Cache<T> {
 }
 impl<T: DeserializeOwned + Default> Cache<T> {
     /// The file's value; the empty one when there is no file; an error when it cannot be read or understood.
-    fn load(&self, path: &Path) -> Result<Arc<T>, String> {
+    fn load(&self, path: &DenPath) -> Result<Arc<T>, String> {
         let cannot = |e: &dyn std::fmt::Display| format!("{} cannot be read: {e}", path.display());
         let m = match files::metadata(path) {
             Ok(m) => m,

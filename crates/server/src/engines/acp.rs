@@ -28,7 +28,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::core::env::Vars;
-use crate::core::files;
+use crate::core::{den, files};
 use crate::host::manifest::cut;
 use crate::host::program::Program;
 
@@ -152,19 +152,21 @@ impl Agent {
         let (out, err) = (me.clone(), me.clone());
         let hear = |m: &std::sync::OnceLock<Weak<Agent>>| m.get().and_then(Weak::upgrade);
         // nothing is asked before `me` is set, so the agent has nothing to say before it either, but on stderr
-        let program = Program::start(
-            c,
-            move |l| {
-                if let Some(a) = hear(&out) {
-                    a.hear(&l);
-                }
-            },
-            move |l| {
-                if let Some(a) = hear(&err) {
-                    a.complain(&l);
-                }
-            },
-        )
+        let program = den::private(|| {
+            Program::start(
+                c,
+                move |l| {
+                    if let Some(a) = hear(&out) {
+                        a.hear(&l);
+                    }
+                },
+                move |l| {
+                    if let Some(a) = hear(&err) {
+                        a.complain(&l);
+                    }
+                },
+            )
+        })
         .map_err(|e| format!("{}: could not start {program}: {e}", spec.label))?;
         let a = Arc::new(Self {
             label: spec.label,

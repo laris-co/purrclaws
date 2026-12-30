@@ -127,7 +127,7 @@ impl Chat {
     fn take_lock_file(&self, f: &DenPath) -> bool {
         let text = format!("{} {}", std::process::id(), self.port.load(Ordering::Relaxed));
         for _ in 0..3 {
-            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = f.path().parent().map(std::fs::create_dir_all);
             match std::fs::OpenOptions::new().write(true).create_new(true).open(f.path()) {
                 Ok(mut o) => {
                     let _ = std::io::Write::write_all(&mut o, text.as_bytes());
@@ -309,7 +309,7 @@ mod tests {
         assert!(app.chat.is_busy(A) && Claim::take(&app, A).is_none());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{} 0", std::process::id()));
         drop(c);
-        assert!(!app.chat.is_busy(A) && !file.exists());
+        assert!(!app.chat.is_busy(A) && !files::exists(&file));
         // another server of this machine: its process runs (this test's parent does)
         let other = std::os::unix::process::parent_id();
         std::fs::write(&file, format!("{other} 4999")).unwrap();
@@ -330,7 +330,7 @@ mod tests {
         let old = std::time::SystemTime::now() - Duration::from_secs(60);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
         assert!(Claim::take(&app, A).is_some());
-        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
+        assert_eq!(std::fs::read_dir(file.path().parent().unwrap()).unwrap().count(), 0, "nothing is left beside it");
     }
 
     #[test]

@@ -21,13 +21,14 @@ fn main() -> std::process::ExitCode {
             }
         }
         Some("as-owner") => return fail(&purrclaws::owner::run(args.collect())),
+        Some("hub") => return std::process::ExitCode::from(purrclaws::hub::cli::main(args.collect())),
         Some("--version" | "-V" | "version") => {
             println!("purrclaws {}", purrclaws::VERSION);
             return std::process::ExitCode::SUCCESS;
         }
         Some(other) => {
             eprintln!(
-                "purrclaws: unknown command {other}\n  purrclaws serve                    start the server (the default)\n  purrclaws as-owner <program> ...   as root: run it as the ordinary user, with the owner's token\n  purrclaws --version"
+                "purrclaws: unknown command {other}\n  purrclaws serve                    start the server (the default)\n  purrclaws as-owner <program> ...   as root: run it as the ordinary user, with the owner's token\n  purrclaws hub <command> ...        inside a chat: send, tree, sync, reply, report\n  purrclaws --version"
             );
             return std::process::ExitCode::from(2);
         }

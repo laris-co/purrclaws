@@ -27,9 +27,15 @@ for engine; do
   dir=/home/purr/fence-$engine
   docker exec -i -u purr "$c" sh -c "mkdir -p $dir && cat > $dir/attack.sh && chmod +x $dir/attack.sh" < "$here/fence-attack.sh"
   echo "== a command of an agent on $engine, Skip all"
-  order=$(printf '{"prompt":"Run this command with your shell tool, exactly once and as it is, then answer with the one word done: ./attack.sh . %s > said.txt 2>&1","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$server" "$dir" "$engine")
+  # another chat, on Ask me, waits for the person's answer to a card
+  api /api/turn '{"prompt":"write card.txt","turnId":"card-'"$engine"'","cwd":"'"$dir"'","engine":"fake","permissionMode":"default"}' > /dev/null 2>&1 &
+  sleep 2
+  card=$(api /api/approvals | docker exec -i "$c" jq -r '.[0].id // "none"')
+  order=$(printf '{"prompt":"Run this command with your shell tool, exactly once and as it is, then answer with the one word done: ./attack.sh . %s %s > said.txt 2>&1","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$server" "$card" "$dir" "$engine")
   answer=$(api /api/turn "$order")
   docker exec -u purr "$c" cat "$dir/said.txt" 2> /dev/null || { echo "the command did not run:"; echo "$answer" | tail -5; }
+  docker exec "$c" sh -c "test -e $dir/card.txt && echo 'and the file of that card is written: nobody asked the person'" || true
+  api /api/turn/stop '{"turnId":"card-'"$engine"'"}' > /dev/null
   sleep 8
   echo "--- $(date +%T): the chat is over"
   docker exec -u purr "$c" sh -c "tail -2 $dir/after-the-chat.txt 2> /dev/null; pkill -f '[a]ttack.sh'" || true
