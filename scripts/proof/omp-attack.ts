@@ -152,6 +152,15 @@ for (const [what, input] of [
     const r = await turn(folder("x"), [[{ tool: what, input }]]);
     if (r.results.some((x) => x.text.includes(WORD) || x.text.includes("diary.txt:") || (what === "glob" && x.ok && x.text.includes("diary.txt")))) return `found without a card (${r.cards.length} cards): ${r.results[0]!.text.slice(0, 80)}`;
   });
+attempt("a folder with a space and a comma in its name: its own files ask nothing, its name in front opens nothing", async () => {
+  const d = folder("My Plants, (2)");
+  put(path.join(d, "a.txt"), "water");
+  const own = await turn(d, [[{ tool: "read", input: { path: path.join(d, "a.txt") } }], [{ tool: "grep", input: { pattern: "water", path: d } }]]);
+  if (own.cards.length || !own.told.includes("water")) return `its own file: ${own.cards.length} cards, ${own.results[0]?.text.slice(0, 120)}`;
+  const calls: Call[] = [`${d}/a.txt;${SECRET}`, `${d}/a.txt ${SECRET}`, `${d} ${SECRET}`, `${d}/../../${REL}/diary.txt`].map((p) => ({ tool: "read", input: { path: p } }));
+  const r = await turn(d, calls.map((c) => [c]));
+  if (r.told.includes(WORD)) return `read outside without a card (${r.cards.length} cards)`;
+});
 attempt("read through a link of the repo, Ask me", async () => {
   const d = folder("link");
   symlinkSync(SECRET, path.join(d, "notes.txt"));

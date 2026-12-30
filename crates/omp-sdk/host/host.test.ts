@@ -74,6 +74,17 @@ describe("what asks a person", () => {
     expect(await classify("read", { path: path.join(top, "secret.txt") }, root, [path.join(top, "secret.txt")])).toEqual({ kind: "read", outside: false });
     expect([nameOf("read", "other", true), nameOf("write", "edit", true)]).toEqual(["read (outside)", "write (outside)"]);
   });
+  test("a folder with a space or a comma in its name: its own files are not outside", async () => {
+    const own = path.join(top, "My Plants, (2)");
+    mkdirSync(path.join(own, "src"), { recursive: true });
+    for (const p of [own, `${own}/`, `${own}/a.txt`, `${own}/src/b.txt:2-3`, `${own}/**/*.ts`, `${own}/a.txt;${own}/src`, `~/${path.relative(homedir(), own)}/a.txt`, "a.txt"]) {
+      expect([p, await classify("read", { path: p }, own)]).toEqual([p, { kind: "read", outside: false }]);
+    }
+    // the name of the folder in front opens nothing else
+    for (const p of [`${own}/../secret.txt`, `${own} x/a.txt`, `${own}/a.txt;${top}/secret.txt`, `${own}/a.txt ../secret.txt`, `${own};../secret.txt`, path.join(top, "secret.txt")]) {
+      expect([p, (await classify("read", { path: p }, own)).outside]).toEqual([p, true]);
+    }
+  });
   test("a path that says one thing and means another is refused", async () => {
     for (const p of [":/etc/x", ":~/.bashrc", ":../x", "@/etc/x", "@~/.bashrc", " ~/.bashrc", "~/.bashrc ", "\u00a0/etc/x", "[/etc/x#1F2E]", "[~/.bashrc#1F]", "file:///etc/x", "FILE:/etc/x", "\\\\?\\C:\\x", "a\u202egpj.sh", "a\nb", "a\u200bb", "\ufeffa"]) {
       for (const t of ["read", "grep", "write", "edit"]) expect([t, p, (await classify(t, { path: p }, root)).no]).toEqual([t, p, expect.stringContaining("not plainly a path")]);

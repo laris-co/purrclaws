@@ -35,8 +35,13 @@ const written = (tool: string, input: unknown): string[] => {
   const o = (input ?? {}) as Record<string, unknown>;
   return [o.path, o.paths, o.file, o.file_path, o.glob, tool === "glob" ? o.pattern : undefined].flatMap(strings);
 };
-/** A list in one string (`a.ts;b.ts`) counts part by part as well as whole. */
-const parts = (all: string[]) => all.flatMap((p) => [p, ...p.split(/[;,\s]+/)]).filter(Boolean);
+/** A list in one string (`a.ts;b.ts`) counts part by part as well as whole. The folder's own name may hold a space or a
+ *  comma: it is taken off the front of each part first, or every path written whole would count as one outside. */
+const parts = (all: string[], cwd: string) => {
+  const names = [cwd, `~/${path.relative(homedir(), cwd)}`].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const own = new RegExp(`(^|[;,\\s])(?:${names.join("|")})(?:/|(?=$|[;,\\s]))`, "g");
+  return all.flatMap((p) => [p, ...p.replace(own, "$1./").split(/[;,\s]+/)]).filter(Boolean);
+};
 
 // omp reads more into a path than is written there: `:/a`, `@~/a` and `[/a#1F]` are all `/a` for it, a wide space is a
 // space. The page and the rules of the server take a path as it stands, so `:~/.bashrc` was a new file in the chat's own
@@ -103,15 +108,15 @@ export async function classify(tool: string, input: unknown, cwd: string, also: 
   const kinds: Kind[] = [kind];
   let outside = false;
   const all = written(tool, input);
-  if (kind === "edit" ? all.some((p) => ODD.test(p)) : parts(all).some((p) => ODD.test(p) && !/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(p.replace(/^file:/i, "")))) return { kind, no: ODD_WORDS };
-  for (const p of parts(all)) {
+  if (kind === "edit" ? all.some((p) => ODD.test(p)) : parts(all, cwd).some((p) => ODD.test(p) && !/^\s*[a-z][a-z0-9+.-]*:\/\//i.test(p.replace(/^file:/i, "")))) return { kind, no: ODD_WORDS };
+  for (const p of parts(all, cwd)) {
     const scheme = /^["'`(<]*([a-z][a-z0-9+.-]*):\/\//i.exec(p)?.[1]?.toLowerCase();
     if (scheme) kinds.push(SCHEMES[scheme] ?? "other");
     else if (/^["'`(<]*www\./i.test(p)) kinds.push("fetch");
     else if (await inKernel(p, cwd)) return { kind, no: "files of the kernel and of other processes (/proc, /dev, /sys) and secrets (/run/secrets) are not readable here" };
   }
   // only what is in the folder is read without a question: a file that came with a repo can tell the model to look anywhere
-  for (const p of kind === "edit" ? all : parts(all)) if (!/^["'`(<]*([a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(p) && (await leadsOut(p, cwd, also))) outside = true;
+  for (const p of kind === "edit" ? all : parts(all, cwd)) if (!/^["'`(<]*([a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(p) && (await leadsOut(p, cwd, also))) outside = true;
   if (outside && kind !== "edit") kinds.push("other");
   return { kind: LOUD.find((k) => kinds.includes(k)) ?? kind, outside };
 }

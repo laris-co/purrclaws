@@ -6,7 +6,7 @@ describe("a call on a card", () => {
   test("nothing hides in it", () => {
     // reads as "echo hi # txt.gpj" on a page that turns it round
     expect(callText({ command: "echo hi # \u202egpj.txt" })).toEqual({ text: '{\n  "command": "echo hi # \\u{202e}gpj.txt"\n}', hidden: 1, gaps: 0 });
-    for (const c of ["\u200b", "\u200d", "\u2066", "\u2069", "\u061c", "\u00ad", "\u3164", "\ufeff", "\u0085", "\u{e0041}", "\u2028"]) {
+    for (const c of ["\u200b", "\u200d", "\u2066", "\u2069", "\u061c", "\u00ad", "\u3164", "\ufeff", "\u0085", "\u{e0041}", "\u2028", "\u2800", "\ufe00"]) {
       const r = shown(`rm${c} -r x`);
       expect([r.hidden, r.text]).toEqual([1, `rm\\u{${c.codePointAt(0)!.toString(16)}} -r x`]);
     }

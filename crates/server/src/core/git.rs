@@ -56,7 +56,11 @@ pub fn checkout(dir: &Path) -> Option<Checkout> {
 /// `.gitattributes` asks for. A command of an agent may write both files, so a look at the list of bots would run whatever
 /// it put there, outside its sandbox and with this server's rights. A filter from the person's own settings (git-lfs) stays.
 pub fn repository(dir: &Path) -> Option<gix::Repository> {
-    let mut repo = gix::discover(dir).ok()?;
+    quiet(gix::discover(dir).ok()?)
+}
+
+/// The same for a repository that is open already: nothing may look for changed files in one that did not pass here.
+pub fn quiet(mut repo: gix::Repository) -> Option<gix::Repository> {
     let mut config = repo.config_snapshot_mut();
     let theirs = |m: &gix::config::file::Metadata| matches!(m.source, gix::config::Source::Local | gix::config::Source::Worktree);
     let named: Vec<_> =

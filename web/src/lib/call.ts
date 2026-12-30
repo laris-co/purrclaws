@@ -9,9 +9,10 @@ export const hintsOf = (x: unknown): Hints => {
   return { ...(leadsTo?.length ? { leadsTo } : {}), ...(startsPrograms?.length ? { startsPrograms } : {}) };
 };
 
-// controls (but not line ends and tabs), soft hyphen, fillers, marks that turn the direction, joiners, invisible operators,
+// controls (but not line ends and tabs), soft hyphen, fillers, the empty braille cell, variation selectors (but the one
+// that draws an emoji), marks that turn the direction, joiners, invisible operators,
 // tags. The joiner inside an emoji (a family, a flag) stays
-const HIDDEN = /(?<!\p{Extended_Pictographic}\ufe0f?)\u200d|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]/gu;
+const HIDDEN = /(?<!\p{Extended_Pictographic}\ufe0f?)\u200d|[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb]|[\u{e0000}-\u{e0fff}]/gu;
 const GAP = /[^\S\r\n]{24,}|(?:\\n|\n){6,}|(?:\\t|\t){12,}/g;
 
 const code = (c: string) => `\\u{${c.codePointAt(0)!.toString(16)}}`;

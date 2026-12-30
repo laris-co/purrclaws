@@ -183,6 +183,11 @@ Attacked as the model, as a hostile file the model reads, and as a person with r
   says. It may leave a program running after its turn, and it may run `direnv allow` on a `.envrc` it wrote, which then
   runs at later turns in that folder without a card.
 - **On a Mac there is no Landlock for file tools**: the checks of the paths are all there is.
+- **On thClaws a later command cannot stop a program an earlier one started** (Linux 6.12 and newer, and by its rules a
+  Mac): every command is a box of its own for signals, which is what keeps it from ending the server. A dev server the
+  agent left running is stopped by you, in a terminal, or with a restart.
+- **The list of running commands is a file a command may write** (omp's shell, on a computer of your own). A line there
+  that names a process of yours and the time it began makes the next start of the server end it.
 - **A file that was swapped between the card and a command** (a script the command runs) is not seen: the card shows the
   command, not what its files hold.
 
@@ -318,7 +323,7 @@ makes a new link and signs out every browser that used the old one.
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
   questions. It does not get the group `den`, so none of the server's files or its API.
 - **Stop things.** It is the same user, so it can end the server, omp's host or another agent's command. The container starts
-  again.
+  again. (thClaws' own shell cannot, on Linux 6.12 and newer: it signals only what it started itself.)
 - **Use the network**, and what else it is given. The model key stays in the server ([rust.md](rust.md), "The model key"),
   but in an engine's own screen (Terminal, a herdr pane) a command finds a ticket, and can ask the model with it while that
   screen is open.
