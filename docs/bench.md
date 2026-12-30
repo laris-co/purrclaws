@@ -56,6 +56,22 @@ and 40), and a typed line comes back later (p95 2.1 and 7.4 ms, Bun 0.59 and 0.5
 millisecond slower at one request at a time (the teams, the tasks, about this server). The Rust server runs more threads
 after a burst (168, Bun 14). Not looked into further.
 
+## Does it grow with turns?
+
+Yes, and where it keeps what it keeps was not found, so a leak is not ruled out (#96). The release build with the scripted
+engine, resident memory of the server alone, asked on the build machine (32 threads) one turn after another:
+
+| turns | 0 | 1,000 | 5,000 | 10,000 |
+|---|---:|---:|---:|---:|
+| a new session each, MB | 26 | 48 | 71 | 105 |
+| all in one session, MB | 26 | 41 | 49 | 54 |
+
+The scripted engine holds each session's talk in memory, so a part of this is its own.
+
+A second full run of the benchmark, on the same machine as below, showed the same picture: start 14 ms against 410, 90 MB
+against 833 at the end of the pressed hour (149 for Bun ten seconds later), 50 terminals open in 116 ms against 52. Memory
+after the routes was 119 MB there, 87 in the tables.
+
 ## Not measured
 
 A real model, real thClaws or omp turns under load, a run of hours or days, many people on a slow network, macOS, ARM, and a
