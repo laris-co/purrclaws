@@ -218,6 +218,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let ending = app.clone();
     let stop = async move {
         stopped().await;
+        ending.terminals.stop_all();
         ending.closing.cancel();
         // turns end cleanly: their transcripts are closed, and so are the streams somebody reads
         ending.chat.stop_all();
@@ -236,6 +237,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.chat.ended(std::time::Duration::from_secs(3)).await;
     // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
     let _ = plugins.await;
+    app.terminals.stopped().await;
     for e in app.engines.list() {
         e.close().await;
     }
