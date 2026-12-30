@@ -159,3 +159,34 @@ async fn events_reach_many_and_a_slow_one_holds_nobody_up() {
     }
     until_so("only the two that nobody reads are left", || s.app.bus.listening() <= 2).await;
 }
+
+/// The page hears the bus over a WebSocket, which does not count among the six connections a browser opens to one server.
+#[tokio::test]
+async fn events_over_a_websocket_too() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let s = Server::start().await;
+    let at = format!("{}/api/events", s.base.replacen("http", "ws", 1));
+    let (mut ws, _) = tokio_tungstenite::connect_async(&at).await.unwrap();
+    let mut next = async || timeout(Duration::from_secs(5), ws.next()).await.unwrap().map(Result::unwrap);
+    assert_eq!(next().await, Some(Message::text(r#"{"type":"hello"}"#)));
+    s.app.bus.emit(BusEvent::Sessions { ids: vec![A.into()] });
+    assert_eq!(next().await, Some(Message::text(format!(r#"{{"type":"sessions.changed","ids":["{A}"]}}"#))));
+    // a page of another site gets none, and nobody hears it without a sign-in
+    for (name, value, status) in [("origin", "https://evil.example", 403), ("x-forwarded-for", "203.0.113.9", 401)] {
+        let mut r = at.as_str().into_client_request().unwrap();
+        r.headers_mut().insert(name, value.parse().unwrap());
+        let Err(Error::Http(r)) = tokio_tungstenite::connect_async(r).await else { panic!("{name}: it got in") };
+        assert_eq!(r.status(), status, "{name}");
+    }
+    // the server goes down: the socket is closed properly, and nobody listens on the bus any more
+    s.app.closing.cancel();
+    assert!(matches!(next().await, Some(Message::Close(_))));
+    timeout(Duration::from_secs(5), async {
+        while s.app.bus.listening() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await
+        }
+    })
+    .await
+    .unwrap();
+}

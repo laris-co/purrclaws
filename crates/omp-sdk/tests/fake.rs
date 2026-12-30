@@ -494,7 +494,9 @@ async fn the_key_goes_over_the_channel_only() {
     let env = b.text("env").await;
     assert!(env.contains("PATH=") && !env.contains(KEY) && !env.contains("API_KEY"), "{env}");
     assert!(env.contains("PI_CODING_AGENT_DIR=") && env.contains("/omp/agent"), "omp's settings are ours, not the person's");
-    assert_eq!(end_error(&b.all("error").await), "401 for key <key>");
+    // the fake host says "401 for key <the key>": said in words, and the key in none of them
+    let refused = end_error(&b.all("error").await);
+    assert!(refused.starts_with("Z.ai refused the key (401)") && !refused.contains(KEY), "{refused}");
     let told = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap();
     let v = told(b.text("told").await);
     assert_eq!((v["zai"].as_str(), v["keys_told"].as_u64()), (Some("abc"), Some(0)));

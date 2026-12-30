@@ -219,9 +219,9 @@ describe("a command", () => {
   });
 });
 
-test("a refusal is said in words, without the JSON around it and without omp's file of the request", () => {
+test("a refusal is cut to its status and words, without the rest of the JSON and without omp's file of the request", () => {
   const at = "/home/ann/.omp/logs/http-400-requests/1-x.json";
-  expect(refusal(`400 {"type":"error","error":{"message":"too many pictures"}}\nraw-http-request=${at}`)).toEqual({ text: "The model's service did not take the request (400): too many pictures", dump: at });
+  expect(refusal(`400 {"type":"error","error":{"message":"too many pictures"}}\nraw-http-request=${at}`)).toEqual({ text: '400 {"message":"too many pictures"}', dump: at });
   expect(refusal("400 {not JSON}\nraw-http-request-save-failed=no space")).toEqual({ text: "400 {not JSON}" });
   expect(refusal("terminated")).toEqual({ text: "terminated" });
 });
