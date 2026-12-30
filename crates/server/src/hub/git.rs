@@ -192,7 +192,11 @@ mod tests {
         let s = state(&dir.to_string_lossy()).await.unwrap();
         let lines = git(dir, &["status", "--porcelain"]);
         assert_eq!(s.changed, lines.lines().count(), "{lines}");
-        assert_eq!(s.last.as_deref(), Some(git(dir, &["log", "-1", "--format=%h %s (%cr)"]).as_str()));
+        // the age has a test of its own: a second may pass between the two
+        assert_eq!(
+            s.last.as_deref().and_then(|l| l.rsplit_once(" (")).map(|l| l.0),
+            Some(git(dir, &["log", "-1", "--format=%h %s"]).as_str())
+        );
         s
     }
 
