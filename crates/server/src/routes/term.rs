@@ -30,6 +30,5 @@ async fn open(
     let asked = terminal_order::Asked::read(uri.query().unwrap_or_default());
     let order = terminal_order::make(&app, &asked).await?;
     let ws = ws.map_err(|_| Fail::bad("upgrade failed"))?;
-    terminal_order::let_go(&app, &order).await;
     Ok(ws.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |socket| terminals::watch(app, order, socket)))
 }

@@ -20,6 +20,8 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 const S1: &str = "11111111-2222-3333-4444-555555555555";
+/// a session the engine does not have
+const UNKNOWN: &str = "99999999-2222-3333-4444-555555555555";
 
 /// thClaws, as far as a terminal cares: the script it runs, and a file with one message per line as its own history.
 struct Shell(&'static str, PathBuf);
@@ -52,8 +54,11 @@ impl Engine for Shell {
         ];
         Some(TerminalCommand { argv, env: env.into() })
     }
-    async fn history(&self, _: &str) -> Option<Vec<Msg>> {
-        let text = std::fs::read_to_string(&self.1).ok()?;
+    async fn history(&self, s: &str) -> Option<Vec<Msg>> {
+        if s == UNKNOWN {
+            return None;
+        }
+        let text = std::fs::read_to_string(&self.1).unwrap_or_default();
         let one = |(n, l): (usize, &str)| Msg {
             id: n.to_string(),
             role: if n % 2 == 0 { Role::User } else { Role::Assistant },
@@ -200,6 +205,8 @@ async fn coming_back_taking_over_and_nobody() {
     drop(c);
     wait_for("ended for want of a watcher", || !s.app.terminals.is_running(S1)).await;
     assert_eq!(info(&s).await[0]["exitCode"], 143);
+    let (log, _) = s.app.log.follow(None);
+    assert_eq!(log.iter().filter(|e| e.kind == "term.orphan-kill").count(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -231,7 +238,7 @@ async fn one_writer_both_ways() {
     w.shows("one line\r\none line").await;
     assert!(s.app.terminals.type_line(S1, "a\nb"));
     w.shows("^[[200~a").await;
-    assert!(!s.app.terminals.type_line("99999999-2222-3333-4444-555555555555", "x"));
+    assert!(!s.app.terminals.type_line(UNKNOWN, "x"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -280,6 +287,9 @@ async fn wrong_values_and_junk() {
     ] {
         assert_eq!(Ws::open(&s, q, &[]).await.err().unwrap(), (status, words.into()), "{q}");
     }
+    // not another, empty talk under this one's name
+    let gone = Ws::open(&s, &format!("session={UNKNOWN}"), &[]).await.err().unwrap();
+    assert_eq!(gone, (404, format!("no such session: {UNKNOWN} (thClaws does not have it)")));
     assert_eq!(error(s.get("/api/term?cwd=/no/such/folder").await).await, (400, "no such folder: /no/such/folder".into()));
     assert_eq!(error(s.get("/api/term?cwd=/").await).await, (400, "upgrade failed".into()));
     for (cols, want) in [("abc", "30 100"), ("0", "30 100"), ("-5", "30 100"), ("99999999", "30 1000"), ("NaN", "30 100"), ("1", "30 20")] {

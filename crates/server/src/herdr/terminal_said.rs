@@ -7,7 +7,7 @@ use std::sync::Arc;
 use purr_engine::{Engine, Message, Role};
 use serde_json::json;
 
-use super::terminals::Order;
+use super::terminals::{HISTORY, Order};
 use crate::App;
 use crate::chat::blocks;
 use crate::core::debug::now_ms;
@@ -23,14 +23,25 @@ pub struct Said {
 
 impl Said {
     /// Look at the engine's side before the program starts. `None`: a new session (its id is not known here), or a pane.
-    pub async fn before(o: &Order) -> Option<Self> {
+    pub async fn before(app: &App, o: &Order) -> Option<Self> {
         let (engine, session) = (o.engine.clone()?, o.session.clone()?);
-        let had = engine.history(&session).await?.len();
+        let Ok(had) = tokio::time::timeout(HISTORY, engine.history(&session)).await else {
+            app.log.add(
+                "term.said",
+                Some(&session),
+                json!({ "messages": 0, "error": format!("{} did not tell its history", engine.label()) }),
+            );
+            return None;
+        };
+        let had = had?.len();
         Some(Self { engine, session, cwd: o.cwd.clone(), had })
     }
 
     pub async fn write_down(self, app: &Arc<App>) {
-        let Some(all) = self.engine.history(&self.session).await else { return };
+        let Ok(Some(all)) = tokio::time::timeout(HISTORY, self.engine.history(&self.session)).await else {
+            let error = format!("{} did not tell its history", self.engine.label());
+            return app.log.add("term.said", Some(&self.session), json!({ "messages": 0, "error": error }));
+        };
         // fewer than before: the program made its history shorter (a compact), and what is new cannot be told apart
         let new: Vec<Message> = all.into_iter().skip(self.had).collect();
         if new.is_empty() {

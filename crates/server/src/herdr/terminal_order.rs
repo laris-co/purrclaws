@@ -17,14 +17,14 @@ use std::sync::Arc;
 use purr_engine::Mode;
 use serde_json::json;
 
-use super::terminals::{Order, size};
+use super::terminals::{HISTORY, Order, size};
 use super::{args, panes};
 use crate::App;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::{home, index, writer};
-use crate::workspaces::{config, prefs, store};
+use crate::workspaces::{prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
 
@@ -67,15 +67,6 @@ pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
     let names = json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "modelKey": o.env.contains_key(GLM_KEY) });
     app.log.add("term.request", session, names);
     Ok(o)
-}
-
-/// One writer: what an engine keeps warm for this session lets go of it.
-pub async fn let_go(app: &App, o: &Order) {
-    if let Some(s) = &o.session {
-        for e in app.engines.list() {
-            e.release(s).await;
-        }
-    }
 }
 
 // a herdr pane: herdr's own program draws it (its socket gives a pane's text, not a terminal to sit at)
@@ -144,6 +135,12 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
         .or_else(|| prefs::read(app).engine.and_then(|e| e.get(cwd.to_string_lossy().as_ref()).cloned()))
         .unwrap_or_else(|| engines::default_id(app));
     let e = engines::pick(app, &name).await?;
+    // both programs would start another, empty talk without a word, under the name of this one
+    if let Some(s) = session
+        && tokio::time::timeout(HISTORY, e.history(s)).await.ok().flatten().is_none()
+    {
+        return Err(Fail::not_found(format!("no such session: {s} ({} does not have it)", e.label())));
+    }
     // Claude's model names (opus) mean nothing to these engines: theirs are provider/id
     let model = q.get("model").or(bot.as_ref().and_then(|b| b.model.as_deref())).filter(|m| m.contains('/'));
     // the folder's variables and the credentials that were chosen, as a chat turn gets them
@@ -161,8 +158,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     }
     let mut argv = run.argv;
     let program = argv.first().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).unwrap_or_default();
-    let perm = prefs::read(app).perm.and_then(|p| p.get(cwd.to_string_lossy().as_ref()).cloned());
-    let mode = Mode::of(perm.or_else(|| config::read(app).default_permission).as_deref().unwrap_or_default());
+    let mode = Mode::of(&prefs::permission_of(app, &cwd.to_string_lossy()));
     argv.extend(ask_args(e.id(), mode, &given.argv));
     let label = [&[program], &argv[1.min(argv.len())..], &given.argv].concat().join(" ");
     argv.extend(given.argv);
@@ -183,15 +179,16 @@ fn is_ours(engine: &str) -> bool {
 /// The folder's permission as the program's own flag. Said each time: without it thClaws (and omp) run every command
 /// without a question, where the page says "Ask me". A flag the person typed counts more.
 fn ask_args(engine: &str, mode: Mode, given: &[String]) -> Vec<String> {
-    let (flag, all, value) = match (engine, mode) {
-        ("thclaws", Mode::SkipAll) => ("--permission-mode", "--accept-all", "auto"),
-        ("thclaws", _) => ("--permission-mode", "--accept-all", "ask"),
-        ("omp", Mode::SkipAll) => ("--approval-mode", "--auto-approve", "yolo"),
-        ("omp", Mode::AcceptEdits) => ("--approval-mode", "--auto-approve", "write"),
-        ("omp", _) => ("--approval-mode", "--auto-approve", "always-ask"),
+    let (flag, value) = match (engine, mode) {
+        ("thclaws", Mode::SkipAll) => ("--permission-mode", "auto"),
+        ("thclaws", _) => ("--permission-mode", "ask"),
+        ("omp", Mode::SkipAll) => ("--approval-mode", "yolo"),
+        ("omp", Mode::AcceptEdits) => ("--approval-mode", "write"),
+        ("omp", _) => ("--approval-mode", "always-ask"),
         _ => return vec![],
     };
-    if given.iter().any(|g| g == flag || g == all) { vec![] } else { vec![flag.into(), value.into()] }
+    const ALL: [&str; 3] = ["--accept-all", "--dangerously-skip-permissions", "--auto-approve"];
+    if given.iter().any(|g| g == flag || ALL.contains(&g.as_str())) { vec![] } else { vec![flag.into(), value.into()] }
 }
 
 /// Who a team's bot is, for a new session: behind the program's own instructions, not in their place.

@@ -1,7 +1,7 @@
 //! Extra arguments for a terminal's program, as a person types them: quotes and backslashes as in a shell, flags only.
 
 /// Flags the server sets itself, or that would make the program something else than a terminal to talk in.
-const MANAGED: [&str; 14] = [
+const MANAGED: [&str; 15] = [
     "--resume",
     "-r",
     "--continue",
@@ -16,12 +16,13 @@ const MANAGED: [&str; 14] = [
     "--verbose",
     "--session",
     "--fork",
+    "--restore",
 ];
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
     pub argv: Vec<String>,
-    /// a `--model` is among them
+    /// a `--model` (thClaws: also `-m`) is among them
     pub model: bool,
 }
 
@@ -74,7 +75,7 @@ pub fn parse(text: &str) -> Result<Args, String> {
             return Err(format!("{flag} is managed by purrbot"));
         }
         let value = inline.or_else(|| it.next_if(|n| !n.starts_with('-')));
-        out.model |= flag == "--model" && value.is_some();
+        out.model |= ["--model", "-m"].contains(&flag.as_str()) && value.is_some();
         out.argv.push(flag);
         out.argv.extend(value);
     }
@@ -98,6 +99,7 @@ mod tests {
         assert_eq!((a.argv.join(" ").as_str(), a.model), ("--model zai/glm-5.4 --accept-all --max-iterations 5", true));
         assert_eq!(parse("hello").unwrap_err(), "unexpected argument \"hello\" (flags only, e.g. --model zai/glm-5.4)");
         assert_eq!(parse("--resume=x").unwrap_err(), "--resume is managed by purrbot");
+        assert!(parse("-m zai/glm-5.4").unwrap().model);
         assert_eq!(parse(""), Ok(Args::default()));
     }
 }

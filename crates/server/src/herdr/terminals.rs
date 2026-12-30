@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
-use portable_pty::{CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use purr_engine::Engine;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Value, json};
@@ -63,6 +63,9 @@ const MAX_TYPED: usize = 4 * 1024 * 1024;
 /// A watcher that says nothing for this long, not even to a ping, is gone (a laptop that went to sleep).
 const SILENT: Duration = Duration::from_secs(120);
 const PING: Duration = Duration::from_secs(30);
+/// How long an engine may take to tell a session's history: one that hangs must hold up neither other terminals nor the
+/// server's end.
+pub(super) const HISTORY: Duration = Duration::from_secs(10);
 /// From the polite signal to the one no program can ignore.
 const PATIENCE: Duration = Duration::from_secs(3);
 
@@ -188,8 +191,9 @@ impl Terminals {
     /// then: a chat turn must not write between, and the page loads the history once more when its writer is gone.
     fn writes_down(&self, app: &Arc<App>, t: &Arc<Term>, said: Said) {
         let (app, t) = (app.clone(), t.clone());
+        // before the task runs: a program that ends at once leaves no gap
+        let held = Held::hold(&app, t.session.as_deref());
         self.writing.spawn(async move {
-            let held = Held::hold(&app.terminals, t.session.as_deref());
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
             said.write_down(&app).await;
             drop(held);
@@ -230,7 +234,7 @@ impl Terminals {
     /// Wait until every terminal has ended (after [`Self::stop_all`]).
     pub async fn stopped(&self) {
         // a start that was under way when the server was told to stop
-        let _none_starts = self.starting.lock().await;
+        let _none_starts = tokio::time::timeout(PATIENCE, self.starting.lock()).await;
         self.stop_all();
         let all: Vec<Arc<Term>> = lock(&self.all).values().cloned().collect();
         let over = futures::future::join_all(all.iter().map(|t| async {
@@ -243,19 +247,19 @@ impl Terminals {
 }
 
 /// Holds a session for a terminal while it starts, and while what was said in it is written down.
-struct Held<'a>(&'a Terminals, Option<String>);
-impl<'a> Held<'a> {
-    fn hold(t: &'a Terminals, session: Option<&str>) -> Self {
+struct Held(Arc<App>, Option<String>);
+impl Held {
+    fn hold(app: &Arc<App>, session: Option<&str>) -> Self {
         if let Some(s) = session {
-            lock(&t.held).push(s.into());
+            lock(&app.terminals.held).push(s.into());
         }
-        Self(t, session.map(String::from))
+        Self(app.clone(), session.map(String::from))
     }
 }
-impl Drop for Held<'_> {
+impl Drop for Held {
     fn drop(&mut self) {
         if let Some(s) = &self.1 {
-            let mut held = lock(&self.0.held);
+            let mut held = lock(&self.0.terminals.held);
             if let Some(n) = held.iter().position(|x| x == s) {
                 held.swap_remove(n);
             }
@@ -292,10 +296,11 @@ impl Term {
         }
         c.env("TERM", "xterm-256color");
         c.env("COLORTERM", "truecolor");
-        let mut child = pair.slave.spawn_command(c)?;
+        // before the program: what can fail here must not leave one behind
+        let (output, typing) = (pair.master.try_clone_reader()?, pair.master.take_writer()?);
+        let child = pair.slave.spawn_command(c)?;
         // our end of the program's side: while it is open, the end of the output never comes
         drop(pair.slave);
-        let (output, typing) = (pair.master.try_clone_reader()?, pair.master.take_writer()?);
         let (input, typed) = threads::channel();
         let t = Arc::new(Self {
             key: o.key,
@@ -315,17 +320,34 @@ impl Term {
         });
         t.log(app, "term.spawn", json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows }));
 
+        if let Err(e) = t.attend(app, child, output, typing, typed) {
+            // no thread to be had: nobody would see this program or could end it
+            t.signal(Signal::KILL);
+            return Err(e.into());
+        }
+        Ok(t)
+    }
+
+    /// The three threads of a program: its output, its input, its end.
+    fn attend(
+        self: &Arc<Self>,
+        app: &Arc<App>,
+        mut child: Box<dyn Child + Send + Sync>,
+        output: Box<dyn Read + Send>,
+        typing: Box<dyn Write + Send>,
+        typed: threads::Receiver<Typed>,
+    ) -> std::io::Result<()> {
         let (done, output_done) = threads::channel::<()>();
-        let me = t.clone();
+        let me = self.clone();
         let a = app.clone();
         std::thread::Builder::new().name("term-out".into()).spawn(move || {
             me.read_output(&a, output);
             drop(done);
         })?;
         // it holds the terminal weakly: when nobody else has it, there is nothing left to type
-        let me = Arc::downgrade(&t);
+        let me = Arc::downgrade(self);
         std::thread::Builder::new().name("term-in".into()).spawn(move || write_input(&me, typing, typed))?;
-        let me = t.clone();
+        let me = self.clone();
         let a = app.clone();
         std::thread::Builder::new().name("term-end".into()).spawn(move || {
             let code = child.wait().map(|s| exit_code(&s)).unwrap_or(1);
@@ -345,10 +367,10 @@ impl Term {
             me.deliver(&a, to, Out::Exit(code));
             me.tell(&a);
         })?;
-        Ok(t)
+        Ok(())
     }
 
-    fn read_output(self: &Arc<Self>, app: &App, mut from: Box<dyn Read + Send>) {
+    fn read_output(self: &Arc<Self>, app: &Arc<App>, mut from: Box<dyn Read + Send>) {
         let mut buf = vec![0; PIECE];
         loop {
             // Linux says EIO when the program's side is closed, macOS says 0
@@ -385,7 +407,7 @@ impl Term {
 
     /// Give a piece to the watcher, in order. Waits while its queue is full, but not for ever. Only for our own threads.
     /// No lock is held meanwhile: somebody else may take over.
-    fn deliver(self: &Arc<Self>, app: &App, to: Option<Address>, mut o: Out) {
+    fn deliver(self: &Arc<Self>, app: &Arc<App>, to: Option<Address>, mut o: Out) {
         let Some((id, out)) = to else { return };
         let since = Instant::now();
         while let Err(mpsc::error::TrySendError::Full(back)) = out.try_send(o) {
@@ -432,7 +454,7 @@ impl Term {
     }
 
     /// This watcher is gone. When nobody comes back in time, the program is ended.
-    fn leave(self: &Arc<Self>, app: &App, id: u64, why: Option<Gone>) {
+    fn leave(self: &Arc<Self>, app: &Arc<App>, id: u64, why: Option<Gone>) {
         let turn = {
             let mut s = lock(&self.state);
             if s.owner.as_ref().is_none_or(|w| w.id != id) {
@@ -448,10 +470,11 @@ impl Term {
         let wait = Duration::from_secs(config::read(app).orphan_seconds.unwrap_or(30));
         self.log(app, "term.detach", json!({ "orphanKillInMs": self.runs().then_some(wait.as_millis() as u64) }));
         if self.runs() {
-            let t = self.clone();
+            let (t, app) = (self.clone(), app.clone());
             self.runtime.spawn(async move {
                 tokio::time::sleep(wait).await;
-                if lock(&t.state).turns == turn {
+                if lock(&t.state).turns == turn && t.runs() {
+                    t.log(&app, "term.orphan-kill", json!({ "idleMs": wait.as_millis() as u64 }));
                     t.stop();
                 }
             });
@@ -469,8 +492,18 @@ fn exit_code(s: &portable_pty::ExitStatus) -> i32 {
     match s.signal() {
         None => s.exit_code() as i32,
         Some(n) => {
-            let known = [("Hangup", 1), ("Interrupt", 2), ("Quit", 3), ("Aborted", 6), ("Abort", 6), ("Killed", 9), ("Segmentation", 11)];
-            128 + known.iter().find(|(k, _)| n.starts_with(k)).map_or(15, |k| k.1)
+            let known = [
+                ("Hangup", 1),
+                ("Interrupt", 2),
+                ("Quit", 3),
+                ("Abort", 6),
+                ("Killed", 9),
+                ("Segmentation", 11),
+                ("Broken pipe", 13),
+                ("Terminated", 15),
+            ];
+            // one of the rare others: it failed, and nobody asked it to end
+            known.iter().find(|(k, _)| n.starts_with(k)).map_or(1, |k| 128 + k.1)
         }
     }
 }
@@ -515,9 +548,14 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
         Some(t) => t,
         None => {
             // first say that this session is ours, then look whether a chat turn has it: the other order would let both in
-            let _held = Held::hold(all, o.session.as_deref());
+            let _held = Held::hold(app, o.session.as_deref());
             anyhow::ensure!(!o.session.as_deref().is_some_and(|s| app.chat.is_busy(s)), super::terminal_order::CHAT_RUNS);
-            let said = Said::before(&o).await;
+            // what an engine keeps warm for this session lets go of it; only now no chat turn can warm it again
+            if let Some(s) = &o.session {
+                let all = app.engines.list();
+                let _ = tokio::time::timeout(HISTORY, futures::future::join_all(all.iter().map(|e| e.release(s)))).await;
+            }
+            let said = Said::before(app, &o).await;
             let (a, rt) = (app.clone(), tokio::runtime::Handle::current());
             let t = tokio::task::spawn_blocking(move || Term::start(&a, o, rt)).await??;
             if let Some(said) = said {
@@ -746,7 +784,8 @@ mod tests {
             S::with_signal("Terminated: 15"),
             S::with_signal("Killed"),
             S::with_signal("Hangup"),
+            S::with_signal("Bus error"),
         ];
-        assert_eq!(codes.map(|s| exit_code(&s)), [3, 143, 143, 137, 129]);
+        assert_eq!(codes.map(|s| exit_code(&s)), [3, 143, 143, 137, 129, 1]);
     }
 }
