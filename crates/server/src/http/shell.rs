@@ -29,6 +29,11 @@ use crate::App;
 
 /// The largest JSON body (a data import); an upload reads its own body with its own limit.
 const MAX_JSON: usize = 64 * 1024 * 1024;
+/// Of a person with role user: words for a bot; their files are uploads.
+const MAX_JSON_USER: usize = 4 * 1024 * 1024;
+/// Of somebody who is not in yet: a password, a passkey's answer. JSON takes up to forty times its size in memory, so one
+/// stranger with a large body could end the server.
+const MAX_JSON_STRANGER: usize = 64 * 1024;
 
 /// An allowed site's origin, when this request comes from its page.
 fn site_of(app: &App, h: &HeaderMap) -> Option<HeaderValue> {
@@ -216,7 +221,12 @@ async fn checked(
     input.query = schema::read_text("query", route.and_then(|r| r.query.as_ref()), given)?;
     let parse = route.map(|r| r.parse).unwrap_or_default();
     if parse != Parse::None {
-        let bytes = to_bytes(body, MAX_JSON).await.map_err(|_| Fail::new(413, "the request is too large"))?;
+        let most = match who {
+            Some(w) if w.is_admin() => MAX_JSON,
+            Some(_) => MAX_JSON_USER,
+            None => MAX_JSON_STRANGER,
+        };
+        let bytes = to_bytes(body, most).await.map_err(|_| Fail::new(413, "the request is too large"))?;
         input.body = match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => v,
             Err(_) if parse == Parse::Lenient => json!({}),

@@ -340,12 +340,8 @@ async fn a_name_that_is_not_here_takes_as_long() {
             took[k].push(t.elapsed());
         }
     }
-    let middle = |v: &mut Vec<Duration>| {
-        v.sort();
-        v[v.len() / 2].as_secs_f64()
-    };
-    let [mut a, mut b] = took;
-    let (known, unknown) = (middle(&mut a), middle(&mut b));
+    // the quickest of each: a busy machine only makes some of them slower
+    let [known, unknown] = took.map(|v| v.into_iter().min().unwrap().as_secs_f64());
     assert!(unknown > known * 0.5 && known > unknown * 0.5, "known {known:.3} s, unknown {unknown:.3} s");
 }
 
@@ -792,7 +788,7 @@ async fn api_tokens_are_shown_once_and_end_at_once() {
 async fn very_long_input_is_refused_and_nothing_breaks() {
     let p = Purr::start().await;
     let mai = p.person("mai", "user").await;
-    let long = "x".repeat(300_000);
+    let long = "x".repeat(30_000);
     for (path, body) in [
         ("/api/auth/login", json!({ "login": long, "password": "x" })),
         ("/api/auth/login", json!({ "login": "mai", "password": long })),
@@ -801,7 +797,7 @@ async fn very_long_input_is_refused_and_nothing_breaks() {
     ] {
         assert_eq!(p.call("POST", path, body, &phone()).await.status, 422, "{path}");
     }
-    let deep = format!("{}1{}", "[".repeat(100_000), "]".repeat(100_000));
+    let deep = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
     let r = p.0.ask(Method::POST, "/api/auth/login", &[("x-forwarded-for", "203.0.113.9")], Some(&deep)).await;
     assert_eq!(r.status(), 400);
     let sid = "s".repeat(20_000);
@@ -995,4 +991,20 @@ async fn the_pairing_token_is_in_no_log() {
     let (kept, _) = p.0.app.log.follow(None);
     let kept = serde_json::to_string(&kept).unwrap();
     assert!(kept.contains("/api/me") && !kept.contains(&token), "{kept}");
+}
+
+// read as JSON, 64 MB of it took 2 GB of memory: two strangers ended the server
+#[tokio::test]
+async fn a_stranger_sends_little() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    let large = |bytes: usize| json!({ "login": "mai", "password": "x", "more": "a".repeat(bytes) });
+    for path in ["/api/auth/login", "/api/auth/invite", "/api/auth/passkey/verify"] {
+        let r = p.call("POST", path, large(70_000), &phone()).await;
+        assert_eq!((r.status, r.error()), (413, "the request is too large"), "{path}");
+    }
+    assert_ne!(p.call("POST", "/api/auth/login", large(50_000), &phone()).await.status, 413);
+    assert_ne!(p.call("POST", "/api/me/tokens", large(3_000_000), &mai).await.status, 413);
+    assert_eq!(p.call("POST", "/api/me/tokens", large(5_000_000), &mai).await.status, 413);
+    assert_ne!(p.call("POST", "/api/users/invite", large(6_000_000), &vec![]).await.status, 413, "an admin imports data");
 }
