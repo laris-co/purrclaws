@@ -40,7 +40,8 @@ async function prompt(s: string, blocks: any[]) {
     say(s, `outcome ${a.result.outcome.optionId ?? a.result.outcome.outcome}`);
   }
   if (text.includes("leak")) {
-    const all = JSON.stringify(process.env);
+    // not every variable: a long line on stderr is cut, and how many there are is up to the machine
+    const all = JSON.stringify(Object.entries(process.env).filter(([k]) => k.startsWith("PURRBOT_SECRET_")));
     say(s, all);
     update(s, { sessionUpdate: "tool_call", toolCallId: "env", title: "env", kind: "execute", rawInput: { command: all } });
     update(s, { sessionUpdate: "tool_call_update", toolCallId: "env", status: "completed", rawOutput: all });
