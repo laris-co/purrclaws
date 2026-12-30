@@ -652,6 +652,8 @@ async fn a_thclaws_member_is_told_to_herdr() {
     let r = b.post("/api/workspaces/clowder/bots/siam/wake", json!({})).await;
     assert!(!herdr.asked("pane.send_input").is_empty(), "{r}");
     let line = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
-    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; ZAI_API_KEY=";
+    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; sh -c ";
     assert!(line.starts_with(report) && line.contains(" thclaws --cli"), "{line}");
+    // what it asks the model with comes through the pipe: neither the key nor a ticket is typed
+    assert!(!line.contains("made-up-key-for-a-test") && !line.contains("pbm_"), "{line}");
 }
