@@ -188,7 +188,7 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Str
     let Some(run) = e.terminal(dir, Some(id), model.as_deref()) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session goes on in the chat only", e.label())));
     };
-    // a first turn that failed leaves nothing with the engine, and omp opens an empty new session then, without a word
+    // a first turn that failed may leave nothing with the engine: thClaws would open a new session then, and omp none
     if e.history(id).await.is_none_or(|h| h.is_empty()) {
         return Err(Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label())));
     }
