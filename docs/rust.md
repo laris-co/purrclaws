@@ -128,7 +128,8 @@ A server that is told to stop ends its programs itself. One that is killed (`kil
 second, very small process of its own program, the guard (`crates/guard`), and tells it which process groups it started.
 When the pipe to the guard closes, whatever the reason, the guard ends what is left: first it waits a second, then asks, then
 kills. On Linux that is the group, its session and everything they started; on macOS the group. Not found: a program that
-put itself in a session of its own and whose parent had already ended (a real daemon, such as herdr's server).
+put itself in a session of its own and whose parent had already ended (a real daemon). Let alone on purpose: herdr's
+server with its panes, also when the `herdr` that started it in a terminal here is still running.
 `crates/server/tests/leftovers.rs` kills a server while a turn, a shell command, a terminal, a plugin that floods its output,
 an ACP agent that spins and omp's host with a command run, and looks in `/proc` for what is left.
 

@@ -39,6 +39,10 @@ fn group_is_there(g: i32) -> bool {
 pub fn guard() {
     #[cfg(target_os = "linux")]
     let _ = rustix::thread::set_name(c"purr-guard");
+    // shut like the server: an agent's command could otherwise open the pipe's other end in /proc/<pid>/fd and hold it,
+    // and the guard would never hear that the server is gone
+    #[cfg(target_os = "linux")]
+    let _ = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable);
     debug_assert_eq!(super::NAME, "purr-guard");
     let groups: Arc<Mutex<Groups>> = Arc::default();
     let swept = groups.clone();
@@ -87,7 +91,7 @@ pub fn guard() {
 fn below(mut todo: Vec<i32>) -> HashSet<(i32, u64)> {
     let mut all = HashSet::new();
     while let Some(pid) = todo.pop() {
-        let Some(p) = read(pid).filter(|p| all.insert((pid, p.began))) else { continue };
+        let Some(p) = read(pid).filter(|p| !let_alone(p) && all.insert((pid, p.began))) else { continue };
         for t in std::fs::read_dir(format!("/proc/{}/task", p.pid)).into_iter().flatten().flatten() {
             let of = std::fs::read_to_string(t.path().join("children")).unwrap_or_default();
             todo.extend(of.split_ascii_whitespace().filter_map(|c| c.parse::<i32>().ok()));
@@ -135,7 +139,7 @@ impl Family {
             let before = self.0.len();
             for p in table.iter().filter(|p| p.pid != me) {
                 let ours = groups.contains(&p.group) || groups.contains(&p.session) || self.0.iter().any(|(n, _)| *n == p.parent);
-                if ours {
+                if ours && !let_alone(p) {
                     self.0.insert((p.pid, p.began));
                 }
             }
@@ -160,6 +164,20 @@ impl Family {
             }
         }
     }
+}
+
+/// herdr's server holds the person's other work: every pane of it, with the agents in them. `herdr` starts it in a session
+/// of its own but as its own child, so while the `herdr` that started it (in one of our terminals) still runs, it looks
+/// like ours. It is nobody's leftover, and neither is what runs in it.
+fn let_alone(p: &Process) -> bool {
+    p.session == p.pid && std::fs::read(format!("/proc/{}/cmdline", p.pid)).is_ok_and(|c| is_herdr_server(&c))
+}
+
+/// `herdr server`, `herdr --session <name> server`: not a client of a session that is called `server`.
+fn is_herdr_server(cmdline: &[u8]) -> bool {
+    let words: Vec<&[u8]> = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).collect();
+    let [program, .., last] = words[..] else { return false };
+    program.rsplit(|b| *b == b'/').next() == Some(b"herdr") && last == b"server" && words[words.len() - 2] != b"--session"
 }
 
 struct Process {
@@ -196,6 +214,16 @@ fn parse(pid: i32, stat: &str) -> Option<Process> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_is_herdrs_server() {
+        let is = |words: &[&str]| is_herdr_server(words.iter().flat_map(|w| w.bytes().chain([0])).collect::<Vec<_>>().as_slice());
+        assert!(is(&["/home/x/.local/bin/herdr", "server"]) && is(&["herdr", "--session", "team", "server"]));
+        for other in [&["herdr"][..], &["herdr", "--session", "server"], &["herdr", "server", "stop"], &["sh", "server"], &["server"], &[]]
+        {
+            assert!(!is(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn a_line_of_the_table() {

@@ -31,14 +31,22 @@ mod unix {
     use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
     /// What the server starts. Each script says the numbers of its processes on stdout.
-    const KINDS: [(&str, &str); 5] = [
+    const KINDS: [(&str, &str); 6] = [
         ("goes when its stdin closes", "echo $$; cat >/dev/null"),
         ("hears nothing and takes no hint", "trap '' TERM HUP INT; echo $$; while :; do :; done"),
         ("has children", "sleep 300 & echo $! $$; wait"),
         // the shell goes at once when its stdin closes: nobody is left who could say whose the other one is
         ("has a child with a session of its own", "SETSID sleep 300 >/dev/null 2>&1 & sleep 0.2; echo $! $$; cat >/dev/null"),
         ("ended and left something behind", "sleep 300 >/dev/null 2>&1 & echo $!"),
+        // what `herdr` does when no server of it runs: it starts one as a child, in a session of its own, and stays. A link to
+        // the shell by the name `herdr` stands for it, its child for what runs in a pane
+        (
+            "herdr's server and a pane of it",
+            "D=$(mktemp -d); ln -s /bin/sh $D/herdr; SETSID $D/herdr -c 'sleep 300 >/dev/null 2>&1 & echo $! $$; rm -r '$D'; wait' server & cat >/dev/null",
+        ),
     ];
+    /// These are meant to go: all but herdr's server, the last one.
+    const OURS: usize = 5;
 
     /// `serve`: start everything, say `<name of the kind>: <pids>`, then wait; a line on stdin ends it in order.
     #[allow(clippy::zombie_processes)] // one is left alive on purpose: the test looks whether it is still there
@@ -63,7 +71,7 @@ mod unix {
         }
         // one that nobody watches: not the guard's business
         let other = Command::new("sleep").arg("300").process_group(0).spawn().unwrap();
-        println!("5 {}", other.id());
+        println!("{} {}", KINDS.len(), other.id());
         println!("ready");
         std::io::stdout().flush().unwrap();
         let _ = std::io::stdin().lines().next();
@@ -126,9 +134,14 @@ mod unix {
         let mut s = start();
         s.child.kill().unwrap();
         s.child.wait().unwrap();
-        assert_eq!(left(&s, 0..5), Vec::<&str>::new());
-        assert!(lives(s.pids[5][0]), "one that was not watched is let alone");
-        end(s.pids[5][0]);
+        assert_eq!(left(&s, 0..OURS), Vec::<&str>::new());
+        let other = s.pids[KINDS.len()][0];
+        assert!(lives(other), "one that was not watched is let alone");
+        // where there is no setsid (macOS) it stays in the group, and no herdr server does that
+        if cfg!(target_os = "linux") {
+            assert!(s.pids[OURS].iter().all(|p| lives(*p)), "herdr's server and its pane are let alone: {:?}", s.pids[OURS]);
+        }
+        s.pids[OURS..].iter().flatten().filter(|p| lives(**p)).for_each(|p| end(*p));
     }
 
     pub fn the_guard_is_started_again() {
@@ -150,7 +163,7 @@ mod unix {
         s.child.kill().unwrap();
         s.child.wait().unwrap();
         assert_eq!(left(&s, 0..4), Vec::<&str>::new());
-        s.pids[4..].iter().flatten().for_each(|p| end(*p));
+        s.pids[4..].iter().flatten().filter(|p| lives(**p)).for_each(|p| end(*p));
     }
 
     pub fn one_that_ends_by_itself_leaves_what_was_left_on_purpose() {
@@ -159,6 +172,6 @@ mod unix {
         assert!(s.child.wait().unwrap().success());
         std::thread::sleep(Duration::from_secs(4));
         assert!(lives(s.pids[4][0]), "left on purpose");
-        s.pids.iter().flatten().for_each(|p| end(*p));
+        s.pids.iter().flatten().filter(|p| lives(**p)).for_each(|p| end(*p));
     }
 }

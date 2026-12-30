@@ -23,7 +23,9 @@
 //! - On Linux: the group, everything in its session (the jobs of a shell in a terminal have groups of their own) and
 //!   everything they started, in whatever group. On macOS: the group.
 //! - Not found: a program that put itself in a session of its own and whose parent had ended already when the server was
-//!   killed (a real daemon: herdr's server lives on purpose, it is nobody's leftover).
+//!   killed (a real daemon).
+//! - Let alone on purpose: herdr's server, also while the `herdr` in a terminal of ours that started it is still its
+//!   parent. Its panes hold the person's other work.
 //!
 //! Without [`start`] (tests, another program that uses the SDKs) nothing is watched and nothing changes.
 

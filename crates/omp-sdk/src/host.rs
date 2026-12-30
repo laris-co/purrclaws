@@ -316,10 +316,11 @@ impl Host {
             News::Cmd { pid, on } => {
                 let mut c = lock(&self.commands);
                 if on && pid > 1 {
-                    c.insert(pid, purr_guard::watch(pid as u32))
-                } else {
-                    c.remove(&pid)
-                };
+                    c.insert(pid, purr_guard::watch(pid as u32));
+                } else if let Some(ended) = c.remove(&pid) {
+                    // `server &` goes on after its command: it ends with a server that was killed, like one of thClaws
+                    ended.leave();
+                }
                 return;
             }
             News::Reply { id, ok, error } => {

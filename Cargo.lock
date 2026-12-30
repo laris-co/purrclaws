@@ -4153,6 +4153,7 @@ dependencies = [
  "chrono",
  "futures",
  "purr-engine",
+ "purr-guard",
  "rustix",
  "serde",
  "serde_json",
@@ -4649,6 +4650,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "purr-guard"
+version = "26.12.30"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
 name = "purrclaws"
 version = "26.12.30"
 dependencies = [
@@ -4681,6 +4689,7 @@ dependencies = [
  "p384",
  "portable-pty",
  "purr-engine",
+ "purr-guard",
  "qrcode",
  "rand 0.9.5",
  "regex",
@@ -5863,6 +5872,7 @@ dependencies = [
  "ignore",
  "libdbus-sys",
  "purr-engine",
+ "purr-guard",
  "regex",
  "rustix",
  "serde_json",

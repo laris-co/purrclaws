@@ -158,7 +158,7 @@ for (;;) try {{ writeSync(1, "x".repeat(1000) + "\n"); }} catch {{}}"#,
         let term = format!("{}/api/term?cwd={}&engine=thclaws", base.replace("http", "ws"), work.display());
         let (terminal, _) = tokio_tungstenite::connect_async(term).await.unwrap();
 
-        let names = ["plugin", "shell", "acp", "omp-command", "omp-host", "terminal"];
+        let names = ["plugin", "shell", "acp", "omp-command", "omp-left", "omp-host", "terminal"];
         let missing = || names.iter().filter(|n| !work.join(format!("{n}.pid")).is_file()).collect::<Vec<_>>();
         let since = Instant::now();
         while !missing().is_empty() {
