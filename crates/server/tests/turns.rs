@@ -519,6 +519,28 @@ async fn a_new_session_runs_at_the_repository_root() {
     assert_eq!((e.last().cwd, e.last().append_system), (r.dir.clone(), None));
 }
 
+/// A home folder in git (dotfiles) is a root above every member's home. The member's chat stays where its AGENTS.md is.
+#[tokio::test]
+async fn a_members_new_chat_stays_in_its_own_folder() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let home = r.app().settings.home.clone();
+    std::fs::create_dir_all(home.join(".git")).unwrap();
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    // named by its team, with no folder; by its folder alone, with a slash too many
+    let id = session(&r.turn(json!({ "prompt": "x", "cwd": null, "workspace": "demo", "bot": "alpha" })).await);
+    assert_eq!((e.last().cwd, e.last().append_system.is_none_or(|s| !s.contains("inside this repo"))), (cwd.clone(), true));
+    r.turn(json!({ "prompt": "x", "cwd": format!("{}/", cwd.display()) })).await;
+    assert_eq!(e.last().cwd.components().collect::<PathBuf>(), cwd);
+    // it goes on there
+    r.turn(json!({ "prompt": "x", "cwd": cwd, "sessionId": id })).await;
+    assert_eq!(e.last().cwd, cwd);
+    // any other folder in there starts at the repository's root
+    r.turn(json!({ "prompt": "x", "cwd": home.join("notes") })).await;
+    assert_eq!(e.last().cwd, home);
+}
+
 /// Which key and which variables a turn gets: the folder's .envrc through a stand-in for direnv, a provider's key through one
 /// for pass. Every key in it is made up.
 #[tokio::test]
@@ -1077,6 +1099,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     assert_eq!((e.last().fence.unwrap().root, e.last().cwd), (own.clone(), own.clone()));
 
     // over the limit of their folder, and of their time
+    std::fs::write(own.join("notes.txt"), "a line of notes\n".repeat(200)).unwrap();
     app.chat.limits.write().unwrap().disk_mb = 0.001;
     let f = as_person(app, &mai, hi.clone()).await.unwrap_err();
     assert!(f.status == 429 && f.message.contains("over the 0.001 MB limit: ask an admin to clear it"), "{f}");

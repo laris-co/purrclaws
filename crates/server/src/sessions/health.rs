@@ -463,7 +463,7 @@ mod tests {
                 assert!(bad[0].proof.starts_with("error: turn failed · \"") && bad[0].at.as_deref() == Some("2026-12-30T12:14:22.859Z"));
             }
         }
-        let c = of(&failed("put your Z.ai (GLM) key in /run/secrets/glm_key (or name another file in PURRCLAWS_GLM_KEY_FILE)"));
+        let c = of(&failed("thClaws has no key: put the Z.ai (GLM) key in its file, and the next message works:"));
         assert_eq!(get(&c, "login").level, Level::Bad);
         assert_eq!(get(&of(&failed("omp has no model \"zai/glm-99\": pick another one")), "model").level, Level::Bad);
         assert_eq!(get(&of(&failed("The turn reached the limit of its steps.")), "model").level, Level::Warn);

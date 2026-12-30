@@ -65,9 +65,12 @@ pub fn install(app: &App) {
 pub fn key_hint(s: &Settings) -> String {
     match &s.glm_key_on_host {
         Some(there) => format!(
-            "on the computer that runs purrclaws, in its folder, run:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
+            "put the Z.ai (GLM) key in its file. On the computer that runs purrclaws, in its folder:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
         ),
-        None => format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", s.glm_key_file.display()),
+        None => format!(
+            "put the Z.ai (GLM) key in its file, and the next message works:\n\n    (umask 077; cat > '{}')    # paste the key, press Enter, then Ctrl-D",
+            s.glm_key_file.display()
+        ),
     }
 }
 

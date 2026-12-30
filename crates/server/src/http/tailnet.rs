@@ -1,15 +1,20 @@
 //! This machine on its tailnet, asked over tailscaled's local API: its socket, no `tailscale` program. Who owns this node,
-//! and at which https address `tailscale serve` hands requests to this server. No socket: no tailnet.
+//! and at which https address `tailscale serve` hands requests to this server. No socket: no tailnet. The Tailscale app of
+//! a Mac has no socket; it answers the same questions on a port ([`APP`]).
 //!
 //! Answers are kept for a moment. [`owner`] is read on every request, so it only looks at what is known; the shell calls
 //! [`refresh`] first when a request brings a tailnet login.
 
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, to_bytes};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::App;
 
@@ -55,6 +60,9 @@ impl Tailnet {
     }
 }
 
+/// Where the Tailscale app of a Mac says how to ask it (the one from tailscale.com; the App Store's keeps that to itself).
+const APP: &str = "/Library/Tailscale";
+
 /// One GET of tailscaled's local API, `/localapi/v0/<path>`. `None`: no socket, no answer in time, or a refusal.
 pub async fn local_api(app: &App, path: &str) -> Option<Value> {
     let sockets = match app.env.var("TS_SOCKET") {
@@ -64,19 +72,35 @@ pub async fn local_api(app: &App, path: &str) -> Option<Value> {
     };
     for s in sockets {
         if let Ok(io) = tokio::net::UnixStream::connect(&s).await {
-            return tokio::time::timeout(WAIT, ask(io, path)).await.ok()?;
+            return tokio::time::timeout(WAIT, ask(io, path, None)).await.ok()?;
         }
     }
-    None
+    if app.env.var("TS_SOCKET").is_some() {
+        return None;
+    }
+    tokio::time::timeout(WAIT, ask_the_app(Path::new(APP), path)).await.ok()?
 }
-async fn ask(io: tokio::net::UnixStream, path: &str) -> Option<Value> {
+/// `ipnport` is a link whose target is the port; the password lies beside it. The one for reading is enough here, and
+/// every user of the Mac may read it.
+async fn ask_the_app(dir: &Path, path: &str) -> Option<Value> {
+    let port: u16 = tokio::fs::read_link(dir.join("ipnport")).await.ok()?.to_str()?.parse().ok()?;
+    let word = match tokio::fs::read_to_string(dir.join(format!("sameuserproof-ro-{port}"))).await {
+        Ok(w) => w,
+        // an older app has one password for everything, for admins of the Mac
+        Err(_) => tokio::fs::read_to_string(dir.join(format!("sameuserproof-{port}"))).await.ok()?,
+    };
+    let io = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+    ask(io, path, Some(format!("Basic {}", STANDARD.encode(format!(":{}", word.trim()))))).await
+}
+async fn ask(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, path: &str, login: Option<String>) -> Option<Value> {
     let (mut send, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io)).await.ok()?;
     let connection = tokio::spawn(connection);
-    let r = hyper::Request::get(format!("/localapi/v0/{path}"))
-        .header("host", "local-tailscaled.sock")
-        .header("sec-tailscale", "localapi")
-        .body(Body::empty())
-        .ok()?;
+    let mut r =
+        hyper::Request::get(format!("/localapi/v0/{path}")).header("host", "local-tailscaled.sock").header("sec-tailscale", "localapi");
+    if let Some(l) = login {
+        r = r.header("authorization", l);
+    }
+    let r = r.body(Body::empty()).ok()?;
     let bytes = match send.send_request(r).await {
         Ok(r) if r.status().is_success() => to_bytes(Body::new(r.into_body()), MAX).await.ok(),
         _ => None,
@@ -162,6 +186,26 @@ mod tests {
         ] {
             assert_eq!(owner_in(&none), None);
         }
+    }
+
+    #[tokio::test]
+    async fn the_app_of_a_mac_is_asked_on_its_port() {
+        use axum::http::{HeaderMap, StatusCode};
+        let answer = |h: HeaderMap| async move {
+            // ":word for reading"
+            let ok = h.get("authorization").is_some_and(|a| a == "Basic OndvcmQgZm9yIHJlYWRpbmc=") && h.contains_key("sec-tailscale");
+            if ok { Ok(axum::Json(json!({ "BackendState": "Running" }))) } else { Err(StatusCode::FORBIDDEN) }
+        };
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(l, axum::Router::new().route("/localapi/v0/status", axum::routing::get(answer))).await });
+        let d = crate::tempdir::Dir::new();
+        assert_eq!(ask_the_app(d.path(), "status").await, None, "no app");
+        std::os::unix::fs::symlink(port.to_string(), d.path().join("ipnport")).unwrap();
+        std::fs::write(d.path().join(format!("sameuserproof-{port}")), "another word\n").unwrap();
+        assert_eq!(ask_the_app(d.path(), "status").await, None, "refused");
+        std::fs::write(d.path().join(format!("sameuserproof-ro-{port}")), "word for reading\n").unwrap();
+        assert_eq!(ask_the_app(d.path(), "status").await.unwrap()["BackendState"], "Running");
     }
 
     #[test]
