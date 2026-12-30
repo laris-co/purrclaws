@@ -287,11 +287,24 @@ async function parsedHistory(id: string): Promise<{ version: string | null; out:
   return { version, out: await out };
 }
 
+// Why the last turn of an omp session failed, until its next turn or this server's end. omp's own file says little of it
+// (the bare answer of the provider) or nothing at all (no key: the turn never reached a model), and the page reads a chat
+// again when its turn is over. (An engine plugin's transcript is ours: recorded() writes the reason there.)
+const ompFailed = new Map<string, string>();
+type Shown = { role: string; uuid: string; model?: string; blocks: { type: string; text?: string }[] };
+function withFailure(id: string, messages: Shown[]): Shown[] {
+  const why = ompFailed.get(id);
+  if (!why) return messages;
+  const last = messages.at(-1);
+  const same = last?.role === "assistant" && last.blocks.length === 1 && last.blocks[0].text && why.includes(last.blocks[0].text);
+  return [...(same ? messages.slice(0, -1) : messages), { role: "assistant", uuid: `failed-${id}`, blocks: [{ type: "text", text: why }] }];
+}
+
 // A session's messages and the version the page sends back (If-None-Match); notModified = that version is current
 // (the route answers 304 with the etag, and sets the etag header on a 200).
 async function history(id: string, ifNoneMatch?: string | null): Promise<{ etag: string | null; notModified: boolean; messages: unknown[] }> {
   const om = ompHistory(id) ?? engineHistory(id);
-  if (om) return { etag: null, notModified: false, messages: om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) })) };
+  if (om) return { etag: null, notModified: false, messages: withFailure(id, om.map((m) => ({ role: m.type, uuid: m.uuid, model: m.message.model, blocks: blocks(m.message) }))) };
   // 304 before any parse: the version is the file's size + mtime, so an unchanged transcript is answered from a stat.
   // Only HISTORY_KEEP parses stay in memory; Oracle Chat asks for 18 sessions at once, so a check that parsed first
   // re-read every transcript on every page load (a 513 MB one took 3 s; the list took 3-6 s, m5 2026-12-18).
@@ -567,7 +580,7 @@ async function turn(req: Request, body: TurnRequest) {
   // lands in the session's JSONL. Only Stop (POST /api/turn/stop) ends it.
   const turnId = turnIdOf(body);
   turns.set(turnId, abort);
-  if (body.sessionId) turns.set(body.sessionId, abort);
+  if (body.sessionId) turns.set(body.sessionId, abort), ompFailed.delete(body.sessionId);
   let detached = false;
   req.signal.addEventListener("abort", () => {
     detached = true;
@@ -756,6 +769,7 @@ async function turn(req: Request, body: TurnRequest) {
             // thClaws and omp: what went wrong, before the result that only says that it did. (Claude Code says it as its answer)
             const why = enginePlugin || engine === "omp" ? failureOf(m) : "";
             if (why) send({ type: "error", message: why });
+            if (why && engine === "omp") ompFailed.set(m.session_id, why);
             send({
               type: "result",
               subtype: m.subtype,
