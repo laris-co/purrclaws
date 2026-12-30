@@ -47,6 +47,7 @@ pub struct App {
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
     pub transcripts: sessions::transcripts::Transcripts,
+    pub sessions: sessions::Sessions,
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
@@ -75,6 +76,7 @@ impl App {
             chat,
             origins: Default::default(),
             transcripts: Default::default(),
+            sessions: Default::default(),
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
@@ -167,6 +169,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     workspaces::rooms::settle(&app);
     workspaces::tasks::settle(&app);
     println!("purrclaws {VERSION} on http://{at}");
+    sessions::watch::start(&app);
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
     // beside the requests: a plugin may ask this server something as it starts, and as it stops
@@ -200,6 +203,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     for e in app.engines.list() {
         e.close().await;
     }
+    let at = app.clone();
+    let _ = tokio::task::spawn_blocking(move || sessions::index::save(&at)).await;
     Ok(())
 }
 
