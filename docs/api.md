@@ -2,8 +2,9 @@
 
 Everything the page does goes over this API, and so do [the command line](cli.md), the SDK and the iPhone app. The server listens
 on `http://127.0.0.1:4747`, on this computer only. Requests and answers are
-JSON, unless a row below says otherwise. The server's own page at `/openapi` shows every field of every route and lets you try
-them; `/openapi/json` is the same as an OpenAPI document. Both are for admins.
+JSON, unless a row below says otherwise. The server's own page at `/openapi` shows the routes with their fields and lets you try
+them; `/openapi/json` is the same as an OpenAPI document. Both are for admins. Two routes of the tables below are not in them
+yet: `GET /api/sessions/:id/tail` and `POST /api/brain/build/stop`.
 
 ```bash
 curl http://127.0.0.1:4747/api/engines -H "Authorization: Bearer $PURRBOT_TOKEN"
@@ -299,7 +300,7 @@ The notes in a member's folder (`ψ/`), searched inside the server.
 | `GET /api/debug/handlers` | admin |  | the same without the checks in front |
 | `POST /otel/v1/*signal` | admin |  | OpenTelemetry (JSON) into the debug log |
 | `* /mcp` | user |  | the MCP server ([below](#mcp)) |
-| `GET /openapi` | admin |  | this list with every field, as a page to try it on |
+| `GET /openapi` | admin |  | the routes with their fields, as a page to try them on |
 | `GET /openapi/json` | admin |  | the same as an OpenAPI 3.1 document |
 
 ## From a program

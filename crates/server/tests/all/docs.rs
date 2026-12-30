@@ -116,6 +116,21 @@ fn headings(text: &str) -> impl Iterator<Item = String> {
         .map(move |l| drop.replace_all(l.trim_start_matches('#').trim(), "").to_lowercase().replace(' ', "-"))
 }
 
+/// compose.yaml and the READMEs say that .env.example lists what can be set in .env.
+#[test]
+fn every_setting_of_compose_is_in_the_example() {
+    let used = Regex::new(r"\$\{([A-Z][A-Z_]+)").unwrap();
+    let (compose, example) = (read("compose.yaml"), read(".env.example"));
+    // comments of compose.yaml say `${NAME}` when they mean any of them
+    let compose: String = compose.lines().filter(|l| !l.trim_start().starts_with('#')).collect();
+    let missing: Vec<&str> = used
+        .captures_iter(&compose)
+        .map(|c| c.get(1).unwrap().as_str())
+        .filter(|name| !example.contains(&format!("#{name}=")))
+        .collect();
+    assert!(missing.is_empty(), "not in .env.example: {missing:?}");
+}
+
 /// A setting the READMEs or .env.example name is one that something reads.
 #[test]
 fn every_setting_is_read_somewhere() {

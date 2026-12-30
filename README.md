@@ -35,7 +35,7 @@ On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on
 | `bind source path does not exist: …/secrets/glm_key` | the second command, then the third |
 | `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env`, then the third command again |
 | a chat that answers `401` or `no API key found` | the key is wrong or empty: the second command, then `docker compose restart` |
-| "Sign in" in the browser | the fourth command prints the link again |
+| "Sign in" in the browser | `docker compose exec purrclaws purrbot pair` prints a link that works; open it there |
 | the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then the third command again |
 | anything else | `docker compose logs` |
 
@@ -44,7 +44,7 @@ Every setting is in [`.env.example`](.env.example): copy the lines you want into
 
 ## First steps
 
-1. The page opens on a team of five cats. Press **Siam** and write what you want done, in English or in Thai.
+1. The page opens on a team of five cats. Press **Siam**, then **New chat**, and write what you want done, in English or in Thai.
 2. Before an agent changes a file or runs a command, a card asks you: **Allow**, **Always allow** or **Deny**. The bell says when one
    waits. How much it asks is up to you: the button **Ask me** under the chat.
 3. **New chat** starts one in any folder. Give each project a folder of its own ([bring your own folders in](#your-files)).
@@ -77,7 +77,8 @@ passkey. There are two roles:
 
 - **admin** can do everything you can.
 - **user** talks to the members of the team, and sees only their own chats. Their agent works in a folder of their own inside the
-  member's, without a shell and without the network, and an admin says yes before it writes a file.
+  member's, without a shell and without the network, and an admin says yes before it writes a file (unless you let it write
+  there without asking: Settings → People).
 
 Somebody else on your tailnet who opens the address waits until you approve them there. For [Google](plugins/signin-google/README.md)
 there is a plugin.

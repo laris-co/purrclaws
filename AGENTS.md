@@ -109,6 +109,9 @@ claude mcp add --scope local serena -- serena start-mcp-server --context=claude-
    nothing. When the pull request asks for a second pair of eyes, that one merges.
 6. Pull main, remove the worktree, tell those who wait for it.
 
+Deploying, restarting a server that somebody uses, and posting outside this repository need the owner's yes: merging your own
+pull request does not give it.
+
 Never by force: no `git push --force` (nor `--force-with-lease`), no amended or rebased commit once it is pushed, no
 `git reset --hard` or `git clean` over work that is not yours. A mistake gets a new commit.
 
@@ -122,7 +125,9 @@ Never by force: no `git push --force` (nor `--force-with-lease`), no amended or 
 ## Addresses
 
 The server listens on `127.0.0.1`, with `tailscale serve` in front of it for other devices. Never bind `0.0.0.0` instead; the
-container does, because its port is published on 127.0.0.1 only. A link for a person on another device is always the tailnet name.
+container does, because its port is published on 127.0.0.1 only. An address that you give to somebody, in a message, a report or
+a config, is the tailnet name (`https://<machine>.<tailnet>.ts.net[:port]`), never `localhost` or `127.0.0.1`: those work only
+on the computer that serves. (The README's `127.0.0.1` is for the person who installs, at that computer.)
 
 ## Taking something away
 
@@ -130,7 +135,8 @@ Something old that is left lying in the way gets read as if it were true. So ret
 with three steps:
 
 1. **Nothing points at it any more** (`rg -n '<name>'`).
-2. **There is a way back, and you tried it.** For a file in git that is the commit it was in last.
+2. **There is a way back, and you tried it.** For a file in git that is the commit it was in last. What is not in git is moved to
+   `~/.tombstones/purrbot/`; the only copy of a thing is never removed.
 3. **Its successor has a name**, or it says `nothing` and why.
 
 Then one row at the end of [`docs/RETIRED.md`](docs/RETIRED.md). Rows are only added, never changed.
