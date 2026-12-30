@@ -1,0 +1,29 @@
+{
+  "case": "plugins/maw",
+  "route": "GET /api/plugins",
+  "request": {
+    "method": "GET",
+    "path": "/api/plugins"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "name": "hello-maw",
+        "dir": "<home>/.maw/plugins/hello-maw",
+        "entry": "<home>/.maw/plugins/hello-maw/index.ts",
+        "version": "1.2.3",
+        "description": "A maw plugin of the test home",
+        "help": "maw hello-maw [words]",
+        "from": "maw"
+      },
+      {
+        "name": "ghost",
+        "missing": true
+      }
+    ]
+  }
+}

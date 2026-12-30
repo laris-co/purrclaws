@@ -1,0 +1,22 @@
+{
+  "case": "signin/invite-too-old",
+  "route": "POST /api/auth/invite",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/invite",
+    "body": {
+      "token": "pbi_contract-old-invite-made-up",
+      "password": "old-made-up-password"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this invite link is not valid any more: ask for a new one"
+    }
+  }
+}

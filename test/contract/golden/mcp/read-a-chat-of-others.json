@@ -1,0 +1,35 @@
+{
+  "case": "mcp/read-a-chat-of-others",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "read_chat",
+        "arguments": {
+          "session_id": "a1000000-0000-4000-8000-000000000001"
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "isError": true,
+      "says": [
+        "HTTP 403: {\"error\":\"not your session\"}"
+      ]
+    }
+  }
+}

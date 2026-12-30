@@ -1,0 +1,15 @@
+{
+  "case": "system/where-nothing",
+  "route": "GET /api/where",
+  "request": {
+    "method": "GET",
+    "path": "/api/where"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {}
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "case": "people/invite-resets",
+  "note": "a reset ends the old password, tokens, passkeys and sign-ins",
+  "route": "POST /api/users/invite",
+  "request": {
+    "method": "POST",
+    "path": "/api/users/invite",
+    "body": {
+      "login": "mai",
+      "role": "admin"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "user": {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "admin",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": false,
+        "inviteOpen": true,
+        "tokens": [],
+        "passkeys": []
+      },
+      "link": "https://testbox.example/?invite=<invite invite-resets.1>",
+      "qr": "<an SVG picture of the link>",
+      "expiresAt": "<now + 7 days>"
+    }
+  }
+}

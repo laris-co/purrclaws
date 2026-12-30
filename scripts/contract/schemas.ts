@@ -1,6 +1,7 @@
 // Write docs/contract/schemas.json: what each route of the Bun server accepts (params, query, body, how it reads a
 // body), taken from the running app's own route table. The Rust server checks requests against this file, so both
 // refuse the same requests with the same words.   PURRBOT_PORT=0 bun scripts/contract/schemas.ts <out.json>
+export {}; // a module: it awaits below
 const out = process.argv[2] ?? "docs/contract/schemas.json";
 const { app } = await import("../../server/app");
 type Any = Record<string, any>;

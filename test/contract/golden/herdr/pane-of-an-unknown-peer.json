@@ -1,0 +1,12 @@
+{
+  "case": "herdr/pane-of-an-unknown-peer",
+  "route": "GET /api/machines/:machine/pane/:pane",
+  "request": {
+    "method": "GET",
+    "path": "/api/machines/other__local/pane/w1:p1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {}
+  }
+}

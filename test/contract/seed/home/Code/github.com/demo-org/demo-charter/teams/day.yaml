@@ -1,0 +1,16 @@
+# the day shift
+name: day
+purpose: Keeps the demo shop open
+repo: demo-org/day-shift
+lead: alpha-oracle
+session: demo
+sleep: adhoc
+members:
+  - name: alpha-oracle
+    role: Keeps the login page
+  - name: beta-app   # counts
+    role: Counts the stock
+    sleep: longrun
+    quiet: 90m
+  - name: delta-oracle
+    machine: otherbox

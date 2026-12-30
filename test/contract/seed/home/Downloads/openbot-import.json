@@ -1,0 +1,33 @@
+{
+  "format": "openbot-agent-import",
+  "version": 1,
+  "agents": [
+    {
+      "key": "alpha-oracle",
+      "name": "Alpha",
+      "title": "Keeps the login page",
+      "description": "You are Alpha.",
+      "memories": [
+        "Alpha runs on claude/claude-sonnet-5."
+      ]
+    },
+    {
+      "key": "epsilon",
+      "name": "Epsilon",
+      "description": "You are Epsilon."
+    }
+  ],
+  "channels": [
+    {
+      "key": "day",
+      "name": "Day shift",
+      "instructions": "Keep the shop open",
+      "members": [
+        "alpha-oracle",
+        "epsilon",
+        "nobody"
+      ],
+      "lead": "alpha-oracle"
+    }
+  ]
+}

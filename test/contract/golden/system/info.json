@@ -1,0 +1,34 @@
+{
+  "case": "system/info",
+  "route": "GET /api/info",
+  "request": {
+    "method": "GET",
+    "path": "/api/info"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "host": "127.0.0.1",
+      "port": "<port>",
+      "machine": "testbox",
+      "version": "<version>",
+      "sites": [
+        "https://site.example"
+      ],
+      "claude": "bundled",
+      "claudeVersion": null,
+      "configFile": "<home>/.config/purrbot/config.json",
+      "charter": "<home>/Code/github.com/demo-org/demo-charter",
+      "uploads": "<home>/.cache/purrbot/uploads",
+      "gateway": null,
+      "glm": {
+        "from": "file",
+        "file": "<home>/.config/purrclaws/glm.key"
+      },
+      "terminals": []
+    }
+  }
+}

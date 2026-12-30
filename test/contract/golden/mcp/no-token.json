@@ -1,0 +1,26 @@
+{
+  "case": "mcp/no-token",
+  "route": "* /mcp",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {}
+    }
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "MCP needs Authorization: Bearer <your purrbot API token>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "case": "teams/check-nothing",
+  "route": "POST /api/workspaces/check",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/check",
+    "body": {}
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "path?"
+    }
+  }
+}

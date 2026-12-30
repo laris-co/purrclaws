@@ -1,0 +1,46 @@
+{
+  "case": "settings/config-after",
+  "route": "GET /api/config",
+  "request": {
+    "method": "GET",
+    "path": "/api/config"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "defaultModel": "zai/glm-5.4-air",
+      "orphanSeconds": 20,
+      "defaultPermission": "acceptEdits",
+      "userPermission": "acceptEdits",
+      "engine": "omp",
+      "providers": [
+        {
+          "id": "second",
+          "name": "Second",
+          "baseUrl": "https://second.example.com/v1",
+          "keyRef": "providers/second",
+          "models": {
+            "default": "s-1"
+          }
+        }
+      ],
+      "plugins": {
+        "hello": {
+          "on": false,
+          "settings": {
+            "greeting": "Good morning"
+          }
+        },
+        "went-away": {
+          "on": true,
+          "settings": {
+            "a": "b"
+          }
+        }
+      }
+    }
+  }
+}

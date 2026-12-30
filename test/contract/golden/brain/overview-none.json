@@ -1,0 +1,15 @@
+{
+  "case": "brain/overview-none",
+  "route": "GET /api/brain/overview",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain/overview?cwd={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {}
+  }
+}

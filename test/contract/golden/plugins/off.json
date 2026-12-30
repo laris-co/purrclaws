@@ -1,0 +1,24 @@
+{
+  "case": "plugins/off",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/hello",
+    "body": {
+      "on": false
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "on": false,
+      "settings": {
+        "greeting": "Hi"
+      },
+      "state": "off"
+    }
+  }
+}

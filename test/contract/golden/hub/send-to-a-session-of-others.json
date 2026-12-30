@@ -1,0 +1,23 @@
+{
+  "case": "hub/send-to-a-session-of-others",
+  "route": "POST /api/orchestra/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/send",
+    "body": {
+      "ws": "demo-team",
+      "bot": "alpha",
+      "to": "e5000000-0000-4000-8000-00000000dead",
+      "text": "hi"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such session in this bot"
+    }
+  }
+}

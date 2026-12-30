@@ -1,0 +1,32 @@
+{
+  "case": "charter/teams-live",
+  "route": "GET /api/teams",
+  "request": {
+    "method": "GET",
+    "path": "/api/teams?live=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "name": "alpha-oracle",
+        "live": null
+      },
+      {
+        "name": "beta-app",
+        "live": null
+      },
+      {
+        "name": "delta-oracle",
+        "live": null
+      },
+      {
+        "name": "notes",
+        "live": null
+      }
+    ]
+  }
+}

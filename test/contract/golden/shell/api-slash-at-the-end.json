@@ -1,0 +1,17 @@
+{
+  "case": "shell/api-slash-at-the-end",
+  "route": "* /api/*",
+  "request": {
+    "method": "GET",
+    "path": "/api/info/"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

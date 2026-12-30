@@ -1,0 +1,17 @@
+{
+  "case": "people/passkey-options-local",
+  "route": "POST /api/me/passkeys/options",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/passkeys/options"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this sign-in is not a person: invite yourself first"
+    }
+  }
+}

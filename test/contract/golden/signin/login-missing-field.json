@@ -1,0 +1,23 @@
+{
+  "case": "signin/login-missing-field",
+  "route": "POST /api/auth/login",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "body": {
+      "login": "mai"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.password: required",
+      "on": "body",
+      "property": "password"
+    }
+  }
+}

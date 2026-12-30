@@ -1,0 +1,122 @@
+{
+  "case": "charter/teams",
+  "note": "the charter of this machine (PURRBOT_CHARTER); no token is ever read here, only its name",
+  "route": "GET /api/teams",
+  "request": {
+    "method": "GET",
+    "path": "/api/teams"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "charter": "<home>/Code/github.com/demo-org/demo-charter",
+      "host": "testbox",
+      "teams": [
+        {
+          "name": "day",
+          "file": "day.yaml",
+          "purpose": "Keeps the demo shop open",
+          "repo": "demo-org/day-shift",
+          "lead": "alpha-oracle",
+          "session": "demo",
+          "members": [
+            {
+              "name": "alpha-oracle",
+              "display": null,
+              "aliases": [],
+              "role": "Keeps the login page",
+              "lead": true,
+              "body": "<home>/Code/github.com/demo-org/alpha-oracle",
+              "home": false,
+              "machine": null,
+              "local": true,
+              "exists": true,
+              "engine": null,
+              "model": null,
+              "token": "alpha",
+              "session": "demo-alpha",
+              "tokenRef": null,
+              "stateDir": null,
+              "discord": false,
+              "sleep": "adhoc",
+              "quietMin": null
+            },
+            {
+              "name": "beta-app",
+              "display": null,
+              "aliases": [],
+              "role": "Counts the stock",
+              "lead": false,
+              "body": "<home>/Code/github.com/demo-org/beta-app",
+              "home": false,
+              "machine": null,
+              "local": true,
+              "exists": true,
+              "engine": null,
+              "model": null,
+              "token": null,
+              "session": "demo",
+              "tokenRef": "discord/beta-token",
+              "stateDir": "<home>/Code/state/beta",
+              "discord": true,
+              "sleep": "longrun",
+              "quietMin": 90
+            },
+            {
+              "name": "delta-oracle",
+              "display": null,
+              "aliases": [],
+              "lead": false,
+              "body": "/home/someone/Code/delta-oracle",
+              "home": false,
+              "machine": "otherbox",
+              "local": false,
+              "exists": false,
+              "engine": null,
+              "model": null,
+              "token": null,
+              "session": "demo",
+              "tokenRef": null,
+              "stateDir": null,
+              "discord": false,
+              "sleep": "adhoc",
+              "quietMin": null
+            }
+          ]
+        },
+        {
+          "name": "night",
+          "file": "night.yaml",
+          "purpose": "Watches the shop at night",
+          "bodies": "repo",
+          "members": [
+            {
+              "name": "notes",
+              "display": null,
+              "aliases": [],
+              "role": "Writes things down",
+              "lead": false,
+              "body": "<home>/Code/notes",
+              "home": false,
+              "machine": null,
+              "local": true,
+              "exists": true,
+              "engine": null,
+              "model": null,
+              "token": null,
+              "session": null,
+              "tokenRef": null,
+              "stateDir": null,
+              "discord": false,
+              "sleep": null,
+              "quietMin": null
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

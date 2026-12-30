@@ -1,0 +1,59 @@
+{
+  "case": "system/audit",
+  "note": "newest first, secrets masked; each case above that writes left a line",
+  "route": "GET /api/audit",
+  "request": {
+    "method": "GET",
+    "path": "/api/audit?limit=4"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "at": "<now, ISO>",
+        "who": "this machine",
+        "from": "127.0.0.1",
+        "action": "POST /api/pair",
+        "body": {
+          "renew": true
+        },
+        "status": 200,
+        "ms": "<ms>",
+        "machine": "testbox"
+      },
+      {
+        "at": "<now, ISO>",
+        "who": "tailnet (unpaired)",
+        "from": "203.0.113.9",
+        "action": "pair (refused)",
+        "status": 401,
+        "machine": "testbox"
+      },
+      {
+        "at": "<now, ISO>",
+        "who": "this machine",
+        "from": "127.0.0.1",
+        "action": "POST /api/pair",
+        "body": {
+          "renew": "yes"
+        },
+        "status": 422,
+        "ms": "<ms>",
+        "machine": "testbox"
+      },
+      {
+        "at": "<now, ISO>",
+        "who": "paired device",
+        "from": "203.0.113.9",
+        "action": "POST /api/pair",
+        "body": {},
+        "status": 403,
+        "ms": "<ms>",
+        "machine": "testbox"
+      }
+    ]
+  }
+}

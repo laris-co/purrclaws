@@ -1,0 +1,17 @@
+{
+  "case": "proof/started-nowhere",
+  "route": "GET /api/proof/started",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof/started"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "sessions": []
+    }
+  }
+}

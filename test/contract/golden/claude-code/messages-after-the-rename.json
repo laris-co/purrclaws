@@ -1,0 +1,82 @@
+{
+  "case": "claude-code/messages-after-the-rename",
+  "note": "the same messages, another etag",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/d4000000-0000-4000-8000-000000000001"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "etag": "<etag messages-after-the-rename.1>"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "d4000000-0000-4000-9001-000000000001",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Which font does the page use?"
+          }
+        ]
+      },
+      {
+        "role": "recall",
+        "uuid": "recall-0",
+        "blocks": [],
+        "recall": {
+          "ms": 12,
+          "hits": [
+            {
+              "where": "ψ/memory/learnings/login.md#Two fields",
+              "score": 0.61,
+              "text": "A name and a password, nothing else."
+            }
+          ]
+        }
+      },
+      {
+        "role": "assistant",
+        "uuid": "d4000000-0000-4000-9001-000000000002",
+        "model": "claude-sonnet-5",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "Grep",
+            "input": {
+              "pattern": "font"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "d4000000-0000-4000-9001-000000000003",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "no matches",
+            "toolUseId": "toolu_1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "d4000000-0000-4000-9001-000000000004",
+        "model": "claude-sonnet-5",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "None of its own: the browser's."
+          }
+        ]
+      }
+    ]
+  }
+}

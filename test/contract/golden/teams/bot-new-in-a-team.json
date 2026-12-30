@@ -1,0 +1,33 @@
+{
+  "case": "teams/bot-new-in-a-team",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Eta Oracle",
+      "id": "eta",
+      "workspace": "demo-team",
+      "chief": true,
+      "cwd": "~/bots/eta"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": {
+        "id": "eta",
+        "name": "Eta Oracle",
+        "team": "Day shift",
+        "chief": true,
+        "cwd": "<home>/bots/eta"
+      },
+      "workspace": "demo-team",
+      "folder": "<home>/bots/eta",
+      "key": "<home>/bots/eta"
+    }
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "case": "omp/stopped-while-it-waits",
+  "note": "no answer means no",
+  "routes": [
+    "POST /api/turn/stop"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write stopped.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\",\"turnId\":\"turn-waits\"}",
+    "POST /api/turn/stop {\"turnId\":\"turn-waits\"}",
+    "GET /api/approvals"
+  ],
+  "answer": {
+    "stop": {
+      "status": 200,
+      "body": {
+        "stopped": true
+      }
+    },
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<uuid stopped-while-it-waits.1>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
+        "trace": "t-<uuid stopped-while-it-waits.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call stopped-while-it-waits.3>",
+            "name": "write",
+            "input": {
+              "path": "stopped.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "approval",
+        "id": "<uuid stopped-while-it-waits.4>",
+        "tool": "write",
+        "input": {
+          "path": "stopped.txt",
+          "content": "made by the stand-in\n"
+        },
+        "toolUseId": "<call stopped-while-it-waits.3>"
+      },
+      {
+        "type": "approval_done",
+        "id": "<uuid stopped-while-it-waits.4>",
+        "allow": false
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call stopped-while-it-waits.3>",
+            "isError": true,
+            "text": "the person said no",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "error_during_execution",
+        "isError": true,
+        "sessionId": "<uuid stopped-while-it-waits.1>",
+        "ms": "<ms>",
+        "turns": 0,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "cards left": {
+      "status": 200,
+      "body": []
+    },
+    "the file is there": false
+  }
+}

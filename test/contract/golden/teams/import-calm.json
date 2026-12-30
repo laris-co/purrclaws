@@ -1,0 +1,51 @@
+{
+  "case": "teams/import-calm",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "path": "{home}/Downloads/calm-team.yaml",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "calm",
+      "name": "Calm",
+      "kind": "team",
+      "source": {
+        "type": "fleet",
+        "path": "<home>/Downloads/calm-team.yaml"
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "Calm"
+        }
+      ],
+      "bots": [
+        {
+          "id": "calm-one",
+          "name": "Wakes for each message",
+          "chief": false,
+          "soul": "You sleep a lot.",
+          "cwd": "<home>/bots/calm-one",
+          "sleep": "adhoc"
+        },
+        {
+          "id": "calm-two",
+          "name": "Stays warm a while",
+          "chief": false,
+          "soul": "You sleep less.",
+          "cwd": "<home>/bots/calm-two",
+          "sleep": "short"
+        }
+      ]
+    }
+  }
+}

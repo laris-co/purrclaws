@@ -1,0 +1,46 @@
+{
+  "case": "teams/check-the-teams-file",
+  "route": "POST /api/workspaces/check",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/check",
+    "body": {
+      "path": "~/Code/github.com/demo-org/alpha-oracle/team.yaml"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "type": "fleet",
+      "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml",
+      "bots": 3,
+      "teams": 2,
+      "lines": [
+        {
+          "level": "warning",
+          "where": "bots[0] Alpha.model",
+          "text": "\"claude/claude-sonnet-5\" is not a model of thClaws, which takes provider/id (zai/glm-5.4); it runs on the default"
+        },
+        {
+          "level": "warning",
+          "where": "bots[1] เบต้า.model",
+          "text": "\"codex/gpt-demo\" is not a model of thClaws, which takes provider/id (zai/glm-5.4); it runs on the default"
+        },
+        {
+          "level": "warning",
+          "where": "bots[1] เบต้า.sleep",
+          "text": "longrun keeps Claude Code open in a herdr pane; on thClaws a member wakes for each message"
+        },
+        {
+          "level": "warning",
+          "where": "bots[2] Gamma Ray",
+          "text": "no soul: it answers as the plain engine"
+        }
+      ],
+      "ok": true
+    }
+  }
+}

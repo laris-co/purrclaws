@@ -1,0 +1,20 @@
+{
+  "case": "plugins/unknown",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/nosuch",
+    "body": {
+      "on": true
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no plugin \"nosuch\""
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "case": "teams/new",
+  "route": "POST /api/workspaces/new",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/new",
+    "body": {
+      "name": "  Second Team! "
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "second-team",
+      "name": "Second Team!",
+      "kind": "team",
+      "source": {
+        "type": "manual",
+        "path": ""
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "Second Team!"
+        }
+      ],
+      "bots": []
+    }
+  }
+}

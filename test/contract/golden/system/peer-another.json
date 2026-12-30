@@ -1,0 +1,19 @@
+{
+  "case": "system/peer-another",
+  "route": "GET /api/peer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer?machine=OtherBox"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "local": false,
+      "machine": "otherbox",
+      "url": null
+    }
+  }
+}

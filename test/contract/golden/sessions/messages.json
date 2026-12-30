@@ -1,0 +1,165 @@
+{
+  "case": "sessions/messages",
+  "note": "text, thinking, tool calls and their results, pictures; a line that is not JSON is left out",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "c3000000-0000-4000-8000-000000000101",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Make the login page.\nTwo fields and a button, please."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000102",
+        "model": "zai/glm-5.4",
+        "blocks": [
+          {
+            "type": "thinking",
+            "text": "A form is enough."
+          },
+          {
+            "type": "text",
+            "text": "I will look at what is there first."
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000103",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-1",
+            "name": "Read",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle/web/index.html"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "c3000000-0000-4000-8000-000000000104",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "<!doctype html><title>demo shop</title>",
+            "toolUseId": "tc-1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000105",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-2",
+            "name": "Write",
+            "input": {
+              "path": "<home>/Code/github.com/demo-org/alpha-oracle/web/index.html",
+              "content": "<form>…</form>\n"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "c3000000-0000-4000-8000-000000000106",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "the disk said no",
+            "toolUseId": "tc-2",
+            "isError": true,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000107",
+        "model": "zai/glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "The page is there, with two fields and a button.\n\n```html\n<button>Sign in</button>\n```"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "c3000000-0000-4000-8000-000000000108",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "What does it look like?"
+          },
+          {
+            "type": "image",
+            "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000109",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "tc-3",
+            "name": "Bash",
+            "input": {
+              "command": "shot web/index.html"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "c3000000-0000-4000-8000-000000000110",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "one picture\n\n",
+            "toolUseId": "tc-3",
+            "isError": false,
+            "images": [
+              {
+                "type": "image",
+                "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "c3000000-0000-4000-8000-000000000111",
+        "model": "zai/glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "แบบนี้ค่ะ: like this."
+          }
+        ]
+      }
+    ]
+  }
+}

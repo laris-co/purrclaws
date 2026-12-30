@@ -1,0 +1,27 @@
+{
+  "case": "people/approved",
+  "route": "GET /api/me",
+  "as": "Noi, a tailnet login that waits for approval",
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "u_noi000000004",
+      "login": "noi@example.com",
+      "name": "noi",
+      "role": "user",
+      "how": "tailnet",
+      "status": "approved",
+      "person": true,
+      "hasPassword": false,
+      "tokens": [],
+      "passkeys": []
+    }
+  }
+}

@@ -1,0 +1,262 @@
+{
+  "case": "roles/a-user-and-her-own",
+  "note": "lists hold her own rows only; a team shows no soul, key or session",
+  "as": "Mai, role user, by API token",
+  "answer": {
+    "GET /api/sessions": {
+      "status": 200,
+      "body": [
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000003",
+          "summary": "When does the shop open?",
+          "lastModified": 1796695206000,
+          "firstPrompt": "When does the shop open?",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+          "createdAt": 1796695200000,
+          "engine": "thclaws",
+          "origin": "human",
+          "humanAt": 1796695200000,
+          "owner": "mai"
+        }
+      ]
+    },
+    "GET /api/sessions?limit=1": {
+      "status": 200,
+      "body": [
+        {
+          "sessionId": "a1000000-0000-4000-8000-000000000003",
+          "summary": "When does the shop open?",
+          "lastModified": 1796695206000,
+          "firstPrompt": "When does the shop open?",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+          "createdAt": 1796695200000,
+          "engine": "thclaws",
+          "origin": "human",
+          "humanAt": 1796695200000,
+          "owner": "mai"
+        }
+      ]
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003": {
+      "status": 200,
+      "body": [
+        {
+          "role": "user",
+          "uuid": "c3000000-0000-4000-8000-000000000301",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "When does the shop open?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "c3000000-0000-4000-8000-000000000302",
+          "model": "zai/glm-5.4",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "The shop opens at nine."
+            }
+          ]
+        }
+      ]
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+        "title": "When does the shop open?"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003/writer": {
+      "status": 200,
+      "body": {
+        "writer": null
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003/status": {
+      "status": 200,
+      "body": {
+        "kind": "turn",
+        "engine": "thClaws · engine plugin (ACP)",
+        "dest": "api.anthropic.com (Claude, default)",
+        "model": "zai/glm-5.4",
+        "creds": [],
+        "ctx": null,
+        "at": 1796695201000
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003/health": {
+      "status": 200,
+      "body": {
+        "level": "ok",
+        "checks": [
+          {
+            "key": "quota",
+            "level": "ok",
+            "text": "no limit hit",
+            "from": "transcript",
+            "proof": "no rate_limit line after the last answer"
+          },
+          {
+            "key": "login",
+            "level": "ok",
+            "text": "logged in",
+            "from": "transcript",
+            "proof": "no authentication_failed line"
+          }
+        ],
+        "at": "<now, ISO>"
+      }
+    },
+    "GET /api/timings": {
+      "status": 200,
+      "body": [
+        {
+          "trace": "t-demo-4",
+          "session": "a1000000-0000-4000-8000-000000000003",
+          "oracle": "mai",
+          "engine": "thclaws",
+          "model": "zai/glm-5.4",
+          "from": "mai",
+          "via": "web",
+          "direct": false,
+          "queuedAt": null,
+          "startedAt": 1796695200000,
+          "firstTokenAt": 1796695204000,
+          "endedAt": 1796695206000,
+          "waitMs": null,
+          "wakeMs": 4000,
+          "workMs": 2000,
+          "totalMs": 6000,
+          "apiMs": null,
+          "costUsd": 0,
+          "tokens": {
+            "in": 1200,
+            "out": 40,
+            "cacheRead": 1000,
+            "cacheWrite": 0
+          },
+          "numTurns": 1,
+          "ok": true,
+          "error": null
+        }
+      ]
+    },
+    "GET /api/approvals": {
+      "status": 200,
+      "body": []
+    },
+    "GET /api/working": {
+      "status": 200,
+      "body": []
+    },
+    "GET /api/session-states": {
+      "status": 200,
+      "body": []
+    },
+    "POST /api/turn/stop": {
+      "status": 200,
+      "body": {
+        "stopped": false
+      }
+    },
+    "GET /api/workspaces": {
+      "status": 200,
+      "body": [
+        {
+          "id": "local",
+          "name": "This computer",
+          "kind": "local"
+        },
+        {
+          "id": "demo-team",
+          "name": "Demo team",
+          "kind": "team",
+          "source": {
+            "type": "fleet",
+            "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+          },
+          "importedAt": "2026-12-01T02:00:00.000Z",
+          "bots": 4
+        },
+        {
+          "id": "night-notes",
+          "name": "Night notes",
+          "kind": "team",
+          "source": {
+            "type": "manual",
+            "path": ""
+          },
+          "importedAt": "2026-12-02T14:30:00.000Z",
+          "bots": 1
+        }
+      ]
+    },
+    "GET /api/workspaces/demo-team": {
+      "status": 200,
+      "body": {
+        "id": "demo-team",
+        "name": "Demo team",
+        "kind": "team",
+        "source": {
+          "type": "fleet",
+          "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+        },
+        "importedAt": "2026-12-01T02:00:00.000Z",
+        "teams": [
+          {
+            "name": "Day shift",
+            "brief": "Keeps the demo shop open"
+          },
+          {
+            "name": "Night shift"
+          }
+        ],
+        "bots": [
+          {
+            "id": "alpha-oracle",
+            "name": "Alpha",
+            "title": "Keeps the login page",
+            "team": "Day shift",
+            "chief": true,
+            "model": "zai/glm-5.4",
+            "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+            "aliases": [
+              "alfa",
+              "อัลฟ่า"
+            ]
+          },
+          {
+            "id": "beta-app",
+            "name": "Beta",
+            "team": "Day shift",
+            "chief": false,
+            "model": "sonnet",
+            "cwd": "<home>/Code/github.com/demo-org/beta-app",
+            "sleep": "longrun",
+            "quietMin": 240
+          },
+          {
+            "id": "gamma-oracle",
+            "name": "Gamma",
+            "title": "Has no folder here",
+            "team": "Night shift",
+            "cwd": "<home>/.purrbot-bots/gamma-oracle",
+            "sleep": "short"
+          },
+          {
+            "id": "delta-oracle",
+            "name": "Delta",
+            "title": "Lives elsewhere",
+            "team": "Night shift",
+            "cwd": "/home/someone/Code/delta-oracle",
+            "machine": "otherbox"
+          }
+        ]
+      }
+    }
+  }
+}

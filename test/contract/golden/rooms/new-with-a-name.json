@@ -1,0 +1,34 @@
+{
+  "case": "rooms/new-with-a-name",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "body": {
+      "workspace": "night-notes",
+      "members": [
+        "notes"
+      ],
+      "name": " Quiet talk "
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<quiet>",
+      "name": "Quiet talk",
+      "workspace": "night-notes",
+      "members": [
+        "notes"
+      ],
+      "sessions": {},
+      "seen": {},
+      "busy": null,
+      "createdAt": "<now>",
+      "messages": []
+    }
+  }
+}

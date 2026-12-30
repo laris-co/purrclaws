@@ -1,0 +1,21 @@
+{
+  "case": "charter/teams-of-a-path",
+  "route": "GET /api/teams",
+  "request": {
+    "method": "GET",
+    "path": "/api/teams?path=~/Code/github.com/demo-org/demo-charter"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "charter": "<home>/Code/github.com/demo-org/demo-charter",
+      "teams": [
+        "day",
+        "night"
+      ]
+    }
+  }
+}

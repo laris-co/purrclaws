@@ -1,0 +1,39 @@
+{
+  "case": "files/github",
+  "note": "a folder is /tree/, a file /blob/, no branch is HEAD; null outside a GitHub repo",
+  "route": "POST /api/github",
+  "request": {
+    "method": "POST",
+    "path": "/api/github",
+    "body": {
+      "paths": [
+        "{home}/Code/github.com/demo-org/alpha-oracle",
+        "{home}/Code/github.com/demo-org/alpha-oracle/web/index.html",
+        "{home}/Code/github.com/demo-org/alpha-oracle/web",
+        "{home}/Code/github.com/demo-org/alpha-oracle/wt/login-fix/README.md",
+        "{home}/Code/github.com/demo-org/beta-app",
+        "{home}/Code/github.com/demo-org/beta-app/src/count.ts",
+        "{home}/Code/github.com/demo-org/demo-charter",
+        "{home}/Code/notes",
+        "{home}/not-there"
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "<home>/Code/github.com/demo-org/alpha-oracle": "https://github.com/demo-org/alpha-oracle",
+      "<home>/Code/github.com/demo-org/alpha-oracle/web/index.html": "https://github.com/demo-org/alpha-oracle/blob/main/web/index.html",
+      "<home>/Code/github.com/demo-org/alpha-oracle/web": "https://github.com/demo-org/alpha-oracle/tree/main/web",
+      "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix/README.md": "https://github.com/demo-org/alpha-oracle/blob/login-fix/README.md",
+      "<home>/Code/github.com/demo-org/beta-app": "https://github.com/demo-org/beta-app",
+      "<home>/Code/github.com/demo-org/beta-app/src/count.ts": "https://github.com/demo-org/beta-app/blob/HEAD/src/count.ts",
+      "<home>/Code/github.com/demo-org/demo-charter": null,
+      "<home>/Code/notes": null,
+      "<home>/not-there": null
+    }
+  }
+}

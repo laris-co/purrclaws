@@ -1,0 +1,17 @@
+{
+  "case": "settings/engine-models-unknown",
+  "route": "GET /api/engines/:id/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines/nosuch/models"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no plugin \"nosuch\""
+    }
+  }
+}

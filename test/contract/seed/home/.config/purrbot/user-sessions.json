@@ -1,0 +1,26 @@
+{
+  "2d5ad4653e40a13c457de645bff6b6671d2d607a4e2b4344a5d49ecdf0f84c33": {
+    "user": "u_ada000000001",
+    "created": 1796083200000,
+    "expires": 4070908800000,
+    "how": "password"
+  },
+  "ad3600acb0a4cbb1fdf21bf669fa97df1dbfd8cfdceb9e42f97702df53cfcf52": {
+    "user": "u_mai000000002",
+    "created": 1796083200000,
+    "expires": 4070908800000,
+    "how": "password"
+  },
+  "6d091e2572367fa57a3fcef34136e6ff1eda7454a6025d2e4cf0c2bed4b68561": {
+    "user": "u_kit000000003",
+    "created": 1796083200000,
+    "expires": 4070908800000,
+    "how": "password"
+  },
+  "c6f5d71a19e94a1007af758a2d86589028c830fa7331ff40c045dbdd2a3c1575": {
+    "user": "u_mai000000002",
+    "created": 1796083200000,
+    "expires": 1796169600000,
+    "how": "password"
+  }
+}

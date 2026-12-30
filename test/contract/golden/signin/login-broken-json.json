@@ -1,0 +1,19 @@
+{
+  "case": "signin/login-broken-json",
+  "route": "POST /api/auth/login",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "raw": "login=mai"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "case": "teams/wake-all-by-get",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/demo-team/wake-all"
+  },
+  "answer": {
+    "status": 405,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "POST"
+    }
+  }
+}

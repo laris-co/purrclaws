@@ -1,0 +1,21 @@
+{
+  "case": "teams/bot-new-relative-folder",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Theta",
+      "cwd": "theta"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "the folder must be an absolute path"
+    }
+  }
+}

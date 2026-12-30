@@ -1,0 +1,19 @@
+{
+  "case": "sessions/list-wrong-limit",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?limit=all"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.limit: must be number",
+      "on": "query",
+      "property": "limit"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "case": "signin/google-back-without-a-start",
+  "route": "GET /api/auth/signin/:id/callback",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/api/auth/signin/signin-google/callback?code=x&state=y"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "set-cookie": [
+        "purrbot_signin=; HttpOnly; Max-Age=0; Path=/api/auth/signin; SameSite=Lax; Secure"
+      ]
+    },
+    "body": {
+      "page": "Sign-in expired",
+      "says": "That sign-in is too old, was used already, or was started in another browser. Try again. Back to sign-in"
+    }
+  }
+}
