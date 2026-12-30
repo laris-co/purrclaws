@@ -90,6 +90,14 @@ pub struct Running {
     pub cwd: String,
 }
 
+/// When these processes started, in ms since 1970 (known in whole seconds).
+pub fn started(pids: &[u32]) -> HashMap<u32, u64> {
+    let pids: Vec<_> = pids.iter().copied().map(Pid::from_u32).collect();
+    let mut s = System::new();
+    s.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, ProcessRefreshKind::nothing().without_tasks());
+    pids.iter().filter_map(|p| Some((p.as_u32(), s.process(*p)?.start_time() * 1000))).collect()
+}
+
 /// The folders these processes are in.
 fn folders(pids: impl Iterator<Item = u32>) -> HashMap<u32, String> {
     let pids: Vec<_> = pids.map(Pid::from_u32).collect();

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use herdr_sdk::{Agent, Pane, Workspace};
 use serde::Serialize;
@@ -336,7 +336,8 @@ pub struct Kept(Mutex<HashMap<String, Answer>>);
 struct Answer {
     at: u64,
     data: Option<Value>,
-    pending: Option<watch::Receiver<Option<Value>>>,
+    /// the read that runs, and when it began
+    pending: Option<(Instant, watch::Receiver<Option<Value>>)>,
 }
 
 fn lock(k: &Kept) -> MutexGuard<'_, HashMap<String, Answer>> {
@@ -349,34 +350,50 @@ fn said(mut v: Value, at: u64, stale: bool) -> Value {
 }
 
 /// What `read` says. The last answer at once (`stale: true`) with a new read behind it, or with `fresh`, and the first
-/// time, that new one. There is one read at a time per key, in a task of its own: who hangs up does not end it.
+/// time, that new one. There is one read at a time per key, in a task of its own: who hangs up does not end it. `fresh` is
+/// never a read that began before it was asked for: that one may not know yet what was done a moment ago.
 pub async fn cached<F>(app: &Arc<App>, key: String, fresh: bool, read: F) -> Result<Value, Fail>
 where
     F: Future<Output = Value> + Send + 'static,
 {
-    let mut done = {
-        let mut all = lock(&app.herdr.kept);
-        if all.len() >= KEPT && !all.contains_key(&key) {
-            all.retain(|_, a| a.pending.is_some());
+    let asked = Instant::now();
+    let mut read = Some(read);
+    let mut done = loop {
+        let (mut done, too_old) = {
+            let mut all = lock(&app.herdr.kept);
+            if all.len() >= KEPT && !all.contains_key(&key) {
+                all.retain(|_, a| a.pending.is_some());
+            }
+            let a = all.entry(key.clone()).or_default();
+            // one whose reader broke is not waited for
+            let running = a.pending.clone().filter(|(_, p)| p.has_changed().is_ok());
+            let (began, done) = match (running, read.take()) {
+                (None, Some(f)) => {
+                    let (tell, done) = watch::channel(None);
+                    a.pending = Some((Instant::now(), done.clone()));
+                    let (app, key) = (app.clone(), key.clone());
+                    tokio::spawn(async move {
+                        let v = f.await;
+                        *lock(&app.herdr.kept).entry(key).or_default() = Answer { at: now_ms(), data: Some(v.clone()), pending: None };
+                        let _ = tell.send(Some(v));
+                    });
+                    (Instant::now(), done)
+                }
+                (Some(p), mine) => {
+                    read = mine;
+                    p
+                }
+                (None, None) => unreachable!("our own read ends this loop"),
+            };
+            if let Some(v) = a.data.clone().filter(|_| !fresh) {
+                return Ok(said(v, a.at, true));
+            }
+            (done, fresh && began < asked)
+        };
+        if !too_old {
+            break done;
         }
-        let a = all.entry(key.clone()).or_default();
-        // one whose reader broke is not waited for
-        let running = a.pending.clone().filter(|p| p.has_changed().is_ok());
-        let done = running.unwrap_or_else(|| {
-            let (tell, done) = watch::channel(None);
-            a.pending = Some(done.clone());
-            let (app, key) = (app.clone(), key.clone());
-            tokio::spawn(async move {
-                let v = read.await;
-                *lock(&app.herdr.kept).entry(key).or_default() = Answer { at: now_ms(), data: Some(v.clone()), pending: None };
-                let _ = tell.send(Some(v));
-            });
-            done
-        });
-        if let Some(v) = a.data.clone().filter(|_| !fresh) {
-            return Ok(said(v, a.at, true));
-        }
-        done
+        let _ = done.wait_for(Option::is_some).await;
     };
     let v = done.wait_for(Option::is_some).await.ok().and_then(|v| v.clone());
     v.map(|v| said(v, now_ms(), false)).ok_or_else(|| Fail::new(500, "reading herdr broke off: try again"))
@@ -433,13 +450,15 @@ mod tests {
                 json!({ "n": n.fetch_add(1, Ordering::Relaxed) + 1 })
             })
         };
-        let (a, b) = tokio::join!(ask(false), ask(true));
+        let (a, b) = tokio::join!(ask(false), ask(false));
         let (a, b) = (a.unwrap(), b.unwrap());
         assert_eq!((a["n"].as_u64(), b["n"].as_u64(), a["stale"].as_bool()), (Some(1), Some(1), Some(false)), "one read for both");
         let old = ask(false).await.unwrap();
         assert_eq!((old["n"].as_u64(), old["stale"].as_bool()), (Some(1), Some(true)));
         assert!(old["cachedAt"].as_u64().unwrap() <= now_ms());
-        assert_eq!(ask(true).await.unwrap()["n"], 2, "takes the read that runs already");
+        // the read that runs since then may have missed what happened after it began: both wait for one of their own
+        let (a, b) = tokio::join!(ask(true), ask(true));
+        assert_eq!((a.unwrap()["n"].as_u64(), b.unwrap()["n"].as_u64()), (Some(3), Some(3)));
         // a read that breaks says so, and the next one starts again
         let broken = cached(&app, "b".into(), false, async { panic!("made up") }).await.unwrap_err();
         assert_eq!(broken.message, "reading herdr broke off: try again");

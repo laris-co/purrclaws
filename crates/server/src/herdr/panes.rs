@@ -15,7 +15,7 @@ use herdr_sdk::{Agent, AgentSession, DEFAULT, Error, Herdr, Home, NewWorkspace, 
 use serde::Serialize;
 use serde_json::json;
 
-use super::screen;
+use super::{identity, screen};
 use crate::http::Fail;
 use crate::sessions::home;
 use crate::{App, Settings};
@@ -65,8 +65,8 @@ pub struct Panes {
     started: Mutex<HashMap<String, Instant>>,
     /// the panes we typed a command into, by herdr session and pane
     opened: Mutex<HashMap<(String, String), Instant>>,
-    /// the session a thClaws process named on its screen, by its pane's terminal and its pid
-    named: Mutex<HashMap<(String, u32), String>>,
+    /// the session each thClaws that was started without one was found on ([`identity`])
+    pub(super) known: identity::Known,
 }
 
 #[derive(Default)]
@@ -99,7 +99,7 @@ impl Panes {
             starting: Default::default(),
             started: Default::default(),
             opened: Default::default(),
-            named: Default::default(),
+            known: Default::default(),
         }
     }
 }
@@ -300,7 +300,7 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
                 Some(("thclaws", p)) => {
                     let id = match resumed(p) {
                         Some(id) => Some(id),
-                        None => named(app, herdr, &pane, p.pid).await,
+                        None => named(app, herdr, &pane, p.pid, p.cwd.as_deref()).await,
                     };
                     ("thclaws", id, p.cwd.clone())
                 }
@@ -401,21 +401,16 @@ pub(super) fn resumed_in(argv: &[String]) -> Option<String> {
     (!id.is_empty() && !id.starts_with('-') && id != "last").then(|| id.into())
 }
 
-/// The session a thClaws that was started without one names on its screen; read once per process.
-async fn named(app: &App, herdr: &Herdr, pane: &Pane, pid: u32) -> Option<String> {
-    let key = (pane.terminal_id.clone(), pid);
-    if let Some(id) = lock(&app.panes.named).get(&key) {
-        return Some(id.clone());
+/// The session of a thClaws that was started without one: what was found before, else its screen and its folder's files.
+async fn named(app: &App, herdr: &Herdr, pane: &Pane, pid: u32, cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd.or(pane.cwd.as_deref()).unwrap_or_default().to_string();
+    let process = identity::Process { terminal: pane.terminal_id.clone(), pid, cwd };
+    let started = identity::starts(vec![pid]).await.get(&pid).copied();
+    if let Some(id) = started.and_then(|at| identity::known(app, &process, at)) {
+        return Some(id);
     }
     let text = herdr.read(&pane.pane_id, Read::unwrapped(1000)).await.ok()?.text;
-    let id = screen::thclaws_session(&text)?.to_string();
-    let mut known = lock(&app.panes.named);
-    if known.len() > 500 {
-        // processes that ended long ago; the living ones are read once more
-        known.clear();
-    }
-    known.insert(key, id.clone());
-    Some(id)
+    identity::look(app, &process, started, &text).await
 }
 
 /// The branch a checkout is on, from its `.git`; `None` when it is on none (a detached HEAD) or is no checkout.

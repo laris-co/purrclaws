@@ -4,6 +4,7 @@ pub mod agents;
 pub mod args;
 pub mod ask_answer;
 pub mod ask_menu;
+pub mod identity;
 pub mod machines;
 pub mod map;
 pub mod panes;
