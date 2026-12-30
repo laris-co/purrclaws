@@ -51,7 +51,7 @@ fn local_look(app: &App, key: &str) -> Option<BotLook> {
 }
 
 // a file that is really inside this folder, links followed: an icon may not name a way out
-fn inside(dir: &Path, file: &Path) -> Option<PathBuf> {
+pub(super) fn inside(dir: &Path, file: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(file).ok().filter(|p| p.is_file())?;
     real.starts_with(std::fs::canonicalize(dir).ok()?).then_some(real)
 }
