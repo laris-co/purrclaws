@@ -140,7 +140,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | `files` | Pictures named in a reply, uploads, GitHub links | #9 | 17 |
 | `proof` | What each turn ran on and how long it took | #9 | 14 |
 | `teams` | Workspaces and their bots, icons, wake and sleep | #10 | 99 |
-| `charter` | Teams that come from a charter repository | #10 | 19 |
+| `charter` | Teams that come from a charter repository | #10 | 24 |
 | `rooms` | Rooms: chats with one or more bots | #10 | 22 |
 | `tasks` | Tasks: a job for one bot | #10 | 23 |
 | `herdr` | Panes, agents and machines, where herdr is not installed | #11 | 18 |
@@ -151,7 +151,7 @@ Every route has a case. These have only their refusals, or not their best answer
 | `mcp` | purrbot as an MCP server: the same API, as the token's person | #12 | 14 |
 | `debug` | What happens behind the page | #12 | 7 |
 | `data` | Your data: where it is, taking it out, bringing it back | #12 | 7 |
-| | **all 25 groups** | | **1184** |
+| | **all 25 groups** | | **1189** |
 
 <!-- end -->
 
@@ -311,9 +311,9 @@ Every route has a case. These have only their refusals, or not their best answer
 | POST | `/api/workspaces/:ws/bots/:bot/trust` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
 | GET | `/api/workspaces/:ws/charter` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 3, charter 1 |
 | GET | `/api/workspaces/:ws/charter/file` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, charter 1 |
-| POST | `/api/workspaces/:ws/charter/members` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 7 |
+| POST | `/api/workspaces/:ws/charter/members` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 9 |
 | POST | `/api/workspaces/check` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 15 |
-| POST | `/api/workspaces/import` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, charter 4 |
+| POST | `/api/workspaces/import` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, charter 7 |
 | POST | `/api/workspaces/new` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 6 |
 | any | `/mcp` | user | [routes/mcp.ts](../../server/routes/mcp.ts) | mcp 14 |
 | GET | `/openapi` | admin | [http/openapi.ts](../../server/http/openapi.ts) | shell 1 |
