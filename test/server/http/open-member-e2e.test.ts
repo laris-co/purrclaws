@@ -11,16 +11,18 @@ setDefaultTimeout(20_000);
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "purr-open-")));
 const home = join(tmp, "home"), bin = join(tmp, "bin"), file = join(tmp, "panes.json");
-// one running session "demo"; its panes are rows in a file: { id, cwd, ran } (ran: the last line typed into its shell)
+// no session runs until one is started, as in a container; its panes are rows in a file: { id, cwd, ran } (ran: the last
+// line typed into its shell)
 type Pane = { id: string; cwd: string; ran?: string };
 const HERDR = `#!/usr/bin/env bun
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const file = ${JSON.stringify(file)}, panes = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
-const a = process.argv.slice(2); if (a[0] === "--session") a.splice(0, 2);
+const a = process.argv.slice(2), at = a[0] === "--session" ? a.splice(0, 2)[1] : "default";
 const say = (result) => console.log(JSON.stringify({ result })), save = () => writeFileSync(file, JSON.stringify(panes));
 const [what, verb, id] = a, p = panes.find((x) => x.id === id || a.includes(x.id));
 const agent = (x) => (x.ran?.includes("thclaws") ? "thclaws" : x.ran?.includes("omp") ? "omp" : null);
-if (what === "session") console.log("name status\\ndemo running");
+if (what === "server") writeFileSync(file + ".up", at);
+else if (what === "session") console.log("name status" + (existsSync(file + ".up") ? "\\n" + readFileSync(file + ".up", "utf8") + " running" : ""));
 else if (what === "workspace" && verb === "list") say({ workspaces: [] });
 else if (what === "workspace") { const n = panes.length + 1; panes.push({ id: "w" + n + ":p1", cwd: a[a.indexOf("--cwd") + 1] }); save(); say({ root_pane: { pane_id: "w" + n + ":p1" }, workspace: { workspace_id: "w" + n } }); }
 else if (what === "agent") say({ agents: panes.filter(agent).map((x) => ({ agent: agent(x), agent_status: "idle", pane_id: x.id, cwd: x.cwd })) });
@@ -43,10 +45,10 @@ const team = "/api/workspaces/clowder";
 const live = async () => Object.fromEntries((await s.call("GET", `${team}/live`)).body.map((r: { name: string; canOpen: boolean; awake: boolean; pane: string | null }) => [r.name, [r.canOpen, r.awake, r.pane]]));
 const act = async (who: string, what: string) => (await s.call("POST", `${team}/bots/clowder-${who}/${what}`)).body.did as string;
 
-test("nobody has anything to open; woken by name, a member sits in a pane with its own engine", async () => {
+test("nobody has anything to open; woken by name, a member sits in a pane with its own engine, in its team's session", async () => {
   expect(Object.values(await live())).toEqual(Array(5).fill([false, false, null]));
-  expect(await act("siam", "wake")).toBe("started thClaws in demo");
-  expect(await act("supha", "wake")).toBe("started omp in demo");
+  expect(await act("siam", "wake")).toBe("started thClaws in clowder");
+  expect(await act("supha", "wake")).toBe("started omp in clowder");
   const [siam, supha] = panes();
   expect([siam.cwd, supha.cwd]).toEqual([join(home, "team", "siam"), join(home, "team", "supha")]);
   expect(siam.ran).toContain("'--cli' '-m' 'zai/glm-5.4'");
@@ -58,8 +60,8 @@ test("nobody has anything to open; woken by name, a member sits in a pane with i
 test("a pane that came back as an empty shell is used again; one with something else in it is left alone", async () => {
   writeFileSync(file, JSON.stringify([{ id: "w1:p1", cwd: join(home, "team", "siam") }, { id: "w2:p1", cwd: join(home, "team", "supha"), ran: "vi notes.md" }]));
   await Bun.sleep(3100); // the server looks at herdr every 3 s
-  expect(await act("siam", "wake")).toBe("started thClaws in demo");
-  expect(await act("supha", "wake")).toBe("already open in demo w2:p1: not started again");
+  expect(await act("siam", "wake")).toBe("started thClaws in clowder");
+  expect(await act("supha", "wake")).toBe("already open in clowder w2:p1: not started again");
   expect(panes().map((p) => p.id)).toEqual(["w1:p1", "w2:p1"]);
   expect(panes()[1].ran).toBe("vi notes.md");
 });

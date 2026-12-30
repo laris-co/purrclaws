@@ -95,7 +95,8 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     const slept = purr.sleptIn()[label(b)];
     const running = herdrSessions();
     // the charter's session wins; started headless when it is down, never swapped for another team's session
-    const want = slept && running.includes(slept) ? slept : b.session ?? null;
+    // (thClaws' and omp's: in a session of the team's own name when the team file names none, as a team made by hand has)
+    const want = slept && running.includes(slept) ? slept : b.session ?? (mine ? ws.id : null);
     const hs = want ? (ensureHerdrSession(want) ? want : "") : running[0];
     if (!hs) return { ...l, did: want ? `herdr session ${want} would not start` : "no herdr session is running" };
     // thClaws or omp in a pane. Nothing below is theirs: no sleep card, no Discord body, no keys to bring (the pane reads
