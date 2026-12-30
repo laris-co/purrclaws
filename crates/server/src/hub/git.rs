@@ -78,16 +78,21 @@ fn read_state(dir: &Path, stop: Arc<AtomicBool>) -> Option<State> {
 }
 
 fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
+    // a person may have asked git for every new file by name; "no" is gix's own to see
+    let every = repo.config_snapshot().string("status.showUntrackedFiles").is_some_and(|v| v.as_slice() == b"all");
     let all = repo
         .status(gix::progress::Discard)
         .ok()?
-        .untracked_files(UntrackedFiles::Collapsed)
+        .untracked_files(if every { UntrackedFiles::Files } else { UntrackedFiles::Collapsed })
         .should_interrupt_owned(stop.clone())
         .into_iter(None::<BString>)
         .ok()?;
     let index = repo.index_or_empty().ok()?;
     // git shows a folder with nothing tracked in it as one line, also when it is full of worktrees (`wt/`); gix names each
     let shown = |path: &BStr| {
+        if every {
+            return path.to_owned();
+        }
         let mut folders = path.iter().enumerate().filter(|(_, b)| **b == b'/').map(|(i, _)| i);
         let whole = folders.find(|i| index.prefixed_entries(path[..=*i].into()).is_none_or(|e| e.is_empty()));
         path[..whole.unwrap_or(path.len())].into()
@@ -238,6 +243,62 @@ mod tests {
         assert_eq!(same_as_git(&repo).await.changed, 8, "a folder of worktrees is one line");
         // the same date on the disk is not a change
         write(&repo, "f", "the file f\nwith two lines\n");
+        assert_eq!(same_as_git(&repo).await.changed, 8);
+    }
+
+    #[tokio::test]
+    async fn the_less_usual_changes() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tempdir::Dir::new();
+        let (repo, part) = (d.path().join("repo"), d.path().join("part"));
+        for r in [&repo, &part] {
+            std::fs::create_dir_all(r).unwrap();
+            git(r, &["init", "-q"]);
+            commit(r, "a", "1\n", "one");
+        }
+        for n in ["both", "run", "link", "สวัสดี ข้าว"] {
+            write(&repo, n, "x\n");
+        }
+        git(&repo, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", &part.to_string_lossy(), "part"]);
+        commit(&repo, "sub/deep/x", "x\n", "more");
+        assert_eq!(same_as_git(&repo).await.changed, 0);
+        // a conflict, with files on both sides
+        git(&repo, &["checkout", "-qb", "other"]);
+        commit(&repo, "both", "theirs\n", "theirs");
+        git(&repo, &["checkout", "-q", "main"]);
+        commit(&repo, "both", "ours\n", "ours");
+        for who in ["user.name", "user.email"] {
+            git(&repo, &["config", who, "t@example.com"]);
+        }
+        let merge = std::process::Command::new("git").arg("-C").arg(&repo).args(["merge", "-q", "other"]).output().unwrap();
+        assert!(!merge.status.success());
+        assert_eq!(same_as_git(&repo).await.changed, 1, "a conflict is one line");
+        git(&repo, &["checkout", "-q", "--ours", "both"]);
+        git(&repo, &["add", "both"]);
+        // an x bit, a file that became a link, a name in Thai, a file only announced, a repository inside
+        std::fs::set_permissions(repo.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_file(repo.join("link")).unwrap();
+        symlink("run", repo.join("link")).unwrap();
+        write(&repo, "สวัสดี ข้าว", "y\n");
+        write(&repo, "soon", "1\n");
+        git(&repo, &["add", "-N", "soon"]);
+        write(&repo, "inner/a", "1\n");
+        git(&repo.join("inner"), &["init", "-q"]);
+        std::fs::create_dir_all(repo.join("empty/folder")).unwrap();
+        write(&repo, "new/one", "1\n");
+        write(&repo, "new/two", "2\n");
+        // run, link, the Thai one, soon, inner/, new/
+        assert_eq!(same_as_git(&repo).await.changed, 6);
+        // work inside the submodule, then a commit of its own
+        write(&repo, "part/a", "2\n");
+        same_as_git(&repo).await;
+        commit(&repo.join("part"), "a", "3\n", "three");
+        same_as_git(&repo).await;
+        write(&repo, "part/new", "2\n");
+        same_as_git(&repo).await;
+        git(&repo, &["config", "status.showUntrackedFiles", "no"]);
+        assert_eq!(same_as_git(&repo).await.changed, 5);
+        git(&repo, &["config", "status.showUntrackedFiles", "all"]);
         assert_eq!(same_as_git(&repo).await.changed, 8);
     }
 
