@@ -267,7 +267,7 @@ async fn the_charter_and_a_new_member() {
     .unwrap();
     assert_eq!(said, ["Cats: 2 members on omp, nothing changed"]);
 
-    assert_eq!(add(json!({ "name": "mee" })).await, no("mee is already a member"));
+    assert_eq!(add(json!({ "name": "mee" })).await, no(&format!("Cats already has a member in {h}/team/mee: mee")));
     assert_eq!(add(json!({ "name": "No Spaces" })).await, no("name: lowercase letters, digits and - only"));
     assert_eq!(add(json!({ "name": "zed", "engine": "gpt" })).await, no("engine \"gpt\" is not one of: thclaws, omp, fake"));
     let (_, r) = add(json!({ "name": "far", "machine": "otherbox" })).await;
@@ -282,6 +282,53 @@ async fn the_charter_and_a_new_member() {
     assert_eq!(r["charter"]["files"], json!(["teams/cats.yaml", "oracles/kappa-oracle/config.yaml"]), "{r}");
     t.post("/api/workspaces/new", json!({ "name": "By hand" })).await;
     assert_eq!(t.post("/api/workspaces/by-hand/charter/members", json!({ "name": "xy" })).await, no("not a charter workspace"));
+}
+
+/// The page's Read it again on the charter that ships: another name for the team, a dash too many, a number as the purpose.
+#[tokio::test]
+async fn read_it_again() {
+    let t = Team::new().await;
+    let h = t.home();
+    let app = t.0.app.clone();
+    let from = std::fs::canonicalize(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../charter")).unwrap();
+    let said = tokio::task::spawn_blocking(move || purrclaws::workspaces::charter_start::start(&app, from.to_str(), None)).await.unwrap();
+    assert_eq!(said[1], "Clowder: 5 members on thclaws, omp, new here");
+    let file = std::path::Path::new(&h).join("charter/teams/clowder.yaml");
+    let was = std::fs::read_to_string(&file).unwrap();
+    let again = |ws: &str| {
+        t.post(
+            "/api/workspaces/import",
+            json!({ "type": "charter", "path": "~/charter", "team": "Clowder", "workspace": ws, "save": true }),
+        )
+    };
+    assert_eq!(again("clowder").await.1["changes"], json!([]));
+    std::fs::write(&file, format!("{}\n  -\n", was.trim_end())).unwrap();
+    assert_eq!(again("clowder").await, no("teams/clowder.yaml members[5]: must be a map (name:, role:, ...)"));
+    assert_eq!(t.get("/api/teams").await.1["teams"][0]["members"].as_array().unwrap().len(), 5);
+    let (_, c) = t.get("/api/workspaces/clowder/charter").await;
+    assert_eq!((&c["check"][0]["level"], &c["check"][0]["text"]), (&json!("error"), &json!("must be a map (name:, role:, ...)")));
+
+    let purpose = was.lines().find(|l| l.starts_with("purpose:")).unwrap();
+    std::fs::write(&file, was.replace("name: Clowder", "name: แก๊งแมว").replace(purpose, "purpose: 2027")).unwrap();
+    // before it is read, the page still finds the team's file
+    assert_eq!(t.get("/api/workspaces/clowder/charter").await.1["files"].as_array().unwrap().len(), 6);
+    let (status, w) = again("clowder").await;
+    assert_eq!((status, &w["id"], &w["name"]), (200, &json!("clowder"), &json!("แก๊งแมว")), "{w}");
+    assert_eq!(w["changes"], json!(["the team is called \"แก๊งแมว\" now (it was \"Clowder\")", "a new purpose"]));
+    let rows = t.get("/api/workspaces").await.1;
+    assert_eq!((rows.as_array().unwrap().len(), &rows[1]["id"], &rows[1]["name"]), (2, &json!("clowder"), &json!("แก๊งแมว")));
+    // a new member goes into that team's file, whatever it is called
+    let git = |a: &[&str]| {
+        assert!(std::process::Command::new("git").arg("-C").arg(format!("{h}/charter")).args(a).output().unwrap().status.success());
+    };
+    git(&["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "another name"]);
+    let (status, r) = t.post("/api/workspaces/clowder/charter/members", json!({ "name": "mee" })).await;
+    assert_eq!((status, &r["files"][0], &r["inWorkspace"]), (200, &json!("teams/clowder.yaml"), &json!(true)), "{r}");
+    assert_eq!(again("nobody").await, no("no such workspace"));
+
+    // a charter that is no repository says so where its commit would be
+    std::fs::remove_dir_all(format!("{h}/charter/.git")).unwrap();
+    assert_eq!(t.get("/api/workspaces/clowder/charter").await.1["head"], format!("git: {h}/charter is not in a git repository"));
 }
 
 #[tokio::test]
@@ -318,8 +365,8 @@ async fn what_a_bot_remembers() {
     let t = Team::new().await;
     let line =
         |n: u32| json!({ "at": n, "login": "mai", "name": "Mai", "role": "user", "session": "s", "gist": format!("g{n}") }).to_string();
-    std::fs::create_dir_all(t.0.app.settings.data("memory")).unwrap();
-    std::fs::write(t.0.app.settings.data("memory/t--a.jsonl"), format!("{}\nbroken\n{}\n{}", line(1), line(2), line(3))).unwrap();
+    std::fs::create_dir_all(t.0.app.settings.data.join("memory")).unwrap();
+    std::fs::write(t.0.app.settings.data.join("memory/t--a.jsonl"), format!("{}\nbroken\n{}\n{}", line(1), line(2), line(3))).unwrap();
     let (_, l) = t.get("/api/bot-memory?ws=t&bot=a&limit=2").await;
     assert_eq!((l[0]["gist"].as_str(), l[1]["gist"].as_str(), l.as_array().unwrap().len()), (Some("g2"), Some("g3"), 2));
     assert_eq!(t.get("/api/bot-memory?ws=t&bot=../a").await.1, json!([]));

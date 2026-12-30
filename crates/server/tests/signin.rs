@@ -93,7 +93,7 @@ impl Purr {
         let to = url::Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
         let q = |k: &str| to.query_pairs().find(|(x, _)| x == k).unwrap().1.into_owned();
         let c = r.headers()["set-cookie"].to_str().unwrap();
-        assert!(c.ends_with("; Path=/api/auth/signin; Max-Age=600; HttpOnly; Secure; SameSite=Lax"), "{c}");
+        assert!(c.ends_with("; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"), "{c}");
         Out { state: q("state"), back: q("back"), cookie: c.split(';').next().unwrap().into() }
     }
     async fn back(&self, query: &str, cookie: &str) -> (u16, String, Vec<String>) {
@@ -107,7 +107,7 @@ impl Purr {
         (r.status().as_u16(), r.json().await.unwrap_or_default())
     }
     fn audit(&self) -> Vec<Value> {
-        let t = std::fs::read_to_string(self.s.app.settings.data("audit.jsonl")).unwrap();
+        let t = std::fs::read_to_string(self.s.app.settings.data.join("audit.jsonl")).unwrap();
         t.lines().map(|l| serde_json::from_str(l).unwrap()).filter(|l: &Value| l["action"] == "sign in with fake-signin").collect()
     }
 }
@@ -167,11 +167,11 @@ async fn the_way_back_is_the_address_the_browser_came_by() {
 async fn somebody_new_waits_and_the_admin_list_lets_in() {
     let p = Purr::start().await;
     let out = p.out().await;
-    assert_eq!(out.cookie, format!("purrbot_signin={}", out.state));
+    assert_eq!(out.cookie, format!("__Host-purrbot_signin={}", out.state));
     let (status, page, set) = p.back(&format!("code=mai&state={}", out.state), &out.cookie).await;
     assert_eq!(status, 403);
     assert!(page.contains("Waiting for approval") && page.contains("mai@example.com"));
-    assert!(set.iter().all(|c| !c.starts_with("purrbot_user=")) && set[0].starts_with("purrbot_signin=; "), "{set:?}");
+    assert!(set.iter().all(|c| !c.contains("purrbot_user=")) && set[0].starts_with("__Host-purrbot_signin=; "), "{set:?}");
     // the plugin got the verifier, the nonce and the way back that went out, and the challenge fits
     {
         let asked = p.fake.asked.lock().unwrap();
@@ -187,7 +187,7 @@ async fn somebody_new_waits_and_the_admin_list_lets_in() {
     let out = p.out().await;
     let (status, _, set) = p.back(&format!("code=nat&state={}", out.state), &out.cookie).await;
     assert_eq!(status, 302);
-    let cookie = set.iter().find(|c| c.starts_with("purrbot_user=")).unwrap().split(';').next().unwrap();
+    let cookie = set.iter().find(|c| c.starts_with("__Host-purrbot_user=")).unwrap().split(';').next().unwrap();
     let (_, me) = p.json(Method::GET, "/api/me", &[PHONE, ("cookie", cookie)], None).await;
     assert_eq!((&me["login"], &me["role"], &me["how"]), (&json!("nat@example.com"), &json!("admin"), &json!("session")));
     let (_, people) = p.json(Method::GET, "/api/users", &[], None).await;
@@ -221,7 +221,7 @@ async fn a_state_is_good_once_and_in_one_browser() {
     assert_eq!(p.back(&q, &out.cookie).await.0, 400, "used up by that try");
     let (a, b) = (p.out().await, p.out().await);
     assert_eq!(p.back(&format!("code=mai&state={}", a.state), &b.cookie).await.0, 400, "somebody else's sign-in");
-    assert_eq!(p.back("code=mai&state=", "purrbot_signin=").await.0, 400);
+    assert_eq!(p.back("code=mai&state=", "__Host-purrbot_signin=").await.0, 400);
     assert_eq!(p.back(&format!("state={}", b.state), &b.cookie).await.0, 400, "no code");
     // the state of one plugin at another's address
     let c = p.out().await;

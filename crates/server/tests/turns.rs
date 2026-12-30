@@ -4,7 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use common::{Server, error};
@@ -34,10 +34,12 @@ struct Script {
     play: Box<Play>,
     talks: Vec<(String, Vec<Message>)>,
     takes_key: bool,
+    /// it has no record of any session
+    forgets: bool,
 }
 impl Script {
     fn new(id: &'static str, play: impl Fn(Turn, Arc<dyn Approver>, CancellationToken) -> Events + Send + Sync + 'static) -> Self {
-        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false }
+        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false, forgets: false }
     }
     /// says `<id> here`
     fn says(id: &'static str) -> Self {
@@ -69,7 +71,7 @@ impl Engine for Script {
         "a test"
     }
     async fn status(&self) -> Status {
-        Status { ready: self.id != "asleep", text: "no key".into() }
+        Status { ready: !["asleep", "keyless"].contains(&self.id), text: "no key".into() }
     }
     async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
         Ok(vec![])
@@ -80,6 +82,12 @@ impl Engine for Script {
     }
     fn takes_key(&self) -> bool {
         self.takes_key
+    }
+    async fn knows(&self, _: &str) -> bool {
+        !self.forgets
+    }
+    async fn lacks_only_a_key(&self) -> bool {
+        self.id == "keyless"
     }
     async fn history(&self, s: &str) -> Option<Vec<Message>> {
         self.talks.iter().find(|t| t.0 == s).map(|t| t.1.clone())
@@ -216,10 +224,17 @@ fn person(login: &str) -> Who {
         how: How::Session,
         session: None,
         user: Some(user),
+        key: None,
+        pass: None,
     }
 }
 /// A person's turn with the team's bot, as the route's guard makes it.
 fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrclaws::http::Fail> {
+    // a turn ends with its person's rights, so they have to be here
+    purrclaws::http::users::update(app, |all| {
+        all.extend(who.user.clone().filter(|u| all.iter().all(|x| x.id != u.id)));
+        Ok(())
+    })?;
     let mut input = purrclaws::http::input::Input { body, ..Default::default() };
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())
@@ -245,7 +260,7 @@ async fn a_turn_streams_and_is_kept() {
     let id = session(&ev);
     assert_eq!(
         ev[0],
-        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "trace": "oc-1" })
+        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "engine": "fake", "trace": "oc-1" })
     );
     assert_eq!(ev[1], json!({ "type": "phase", "phase": "thinking" }));
     assert_eq!(words(&ev), "You said: think of it");
@@ -519,6 +534,28 @@ async fn a_new_session_runs_at_the_repository_root() {
     assert_eq!((e.last().cwd, e.last().append_system), (r.dir.clone(), None));
 }
 
+/// A home folder in git (dotfiles) is a root above every member's home. The member's chat stays where its AGENTS.md is.
+#[tokio::test]
+async fn a_members_new_chat_stays_in_its_own_folder() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let home = r.app().settings.home.clone();
+    std::fs::create_dir_all(home.join(".git")).unwrap();
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    // named by its team, with no folder; by its folder alone, with a slash too many
+    let id = session(&r.turn(json!({ "prompt": "x", "cwd": null, "workspace": "demo", "bot": "alpha" })).await);
+    assert_eq!((e.last().cwd, e.last().append_system.is_none_or(|s| !s.contains("inside this repo"))), (cwd.clone(), true));
+    r.turn(json!({ "prompt": "x", "cwd": format!("{}/", cwd.display()) })).await;
+    assert_eq!(e.last().cwd.components().collect::<PathBuf>(), cwd);
+    // it goes on there
+    r.turn(json!({ "prompt": "x", "cwd": cwd, "sessionId": id })).await;
+    assert_eq!(e.last().cwd, cwd);
+    // any other folder in there starts at the repository's root
+    r.turn(json!({ "prompt": "x", "cwd": home.join("notes") })).await;
+    assert_eq!(e.last().cwd, home);
+}
+
 /// Which key and which variables a turn gets: the folder's .envrc through a stand-in for direnv, a provider's key through one
 /// for pass. Every key in it is made up.
 #[tokio::test]
@@ -574,7 +611,7 @@ async fn the_key_and_the_variables_of_a_turn() {
     r.add(Script::says("fake"));
     assert_eq!(r.open(json!({ "prompt": "x" })).await.status(), 409);
     assert!(app.chat.busy().is_empty());
-    let all = std::fs::read_to_string(app.settings.data("proof-log.jsonl")).unwrap() + &format!("{:?}", app.log.follow(None).0);
+    let all = std::fs::read_to_string(app.settings.data.join("proof-log.jsonl")).unwrap() + &format!("{:?}", app.log.follow(None).0);
     assert!(!all.contains("made-up"), "no key in a log");
 }
 
@@ -804,15 +841,15 @@ async fn one_writer_per_session() {
         }
     }
     assert_eq!((ok.len(), busy), (1, 7));
-    assert!(r.app().settings.data("locks").join(&id).exists());
+    assert!(r.app().settings.data.join("locks").join(&id).exists());
     r.post("/api/turn/stop", json!({ "sessionId": id })).await;
     read(ok.remove(0)).await;
-    assert!(!r.app().settings.data("locks").join(&id).exists());
+    assert!(!r.app().settings.data.join("locks").join(&id).exists());
     // another server on this machine writes it (this test's parent stands in for its process)
     let other = std::os::unix::process::parent_id();
-    std::fs::write(r.app().settings.data("locks").join(&id), format!("{other} 4999")).unwrap();
+    std::fs::write(r.app().settings.data.join("locks").join(&id), format!("{other} 4999")).unwrap();
     assert_eq!(r.open(json!({ "prompt": "x", "sessionId": id })).await.status(), 409);
-    std::fs::write(r.app().settings.data("locks").join(&id), "999999999 4999").unwrap();
+    std::fs::write(r.app().settings.data.join("locks").join(&id), "999999999 4999").unwrap();
     r.turn(json!({ "prompt": "x", "sessionId": id })).await;
 }
 
@@ -860,6 +897,28 @@ async fn stop_finds_a_turn_that_has_not_begun() {
 }
 
 #[tokio::test]
+async fn a_folder_with_a_key_needs_none_of_the_server() {
+    let r = Rig::start().await;
+    slow_direnv(&r, "0");
+    let says = |s: &str| std::fs::write(r.app().settings.home.join("bin/direnv"), format!("#!/bin/sh\necho '{s}'\n")).unwrap();
+    says(r#"{"ZAI_API_KEY":"made-up-folder-key"}"#);
+    let e = r.add(Script { takes_key: true, ..Script::says("keyless") });
+    let ask = async |auth: &str| r.open(json!({ "prompt": "x", "engine": "keyless", "auth": auth })).await;
+    assert!(ask("folder").await.status().is_success());
+    let t = Instant::now();
+    while e.turns.lock().unwrap().is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(e.last().key.map(|k| k.expose().to_string()).as_deref(), Some("made-up-folder-key"));
+    // the server has none, and the folder brings none after all
+    assert_eq!(ask("server").await.status(), 409);
+    says("{}");
+    let r = ask("folder").await;
+    assert_eq!((r.status().as_u16(), r.text().await.unwrap().contains("not ready (no key)")), (409, true));
+}
+
+#[tokio::test]
 async fn an_error_never_shows_the_key() {
     let r = Rig::start().await;
     std::fs::write(&r.app().settings.glm_key_file, "made-up-server-key\n").unwrap();
@@ -867,7 +926,8 @@ async fn an_error_never_shows_the_key() {
         futures::stream::iter([begin(&t), Event::Done(Outcome::failed("401: made-up-server-key is not valid"))]).boxed()
     }));
     let ev = r.turn(json!({ "prompt": "x" })).await;
-    assert_eq!(of(&ev, "error")[0]["message"], "401: <key> is not valid");
+    let why = of(&ev, "error")[0]["message"].as_str().unwrap().to_string();
+    assert!(why.starts_with("401: <key> is not valid\n\nTo mend it, "), "{why}");
     let all = json!([ev, r.lines(&session(&ev))]).to_string() + &format!("{:?}", r.app().log.follow(None).0);
     assert!(!all.contains("made-up"));
 }
@@ -883,8 +943,8 @@ async fn only_staged_files_reach_a_turn() {
     assert_eq!((png["name"].as_str(), png["mediaType"].as_str(), png["size"].as_u64()), (Some("my_shot.png"), Some("image/png"), Some(3)));
     let txt: Value = up("?name=../../notes.txt&type=text/plain", b"hello".to_vec()).await.unwrap().json().await.unwrap();
     assert_eq!(Path::new(txt["path"].as_str().unwrap()).parent().unwrap(), r.app().settings.uploads);
-    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (500, "empty upload".into()));
-    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (500, "file over 20 MB".into()));
+    assert_eq!(error(up("?name=x", vec![]).await.unwrap()).await, (400, "empty upload".into()));
+    assert_eq!(error(up("?name=x", vec![0; 20 * 1024 * 1024 + 1]).await.unwrap()).await, (413, "file over 20 MB".into()));
     assert_eq!(up("?name=x", vec![0; 20 * 1024 * 1024]).await.unwrap().status(), 200);
 
     let secret = r.app().settings.home.join("secret");
@@ -1034,7 +1094,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     let id = session(&ev);
     assert_eq!(origin::owner_of(app, &id).as_deref(), Some("mai"));
 
-    // a write waits for an admin, and the card says so; mai cannot see or answer it, Skip all does not touch it
+    // a write waits for an admin, and the card says so; mai cannot answer it, Skip all does not touch it
     r.add(asks("Write", ToolKind::Edit, |t| json!({ "path": t.cwd.join("a.txt"), "content": "x" })));
     let (ev, ()) = tokio::join!(as_person(app, &mai, hi.clone()), async {
         let c = r.card().await;
@@ -1076,6 +1136,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     assert_eq!((e.last().fence.unwrap().root, e.last().cwd), (own.clone(), own.clone()));
 
     // over the limit of their folder, and of their time
+    std::fs::write(own.join("notes.txt"), "a line of notes\n".repeat(200)).unwrap();
     app.chat.limits.write().unwrap().disk_mb = 0.001;
     let f = as_person(app, &mai, hi.clone()).await.unwrap_err();
     assert!(f.status == 429 && f.message.contains("over the 0.001 MB limit: ask an admin to clear it"), "{f}");
@@ -1131,4 +1192,130 @@ async fn a_person_cannot_name_another_persons_session() {
     let c = Claim::take(app, &mais).unwrap();
     assert!(!app.chat.stop(Some("u:ben:t"), None));
     drop(c);
+}
+
+/// The same walls for people who really signed in, each request over HTTP with their cookie.
+#[tokio::test]
+async fn people_who_signed_in_stay_in_their_walls() {
+    let r = Rig::start().await;
+    let bot = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let mut cookies = Vec::new();
+    for login in ["mai", "ben"] {
+        let v: Value = r.post("/api/users/invite", json!({ "login": login, "name": login, "role": "user" })).await.json().await.unwrap();
+        let token = v["link"].as_str().unwrap().split("?invite=").nth(1).unwrap().to_string();
+        let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
+        let a = r.s.ask(Method::POST, "/api/auth/invite", &[common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
+        assert_eq!(a.status(), 200);
+        let c = a
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|c| c.to_str().ok())
+            .find(|c| c.starts_with("__Host-purrbot_user="))
+            .unwrap();
+        cookies.push(c.split(';').next().unwrap().to_string());
+    }
+    let call = async |who: usize, m: Method, path: &str, body: Value| {
+        let h = [common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
+        let body = (!body.is_null()).then(|| body.to_string());
+        r.s.ask(m, path, &h, body.as_deref()).await
+    };
+    let (mai, ben) = (0, 1);
+    let own = bot.join(".purrbot-users/mai");
+
+    // the folder, the engine and the mode she asks for are not hers to choose; a write of hers waits for an admin
+    let e = r.add(asks("Write", ToolKind::Edit, |_| json!({ "path": "a.txt", "content": "x" })));
+    let hi =
+        json!({ "prompt": "hi", "workspace": "demo", "bot": "alpha", "cwd": "/", "engine": "omp", "permissionMode": "bypassPermissions" });
+    let (ev, ()) = tokio::join!(async { read(call(mai, Method::POST, "/api/turn", hi.clone()).await).await }, async {
+        let card = r.card().await;
+        let id = card["id"].as_str().unwrap();
+        // she is told what it waits for, also when she comes back to the chat, and cannot say yes herself
+        let hers: Value = call(mai, Method::GET, "/api/approvals", Value::Null).await.json().await.unwrap();
+        assert_eq!((hers[0]["id"].as_str(), hers[0]["forAdmin"].as_bool()), (Some(id), Some(true)));
+        let path = format!("/api/approvals/{id}");
+        assert_eq!(error(call(mai, Method::POST, &path, json!({ "allow": true })).await).await, (403, "an admin answers this one".into()));
+        // ben hears nothing of it
+        let his: Value = call(ben, Method::GET, "/api/approvals", Value::Null).await.json().await.unwrap();
+        assert_eq!(his, json!([]));
+        assert_ne!(call(ben, Method::POST, &path, json!({ "allow": true })).await.status(), 200);
+        assert_eq!(r.post(&path, json!({ "allow": true })).await.status(), 200);
+    });
+    let t = e.last();
+    assert_eq!((t.cwd.as_path(), t.fence.as_ref().map(|f| f.root.as_path()), t.mode), (own.as_path(), Some(own.as_path()), Mode::Ask));
+    assert!(t.env.is_empty());
+    assert_eq!(words(&ev), "yes");
+    let mais = session(&ev);
+
+    // nobody goes on in, reads or stops the talk of somebody else
+    let admins = session(&r.turn(json!({ "prompt": "hi", "permissionMode": "bypassPermissions" })).await);
+    let before = r.lines(&mais).len();
+    for id in [&mais, &admins, &new_session_id()] {
+        let f = call(ben, Method::POST, "/api/turn", json!({ "prompt": "hi", "sessionId": id })).await;
+        assert_eq!(error(f).await, (403, "not your session".into()));
+        for path in [format!("/api/sessions/{id}"), format!("/api/sessions/{id}/writer"), format!("/api/approvals?session={id}")] {
+            assert_eq!(call(ben, Method::GET, &path, Value::Null).await.status(), 403, "{path}");
+        }
+        assert_eq!(call(ben, Method::POST, "/api/turn/stop", json!({ "sessionId": id })).await.status(), 403);
+    }
+    assert_eq!(r.lines(&mais).len(), before);
+    let his: Value = call(ben, Method::GET, "/api/sessions", Value::Null).await.json().await.unwrap();
+    assert_eq!(his, json!([]));
+    // a turn without a member of the team is none for a person
+    assert_eq!(call(ben, Method::POST, "/api/turn", json!({ "prompt": "hi", "cwd": bot })).await.status(), 403);
+}
+
+/// A chat the engine has no record of any more (its file is gone, or the Bun server ran it) goes on from our own words.
+#[tokio::test]
+async fn an_engine_that_lost_a_talk_is_told_it() {
+    let r = Rig::start().await;
+    let e = r.add(Script::new("fake", |t, _, _| {
+        let call = Event::ToolStart { id: "c".into(), name: "Read".into(), input: json!({ "path": "a" }) };
+        let end = Event::ToolEnd { id: "c".into(), ok: true, output: "long and not said".into(), images: vec![] };
+        events(t, move |_| vec![Event::Text("I look.".into()), call.clone(), end.clone(), Event::Text("It is blue.".into())])
+    }));
+    let id = session(&r.turn(json!({ "prompt": "Which colour is a?" })).await);
+    r.turn(json!({ "prompt": "And b?", "sessionId": id })).await;
+    assert!(e.last().before.is_empty(), "it has its own record");
+
+    let e = r.add(Script { forgets: true, ..Script::says("fake") });
+    r.turn(json!({ "prompt": "Again, please.", "sessionId": id })).await;
+    let t = e.last();
+    let said: Vec<(Speaks, &str)> =
+        t.before.iter().map(|m| (m.role, if let Part::Text(t) = &m.parts[0] { t.as_str() } else { "?" })).collect();
+    let round = |q| [(Speaks::User, q), (Speaks::Assistant, "I look."), (Speaks::Assistant, "It is blue.")];
+    assert_eq!(said, [round("Which colour is a?"), round("And b?")].concat());
+    assert_eq!((t.resume.as_deref(), t.prompt.as_str()), (Some(id.as_str()), "Again, please."));
+    // a new chat has nothing before it
+    r.turn(json!({ "prompt": "hi" })).await;
+    assert!(e.last().before.is_empty());
+}
+
+#[tokio::test]
+async fn the_list_is_up_to_date_when_a_turns_result_is_told() {
+    let r = Rig::start().await;
+    r.add(Script::says("fake"));
+    let old = session(&r.turn(json!({ "prompt": "first" })).await);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session(&r.turn(json!({ "prompt": "second" })).await);
+    // the list is read now, and kept: nothing watches the files of a test
+    r.json("/api/sessions?all=1").await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    r.turn(json!({ "prompt": "again", "sessionId": old })).await;
+    assert_eq!(r.json("/api/sessions?all=1").await[0]["sessionId"], old.as_str());
+}
+
+#[tokio::test]
+async fn a_members_model_counts_in_its_folder_too() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot {
+        id: "alpha".into(),
+        name: "Alpha".into(),
+        engine: Some("fake".into()),
+        model: Some("zai/glm-4.7".into()),
+        ..Default::default()
+    });
+    r.turn(json!({ "prompt": "hi", "cwd": cwd })).await;
+    assert_eq!(e.last().model.as_deref(), Some("zai/glm-4.7"));
 }

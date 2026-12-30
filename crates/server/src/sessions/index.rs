@@ -27,6 +27,7 @@ use tokio::sync::watch;
 use super::{cut, from_line, home, names};
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 /// A list older than this is read again behind its answer…
@@ -209,7 +210,8 @@ fn summary(asked: &str, engine: &str) -> String {
 
 fn row_of_kept(k: &Kept, engine: &str, name: Option<&names::Name>) -> Row {
     let title = name.and_then(|n| n.title.clone()).or_else(|| k.title.clone()).filter(|t| !t.is_empty());
-    let asked = k.first_prompt.trim();
+    // an engine cuts long ones itself, maybe behind a space, which stays as in every other row
+    let asked = k.first_prompt.trim_start().trim_end_matches('\n');
     Row {
         session_id: k.id.clone(),
         summary: title.clone().unwrap_or_else(|| summary(asked, engine)),
@@ -426,7 +428,7 @@ struct SavedKept {
     modified_at: u64,
 }
 const SAVED: u32 = 1;
-fn saved_file(app: &App) -> PathBuf {
+fn saved_file(app: &App) -> DenPath {
     app.settings.data("sessions-list.json")
 }
 
@@ -435,7 +437,7 @@ fn load(app: &App) {
     if app.sessions.index.read().loaded {
         return;
     }
-    let saved = std::fs::read(saved_file(app)).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()).filter(|s| s.version == SAVED);
+    let saved = files::read(&saved_file(app)).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok()).filter(|s| s.version == SAVED);
     let mut s = app.sessions.index.write();
     if std::mem::replace(&mut s.loaded, true) {
         return;

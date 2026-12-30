@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -52,12 +53,12 @@ pub struct Origins {
     writing: Mutex<()>,
 }
 
-fn file(app: &App) -> std::path::PathBuf {
+fn file(app: &App) -> DenPath {
     app.settings.data("origins.json")
 }
 
 pub fn all(app: &App) -> All {
-    let Ok(m) = std::fs::metadata(file(app)) else { return Arc::default() };
+    let Ok(m) = files::metadata(&file(app)) else { return Arc::default() };
     let version = (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len());
     let mut c = app.origins.cache.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((t, n, v)) = c.as_ref()

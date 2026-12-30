@@ -28,7 +28,7 @@ export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, s
       const items = fromHistory(msgs), last = items.at(-1);
       const why = turn.current?.sessionId === id ? turn.current.failed : undefined;
       const told = why && last?.kind === "assistant" && (why.includes(last.text) || last.text.includes(why));
-      setItems([...(told ? items.slice(0, -1) : items), ...(why ? [{ kind: "meta" as const, id: "failed", text: why, tone: "error" as const }] : [])]);
+      setItems([...(told ? items.slice(0, -1) : items), ...(why ? [{ kind: "meta" as const, id: "failed", text: why, tone: "error" as const }] : []), ...(turn.current?.sessionId === id && turn.current.stopped ? [{ kind: "meta" as const, id: "stopped", text: t("Stopped") }] : [])]);
       setModel(lastModel(msgs));
     } catch (e) {
       setItems([{ kind: "meta", id: "err", text: t("Could not load this session: @error", { "@error": (e as Error).message }), tone: "error" }]);

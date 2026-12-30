@@ -11,8 +11,15 @@ impl Secret {
     }
     /// The first line of a file; `None` when there is no file or nothing in it.
     pub fn from_file(path: &Path) -> Option<Self> {
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = super::files::read_text(path).ok()?;
         text.lines().next().map(str::trim).filter(|l| !l.is_empty()).map(Self::new)
+    }
+    /// The first line with something in it, and no more is read after it.
+    pub fn from_reader(from: impl std::io::Read) -> Option<Self> {
+        use std::io::BufRead;
+        // a key is short; whatever is longer is something else
+        let lines = std::io::BufReader::new(from.take(8192)).lines();
+        lines.map_while(Result::ok).map(|l| l.trim().to_string()).find(|l| !l.is_empty()).map(Self)
     }
     /// The key itself: only where it is handed to the service it opens.
     pub fn expose(&self) -> &str {
@@ -40,5 +47,13 @@ mod tests {
         std::fs::write(&f, " made-up \nsecond\n").unwrap();
         let s = Secret::from_file(&f).unwrap();
         assert_eq!((s.expose(), format!("{s:?}").as_str()), ("made-up", "Secret(***)"));
+    }
+
+    #[test]
+    fn from_standard_input() {
+        let read = |t: &'static str| Secret::from_reader(t.as_bytes()).map(|s| s.expose().to_string());
+        assert_eq!(read("\n  made-up \r\nsecond\n").as_deref(), Some("made-up"));
+        assert_eq!(read("made-up").as_deref(), Some("made-up"));
+        assert_eq!((read(""), read(" \n\n")), (None, None));
     }
 }

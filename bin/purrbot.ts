@@ -15,7 +15,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Purr, PurrError } from "../sdk";
@@ -93,9 +93,26 @@ function cliFail(e: PurrError): void {
   if (e.kind === "http") failed(e.status ?? 0, e.error, e.method, e.path, e.url);
   die(`no purrclaws server answers at ${e.url}`, serverHint(e.url));
 }
-const purr = new Purr({ url: BASE, onError: cliFail });
+// the owner's token (docker/purrbot.sh, in the container) opens everything of this one server: no program this command
+// starts gets it, and no other machine. It comes through a pipe that is read once and closed, never in the environment:
+// Bun.spawn gives a child the environment this program was started with, also a variable deleted since, and every
+// command of an agent may read a child's (crates/server/src/owner.rs)
+function ownerToken(): string | undefined {
+  const fd = Number(process.env.PURRBOT_OWNER_FD);
+  if (!(fd > 2)) return undefined;
+  try {
+    if (!fstatSync(fd).isFIFO()) return undefined; // a purrbot started by this one: the pipe is gone
+    const token = readFileSync(fd, "utf8").trim();
+    closeSync(fd);
+    return token.startsWith("pbo_") ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const OWNER = ownerToken();
+const purr = new Purr({ url: BASE, onError: cliFail, token: REMOTE ? undefined : OWNER });
 // a peer's purrbot (a team member on another machine): the same client, its address
-const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base }));
+const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base, token: undefined }));
 // a stream the caller stopped before any answer came ends quietly; stopped while it was read, it throws (to chat's catch)
 async function* quietStop<E>(events: AsyncIterable<E>): AsyncGenerator<E> {
   try {
@@ -567,6 +584,15 @@ function parseWhere(text: string): Record<string, string> | null {
   return o;
 }
 
+// the hub's two commands about one bot. A command inside a chat may ask the hub and nothing else (its pass, PURRBOT_TOKEN), so
+// there the name goes to the hub as it is: that finds a bot by id, name or alias too, and says when there is none
+async function teamBot(ref: string): Promise<{ ws: { id: string }; bot: { id: string; name: string } }> {
+  if (process.env.PURRBOT_TOKEN?.startsWith("pbh_")) return { ws: { id: wsId() }, bot: { id: ref, name: ref } };
+  const { bot, ws } = await resolveBot(ref);
+  if (!bot || !ws) die(`no bot "${ref}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  return { ws, bot };
+}
+
 // ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
 type Target = { ref: string; cwd: string; bot?: WsBot & { machine?: string }; ws?: Workspace; oracle?: Oracle; kind: string; name: string; askWhere: boolean; remote: boolean; permissionMode?: string; origin?: "human" | "agent"; via?: string };
 async function target(ref: string): Promise<Target> {
@@ -818,8 +844,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     }
     if (e.type === "init") {
       r.session = e.sessionId;
-      // the one the server picked, in its own words ("thClaws 0.162.0")
-      if (e.engine || e.claudeCode) r.engine = e.engine ?? e.claudeCode;
+      // the one the server picked, in its own words ("thClaws 0.162.0"): `claudeCode` is the page's old name for that.
+      // `engine` is only its id
+      if (e.claudeCode || e.engine) r.engine = e.claudeCode || e.engine;
       if (print === "text" && !trace) note(`· session ${e.sessionId} · ${[r.engine, e.model].filter(Boolean).join(" · ")}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
@@ -1000,12 +1027,18 @@ if (cmd === "doctor") {
   out({ ok: !bad, server: BASE, version: VERSION, checks }, () => console.log(renderDoctor(checks, P, BASE, PROG)));
   process.exit(bad ? 1 : 0);
 } else if (cmd === "pair") {
-  // the phone link: the address the server has on the tailnet (tailscale serve) and the pairing token, as text and a QR code
-  if (flags.new) await purr.pair({ renew: true });
+  // the phone link: the address the server has on the tailnet (tailscale serve) and the pairing token, as text and a QR code.
+  // In a container the server also says the port on the computer itself
+  const made = flags.new ? await purr.pair({ renew: true }) : null; // first: the link below then holds the new token
   const r = await purr.pairLink();
-  out(r.link ? { link: r.link, port: r.port } : { link: null, port: r.port, next: `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}` }, () => {
+  // the token itself is given to the computer that runs the server only, and only a container's own link needs it
+  const here = r.container ? `http://127.0.0.1:${r.port}/?pair=${(made ?? (await purr.pair())).token}` : null;
+  const serve = `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}`;
+  out({ link: r.link || null, port: r.port, ...(here ? { here } : {}), ...(!r.link && !here ? { next: serve } : {}) }, () => {
     if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
-    if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again.`);
+    if (here) console.log(`Open on the computer that runs it:\n  ${here}\n`);
+    if (!r.link && here) return say("For a phone: open the link above, then Pair a phone.");
+    if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  ${serve}\nthen run purrbot pair again.`);
     console.log(`Open on the phone (or scan):\n  ${r.link}\n`);
     console.log(qrText(r.link));
     console.log(`Or show the code on this computer's screen: the page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
@@ -2368,15 +2401,13 @@ if (cmd === "doctor") {
 } else if (cmd === "tree") {
   if (!pos[1]) usage("tree needs a bot");
   if (wsId() === "local") usage("tree works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   const t = await purr.orchestra.tree(ws.id, bot.id);
   out(t, () => console.log(`main: ${t.main ?? "(none yet)"}\n\n${t.report}`));
 } else if (cmd === "sync") {
   if (!pos[1]) usage("sync needs a bot");
   if (wsId() === "local") usage("sync works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   type S = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; where: { machine: string; herdr?: string; pane?: string }; text: string | null; at: number | null }[]; delivered: null | { to?: string; error?: string } };
   let s: S = await purr.orchestra.sync({ ws: ws.id, bot: bot.id, ask: typeof flags.ask === "string" ? flags.ask : undefined, minutes: flags.minutes ? Number(flags.minutes) : undefined });
   if (!asJson) console.log(`· sync ${s.id} → ${s.reports.length} worktree sessions of ${bot.name}, main ${s.main?.slice(0, 8) ?? "(none)"}`);

@@ -1,0 +1,99 @@
+{
+  "case": "engine-plugin/a-card",
+  "routes": [
+    "POST /api/turn",
+    "POST /api/approvals/:id"
+  ],
+  "asked": [
+    "POST /api/turn {\"cwd\":\"{home}/Code/notes\",\"prompt\":\"ask me\",\"sessionId\":\"{cat-chat}\",\"permissionMode\":\"default\"}",
+    "POST /api/approvals/{cat-card} {\"allow\":true}"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<cat-chat>",
+      "model": "cats/tabby",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "<the engine, in its own words>",
+      "engine": "cats",
+      "trace": "t-<uuid a-card.1>"
+    },
+    {
+      "type": "phase",
+      "phase": "tool",
+      "tool": "Knock it over"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "tool_use",
+          "id": "call-1",
+          "name": "Knock it over",
+          "input": {
+            "command": "push glass"
+          }
+        }
+      ]
+    },
+    {
+      "type": "approval",
+      "id": "<cat-card>",
+      "tool": "Knock it over",
+      "input": {
+        "command": "push glass"
+      },
+      "toolUseId": "call-1"
+    },
+    {
+      "type": "approval_done",
+      "id": "<cat-card>",
+      "allow": true
+    },
+    {
+      "type": "user",
+      "blocks": [
+        {
+          "type": "tool_result",
+          "toolUseId": "call-1",
+          "isError": false,
+          "text": "it fell",
+          "images": []
+        }
+      ]
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "Meow: ask me (cats/tabby)"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Meow: ask me (cats/tabby)"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<cat-chat>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 12,
+        "out": 3,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

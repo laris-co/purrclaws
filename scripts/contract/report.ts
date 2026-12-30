@@ -1,6 +1,6 @@
 // A check's result for a person (text), a program (--json) and a pull request (--report file.md).
 import { lines } from "./diff";
-import type { Result, State } from "./golden";
+import { type Allowed, fits, type Result, type State } from "./golden";
 import { routeOf } from "./routes";
 
 export type GroupResult = { name: string; title: string; ms: number; results: Result[]; failed?: string };
@@ -164,5 +164,33 @@ export function markdown(groups: GroupResult[], target: string): string {
       out.push("");
     }
   }
+  return out.join("\n");
+}
+
+/** docs/contract/parity.md: how far the server under test is, and each difference that is wanted, one line each */
+export function parity(groups: GroupResult[], used: Allowed[]): string {
+  const all = groups.flatMap((g) => g.results), t = totals(all);
+  const cell = (s: string) => s.replaceAll("|", "\\|").replaceAll("\n", " ");
+  const row = (name: string, x: Totals, broken = "") => `| ${name}${broken} | ${x.routes} | ${x.cases} | ${x.ok} | ${x.allowed} | ${x.differs + x.new} | ${x.missing} |`;
+  const shown = (v: unknown) => { const s = typeof v === "string" ? v : JSON.stringify(v); return s.length > 90 ? "" : `, right: \`${s.replaceAll("`", "'")}\``; };
+  // a row stands with the group of the first answer it was needed for
+  const home = (a: Allowed) => groups.find((g) => g.results.some((r) => r.state === "allowed" && fits(a.case, r.id)))?.name;
+  const out = [
+    "# The Rust server beside the recorded answers", "",
+    "Written by `bun scripts/contract check --parity docs/contract/parity.md ./target/debug/purrclaws`: do not edit it.", "",
+    `Of ${t.cases} questions, ${t.ok} are answered as the Bun server answered them, ${t.allowed} differ as wanted, ${t.differs + t.new} differ, ${t.missing} are missing.`,
+    "[README.md](README.md) says how the answers were recorded and how they are compared.", "",
+    "| group | routes | cases | ok | allowed | differs | missing |", "|---|--:|--:|--:|--:|--:|--:|",
+    ...groups.map((g) => row(`\`${g.name}\``, totals(g.results), g.failed ? ` (**${broken(g)}**)` : "")), row("**all**", t), "",
+    "## The differences that are wanted", "",
+    "One line for each row of [`allowed.json`](../../test/contract/allowed.json), which has the whole answers: the case, the place in",
+    "the answer, what is right there when it is short, and why. A `*` stands for anything.", "",
+  ];
+  for (const g of groups) {
+    const rows = used.filter((a) => home(a) === g.name);
+    if (rows.length) out.push(`### ${g.name}`, "", ...rows.map((a) => `- \`${cell(a.case)}\`${a.at ? ` at \`${cell(a.at)}\`` : ""}${"instead" in a && a.at ? shown(a.instead) : ""}: ${a.why}`), "");
+  }
+  const left = groups.filter((g) => g.results.some(bad));
+  if (left.length) out.push("## What is left", "", ...left.map((g) => `- \`${g.name}\`: ${[...new Set(g.results.filter(bad).map((r) => r.id))].map((id) => `\`${id.slice(g.name.length + 1)}\``).join(", ")}`), "");
   return out.join("\n");
 }

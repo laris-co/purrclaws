@@ -1,7 +1,6 @@
 //! Tasks: a job for one bot. It runs as one turn in a fresh session; its report and the session are kept. Bots make tasks for
 //! each other too (every turn has `PURRBOT_URL` in its environment). All of them are one file, `tasks.json`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +11,7 @@ use super::store;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -73,7 +73,7 @@ pub struct TaskStats {
     pub failed: usize,
 }
 
-pub(super) fn file(app: &App) -> PathBuf {
+pub(super) fn file(app: &App) -> DenPath {
     app.settings.data("tasks.json")
 }
 
@@ -87,7 +87,7 @@ pub(super) fn read(app: &App) -> Vec<Task> {
 /// slip of an editor made unreadable.
 pub(super) fn read_all(app: &App) -> Result<Vec<Task>, Fail> {
     let f = file(app);
-    let bytes = match std::fs::read(&f) {
+    let bytes = match files::read(&f) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(e) => return Err(e.into()),

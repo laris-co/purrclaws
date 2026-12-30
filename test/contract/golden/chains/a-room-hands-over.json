@@ -1,0 +1,20 @@
+{
+  "case": "chains/a-room-hands-over",
+  "note": "an @name in an answer wakes that bot; a chain has an end",
+  "routes": [
+    "POST /api/rooms/:id/messages"
+  ],
+  "asked": [
+    "POST /api/rooms {\"workspace\":\"demo-team\",\"members\":[\"alpha-oracle\",\"beta-app\"],\"name\":\"Two\"}",
+    "POST /api/rooms/{two}/messages {\"text\":\"@Alpha what is new?\"}",
+    "GET /api/rooms/{two}"
+  ],
+  "answer": {
+    "who": [
+      "you",
+      "alpha-oracle",
+      "beta-app"
+    ],
+    "errors": 0
+  }
+}

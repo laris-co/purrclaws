@@ -1,0 +1,80 @@
+{
+  "case": "edges/hub",
+  "answer": {
+    "GET /api/orchestra/tree?ws=nobody&bot=x": {
+      "status": 404,
+      "body": {
+        "error": "no such bot in that workspace"
+      }
+    },
+    "GET /api/orchestra/tree?ws=demo-team&bot=gamma-oracle": {
+      "status": 200,
+      "body": {
+        "bot": {
+          "id": "gamma-oracle",
+          "name": "Gamma",
+          "cwd": "<home>/.purrbot-bots/gamma-oracle"
+        },
+        "main": null,
+        "nodes": []
+      }
+    },
+    "GET /api/orchestra/tree?ws=demo-team&bot=delta-oracle": {
+      "status": 200,
+      "body": {
+        "bot": {
+          "id": "delta-oracle",
+          "name": "Delta",
+          "cwd": "/home/someone/Code/delta-oracle"
+        },
+        "main": null,
+        "nodes": []
+      }
+    },
+    "POST /api/orchestra/send {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"text\":\"hi\",\"to\":\"nonsense\"}": {
+      "status": 400,
+      "body": {
+        "error": "no such session in this bot"
+      }
+    },
+    "POST /api/orchestra/send {\"ws\":\"night-notes\",\"bot\":\"notes\",\"text\":\"hi\",\"to\":\"all\"}": {
+      "status": 200,
+      "body": {
+        "sent": [
+          {
+            "session": "",
+            "branch": null,
+            "how": "turn"
+          }
+        ]
+      }
+    },
+    "POST /api/orchestra/send {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"text\":\"hi\",\"to\":\"e5000000-0000-4000-8000-00000000dead\",\"replyTo\":{\"session\":\"bad\"}}": {
+      "status": 400,
+      "body": {
+        "error": "no such session in this bot"
+      }
+    },
+    "POST /api/orchestra/sync": {
+      "status": 422,
+      "body": {
+        "error": "body.bot: required",
+        "on": "body",
+        "property": "bot"
+      }
+    },
+    "POST /api/orchestra/reply": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "queued": true
+      }
+    },
+    "POST /api/debug/client": {
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    }
+  }
+}

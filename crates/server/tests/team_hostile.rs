@@ -115,7 +115,7 @@ fn a_start_that_was_cut_off_is_finished_by_the_next_one() {
     let (app, d) = App::for_test();
     let from = cats(d.path());
     start(&app, &from);
-    std::fs::rename(app.settings.data("workspaces/imports"), d.path().join("gone")).unwrap();
+    std::fs::rename(app.settings.data.join("workspaces/imports"), d.path().join("gone")).unwrap();
     std::fs::rename(d.path().join("team"), d.path().join("gone-too")).unwrap();
     assert_eq!(start(&app, &from), ["Cats: 2 members on omp, nothing changed"]);
     assert!(d.path().join("team/ada/AGENTS.md").exists() && imports::all(&app).len() == 1);
@@ -144,20 +144,20 @@ fn what_an_older_server_saved_is_read_and_never_written_over() {
     let old = json!({ "id": "day", "name": "Day", "kind": "team", "source": { "type": "fleet", "path": "/x" }, "importedAt": "2026",
         "teams": [{ "name": 7, "lead": "x" }],
         "bots": [{ "id": "a", "name": "A", "title": 5, "chief": 1, "cwd": "/a", "sleep": "sometimes", "quietMin": 89.6, "aliases": [1, "b"] }] });
-    put(&app.settings.data("workspaces/day.json"), &old.to_string());
+    put(&app.settings.data.join("workspaces/day.json"), &old.to_string());
     let b = store::bot(&app, "day", "a").expect("a number as a title does not lose the team");
     assert_eq!((b.title.as_deref(), b.chief, b.sleep, b.quiet_min), (Some("5"), Some(true), None, Some(90)));
     assert_eq!(b.aliases.unwrap(), ["1", "b"]);
     // one nobody can read is no row, and an import under its name sets it aside
-    put(&app.settings.data("workspaces/night.json"), "{ half");
-    put(&app.settings.data("workspaces/empty.json"), "{}");
+    put(&app.settings.data.join("workspaces/night.json"), "{ half");
+    put(&app.settings.data.join("workspaces/empty.json"), "{}");
     assert_eq!(store::list(&app).len(), 1);
     let f = d.path().join("night.yaml");
     put(&f, "bots:\n  - { name: Z, soul: hi }\n");
     let req =
         Import { kind: "fleet".into(), path: f.to_string_lossy().into(), name: Some("Night".into()), save: true, ..Default::default() };
     store::import(&app, &req).unwrap();
-    let kept = std::fs::read_dir(app.settings.data("workspaces/replaced")).unwrap().next().unwrap().unwrap().path();
+    let kept = std::fs::read_dir(app.settings.data.join("workspaces/replaced")).unwrap().next().unwrap().unwrap().path();
     assert_eq!(std::fs::read_to_string(kept).unwrap(), "{ half");
 }
 
@@ -169,7 +169,10 @@ fn a_home_that_cannot_be_made_names_the_folder() {
     let f = d.path().join("t.yaml");
     put(&f, &format!("bots:\n  - {{ name: Z, soul: hi, cwd: {cwd} }}\n"));
     let e = store::import(&app, &Import { kind: "fleet".into(), path: f.to_string_lossy().into(), save: true, ..Default::default() });
-    assert!(e.err().unwrap().message.contains(&cwd));
+    // the team is saved, and what did not work is said
+    let done = e.unwrap();
+    assert_eq!(done.ws.bots.len(), 1);
+    assert!(done.changes.unwrap()[0].starts_with("Z: its home ~/file/a could not be written, so its engine does not know who it is ("));
     let e = store::create_bot(&app, &NewBot { name: Some("Z".into()), cwd: Some(cwd.clone()), ..Default::default() }).unwrap_err();
     assert!(e.message.contains(&cwd), "{e}");
 }
@@ -228,7 +231,7 @@ async fn a_member_that_cannot_join_leaves_no_commit() {
     tokio::task::spawn_blocking(move || start(&app, &from)).await.unwrap();
     let body = format!("{}/team/ada", s.app.settings.home.display());
     let (status, v) = send(&s, Method::POST, "/api/workspaces/cats/charter/members", json!({ "name": "zoe", "body": body })).await;
-    assert_eq!((status, v["error"].as_str()), (400, Some(format!("Cats already has a member in {body}").as_str())));
+    assert_eq!((status, v["error"].as_str()), (400, Some(format!("Cats already has a member in {body}: ada").as_str())));
     let git =
         Command::new("git").arg("-C").arg(s.app.settings.home.join("charter")).args(["branch", "--list", "purrbot/*"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&git.stdout), "", "it said no, so nothing may be left of it");
@@ -241,7 +244,7 @@ fn a_long_memory_is_read_from_its_end() {
         |n: usize| json!({ "at": n, "login": "m", "name": "M", "role": "user", "session": "s", "gist": "x".repeat(180) }).to_string();
     let all: String = (0..20_000).map(|n| line(n) + "\n").collect();
     assert!(all.len() > 4_000_000);
-    put(&app.settings.data("memory/t--a.jsonl"), &all);
+    put(&app.settings.data.join("memory/t--a.jsonl"), &all);
     let l = purrclaws::sessions::bot_memory::read(&app, "t", "a", 100_000);
     assert_eq!(l.last().unwrap().at, 19_999);
     assert!(l.len() < 10_000 && l.len() > 1000, "{} lines: the newest two million bytes are enough", l.len());

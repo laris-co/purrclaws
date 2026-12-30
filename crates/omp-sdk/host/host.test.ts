@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Answer, classify, gate, inside, nameOf, needsPerson, TOOLS, withoutMentions } from "./gate";
-import { bash, commandEnv, fenced, running } from "./tools";
+import { bash, commandEnv, fenced, refusal, running } from "./tools";
 
 let top = "", root = "";
 beforeAll(() => {
@@ -216,4 +216,11 @@ describe("a command", () => {
     expect((await b.run({ command: "sleep 20 & echo started" })).text).toBe("started");
     expect(performance.now() - t).toBeLessThan(3000);
   });
+});
+
+test("a refusal is cut to its status and words, without the rest of the JSON and without omp's file of the request", () => {
+  const at = "/home/ann/.omp/logs/http-400-requests/1-x.json";
+  expect(refusal(`400 {"type":"error","error":{"message":"too many pictures"}}\nraw-http-request=${at}`)).toEqual({ text: '400 {"message":"too many pictures"}', dump: at });
+  expect(refusal("400 {not JSON}\nraw-http-request-save-failed=no space")).toEqual({ text: "400 {not JSON}" });
+  expect(refusal("terminated")).toEqual({ text: "terminated" });
 });

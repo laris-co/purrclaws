@@ -113,7 +113,7 @@ pub fn admins(app: &App) -> Vec<String> {
 /// The way a request came in; `None` for the owner's doors.
 pub fn way_of(who: &Who) -> Option<Way> {
     match who.how {
-        How::Local | How::Pair => None,
+        How::Local | How::Pair | How::Pass => None,
         How::Tailnet => who.user.as_ref().map(|_| Way::Tailnet), // nobody of users.json: the owner
         How::Token => Some(Way::Token),
         How::Session => Some(of_session(who.session.unwrap_or(SessionHow::Password))),

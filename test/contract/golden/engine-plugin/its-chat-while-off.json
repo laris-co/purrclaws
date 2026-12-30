@@ -1,0 +1,22 @@
+{
+  "case": "engine-plugin/its-chat-while-off",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "still there?",
+      "cwd": "{home}/Code/notes",
+      "sessionId": "{cat-chat}"
+    }
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "engine Cats is off: turn its plugin on in Settings → Plugins, or pick another engine"
+    }
+  }
+}

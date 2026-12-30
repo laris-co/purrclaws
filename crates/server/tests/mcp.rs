@@ -138,7 +138,7 @@ async fn the_tools_go_through_the_same_door() {
     assert_eq!((calls[0]["name"].as_str(), calls[1]["name"].as_str()), (Some("MCP api_get"), Some("GET /api/config")));
     assert_eq!(calls[1]["parent"], calls[0]["span"]);
     // and the audit log the action, never the token
-    let log = std::fs::read_to_string(m.s.app.settings.data("audit.jsonl")).unwrap();
+    let log = std::fs::read_to_string(m.s.app.settings.data.join("audit.jsonl")).unwrap();
     assert!(log.contains("PUT /api/config") && !log.contains(&m.auth[7..]), "{log}");
     let kept = serde_json::to_string(&m.s.app.log.since(0, None).iter().map(|e| e.data.clone()).collect::<Vec<_>>()).unwrap();
     assert!(!kept.contains(&m.auth[7..]));

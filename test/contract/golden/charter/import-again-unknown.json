@@ -1,0 +1,23 @@
+{
+  "case": "charter/import-again-unknown",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/github.com/demo-org/demo-charter",
+      "workspace": "nobody",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

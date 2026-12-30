@@ -45,10 +45,12 @@ async fn stream(State(app): State<Arc<App>>, who: Who, Q(of): Q<Of>) -> Response
         let mut newest = app.log.newest();
         let mut seen = 0;
         let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
+        // signed out, blocked, or no admin any more: nothing further is for them
+        let over = users::no_longer(&app, &who, users::still_in);
+        tokio::pin!(over);
         loop {
             // the number first, then the events: what comes in between is read now and not told again
             let upto = *newest.borrow_and_update();
-            // blocked, or no admin any more: nothing further is for them
             if !users::still_in(&app, &who) {
                 break;
             }
@@ -61,6 +63,7 @@ async fn stream(State(app): State<Arc<App>>, who: Who, Q(of): Q<Of>) -> Response
             tokio::select! {
                 more = newest.changed() => if more.is_err() { break },
                 _ = app.closing.cancelled() => break,
+                _ = &mut over => break,
                 _ = ping.tick() => yield Ok(Bytes::from_static(b": ping\n\n")),
             }
         }

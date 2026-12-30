@@ -1,0 +1,21 @@
+{
+  "case": "chains/mcp-new-chat-and-on",
+  "note": "send_message waits for the answer and says which chat it was",
+  "routes": [
+    "POST /mcp"
+  ],
+  "asked": [
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"Hello from a client\",\"workspace\":\"night-notes\",\"bot\":\"notes\"}}}",
+    "[ada] POST /mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"send_message\",\"arguments\":{\"text\":\"And again\",\"session_id\":\"<mcp-chat>\"}}}"
+  ],
+  "answer": [
+    {
+      "session_id": "<mcp-chat>",
+      "answer": "สวัสดี first: Hello from a client"
+    },
+    {
+      "session_id": "<mcp-chat>",
+      "answer": "สวัสดี again: And again"
+    }
+  ]
+}

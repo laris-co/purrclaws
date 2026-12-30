@@ -1,0 +1,26 @@
+{
+  "case": "engine-plugin/off",
+  "route": "GET /api/engines",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "cats",
+        "label": "Cats",
+        "kind": "plugin",
+        "ready": false,
+        "ownModel": true,
+        "note": "says back what it was told",
+        "on": false,
+        "status": "off"
+      }
+    ]
+  }
+}
