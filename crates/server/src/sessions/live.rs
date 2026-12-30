@@ -392,24 +392,26 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
         _ => {}
     }
     let herdr = panes::client(app, &a.hsession)?;
-    let done = match herdr.prompt(&a.pane, text).await {
-        // herdr does not know thClaws
-        Err(herdr_sdk::Error::NotFound { .. }) => {
-            if !panes::has_engine(&herdr, &a.pane).await {
-                return Err(Fail::conflict(format!("its program in herdr {} has ended: wake it again", a.pane)));
-            }
-            if text.contains('\n') {
-                // as pasted text, or every line would be a message of its own
-                match herdr.send_text(&a.pane, &format!("\x1b[200~{text}\x1b[201~")).await {
-                    Ok(()) => herdr.send_keys(&a.pane, &["Enter"]).await,
-                    no => no,
-                }
-            } else {
-                // a tab is a key at its prompt
-                herdr.run(&a.pane, &text.replace('\t', " ")).await
-            }
+    let prompted = match a.engine.as_str() {
+        // herdr does not know thClaws, and where it was told of it, it gives it no message (`agent_not_ready`)
+        "thclaws" => None,
+        _ => match herdr.prompt(&a.pane, text).await {
+            Err(herdr_sdk::Error::NotFound { .. }) => None,
+            r => Some(r.map(drop)),
+        },
+    };
+    let done = match prompted {
+        Some(r) => r,
+        None if !panes::has_engine(&herdr, &a.pane).await => {
+            return Err(Fail::conflict(format!("its program in herdr {} has ended: wake it again", a.pane)));
         }
-        r => r.map(drop),
+        // as pasted text, or every line would be a message of its own
+        None if text.contains('\n') => match herdr.send_text(&a.pane, &format!("\x1b[200~{text}\x1b[201~")).await {
+            Ok(()) => herdr.send_keys(&a.pane, &["Enter"]).await,
+            no => no,
+        },
+        // a tab is a key at its prompt
+        None => herdr.run(&a.pane, &text.replace('\t', " ")).await,
     };
     if done.is_ok() && a.engine == "thclaws" {
         begun(app, a).await;

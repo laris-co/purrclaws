@@ -4,7 +4,8 @@
 //!
 //! The words are those of Z.ai's API, as thClaws and omp pass them on. Recorded on 30 Dec 2026 from the real one: 401 (code
 //! 1000), 400 for an unknown model (1211) and for a prompt over the limit (1261). 429 for no balance (1113), a used up plan
-//! (1308 to 1321) and too many requests (1302, 1305) are from its documentation, sent through both engines by a stand-in.
+//! (1308 to 1321) and too many requests (1302, 1305) are from its documentation: four of them went through the thClaws program
+//! from a stand-in, the others, and all of omp's, are only in the tests below.
 
 use std::sync::LazyLock;
 
