@@ -683,8 +683,11 @@ async fn behind_the_fence_a_woken_member_gets_a_pass_that_no_screen_shows() {
     assert!(!typed.contains("pbh_"), "the pass is on no screen: {typed}");
     // the soul is where the pane's shell can read it
     assert!(typed.contains(&b.0.app.settings.open("souls/clowder.kru.md").display().to_string()), "{typed}");
-    let pipe = typed.split("PURRBOT_TOKEN=\"$(cat ").nth(1).and_then(|x| x.split(")\"").next()).expect(&typed).to_string();
-    let token = tokio::task::spawn_blocking(move || std::fs::read_to_string(pipe.trim_matches('\'')).unwrap()).await.unwrap();
+    // the pane's shell takes its variables from a pipe, the pass with the ticket
+    let pipe = typed.split(r#"exec "$@"' "#).nth(1).and_then(|x| x.split(' ').next()).expect(&typed).to_string();
+    let script = tokio::task::spawn_blocking(move || std::fs::read_to_string(pipe.trim_matches('\'')).unwrap()).await.unwrap();
+    assert!(script.contains("export PURRBOT_URL="), "{script}");
+    let token = script.lines().find_map(|l| l.strip_prefix("export PURRBOT_TOKEN=")).expect(&script).to_string();
     assert!(token.starts_with("pbh_"), "{token}");
     let pass = format!("Bearer {token}");
     assert_eq!(ask(Method::GET, "/api/orchestra/tree?ws=clowder&bot=kru", pass.clone()).await.status(), 200);
