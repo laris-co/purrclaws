@@ -82,6 +82,7 @@ impl App {
             rooms: Default::default(),
         });
         engines::install(&app);
+        host::manager::install(&app);
         app
     }
 
@@ -164,6 +165,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     println!("purrclaws {VERSION} on http://{at}");
     workspaces::repos::warm(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    // beside the requests: a plugin may ask this server something as it starts, and as it stops
+    let running = app.clone();
+    let plugins = tokio::spawn(async move {
+        host::manager::apply(&running).await;
+        running.closing.cancelled().await;
+        host::manager::stop_all(&running).await;
+    });
     let ending = app.clone();
     let stop = async move {
         stopped().await;
@@ -180,6 +188,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
+    // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
+    let _ = plugins.await;
     for e in app.engines.list() {
         e.close().await;
     }
