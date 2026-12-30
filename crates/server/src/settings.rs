@@ -24,6 +24,8 @@ pub struct Settings {
     pub dist: PathBuf,
     /// `PURRCLAWS_ROOT`, else the working folder: where `plugins/`, `charter/` and `package.json` are
     pub root: PathBuf,
+    /// `PURRBOT_PLUGIN_DIRS` (a `:` list), else `plugins/` in the root (the library), then in the data folder
+    pub plugin_dirs: Vec<PathBuf>,
     /// `PURRBOT_SITES`: other origins whose page may use this server (exact origins)
     pub sites: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
@@ -48,11 +50,16 @@ impl Settings {
         let beside =
             std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("dist"))).filter(|d| d.join("index.html").is_file());
         let machine = var("PURRBOT_MACHINE").unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned());
+        let data = var("PURRBOT_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".config/purrbot"));
+        let plugin_dirs = var("PURRBOT_PLUGIN_DIRS")
+            .map(|d| std::env::split_paths(&d).filter(|d| !d.as_os_str().is_empty()).collect())
+            .unwrap_or_else(|| vec![root.join("plugins"), data.join("plugins")]);
         Self {
             host: var("PURRBOT_HOST").unwrap_or_else(|| "127.0.0.1".into()),
             port: var("PURRBOT_PORT").and_then(|p| p.parse().ok()).unwrap_or(4747),
             machine: machine.split('.').next().unwrap_or("local").to_lowercase(),
-            data: var("PURRBOT_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".config/purrbot")),
+            data,
+            plugin_dirs: plugin_dirs.into_iter().map(|d| std::path::absolute(&d).unwrap_or(d)).collect(),
             transcripts: var("PURRBOT_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".purrbot")),
             uploads: var("PURRBOT_UPLOADS").map(PathBuf::from).unwrap_or_else(|| home.join(".cache/purrbot/uploads")),
             dist: var("PURRCLAWS_DIST").map(PathBuf::from).or(beside).unwrap_or_else(|| root.join("dist")),
@@ -84,6 +91,7 @@ impl Settings {
             uploads: dir.join("uploads"),
             dist: dir.join("dist"),
             root: dir.join("root"),
+            plugin_dirs: vec![dir.join("root/plugins"), dir.join("data/plugins")],
             sites: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,

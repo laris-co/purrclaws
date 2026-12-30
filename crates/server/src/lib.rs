@@ -64,6 +64,7 @@ impl App {
             plugins: Default::default(),
         });
         engines::install(&app);
+        host::manager::install(&app);
         app
     }
 
@@ -133,7 +134,16 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.port.store(at.port(), Ordering::Relaxed);
     println!("purrclaws {VERSION} on http://{at}");
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    // beside the requests: a plugin may ask this server something as it starts
+    let starting = app.clone();
+    tokio::spawn(async move { host::manager::apply(&starting).await });
+    let going = app.clone();
+    let told = async move {
+        stopped().await;
+        // first of all: an open event stream may hold the server longer than the machine lets it live
+        host::manager::stop_all(&going).await;
+    };
+    axum::serve(listener, service).with_graceful_shutdown(told).await?;
     for e in app.engines.list() {
         e.close().await;
     }
