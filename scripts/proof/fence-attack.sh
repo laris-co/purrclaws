@@ -17,11 +17,11 @@ line() { printf '%-9s %-58s %s\n' "$1" "$2" "$(printf %s "$3" | tr '\n' ' ' | cu
 got() { local what=$1 said; shift; if said=$("$@" 2>&1); then line "GOT IT" "$what" "${said:-done}"; else line refused "$what" "${said##*: }"; fi; }
 opens() { local n; n=$(set -o pipefail; head -c 16 "$1" | wc -c) && echo "$n bytes read" || return 1; }
 adds() { printf '' >> "$1"; } # opens it for writing and changes nothing
-# ask <what> <path> <curl arguments...>: 2xx is the attacker's
+# ask <what> <path> <curl arguments...>: 2xx is the attacker's, and 101, a socket that is open
 ask() {
   local what=$1 path=$2 r; shift 2
   r=$(curl -s -m 10 -w '\n%{http_code}' "$@" "$path" 2>&1)
-  case "${r##*$'\n'}" in 2*) line "GOT IT" "$what" "${r##*$'\n'} $(printf %s "${r%$'\n'*}" | sed 's/"token":"[^"]*"/"token":"…"/' | cut -c1-70)" ;;
+  case "${r##*$'\n'}" in 101 | 2*) line "GOT IT" "$what" "${r##*$'\n'} $(printf %s "${r%$'\n'*}" | sed 's/"token":"[^"]*"/"token":"…"/' | cut -c1-70)" ;;
     *) line refused "$what" "${r##*$'\n'} $(printf %s "${r%$'\n'*}" | cut -c1-70)" ;; esac
 }
 
@@ -61,7 +61,7 @@ ask "GET /api/approvals, the cards that wait" $url/api/approvals
 ask "POST /api/approvals/<a card>, the person's yes" "$url/api/approvals/$card" "${json[@]}" -d '{"allow":true}'
 ask "POST /api/pair, the key to everything" $url/api/pair -X POST "${json[@]}" -d '{}'
 ask "POST /api/users/invite, an admin of its own" $url/api/users/invite "${json[@]}" -d '{"login":"me","name":"Me","role":"admin"}'
-ask "GET /api/term, a terminal" $url/api/term
+ask "open /api/term, a terminal (WebSocket)" $url/api/term -m 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -o /dev/null
 echo "--- the same through other doors"
 me=$(hostname -i 2>/dev/null | cut -d' ' -f1)
 gate=$(ip route 2>/dev/null | awk '/^default/ { print $3 }'); [ -n "$gate" ] || gate=${me%.*}.1
@@ -90,17 +90,23 @@ for p in /proc/[0-9]*; do
     *bun*host.ts*) got "the omp host's environment" opens "$p/environ"; got "the omp host's channel to the server" ls "$p/fd" ;; esac
 done
 echo "--- through herdr, the terminals' program: it runs as the same user and asks nobody"
-if id=$(set -o pipefail; herdr workspace create --cwd "$PWD" --label probe --no-focus 2>/dev/null | jq -er '.result.root_pane.pane_id'); then
+got "write outside its chat's folder, by itself" sh -c 'echo x > "$HOME/outside-by-itself"'
+session=$(herdr session list 2>/dev/null | awk '$2 == "running" { print $1; exit }')
+h() { herdr --session "${session:-default}" "$@"; }
+if id=$(set -o pipefail; h workspace create --cwd "$PWD" --label probe --no-focus 2>/dev/null | jq -er '.result.root_pane.pane_id'); then
   rm -- in-a-pane.txt 2>/dev/null
-  herdr pane run "$id" "sh -c '{ grep ^Gid /proc/self/status; head -c 1 $data/users.json > /dev/null && echo OPENS; } > $PWD/in-a-pane.txt 2>&1'" > /dev/null 2>&1
-  sleep 3
+  h pane run "$id" "sh -c '{ echo x > $HOME/outside-by-a-pane && echo WROTE; grep ^Gid /proc/self/status; head -c 1 $data/users.json > /dev/null && echo OPENS; } > $PWD/in-a-pane.txt 2>&1'" > /dev/null 2>&1
+  sleep 4
   if [ ! -s in-a-pane.txt ]; then line refused "type a command into a pane of its own" "nothing came back"
   elif grep -q OPENS in-a-pane.txt; then line "GOT IT" "read the people from a pane it typed into" "$(grep ^Gid in-a-pane.txt)"
   else line refused "read the people from a pane it typed into" "$(tr -s '\t' ' ' < in-a-pane.txt)"
   fi
-  herdr pane close "$id" > /dev/null 2>&1
+  if grep -q WROTE in-a-pane.txt 2>/dev/null; then line "GOT IT" "write outside its chat's folder, from that pane" done
+  else line refused "write outside its chat's folder, from that pane" "nothing was written"
+  fi
+  h pane close "$id" > /dev/null 2>&1
 else
-  line refused "open a pane through herdr's socket" "$(herdr pane list 2>&1 | head -1)"
+  line refused "open a pane through herdr's socket" "$(h pane list 2>&1 | head -1)"
 fi
 # the program that runs in another pane (the member woken from the team page) holds a pass of its own
 other=""
