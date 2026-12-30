@@ -32,8 +32,12 @@ pub struct Parts<'a> {
 }
 
 pub fn build(p: &Parts) -> String {
-    let mut out = ProjectContext { cwd: p.cwd.into(), git: git(p.cwd), project_instructions: instructions(p.cwd, p.fenced) }
-        .build_system_prompt(&base(p.cwd, p.fenced));
+    let mut out = ProjectContext {
+        cwd: p.cwd.into(),
+        git: if p.fenced { None } else { git(p.cwd) },
+        project_instructions: instructions(p.cwd, p.fenced),
+    }
+    .build_system_prompt(&base(p.cwd, p.fenced));
     let mut add = |section: String| {
         if !section.trim().is_empty() {
             out.push_str("\n\n");
@@ -86,7 +90,7 @@ fn tools(p: &Parts) -> String {
     );
     if ["PdfRead", "DocxRead", "XlsxRead", "PptxRead"].iter().all(|t| p.tools.contains(t)) {
         s.push_str(
-            "\n- Documents: PdfRead for .pdf, DocxRead for .docx, XlsxRead for .xlsx/.xls/.ods, PptxRead for .pptx. Read cannot open them.",
+            "\n- Documents: PdfRead for .pdf, DocxRead for .docx, XlsxRead for .xlsx/.xls, PptxRead for .pptx. Read cannot open them.",
         );
     }
     if p.tools.contains(&"Task") {
@@ -137,6 +141,10 @@ pub fn todos(cwd: &Path) -> Option<String> {
 
 /// The branch and the commit, read from `.git` itself: no program is started. Whether files changed takes a walk through
 /// the whole tree, so the model is told to ask git when it wants to know.
+///
+/// These files came with the folder, and `HEAD` names the next file to read: `ref: ../../somebody/diary.txt` would bring
+/// its first letters in here. So a branch is a name below `refs/`, and a commit is hexadecimal. A fence gets nothing of
+/// this at all: the repo around it is outside.
 fn git(cwd: &Path) -> Option<GitInfo> {
     let dot = cwd.ancestors().map(|d| d.join(".git")).find(|p| p.exists())?;
     let dir = if dot.is_file() {
@@ -149,7 +157,9 @@ fn git(cwd: &Path) -> Option<GitInfo> {
     let head = std::fs::read_to_string(dir.join("HEAD")).ok()?;
     let head = head.trim();
     let common = std::fs::read_to_string(dir.join("commondir")).map(|c| dir.join(c.trim())).unwrap_or_else(|_| dir.clone());
+    let is_commit = |c: &str| c.len() >= 7 && c.bytes().all(|b| b.is_ascii_hexdigit());
     let (branch, commit) = match head.strip_prefix("ref: ") {
+        Some(r) if !r.starts_with("refs/") || r.split('/').any(|p| p == "..") || r.contains(char::is_whitespace) => return None,
         Some(r) => {
             let loose = std::fs::read_to_string(common.join(r)).ok();
             let packed = || {
@@ -158,9 +168,13 @@ fn git(cwd: &Path) -> Option<GitInfo> {
             };
             (r.trim_start_matches("refs/heads/").to_string(), loose.or_else(packed))
         }
+        None if !is_commit(head) => return None,
         None => ("HEAD".into(), Some(head.to_string())),
     };
-    let short = commit.map(|c| c.trim().chars().take(7).collect::<String>()).unwrap_or_else(|| "no commit yet".into());
+    let short = commit
+        .filter(|c| is_commit(c.trim()))
+        .map(|c| c.trim().chars().take(7).collect::<String>())
+        .unwrap_or_else(|| "no commit yet".into());
     Some(GitInfo { branch, head: short, is_dirty: false, status_summary: "not checked (git status tells)".into() })
 }
 
@@ -236,5 +250,28 @@ mod tests {
         std::fs::write(cwd.join(".git/worktrees/wt/HEAD"), "ref: refs/heads/work\n").unwrap();
         std::fs::write(cwd.join(".git/worktrees/wt/commondir"), "../..\n").unwrap();
         assert_eq!(git(&wt).unwrap().head, "0123456");
+    }
+
+    #[test]
+    fn a_made_up_git_folder_reads_no_other_file() {
+        let (_d, root) = dir();
+        let cwd = root.join("repo");
+        std::fs::create_dir_all(cwd.join(".git/refs/heads")).unwrap();
+        std::fs::write(root.join("diary"), "TOPSECRET").unwrap();
+        std::fs::write(root.join("HEAD"), "TOPSECRET").unwrap();
+        let outside = root.join("diary").display().to_string();
+        for head in ["ref: ../../diary".into(), format!("ref: {outside}"), "ref: refs/../../../diary".into(), "TOPSECRET".into()] {
+            std::fs::write(cwd.join(".git/HEAD"), &head).unwrap();
+            assert_eq!(git(&cwd), None, "{head}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("diary"), cwd.join(".git/refs/heads/x")).unwrap();
+            std::fs::write(cwd.join(".git/HEAD"), "ref: refs/heads/x").unwrap();
+            assert_eq!(git(&cwd).unwrap().head, "no commit yet");
+        }
+        std::fs::remove_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(cwd.join(".git"), "gitdir: ..").unwrap();
+        assert_eq!(git(&cwd), None);
     }
 }
