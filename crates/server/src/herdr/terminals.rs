@@ -393,17 +393,22 @@ impl Term {
             drop(pass);
             me.reaped.store(true, Ordering::SeqCst);
             drop(watched);
-            let _ = me.input.send(Typed::End);
             // what it left running has no more use for it
             lock(&me.ticket).take();
             // what it wrote last comes before the news that it ended. Something it left running may keep the output open:
             // then the end is when nothing more comes
-            let mut seen = me.read.load(Ordering::Relaxed);
+            let (mut seen, mut held) = (me.read.load(Ordering::Relaxed), false);
             while let Err(threads::RecvTimeoutError::Timeout) = output_done.recv_timeout(Duration::from_millis(300)) {
                 let now = me.read.load(Ordering::Relaxed);
                 if std::mem::replace(&mut seen, now) == now {
+                    held = true;
                     break;
                 }
+            }
+            // the thread that types goes, but only when the output is over: closing its end of the terminal types a new
+            // line and an end of input, which a page would see
+            if !held {
+                let _ = me.input.send(Typed::End);
             }
             me.exit.send_replace(Some(code));
             me.log(&a, "term.exit", json!({ "code": code, "ranMs": now_ms().saturating_sub(me.started_at) }));
