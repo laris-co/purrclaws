@@ -267,8 +267,9 @@ fn is_secret(name: &str) -> bool {
 
 static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     [
-        // our own: API tokens and the two cookies
+        // our own: API tokens, tickets for the model and the two cookies
         (r"pbt_[A-Za-z0-9_-]{6,}", "pbt_***"),
+        (r"pbm_[A-Za-z0-9_-]{6,}", "pbm_***"),
         (r"(purrbot_(?:pair|user)=)[^;\s]+", "$1***"),
         // a header, and what an address carries: pairing and invite links, the way back from a sign-in provider
         (r"(?i)\b(bearer )[A-Za-z0-9._~+/=-]{8,}", "$1***"),

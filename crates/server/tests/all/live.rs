@@ -248,7 +248,10 @@ async fn awake_asleep_and_who_writes() {
     assert!(!line.contains("made-up-key"));
     let pipe = line.split(' ').find(|w| w.contains("/handover/")).unwrap();
     let read = ends("the reading of the pipe", tokio::fs::read_to_string(pipe.to_string())).await.unwrap();
-    assert_eq!(read, "export ZAI_API_KEY=made-up-key-123\n");
+    // a ticket for the model in place of the key, good while the pane is open
+    let ticket = read.strip_prefix("export ZAI_API_KEY=").unwrap().trim_end().to_string();
+    assert!(ticket.starts_with("pbm_"), "{read}");
+    assert!(s.app.tickets.find(&s.app, &ticket).await.is_ok());
     assert_eq!(s.herdr.asked("workspace.create"), [json!({ "cwd": s.cwd, "label": "shop", "focus": false })]);
 
     assert_eq!(get(&s, A, "writer").await, json!({ "writer": { "by": "herdr", "pane": "w1:p1", "hsession": "demo" } }));
@@ -276,6 +279,7 @@ async fn awake_asleep_and_who_writes() {
     s.panes.screen("w1:p1", PROMPT);
     assert_eq!(ok(&s, A, "release", json!({})).await, json!({ "released": "closed", "hsession": "demo", "pane": "w1:p1" }));
     assert_eq!((get(&s, A, "writer").await, keep::of(&s.app, A)), (json!({ "writer": null }), None));
+    assert!(s.app.tickets.find(&s.app, &ticket).await.is_err());
     assert!(!s.app.chat.is_busy(A));
 }
 

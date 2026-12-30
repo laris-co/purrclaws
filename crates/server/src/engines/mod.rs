@@ -3,14 +3,16 @@
 pub mod acp;
 pub mod omp;
 pub mod thclaws;
+pub mod tickets;
 
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use purr_engine::{Engine, Model, Status};
+use purr_engine::{Engine, Key, Model, Status};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::core::env::Auth;
 use crate::host::manager;
 use crate::http::Fail;
 use crate::workspaces::config;
@@ -50,7 +52,7 @@ impl Engines {
 }
 
 /// Put this server's engines in the list, in the order of the pickers.
-pub fn install(app: &App) {
+pub fn install(app: &Arc<App>) {
     if app.settings.real_engines {
         thclaws::install(app);
         omp::install(app);
@@ -64,6 +66,7 @@ pub fn install(app: &App) {
 /// change the file, and `compose.yaml` says where it is there.
 pub fn key_hint(s: &Settings) -> String {
     match &s.glm_key_on_host {
+        None if s.key_on_stdin() => "nothing came on standard input: start the server with the key there".into(),
         Some(there) => format!(
             "put the Z.ai (GLM) key in its file. On the computer that runs purrclaws, in its folder:\n\n    (umask 077; cat > {there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart"
         ),
@@ -171,6 +174,25 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
         }
         Err(_) => Err(Fail::new(504, format!("{} did not answer in {} s", e.label(), wait.as_secs()))),
     }
+}
+
+/// [`pick`] for work whose folder or provider may bring a key of its own: an engine that lacks nothing but a key passes.
+/// When the key is known ([`env::for_turn`]), [`has_a_key`] says whether that was right.
+pub async fn pick_for(app: &App, name: &str, auth: &Auth) -> Result<Arc<dyn Engine>, Fail> {
+    if *auth != Auth::Server
+        && let Some(e) = app.engines.get(name).filter(|e| e.takes_key())
+        && e.lacks_only_a_key().await
+    {
+        return Ok(e);
+    }
+    pick(app, name).await
+}
+/// The engine that [`pick_for`] let pass runs on this key, or on the server's; without either it is refused after all.
+pub async fn has_a_key(app: &App, name: &str, own: Option<&Key>) -> Result<(), Fail> {
+    if own.is_none() {
+        pick(app, name).await?;
+    }
+    Ok(())
 }
 
 /// The engine a turn runs on, from the name the turn, its session, its bot, its folder or Settings chose. One that is not

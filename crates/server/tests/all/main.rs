@@ -16,6 +16,7 @@ mod engine_plugin;
 mod herdr;
 mod live;
 mod mcp;
+mod model;
 mod orchestra;
 mod passkeys;
 mod people;

@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from "node
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pointOmp } from "./engines";
+import { ompBase } from "./engines";
 import { startModel } from "./model";
 import { ROOT } from "./paths";
 import { newWorld, removeWorld, type World } from "./seed";
@@ -121,7 +121,7 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     const env = ours ? o.env : { ...(o.env?.ZAI_BASE_URL ? {} : scripted()), ...o.env };
-    if (env?.ZAI_BASE_URL && !ours) pointOmp(world.home, env.ZAI_BASE_URL);
+    if (env?.ZAI_BASE_URL && !ours) env.PURRCLAWS_OMP_BASE_URL ??= ompBase(env.ZAI_BASE_URL);
     proc = Bun.spawn(argv, { cwd: ours ? ROOT : process.cwd(), env: environment(world, port, env), stdin: "ignore", stdout: fd, stderr: fd });
   } catch (e) {
     removeWorld(world);
