@@ -3,7 +3,8 @@
 //! to ours. Only for a session that has a transcript of ours: the others are shown from the engine's own file anyway.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use purr_engine::{Message, Part, Role};
@@ -14,6 +15,7 @@ use super::{from_line, index, transcripts};
 use crate::App;
 use crate::chat::{Claim, blocks};
 use crate::core::debug::now_ms;
+use crate::core::files;
 use crate::herdr::panes;
 
 const LOOK: Duration = Duration::from_secs(3);
@@ -36,36 +38,115 @@ pub fn start(app: &Arc<App>) {
 }
 
 async fn follow(app: &Arc<App>) {
-    let mut last: BTreeMap<String, String> = BTreeMap::new();
+    // what the last server left: those that are not live any more are caught up at the first look
+    let mut last: BTreeMap<String, String> = left(app).await.into_iter().map(|id| (id, String::new())).collect();
+    let mut first = !last.is_empty();
     let mut read = BTreeMap::new();
     let mut tick = interval(LOOK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut n = 0u32;
     loop {
         tick.tick().await;
-        if app.bus.listening() == 0 && !app.lives.any_awake() {
-            last.clear();
+        if app.bus.listening() == 0 && !app.lives.any_awake() && !first {
             continue;
         }
+        first = false;
         n = n.wrapping_add(1);
-        let now: BTreeMap<String, String> = panes::agents(app, false).await.into_iter().map(|a| (a.session_id, a.status)).collect();
+        let mut now: BTreeMap<String, String> = panes::agents(app, false).await.into_iter().map(|a| (a.session_id, a.status)).collect();
+        app.lives.forget_gone(|id| now.contains_key(id));
         let ids: BTreeSet<&String> = last.keys().chain(now.keys()).collect();
+        let mut waits = vec![];
         for id in ids {
+            let is_live = now.contains_key(id);
             // while it works its file is half of the answer
-            let pauses = now.get(id).is_none_or(|s| s != "working");
-            if pauses && (last.get(id) != now.get(id) || n.is_multiple_of(ALL)) {
-                if_written(app, id, &mut read).await;
+            if now.get(id).is_some_and(|s| s == "working") || (last.get(id) == now.get(id) && !n.is_multiple_of(ALL)) {
+                continue;
+            }
+            let done = if_written(app, id, &mut read).await;
+            if !is_live && !done {
+                // a turn holds it, or its engine does not answer: again at the next look
+                waits.push(id.clone());
             }
         }
+        change_away(app, |away| {
+            away.extend(now.keys().filter(|id| index::transcript_of(app, id).is_some()).cloned());
+            for id in last.keys().filter(|id| !now.contains_key(*id) && !waits.contains(id)) {
+                // a terminal of ours writes itself down
+                if !app.terminals.is_running(id) {
+                    away.remove(id);
+                }
+            }
+        })
+        .await;
         read.retain(|id, _| now.contains_key(id));
-        app.lives.forget_gone(|id| now.contains_key(id));
+        now.extend(waits.into_iter().map(|id| (id, String::new())));
         last = now;
     }
 }
 
+// ── the talks that are open somewhere else ───────────────────────────────────────────────────────────────────────────
+
+/// Sessions somebody writes in a pane or a terminal, so that what is said there is not lost for the page when this server
+/// ends in between (`<data>/away.json`; `App::lives`).
+#[derive(Default)]
+pub struct Away {
+    ids: Mutex<Option<BTreeSet<String>>>,
+    /// one writer of the file at a time, and each writes what is true then
+    saving: Mutex<()>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+fn file(app: &App) -> PathBuf {
+    app.settings.data("away.json")
+}
+
+async fn left(app: &Arc<App>) -> BTreeSet<String> {
+    let app = app.clone();
+    let read = move || lock(&app.lives.away.ids).get_or_insert_with(|| files::read_json(&file(&app))).clone();
+    tokio::task::spawn_blocking(read).await.unwrap_or_default()
+}
+async fn change_away(app: &Arc<App>, f: impl FnOnce(&mut BTreeSet<String>)) {
+    left(app).await;
+    {
+        let mut ids = lock(&app.lives.away.ids);
+        let ids = ids.get_or_insert_default();
+        let before = ids.clone();
+        f(ids);
+        if *ids == before {
+            return;
+        }
+    }
+    let app = app.clone();
+    let write = move || {
+        let _one = lock(&app.lives.away.saving);
+        let now = lock(&app.lives.away.ids).clone().unwrap_or_default();
+        if let Err(e) = files::write_json(&file(&app), &now) {
+            app.log.add("session.catch-up.failed", None, json!({ "message": e.to_string() }));
+        }
+    };
+    let _ = tokio::task::spawn_blocking(write).await;
+}
+
+/// A terminal of ours opens this session.
+pub async fn away(app: &Arc<App>, id: &str) {
+    change_away(app, |ids| ids.extend([id.to_string()])).await;
+}
+/// It has ended: what was said there comes into our transcript. How many messages that were.
+pub async fn back(app: &Arc<App>, id: &str) -> usize {
+    match bring(app, id).await {
+        Some(n) => {
+            change_away(app, |ids| ids.retain(|x| x != id)).await;
+            n
+        }
+        None => 0,
+    }
+}
+
 /// [`session`], but only when its engine wrote since the last time: a long history is not read again and again for nothing.
-/// `read`: when each one had been written as it was read last.
-async fn if_written(app: &Arc<App>, id: &str, read: &mut BTreeMap<String, u64>) {
+/// `read`: when each one had been written as it was read last. False: not now.
+async fn if_written(app: &Arc<App>, id: &str, read: &mut BTreeMap<String, u64>) -> bool {
     let engine = index::transcript_of(app, id).and_then(|t| app.engines.get(&t.engine));
     // asked before the reading: what is written meanwhile is a newer time at the next look
     let at = match engine {
@@ -73,13 +154,13 @@ async fn if_written(app: &Arc<App>, id: &str, read: &mut BTreeMap<String, u64>) 
         None => None,
     };
     if at.is_some() && read.get(id).copied() == at {
-        return;
+        return true;
     }
-    if bring(app, id).await.is_some()
-        && let Some(at) = at
-    {
+    let done = bring(app, id).await.is_some();
+    if let Some(at) = at.filter(|_| done) {
         read.insert(id.into(), at);
     }
+    done
 }
 
 /// Add what its engine has and we have not. How many messages that were.
@@ -328,5 +409,30 @@ mod tests {
         assert_eq!(engine.reads.load(SeqCst), 3);
         let lines = transcripts::last_lines(&index::transcript_of(&app, &id(1)).unwrap().file, 10);
         assert_eq!(Known::read(&lines).marks, ["user one", "assistant two", "user three"]);
+    }
+
+    #[tokio::test]
+    async fn what_was_said_while_the_server_was_gone() {
+        use super::super::testing::{id, transcript, user};
+        let (app, d) = App::for_test();
+        let f = transcript(&app, &id(1), "/x/shop", "thclaws", &[user("u", "one")]);
+        away(&app, &id(1)).await;
+        drop(app); // killed while a terminal ran: nobody wrote down what was said there
+        let next = App::for_test_with(crate::Settings { watch: true, ..crate::Settings::for_test(d.path()) });
+        let engine = Arc::new(Counts::default());
+        *engine.said.lock().unwrap() = vec![said(Role::User, "one", 1), said(Role::Assistant, "two", 2)];
+        next.engines.add(engine);
+        index::list(&next, true).await;
+        start(&next);
+        let marks = || Known::read(&transcripts::last_lines(&f, 10)).marks;
+        for _ in 0..200 {
+            if left(&next).await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(marks(), ["user one", "assistant two"]);
+        assert!(files::read_json::<BTreeSet<String>>(&file(&next)).is_empty(), "nobody has to look again");
+        next.closing.cancel();
     }
 }

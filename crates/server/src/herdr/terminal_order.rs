@@ -14,7 +14,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use purr_engine::Mode;
+use purr_engine::{EngineError, Mode};
 use serde_json::json;
 
 use super::terminals::{HISTORY, Order, size};
@@ -49,7 +49,8 @@ impl Asked {
     }
 }
 
-pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
+/// `opens`: false when somebody only asks why it was refused; then no new session is begun.
+pub async fn make(app: &Arc<App>, q: &Asked, opens: bool) -> Result<Order, Fail> {
     let session = q.get("session");
     if session.is_some_and(|s| !purr_engine::is_session_id(s)) {
         return Err(Fail::bad("bad session id"));
@@ -67,7 +68,7 @@ pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
     }
     let o = match q.get("pane") {
         Some(pane) => attach(app, q, pane, cwd).await?,
-        None => engine(app, q, session, cwd).await?,
+        None => engine(app, q, session, cwd, opens).await?,
     };
     let names = json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "modelKey": o.env.contains_key(GLM_KEY) });
     app.log.add("term.request", session, names);
@@ -112,7 +113,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true })
 }
 
-async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
+async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, opens: bool) -> Result<Order, Fail> {
     if let Some(s) = session
         && let Some(w) = writer::of(app, s).await
         && w.by == "herdr"
@@ -155,7 +156,20 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     // the folder's variables and the credentials that were chosen, as a chat turn gets them
     let turn = env::for_turn(app, &cwd, &Auth::parse(q.get("auth"))).await?;
     let model = if given.model { None } else { model.or(turn.model.as_deref()) };
-    let Some(run) = e.terminal(&cwd, session, model) else {
+    let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
+    // a new session gets its id from us: from its first moment it is known who writes it. An engine that cannot do that names
+    // it itself, and so does one that runs already in this lane
+    let new = (session.is_none() && opens && !app.terminals.has_lane(&lane)).then(purr_engine::new_session_id);
+    let begun = match &new {
+        Some(id) => match e.terminal_on_new(&cwd, id, model).await {
+            Ok(run) => Some(run),
+            Err(EngineError::Unsupported(_)) => None,
+            Err(no) => return Err(Fail::conflict(no.to_string())),
+        },
+        None => None,
+    };
+    let its = session.map(String::from).or(new.filter(|_| begun.is_some()));
+    let Some(run) = begun.or_else(|| e.terminal(&cwd, session, model)) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session continues in chat only", e.label())));
     };
     let mut env = turn.whole(app);
@@ -176,8 +190,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     }
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
-    let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
-    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false })
+    Ok(Order { key, lane, session: its, cwd, argv, env, label, cols, rows, full_screen: false })
 }
 
 /// The two engines that call Z.ai with our key. A plugin's program never gets it.
@@ -232,12 +245,12 @@ mod tests {
     async fn a_pane_is_attached_in_the_session_that_was_asked_for() {
         let (app, d) = App::for_test();
         let ask = |rest: &str| Asked::read(&format!("cwd={}&{rest}", d.path().display()));
-        let o = make(&app, &ask("pane=w1:p2&hsession=team&takeover=1")).await.ok().unwrap();
+        let o = make(&app, &ask("pane=w1:p2&hsession=team&takeover=1"), true).await.ok().unwrap();
         assert_eq!(o.argv, ["herdr", "--session", "team", "agent", "attach", "w1:p2", "--takeover"]);
         assert!(!o.env.contains_key(GLM_KEY) && o.key == "herdr:w1:p2" && o.full_screen);
-        assert_eq!(make(&app, &ask("pane=w1:p2")).await.ok().unwrap().label, "herdr agent attach w1:p2");
+        assert_eq!(make(&app, &ask("pane=w1:p2"), true).await.ok().unwrap().label, "herdr agent attach w1:p2");
         for (rest, no) in [("pane=w1:p2;ls", "bad pane id"), ("pane=w1:p2&hsession=--help", "bad herdr session")] {
-            assert_eq!(make(&app, &ask(rest)).await.err().unwrap().message, no);
+            assert_eq!(make(&app, &ask(rest), true).await.err().unwrap().message, no);
         }
     }
 }

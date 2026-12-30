@@ -53,6 +53,8 @@ pub struct Lives {
     moving: Turnstiles,
     /// panes a message is typed into: one at a time, or the second one lands in the work the first one started
     typing: Turnstiles,
+    /// open in a pane or a terminal
+    pub(super) away: catch_up::Away,
 }
 
 /// A lock for each name, there as long as somebody has it.
@@ -202,9 +204,12 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     }
     let row = index::get(app, id).await.filter(|r| !r.cwd.is_empty()).ok_or_else(|| Fail::not_found("no such session"))?;
     let hold = Claim::quiet(app, id).ok_or_else(|| Fail::conflict("a chat turn is running: wake it when it ends"))?;
-    // a terminal that opened between the look and the claim
-    if app.terminals.is_running(id) {
-        return Err(Fail::conflict("the terminal view is writing this session: close it first"));
+    // a terminal or a pane that opened between the look and the claim
+    if let Some(w) = writer::beside_chat(app, id, true).await {
+        return Err(Fail::conflict(match w.pane {
+            Some(p) => format!("this session was just opened in herdr pane {p}"),
+            None => "the terminal view is writing this session: close it first".into(),
+        }));
     }
     let line = command(app, &row.engine, &row.cwd, id).await?;
     let hs = place(app, &row.cwd, how.hsession.as_deref()).await?;

@@ -55,6 +55,9 @@ impl Engine for Shell {
         ];
         Some(TerminalCommand { argv, env: env.into() })
     }
+    async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> purr_engine::Result<TerminalCommand> {
+        self.terminal(cwd, Some(session), model).ok_or(purr_engine::EngineError::Unsupported("thClaws"))
+    }
     async fn history(&self, s: &str) -> Option<Vec<Msg>> {
         if s == UNKNOWN {
             return None;
@@ -241,6 +244,29 @@ async fn one_writer_both_ways() {
     assert!(s.app.terminals.type_line(S1, "\x03\x1b[201~a\nb"));
     w.shows("^[[200~[201~a").await;
     assert!(!s.app.terminals.type_line(UNKNOWN, "x"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_session_is_known_from_its_first_moment() {
+    let s = server("echo \"it is $SESSION.\"; cat").await;
+    let mut w = Ws::open(&s, "", &[]).await.unwrap();
+    w.shows(".").await;
+    let id = w.text().split("it is ").nth(1).unwrap()[..36].to_string();
+    assert!(purr_engine::is_session_id(&id), "{id}");
+    assert_eq!(writer::of(&s.app, &id).await.unwrap().by, "terminal");
+    let turn = json!({ "prompt": "hi", "cwd": s.app.settings.home, "sessionId": id }).to_string();
+    let no = s.ask(Method::POST, "/api/turn", &[("content-type", "application/json")], Some(&turn)).await;
+    assert_eq!(error(no).await, (409, "this session is being written by terminal".into()));
+    // by its id it is the same program, not a second one on this talk; and so it is for who opens "new" here again
+    for q in [format!("session={id}"), String::new()] {
+        let mut other = Ws::open(&s, &q, &[]).await.unwrap();
+        other.shows(&id).await;
+        assert_eq!((&other.told[0]["fresh"], &other.told[0]["pid"]), (&json!(false), &w.told[0]["pid"]), "{q}");
+    }
+    assert!(s.app.terminals.type_line(&id, "from the chat"));
+    // asking why a terminal was refused begins no session
+    assert_eq!(error(s.get(&format!("/api/term?cwd={}", s.app.settings.home.display())).await).await.0, 400);
+    assert_eq!(info(&s).await.as_array().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

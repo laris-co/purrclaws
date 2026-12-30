@@ -47,7 +47,7 @@ use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::http::{Who, users};
-use crate::sessions::{catch_up, index, live};
+use crate::sessions::{catch_up, index, live, writer};
 use crate::workspaces::config;
 
 /// The last output that is kept, for whoever comes back.
@@ -181,8 +181,12 @@ pub struct Terminals {
 }
 
 impl Terminals {
+    /// The one that runs this session, in whatever lane: it may have been opened as a new one.
     fn find(&self, session: &str) -> Option<Arc<Term>> {
-        lock(&self.all).get(session).filter(|t| t.runs()).cloned()
+        lock(&self.all).values().find(|t| t.session.as_deref() == Some(session) && t.runs()).cloned()
+    }
+    pub(super) fn has_lane(&self, lane: &str) -> bool {
+        lock(&self.all).get(lane).is_some_and(|t| t.runs())
     }
 
     /// Does a terminal of ours run this session?
@@ -197,9 +201,12 @@ impl Terminals {
         // before the task runs: a program that ends at once leaves no gap
         let held = Held::hold(&app, t.session.as_deref());
         self.writing.spawn(async move {
+            if let Some(s) = &t.session {
+                catch_up::away(&app, s).await;
+            }
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
             if let Some(s) = &t.session {
-                let said = tokio::time::timeout(HISTORY, catch_up::session(&app, s)).await;
+                let said = tokio::time::timeout(HISTORY, catch_up::back(&app, s)).await;
                 t.log(
                     &app,
                     "term.said",
@@ -561,7 +568,8 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
     let (cols, rows) = (o.cols, o.rows);
     let one = all.starting.lock().await;
     anyhow::ensure!(!all.stopping.load(Ordering::SeqCst), "the server is stopping");
-    let running = lock(&all.all).get(&o.lane).filter(|t| t.runs()).cloned();
+    let in_lane = lock(&all.all).get(&o.lane).filter(|t| t.runs()).cloned();
+    let running = in_lane.or_else(|| all.find(o.session.as_deref()?));
     let fresh = running.is_none();
     let term = match running {
         Some(t) => t,
@@ -571,9 +579,9 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
             anyhow::ensure!(!o.session.as_deref().is_some_and(|s| app.chat.is_busy(s)), super::terminal_order::CHAT_RUNS);
             // what an engine keeps warm for this session lets go of it; only now no chat turn can warm it again
             if let Some(s) = &o.session {
-                // or a pane it was woken into while this order was made
-                if let Some((_, pane)) = live::waking_in(app, s).await {
-                    anyhow::bail!(super::terminal_order::in_a_pane(&pane));
+                // or a pane it was opened in while this order was made
+                if let Some(w) = writer::in_herdr(app, s, true).await {
+                    anyhow::bail!(super::terminal_order::in_a_pane(&w.pane.unwrap_or_default()));
                 }
                 let all = app.engines.list();
                 let _ = tokio::time::timeout(HISTORY, futures::future::join_all(all.iter().map(|e| e.release(s)))).await;
