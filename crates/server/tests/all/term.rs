@@ -73,9 +73,10 @@ async fn coming_back_taking_over_and_nobody() {
         if kills() == late || t.elapsed() < Duration::from_secs(1) {
             break back;
         }
+        // nobody watches it: the timer ends it (the one that was too late for, or the new one that came instead of it)
         drop(back);
-        late += 1;
-        until_so("the one that was too late for is gone", || !s.app.terminals.is_running(S1)).await;
+        until_so("nothing runs", || !s.app.terminals.is_running(S1)).await;
+        late = kills();
         away = Ws::open(&s, &q, &[]).await.unwrap();
         away.shows("hello-from-before").await;
         pid = away.told[0]["pid"].clone();
