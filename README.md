@@ -116,8 +116,10 @@ docker compose down --volumes --rmi local
 - The server and the agents run as an ordinary user (id 1000) with no capabilities, at most 4 GB of memory and 2048
   processes, and cannot gain rights. They can use the network.
 - thClaws' shell can write only in its chat's folder, in `/tmp` and in the package caches (Landlock, a Linux kernel
-  feature; the log says so when the kernel has none). omp has no such fence: it asks first, unless you choose Skip all,
-  and what it then runs can write anywhere in `/home/purr`.
+  feature; the log says so when the kernel has none). A chat for which you pick no folder runs in the home folder, and may
+  write in all of it: give each project a folder of its own.
+- omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
+  `/home/purr`.
 - The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
   so such a command can ask it for anything you can do on the page. What holds is the container: only what you mount into
   it, and the network, are in reach.
