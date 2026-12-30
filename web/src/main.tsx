@@ -42,7 +42,7 @@ const checkBuild = async () => {
     if (!mine || !latest || latest === mine || document.getElementById("purrbot-updated")) return;
     const b = document.createElement("button");
     b.id = "purrbot-updated";
-    b.textContent = t("purrbot updated · Reload");
+    b.textContent = t("purrclaws updated · Reload");
     b.onclick = () => location.reload();
     b.style.cssText = "position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;padding:8px 16px;border-radius:999px;border:0;background:#e8892b;color:#1c1107;font:600 13px system-ui;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);cursor:pointer";
     document.body.appendChild(b);

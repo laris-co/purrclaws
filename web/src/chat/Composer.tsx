@@ -7,8 +7,7 @@ import { type ComposerFile, type ComposerProps } from "./composerTypes";
 import { ComposerClassic } from "./ComposerClassic";
 
 export function Composer(props: ComposerProps) {
-  const { onSend, disabledReason, args, attach = "blocks", queued = [], terminal = false } = props;
-  const [showArgs, setShowArgs] = useState(Boolean(args));
+  const { onSend, disabledReason, attach = "blocks", queued = [], terminal = false } = props;
   const [text, setText] = useState("");
   const [files, setFiles] = useState<ComposerFile[]>([]);
   const [uploading, setUploading] = useState(0);
@@ -46,6 +45,6 @@ export function Composer(props: ComposerProps) {
     setFiles([]);
   };
 
-  const view = { ...props, attach, queued, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send };
+  const view = { ...props, attach, queued, terminal, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send };
   return <ComposerClassic {...view} />;
 }

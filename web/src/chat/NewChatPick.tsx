@@ -236,7 +236,7 @@ function Starting({ folder, sessions, bots, onChange }: { folder: string; sessio
             </ul>
           </>
         )}
-        <p className="mt-5 px-1 text-[13px] leading-5 text-soft">{t("Say what you want in the box below. Terminal (top right) runs the Claude Code TUI here instead.")}</p>
+        <p className="mt-5 px-1 text-[13px] leading-5 text-soft">{t("Say what you want in the box below. Terminal (top right) opens the engine's own screen here instead.")}</p>
       </div>
     </div>
   );

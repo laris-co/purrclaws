@@ -63,7 +63,7 @@ export function SleepPicker({ sessionId, cwd, buttonClass }: { sessionId: string
   const title = [
     k.sleep === "longrun"
       ? k.live
-        ? t("Awake in herdr @session @pane. purrbot wakes it again if a restart takes the pane away.", { "@session": k.live.hsession, "@pane": k.live.pane })
+        ? t("Awake in herdr @session @pane. purrclaws wakes it again if a restart takes the pane away.", { "@session": k.live.hsession, "@pane": k.live.pane })
         : (k.keep?.note ?? t("Waking in herdr"))
       : k.sleep === "short"
         ? t("Wakes for each message and stays warm a few minutes after it, then sleeps.")

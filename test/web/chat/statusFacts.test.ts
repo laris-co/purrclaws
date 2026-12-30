@@ -25,6 +25,10 @@ describe("status line facts", () => {
     });
   });
 
+  test("a pane that names a GLM model", () => {
+    expect(paneFacts(["thclaws · zai/glm-5.4 · auto"])).toEqual({ model: "GLM-5.4" });
+  });
+
   test("a plain Claude Code footer gives what it has, and nothing made up", () => {
     expect(paneFacts(["? for shortcuts", "Context left until auto-compact: 12%"])).toEqual({ ctxPct: 88 });
     expect(paneFacts(["  > ", "  ⏵⏵ accept edits on (shift+tab to cycle)"])).toEqual({ mode: "accept edits" });
@@ -35,6 +39,8 @@ describe("status line facts", () => {
     expect(modelName("claude-opus-5-5")).toBe("Opus 5.5");
     expect(modelName("claude-sonnet-5-5-20261001")).toBe("Sonnet 5.5");
     expect(modelName("claude-fable-5-2")).toBe("Fable 5.2");
+    expect(modelName("zai/glm-5.4")).toBe("GLM-5.4");
+    expect(modelName("glm-5.3-flash")).toBe("GLM-5.3 flash");
     expect(modelName("gpt-x")).toBe("gpt-x");
     expect(modelName(null)).toBeUndefined();
     expect([paneTone("blocked"), paneTone("working"), paneTone("idle"), paneTone("done")]).toEqual(["need", "work", "idle", "idle"]);
