@@ -14,6 +14,7 @@ pub mod names;
 pub mod origin;
 pub mod proof;
 pub mod table;
+pub mod tail;
 pub mod timings;
 pub mod transcripts;
 pub mod uploads;

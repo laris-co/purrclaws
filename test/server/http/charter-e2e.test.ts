@@ -154,7 +154,7 @@ test("purrbot ask siam: found without its team's name, on a machine that has no 
   expect(a).toMatchObject({ code: 0, out: expect.stringContaining("first: hello") });
   expect(a.err).toContain('"siam" -> workspace bot Siam (clowder)');
   expect((await cli("ask", "ศุภา", "hello")).out).toContain("omp: # Supha");
-  expect(await cli("ask", "siam", "FAIL")).toMatchObject({ code: 1, err: expect.stringContaining("no API key found") });
+  expect(await cli("ask", "siam", "FAIL")).toMatchObject({ code: 3, err: expect.stringContaining("no API key found") });
   expect(await cli("ask", "nobody", "hello")).toMatchObject({ code: 1, err: expect.stringContaining('no bot "nobody" in workspace local') });
 });
 

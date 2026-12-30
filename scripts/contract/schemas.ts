@@ -42,6 +42,9 @@ rows["POST /api/brain/build/stop"] = {
   body: { type: "object", properties: { cwd: rows["GET /api/brain"].query.properties.cwd }, required: [] },
   parse: "strict400",
 };
+rows["GET /api/sessions/:id/tail"] = {
+  query: { type: "object", properties: { last: { description: "messages at most, the newest ones (default 25, at most 2000)", examples: [25], type: "number" } }, required: [] },
+};
 const sorted = Object.fromEntries(Object.entries(rows).sort(([x], [y]) => x.split(" ")[1].localeCompare(y.split(" ")[1]) || x.localeCompare(y)));
 await Bun.write(out, JSON.stringify(sorted, null, 1) + "\n");
 console.log(`${Object.keys(sorted).length} routes, ${Object.values(sorted).filter((r: any) => r.body).length} with a body schema -> ${out}`);
