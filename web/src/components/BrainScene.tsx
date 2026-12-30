@@ -1,7 +1,7 @@
-// Building a brain, full screen: neurons appear as maw brain chunks the notes, pulse while they are embedded,
-// lightning runs between them while UMAP lays them out, and when the build ends the neurons move to the
+// Building a brain, full screen: neurons appear as the notes are cut into memories, pulse while their words are indexed,
+// lightning runs between them while the map is laid out, and when the build ends the neurons move to the
 // brain's REAL layout (xyz.f32) and its real nearest-neighbour links light up one after another.
-// The log on the right is maw brain's own output, streamed. 2D canvas; every bolt keeps one shape for its whole
+// The log on the right is the build's own output, streamed. 2D canvas; every bolt keeps one shape for its whole
 // life and fades smoothly (no per-frame random flashing).
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -114,7 +114,7 @@ export function BrainScene({
             </span>
           ),
         })),
-        ...(ov.counts ? [{ k: t("links"), v: `${t("@n by meaning", { "@n": ov.counts.links_unique ?? 0 })}${ov.sameRoom !== undefined ? ` · ${t("@p% inside one room (random @r%)", { "@p": Math.round((ov.sameRoom ?? 0) * 100), "@r": Math.round((ov.randomSameRoom ?? 0) * 100) })}` : ""}` }] : []),
+        ...(ov.counts ? [{ k: t("links"), v: `${t("@n by shared words", { "@n": ov.counts.links_unique ?? 0 })}${ov.sameRoom !== undefined ? ` · ${t("@p% inside one room (random @r%)", { "@p": Math.round((ov.sameRoom ?? 0) * 100), "@r": Math.round((ov.randomSameRoom ?? 0) * 100) })}` : ""}` }] : []),
         { k: t("pending"), v: ov.pending ? `${t("@n notes written since the build, not searchable yet", { "@n": ov.pending })}${ov.newest ? ` · ${t("newest @at", { "@at": ov.newest })}` : ""}` : t("0 · every note is in the brain") },
       ];
   useEffect(() => {
@@ -180,8 +180,8 @@ export function BrainScene({
               else if (/^scan: /.test(l)) (S.current.target = Math.min(400, S.current.target + 1)), S.current.stage !== "scan" && set("scan");
               if (sc || /^scan: /.test(l)) {
               } else if (m) (S.current.target = Math.min(400, Math.max(6, Number(m[1])))), set("chunks");
-              else if (/^vectors:/.test(l)) set("embed");
-              else if (/^UMAP/.test(l)) set("layout");
+              else if (/^(vectors|words):/.test(l)) set("embed");
+              else if (/^(UMAP|layout:)/.test(l)) set("layout");
               else if (/^links:/.test(l)) set("links");
             } else if (e.type === "done" && e.status) {
               const g = (await fetch(`/api/brain/graph?cwd=${encodeURIComponent(cwd)}`).then((x) => x.json())) as Graph;
@@ -207,6 +207,8 @@ export function BrainScene({
       alive = false;
     };
   }, []);
+
+  const stop = () => fetch("/api/brain/build/stop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd }) }).catch(() => {});
 
   useEffect(() => {
     logBox.current?.scrollTo({ top: logBox.current.scrollHeight, behavior: "smooth" });
@@ -251,7 +253,7 @@ export function BrainScene({
           <p className="mt-1.5 text-[14px] text-white/70">{STAGE_TEXT[stage]}</p>
           {result && (
             <p className="mt-3 text-[14px] text-white/85 tabular">
-              {t("@n memories", { "@n": result.points ?? "" })} · {t("@n links by meaning", { "@n": ((view && ov?.counts?.links_unique) || result.links) ?? "" })} · {view ? t("built @at", { "@at": result.builtAt?.slice(0, 16).replace("T", " ") ?? "" }) : t("built in @s s", { "@s": result.seconds ?? "?" })}
+              {t("@n memories", { "@n": result.points ?? "" })} · {t("@n links by shared words", { "@n": ((view && ov?.counts?.links_unique) || result.links) ?? "" })} · {view ? t("built @at", { "@at": result.builtAt?.slice(0, 16).replace("T", " ") ?? "" }) : t("built in @s s", { "@s": result.seconds ?? "?" })}
             </p>
           )}
           {error && <p className="mt-3 text-[13.5px] text-[#ff9b8f]">{error}</p>}
@@ -288,7 +290,7 @@ export function BrainScene({
           <div className="absolute top-5 right-5 bottom-20 flex w-[38%] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0910]/85 font-mono text-[11.5px] leading-[1.55] text-white/80 [transform:translateZ(0)]">
           <div className="flex items-center gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-white/55">
             <span className={`size-2 rounded-full ${stage === "done" ? "bg-[#4cae6a]" : stage === "error" ? "bg-[#ff9b8f]" : "animate-pulse bg-[#ffcf4a]"}`} />
-            <span className="truncate">{t("maw brain build · @cwd", { "@cwd": cwd })}</span>
+            <span className="truncate">{t("brain build · @cwd", { "@cwd": cwd })}</span>
           </div>
           <div ref={logBox} className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5">
             {lines.map((l, i) => (
@@ -299,7 +301,12 @@ export function BrainScene({
           </div>
         </div>
         )}
-        <div className="absolute inset-x-0 bottom-5 flex justify-center">
+        <div className="absolute inset-x-0 bottom-5 flex justify-center gap-2">
+          {!view && stage !== "done" && stage !== "error" && (
+            <button type="button" onClick={stop} className="rounded-full border border-white/20 px-5 py-2 text-[13.5px] text-white/70 hover:bg-white/10">
+              {t("Stop the build")}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
