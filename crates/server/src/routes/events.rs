@@ -19,7 +19,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use super::Routes;
 use crate::App;
 use crate::core::bus::BusEvent;
-use crate::http::Who;
+use crate::http::{Who, users};
 use crate::sessions::origin;
 
 /// Keeps a proxy from closing a quiet stream.
@@ -61,9 +61,18 @@ async fn events(State(app): State<Arc<App>>, who: Who) -> Response {
         loop {
             tokio::select! {
                 _ = app.closing.cancelled() => break,
-                _ = beat.tick() => yield Ok(Bytes::from_static(b": ping\n\n")),
+                _ = beat.tick() => {
+                    // blocked, or another role now: the page comes back and gets what counts today
+                    if !users::still_in(&app, &who) {
+                        break;
+                    }
+                    yield Ok(Bytes::from_static(b": ping\n\n"));
+                }
                 e = rx.recv() => match e {
                     Ok(e) => {
+                        if !users::still_in(&app, &who) {
+                            break;
+                        }
                         if let Some(text) = event_for(&app, e, &who).and_then(|e| serde_json::to_string(&e).ok()) {
                             yield Ok(format!("data: {text}\n\n").into());
                         }

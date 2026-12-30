@@ -6,18 +6,14 @@
 //! The question carries the asking page's Origin, so each answer says whether that page may use the machine. Names and
 //! ports of the tailnet reach the browser only here, at run time.
 
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::future::join_all;
-use http_body_util::{BodyExt, Empty, Limited};
-use hyper_util::rt::TokioIo;
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::net::UnixStream;
 
 use crate::App;
 
@@ -25,8 +21,6 @@ use crate::App;
 const DEFAULT_PORT: u16 = 4747;
 const KEEP: Duration = Duration::from_secs(15);
 const ASK_WAIT: Duration = Duration::from_millis(2500);
-const STATUS_WAIT: Duration = Duration::from_secs(4);
-const MAX_STATUS: usize = 32 * 1024 * 1024;
 /// an answer to /api/info is a few hundred bytes; a machine that sends more is no peer
 const MAX_INFO: usize = 256 * 1024;
 
@@ -72,37 +66,9 @@ impl Peers {
     }
 }
 
-fn sockets(app: &App) -> Vec<PathBuf> {
-    match app.env.var("TS_SOCKET") {
-        Some(s) => vec![s.into()],
-        None => vec!["/var/run/tailscale/tailscaled.sock".into(), "/var/run/tailscaled.socket".into()],
-    }
-}
-
-/// GET a path of tailscaled's local API; `None` when nothing (sensible) answers.
-async fn local(socket: &Path, path: &str) -> Option<Value> {
-    let talk = async {
-        let io = TokioIo::new(UnixStream::connect(socket).await.ok()?);
-        let (mut to, connection) = hyper::client::conn::http1::handshake(io).await.ok()?;
-        let connection = tokio::spawn(connection);
-        let ask = hyper::Request::get(path).header("host", "local-tailscaled.sock").body(Empty::<bytes::Bytes>::new()).ok()?;
-        let r = to.send_request(ask).await.ok()?;
-        let ok = r.status().is_success();
-        let body = Limited::new(r.into_body(), MAX_STATUS).collect().await.ok()?.to_bytes();
-        connection.abort();
-        ok.then(|| serde_json::from_slice(&body).ok()).flatten()
-    };
-    tokio::time::timeout(STATUS_WAIT, talk).await.ok().flatten()
-}
-
 /// What `tailscale status --json` prints; `None` without tailscale.
 pub async fn status(app: &App) -> Option<Value> {
-    for s in sockets(app) {
-        if let Some(v) = local(&s, "/localapi/v0/status").await {
-            return Some(v);
-        }
-    }
-    None
+    super::tailnet::local_api(app, "status").await
 }
 
 /// The addresses in `PURRBOT_PEERS`, without the ones that are none.
@@ -319,7 +285,7 @@ mod tests {
     }
 
     // a tailscaled that answers one question per connection
-    async fn tailscaled(at: &Path, status: Value) {
+    async fn tailscaled(at: &std::path::Path, status: Value) {
         let l = tokio::net::UnixListener::bind(at).unwrap();
         let body = status.to_string();
         tokio::spawn(async move {
