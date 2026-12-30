@@ -213,19 +213,39 @@ impl Store {
         Some(lines.enumerate().filter_map(|(n, l)| message(id, n, &l)).collect())
     }
 
-    /// The same talk under a new id: every line as it is, but the id in the first.
+    /// The same talk under a new id.
     pub fn fork(&self, id: &str) -> Result<String> {
         let from = self.find(id).ok_or_else(|| EngineError::NoSession(id.into()))?;
         let new = new_session_id();
+        self.copy(&from, &new)?;
+        Ok(new)
+    }
+
+    /// A talk that a `thclaws` program began in `cwd` under an id of its own (`sess-…`), from now on also under `id`. False:
+    /// `id` is there already, or that talk is not.
+    pub fn adopt(&self, cwd: &Path, theirs: &str, id: &str) -> Result<bool> {
+        let plain = theirs.starts_with("sess-") && theirs.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let Some(from) = file_in(cwd, theirs).filter(|_| plain && is_session_id(id) && file_in(cwd, id).is_none()) else {
+            return Ok(false);
+        };
+        self.copy(&from, id)?;
+        self.remember(cwd);
+        Ok(true)
+    }
+
+    /// A session's file beside itself as `new`: every line as it is, but the id in the first.
+    fn copy(&self, from: &Path, new: &str) -> Result<()> {
         let to = from.with_file_name(format!("{new}.jsonl"));
         let part = to.with_extension("part");
+        // left by a program that was killed in the middle of this copy: it would stand in the way for ever
+        let _ = std::fs::remove_file(&part);
         let copy = || -> std::io::Result<()> {
             let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&part)?);
-            for line in BufReader::new(std::fs::File::open(&from)?).lines() {
+            for line in BufReader::new(std::fs::File::open(from)?).lines() {
                 let line = line?;
                 match serde_json::from_str::<Value>(&line) {
                     Ok(mut v) if v["type"] == "header" => {
-                        v["id"] = new.as_str().into();
+                        v["id"] = new.into();
                         writeln!(out, "{v}")?;
                     }
                     _ => writeln!(out, "{line}")?,
@@ -237,8 +257,7 @@ impl Store {
         copy().map_err(|e| {
             let _ = std::fs::remove_file(&part);
             EngineError::Failed(format!("the session could not be copied: {e}"))
-        })?;
-        Ok(new)
+        })
     }
 }
 
