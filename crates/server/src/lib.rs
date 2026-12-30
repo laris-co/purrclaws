@@ -53,6 +53,7 @@ pub struct App {
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub hub: hub::State,
     pub people: http::users::People,
     /// what the programs this server starts may ask it
     pub passes: http::pass::Passes,
@@ -87,6 +88,7 @@ impl App {
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
+            hub: Default::default(),
             people: Default::default(),
             passes: Default::default(),
             tailnet: Default::default(),
