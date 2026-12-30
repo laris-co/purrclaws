@@ -137,6 +137,12 @@ const TABLE: &[Row] = &[
     ("GET /api/session-states", Access::User, Guard::None, Filter::OwnBySession, false, "my live sessions"),
     ("GET /api/workspaces", Access::User, Guard::None, Filter::None, false, "the list of teams"),
     ("GET /api/workspaces/:ws", Access::User, Guard::None, Filter::CleanWorkspace, false, "a team and its bots (no keys, no soul)"),
+    ("GET /api/workspaces/new", Access::User, Guard::None, Filter::CleanWorkspace, false, "a team that is called New"),
+    ("GET /api/workspaces/import", Access::User, Guard::None, Filter::CleanWorkspace, false, "a team that is called Import"),
+    ("GET /api/workspaces/check", Access::User, Guard::None, Filter::CleanWorkspace, false, "a team that is called Check"),
+    ("* /api/workspaces/new", Access::Admin, Guard::None, Filter::None, false, "delete a team that is called New"),
+    ("* /api/workspaces/import", Access::Admin, Guard::None, Filter::None, false, "delete a team that is called Import"),
+    ("* /api/workspaces/check", Access::Admin, Guard::None, Filter::None, false, "delete a team that is called Check"),
     ("POST /api/workspaces/new", Access::Admin, Guard::None, Filter::None, false, "make a team"),
     ("POST /api/workspaces/import", Access::Admin, Guard::None, Filter::None, false, "import a team"),
     ("POST /api/workspaces/check", Access::Admin, Guard::None, Filter::None, false, "reads a file"),
@@ -473,6 +479,12 @@ mod tests {
         assert_eq!(rule_for("HEAD", "/api/info").unwrap().access, Access::User);
         assert_eq!(rule_for("POST", "/mcp").unwrap().access, Access::User);
         assert_eq!(rule_for("PUT", "/api/workspaces/:ws/:what").unwrap().access, Access::Admin);
+        // a team whose id is one of the route's own words is a team like any other
+        for w in ["new", "import", "check"] {
+            let of = |m: &str| rule_for(m, &format!("/api/workspaces/{w}")).unwrap();
+            assert_eq!((of("GET").access, of("GET").filter), (Access::User, Filter::CleanWorkspace));
+            assert_eq!((of("POST").access, of("DELETE").access), (Access::Admin, Access::Admin));
+        }
     }
 
     #[test]
