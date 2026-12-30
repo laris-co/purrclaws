@@ -68,6 +68,18 @@ thClaws runs shell commands in a kernel sandbox (Landlock) by starting the progr
 the first argument. `main` must call `thclaws_sdk::maybe_handle_confine_subcommand()` before anything else. Without it every
 shell command would start a second server.
 
+## Teams
+
+A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, read at every start) or by hand
+(`workspaces/`). `gix` does the git work: "Add a member" makes a commit on a branch of its own straight from the objects, so
+the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
+this folder?" in a terminal, so the button never types into a pane.
+
+The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
+and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
+holds `Teams::one_writer`.
+
 ## Working on it
 
 ```bash
