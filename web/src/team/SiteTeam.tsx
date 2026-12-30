@@ -1,5 +1,5 @@
 // The Team page in the newer looks (Purple, the Claude look): the page itself and where its charter lives.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Moon, Plus, Power, RotateCw, Sun, Users } from "lucide-react";
 import { useGithub } from "../components/github";
 import { importWorkspace, type Workspace } from "../lib/api";
@@ -45,6 +45,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
   const addBox = useRef<HTMLDivElement>(null);
   const fileBox = useRef<HTMLDivElement>(null);
   const auditBox = useRef<HTMLDivElement>(null);
+  const toldBox = useRef<HTMLDivElement>(null);
   // a box opened from a link elsewhere on the page comes into view
   const reveal = (el: React.RefObject<HTMLDivElement | null>) => setTimeout(() => el.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
   const startAdd = (p: Prefill | null) => {
@@ -67,15 +68,26 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
   const engines = useEngines();
   const byEngine = [...new Set(rows.map((b) => b.engine).filter((e): e is string => Boolean(e)))].map((e) => ({ e, n: rows.filter((b) => b.engine === e).length }));
   const { errors, look } = useCharterErrors(ws);
+  // "Commit to charter" and "Read it again" stand below the cards, and what they answer above them: it comes into view
+  useEffect(() => {
+    if (note || errors.length) reveal(toldBox);
+  }, [note, errors]);
   const [wait, setWait] = useState<"room" | "read" | null>(null);
   // the room with exactly these members, made the first time
   const together = async () => {
     setWait("room");
+    type Room = { id: string; members: string[] };
+    const ask = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const r = await fetch(path, init);
+      const d = (await r.json().catch(() => ({}))) as T & { error?: string };
+      if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      return d;
+    };
     try {
       const all = rows.map((b) => b.id);
-      const rooms = (await (await fetch(`/api/rooms?workspace=${encodeURIComponent(wsId)}`)).json()) as { id: string; members: string[] }[];
+      const rooms = await ask<Room[]>(`/api/rooms?workspace=${encodeURIComponent(wsId)}`);
       const had = rooms.find((r) => r.members.length === all.length && all.every((id) => r.members.includes(id)));
-      const r = had ?? ((await (await fetch("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: wsId, members: all, name: ws.name }) })).json()) as { id: string });
+      const r = had ?? (await ask<Room>("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: wsId, members: all, name: ws.name }) }));
       go(`/rooms/${r.id}`);
     } catch (e) {
       onAdded((e as Error).message);
@@ -87,7 +99,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
   const readAgain = async () => {
     setWait("read");
     try {
-      const w = await importWorkspace({ type: "charter", path: ws.source.path, team: ws.teams.length === 1 ? ws.teams[0].name : undefined, name: ws.name, save: true });
+      const w = await importWorkspace({ type: "charter", path: ws.source.path, team: ws.teams.length === 1 ? ws.teams[0].name : undefined, workspace: ws.id, save: true });
       onAdded(w.changes?.length ? w.changes.join(" · ") : t("Read again: nothing changed."));
     } catch (e) {
       // a mistake in the file has its own box; anything else is said here
@@ -176,8 +188,12 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
             </button>
           </div>
         )}
-        <CheckLines lines={errors} />
-        {note && <p className="rounded-xl border border-line bg-card px-4 py-3 text-[13.5px] leading-5 [overflow-wrap:anywhere] text-soft">{note}</p>}
+        {Boolean(note || errors.length) && (
+          <div ref={toldBox} className="flex scroll-mt-4 flex-col gap-3">
+            <CheckLines lines={errors} />
+            {note && <p className="rounded-xl border border-line bg-card px-4 py-3 text-[13.5px] leading-5 [overflow-wrap:anywhere] text-soft">{note}</p>}
+          </div>
+        )}
         <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
           {cards}
           {charter && (

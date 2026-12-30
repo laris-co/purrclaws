@@ -30,8 +30,10 @@ export function CheckLines({ lines }: { lines: CharterLine[] }) {
 async function charterErrors(ws: Workspace): Promise<CharterLine[]> {
   if (ws.source.type !== "charter") return [];
   const r = await fetch(`/api/workspaces/${ws.id}/charter`);
+  // a team file that cannot be read at all is a 404 with the reason in words. Any other refusal is no mistake in the file:
+  // a person who is not an admin may not read it (403)
+  if (!r.ok && r.status !== 404) return [];
   const d = (await r.json()) as { check?: CharterLine[]; error?: string };
-  // a team file that cannot be read at all is a 404 with the reason in words
   return r.ok ? (d.check ?? []).filter((l) => l.level === "error") : [{ level: "error", where: "teams/", text: d.error ?? `HTTP ${r.status}` }];
 }
 /** those errors for the Team page, and a way to look again now */

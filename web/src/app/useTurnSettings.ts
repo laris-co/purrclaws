@@ -52,7 +52,7 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
   const modelKey = ownEngine ? `${ownEngine}:${botKey}` : botKey;
   // chosen here > the bot's own (thClaws and omp take provider/id only) > Settings default
   const botModel = wsBot?.model ?? authOpts?.member?.model;
-  const modelChoice = prefs.model[modelKey] ?? (ownEngine ? (botModel?.includes("/") && member?.engine === ownEngine ? botModel : "") : (botModel ?? config.defaultModel ?? ""));
+  const modelChoice = prefs.model[modelKey] ?? (ownEngine ? (botModel?.includes("/") && (member?.engine ?? ownEngine) === ownEngine ? botModel : "") : (botModel ?? config.defaultModel ?? ""));
   const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
   // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
   // use the same choice; an older choice kept only in this browser still counts until it is saved there
