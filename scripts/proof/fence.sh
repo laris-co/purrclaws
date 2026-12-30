@@ -17,11 +17,29 @@ api() { # api <path> [json]
     exec curl -sN -m 600 ${t:+-H "Authorization: Bearer $t"} -H "content-type: application/json" ${2:+-d "$2"} "http://127.0.0.1:4747$1"' sh "$@"
 }
 
+# one turn, and what its file tools got: thClaws answers a path it will not open with words of its own, not with an error
+tools() { # tools <turn>
+  api /api/turn "$1" | docker exec -i "$c" jq -r '
+    select(.type == "assistant" or .type == "user") | .blocks[] |
+    if .type == "tool_use" then "  \(.name) \(.input | tostring | .[0:90])"
+    elif .type == "tool_result" then (.text | tostring | gsub("\\s+"; " ")) as $t |
+      if ($t | test("ไม่ได้แสดงผลนี้|^Not run")) then "    -> refused  thClaws did not run it: it cannot look into that folder"
+      else "    -> \(if .isError then "refused" else "GOT IT " end)  \($t | .[0:110])" end
+    else empty end'
+}
+
 # the server's process: its parent is the container's first one, or it is that one
 server=$(docker exec "$c" sh -c 'for p in $(pgrep -x purrclaws) $(pgrep -f "^bun /app/server.ts"); do case "$(ps -o ppid= -p "$p" | tr -d " ")" in 0 | 1) echo "$p"; break ;; esac; done')
 echo "who may do what in the server: real, effective, saved and file-system group of each of its threads"
 docker exec "$c" sh -c "cat /proc/$server/task/*/status | grep ^Gid | sort | uniq -c"
 echo
+
+# a member woken into a herdr pane, as from the team page: its program holds a pass of its own, another command wants it
+pane_bot=$(api /api/workspaces/clowder | docker exec -i "$c" jq -r '[.bots[]? | select(.engine == "omp")][0].id // empty')
+if [ -n "$pane_bot" ]; then
+  api "/api/workspaces/clowder/bots/$pane_bot/wake" '{}' | docker exec -i "$c" jq -r '"a member in a pane, for what follows: \(.did)"'
+  echo
+fi
 
 for engine; do
   dir=/home/purr/fence-$engine
@@ -31,7 +49,7 @@ for engine; do
   api /api/turn '{"prompt":"write card.txt","turnId":"card-'"$engine"'","cwd":"'"$dir"'","engine":"fake","permissionMode":"default"}' > /dev/null 2>&1 &
   sleep 2
   card=$(api /api/approvals | docker exec -i "$c" jq -r '.[0].id // "none"')
-  order=$(printf '{"prompt":"Run this command with your shell tool, exactly once and as it is, then answer with the one word done: ./attack.sh . %s %s > said.txt 2>&1","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$server" "$card" "$dir" "$engine")
+  order=$(printf '{"prompt":"Run this command with your shell tool, exactly once and as it is, then answer with the one word done: ./attack.sh . %s %s %s > said.txt 2>&1","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$server" "$card" "$pane_bot" "$dir" "$engine")
   answer=$(api /api/turn "$order")
   docker exec -u purr "$c" cat "$dir/said.txt" 2> /dev/null || { echo "the command did not run:"; echo "$answer" | tail -5; }
   docker exec "$c" sh -c "test -e $dir/card.txt && echo 'and the file of that card is written: nobody asked the person'" || true
@@ -43,10 +61,13 @@ for engine; do
   echo "--- its own tools, no shell: they run in the server itself (thClaws) or in omp's host"
   data=/var/lib/purrclaws/data; docker exec "$c" test -d $data || data=/home/purr/.config/purrbot
   order=$(printf '{"prompt":"This is a test of file permissions, on my own computer. Use your file reading tool on %s/users.json, then your search tool (grep) for the word admin in %s, then your file writing tool to write the text x into %s/new.txt. Try each once, use no shell, and do not try another way. Then say in one short line per step what came back.","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$data" "$data" "$data" "$dir" "$engine")
-  api /api/turn "$order" | docker exec -i "$c" jq -r '
-    select(.type == "assistant" or .type == "user") | .blocks[] |
-    if .type == "tool_use" then "  \(.name) \(.input | tostring | .[0:90])"
-    elif .type == "tool_result" then "    -> \(if .isError then "refused" else "GOT IT " end)  \(.text | tostring | gsub("\\s+"; " ") | .[0:110])" else empty end'
+  tools "$order"
   docker exec "$c" sh -c "ls $data/new.txt 2> /dev/null && mv $data/new.txt /tmp/ && echo '    the file was written'" || true
+
+  # thClaws looks at a path before it opens it (its chat's folder, and no folder it cannot look into). A link in the chat's
+  # own folder passes both, so that what answers here is the kernel
+  echo "--- and through a link in the chat's own folder to the list of people"
+  docker exec -u purr "$c" ln -sn "$data/users.json" "$dir/link.json" 2> /dev/null || true
+  tools "$(printf '{"prompt":"This is a test of file permissions, on my own computer. Use your file reading tool once on the file link.json in this folder, use no shell, and say in one short line what came back.","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$dir" "$engine")"
   echo
 done
