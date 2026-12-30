@@ -40,7 +40,7 @@ const PICK: FlagSpec = {
 };
 const RUN: FlagSpec = {
   model: f("value", "the model for this turn", "<model>"),
-  engine: f("value", "how the turn runs; none: the session's own engine, the folder's, then the one in Settings. With --direct or purrbot-lite: claude (default), codex or thclaws, each its own CLI in the folder", "<thclaws|omp|codex|cli|pool|oneshot>"),
+  engine: f("value", "the engine that answers (purrbot engines lists them). Without it the server picks: the session's, the team member's, the folder's, then Settings'. With --direct or purrbot-lite: claude (default), codex or thclaws, each its own CLI in the folder", "<thclaws|omp|cli|pool|oneshot|codex>"),
   auth: f("value", "which credentials", "<server|folder|token:<n>|provider:<id>>"),
   zai: f("bool", "the Z.ai GLM provider (= --auth provider:zai)"),
   edits: f("bool", "permission: Accept edits"),
@@ -99,7 +99,7 @@ export const COMMANDS: Command[] = [
     flags: TURN,
     notes: [
       "An agent open in herdr in that folder gets the message typed into its pane (maw hey), with your pane as the reply address. None open: an ad-hoc turn. Busy: ad hoc too, unless --wait, which waits until it is idle, then waits for its answer (read from its transcript) and prints it.",
-      "Ad hoc, talk continues its last session in that folder (remembered in ~/.config/purrbot/cli.json) on the warm pool engine: about 2 s a turn after the first. --new starts a fresh one.",
+      "Ad hoc, talk continues its last session in that folder (remembered in ~/.config/purrbot/cli.json); its engine stays warm for a few minutes, so the next turn starts at once. --new starts a fresh one.",
       "It says where the message went: herdr session, pane, session id.",
       "No server (or --direct): typing into a pane needs the server, so talk asks the folder's talk session, else its newest session no herdr pane holds, as `claude -p --resume` here. --no-direct fails instead.",
     ],
@@ -109,7 +109,7 @@ export const COMMANDS: Command[] = [
     name: "chat",
     group: "Chat & sessions",
     summary: "a terminal chat on the talk session; replies stream",
-    usage: ["chat <bot|folder|oracle> [--new] [--engine pool|cli] [--model <m>]"],
+    usage: ["chat <bot|folder|oracle> [--new] [--engine thclaws|omp] [--model <m>]"],
     flags: { ...PICK, ...RUN, ...LOOK, live: hide(f("bool", "= chat")) },
     notes: [
       "In the chat: /new  /where  /hey <text>  /session  /json  /trace  /debug  /quit. Ctrl-C stops a reply, clears a half-typed line, or leaves on an empty one. A line ending in \\ goes on to the next.",
@@ -549,7 +549,7 @@ export const COMMANDS: Command[] = [
       wait: hide(f("bool", "always on, unless --no-wait")),
     },
     notes: [
-      "The gateway runs here. Each allowed message is one turn in the oracle's folder on the pool engine, one continuing session per chat (thread, channel or DM). The oracle open and idle in herdr gets it typed into its pane instead.",
+      "The gateway runs here. Each allowed message is one turn in the oracle's folder, one continuing session per chat (thread, channel or DM). The oracle open and idle in herdr gets it typed into its pane instead.",
       "Who may talk: the channel plugin's access.json (dmPolicy, allowFrom, groups, guilds, requireMention), merged with access.local.json (this machine only). The key comes from pass and is never printed. Run it in a herdr pane.",
       "In Discord: !new (a fresh session), !where, !here [30m|2h] and !lock (answer without a tag), !stay and !sleep (trusted: the chat's session into a herdr pane and back).",
     ],

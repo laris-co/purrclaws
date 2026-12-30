@@ -3,7 +3,8 @@
 A web page for your own AI agents: chat with them, give them a team, rooms and tasks, open their terminals. They run on
 [thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi), both on GLM with one
 [Z.ai](https://z.ai) key. All of it is one container on your own computer: the page, the server, the engines, and the
-files the agents work on.
+files the agents work on. It opens with a team of five cats; [`charter/`](charter/README.md) says who they are and how to
+make it your own team.
 
 ## Install
 
@@ -76,8 +77,8 @@ People. Approve it as admin: a person with the role user cannot chat in purrclaw
 
 ## Files, updates, backup
 
-The agents live in the container's home folder, `/home/purr`, which is a Docker volume: chats, settings and teams
-outlive the container. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
+The agents live in the container's home folder, `/home/purr`, which is a Docker volume: chats, settings and the team (its
+charter is `/home/purr/charter`) outlive the container. To let them work in a folder of this computer, name it in a `compose.override.yaml` beside
 `compose.yaml` and run `docker compose up -d` (they read and write there as user id 1000):
 
 ```yaml
@@ -178,6 +179,13 @@ folder's newest session that no herdr pane holds, with the folder's `.envrc` thr
 `maw purr` is the same CLI as a maw plugin (`maw plugin install nat-build-with-oracle/purrbot`; `maw/README.md`). Both
 reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use
 (`sdk/README.md`).
+
+## The team that comes with it
+
+[`charter/`](charter/README.md) is a team charter: five cats with one job each, three on thClaws and two on omp. With
+`PURRBOT_CHARTER=<this repo>/charter` the first start copies it to `~/charter`, a git repository of its own, makes each
+member a home in `~/team/<name>` with its soul as `AGENTS.md`, and the page opens on the team. Change it there and
+restart, or press **Read it again** on the Team page; what somebody changed in the app stays.
 
 ## Plugins
 

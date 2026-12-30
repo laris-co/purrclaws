@@ -23,6 +23,7 @@ on:
       - "mcp/**"
       - "plugins/**"
       - "sdk/**"
+      - "charter/**"
       - scripts/prune-assets.ts
       - scripts/prove-engine.ts
   pull_request:
@@ -57,6 +58,7 @@ jobs:
           test "$(curl -sL -c jar -b jar -o page.html -w '%{http_code}' "$link")" = 200
           grep -q '<div id="root">' page.html
           curl -sf -b jar $APP/api/engines | jq -e 'map(select(.ready).id) | contains(["thclaws", "omp"])'
+          curl -sf -b jar $APP/api/workspaces | jq -e 'map(select(.source.type == "charter").bots) == [5]'
       - name: The key is in its file and nowhere else
         run: |
           box=$(docker compose ps -q purrclaws)

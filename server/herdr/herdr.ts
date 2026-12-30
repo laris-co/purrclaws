@@ -4,7 +4,7 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 // pane is always (herdr session, pane).
 import { scratchRefusal } from "../engines/user-sandbox";
 import { dlog, traced } from "../core/debug";
-import { herdrEnv, machineName } from "../core/env";
+import { hasHerdr, herdrEnv, machineName } from "../core/env";
 import { questionOpen } from "../sessions/open-question";
 import { claudeFile } from "../sessions/session-home";
 import { askAt } from "./ask-menu";
@@ -12,9 +12,6 @@ import { askAt } from "./ask-menu";
 export type HerdrAgent = { sessionId: string; pane: string; hsession: string; status: string; title: string; name?: string; cwd?: string; workspace?: string; branch?: string };
 
 let cache: { at: number; agents: HerdrAgent[] } = { at: 0, agents: [] };
-
-// on the PATH as it is now, where the calls below look too (Bun.which alone keeps the PATH this process started with)
-const hasHerdr = () => Boolean(Bun.which("herdr", { PATH: process.env.PATH ?? "" }));
 
 export function herdrSessions(): string[] {
   if (!hasHerdr()) return [];

@@ -12,9 +12,10 @@ import { theSessionIndex } from "../sessions/index";
 import { dlog } from "../core/debug";
 import { herdrEnv, paneAuthPrefix } from "../core/env";
 import { atPrompt, ensureHerdrSession, herdrAgents, herdrAgentsAsync, herdrArgs, herdrEngines, herdrSessions, herdrWaiting, invalidateHerdrCache, isFresh, paneIn, runInHerdr, runInPane } from "./herdr";
-import { engineLine } from "../engines/engine-screen";
-import { hasClaude } from "../engines/registry";
+import { engineLine, hasScreen } from "../engines/engine-screen";
+import { defaultEngine, engineViews, hasClaude, memberEngine, memberModel, onClaudeCode } from "../engines/registry";
 import { keepOf, memberKey, setKeep, type Sleep } from "../sessions/keep";
+import { readPrefs } from "../workspaces/prefs";
 import { machines } from "./machines";
 import type { Workspace, WsBot } from "../workspaces/workspaces";
 import type { Purr } from "../app";
@@ -27,9 +28,21 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // every running herdr session on this machine (machines() "local" sees one), plus claude panes still at a
   // first-run prompt (no session id yet): those are awake and waiting for someone, not asleep. A fresh claude past that
   // prompt is idle with no session id too (none until its first message): herdr's "idle" stays idle (nsmbox, 2026-12-11)
-  const here = [...(await herdrAgentsAsync()), ...herdrEngines(), ...herdrWaiting().map((a) => ({ ...a, status: a.status === "idle" ? "idle" : "needs you" }))];
+  const here = [...(await herdrAgentsAsync()), ...herdrWaiting().map((a) => ({ ...a, status: a.status === "idle" ? "idle" : "needs you" }))];
   const sameDir = (cwd: string | undefined, b: WsBot) => Boolean(cwd) && (cwd === b.cwd || cwd!.split("/").pop() === b.cwd.split("/").pop());
+  // A member on thClaws or omp wakes for each message: there is nothing to open or to keep awake, its page offers Chat
+  // alone, and it works while one of its turns runs. Where there is a herdr it can sit in a pane too, with its engine's own
+  // screen (engine-screen.ts): one whose team file says sleep: longrun does (keep.ts), and one that somebody woke by name.
+  const engineIn = (b: WsBot) => memberEngine(b) ?? readPrefs().engine?.[b.cwd] ?? defaultEngine();
+  const own = (b: WsBot) => isLocal(b) && !(hasClaude() && onClaudeCode(engineIn(b)));
+  const seat = (b: WsBot) => herdrEngines().find((x) => x.cwd === b.cwd);
+  const canOpen = (b: WsBot) => !own(b) || (hasScreen(engineIn(b)) && (b.sleep === "longrun" || Boolean(seat(b))));
+  const engineLabel = (b: WsBot) => engineViews().find((e) => e.id === (b.engine ?? defaultEngine()))?.label ?? b.engine ?? "this engine";
   const liveOf = (b: WsBot) => {
+    if (own(b)) {
+      const working = purr.answeringIn(b.cwd), a = seat(b);
+      return { bot: b.id, name: b.name, machine: b.machine ?? purr.machine, local: true, awake: working || Boolean(a), pane: a?.pane ?? null, status: working ? "working" : (a?.status ?? null), session: null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null, ws: a?.workspace ?? null, ...purr.gitWhere(b.cwd) };
+    }
     if (isLocal(b)) {
       const a = here.find((x) => sameDir(x.cwd, b));
       return { bot: b.id, name: b.name, machine: b.machine ?? purr.machine, local: true, awake: Boolean(a), pane: a?.pane ?? null, status: a?.status ?? null, session: a?.sessionId || null, herdr: a?.hsession ?? null, liveSession: a?.hsession ?? null, ws: a?.workspace ?? null, ...purr.gitWhere(b.cwd) };
@@ -46,7 +59,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // a long-run member's state as the keeper sees it (keep.ts): awake / waking / stopped / failed
   const keepRow = (b: WsBot) => (b.sleep === "longrun" ? keepOf(memberKey(ws.id, b.id)) : null);
   if (what === "live" && method === "GET") {
-    const rows = ws.bots.map((b) => ({ ...liveOf(b), sleep: b.sleep ?? null, keep: keepRow(b) }));
+    const rows = ws.bots.map((b) => ({ ...liveOf(b), canOpen: canOpen(b), sleep: b.sleep ?? null, keep: keepRow(b) }));
     // a remote member that looks asleep may be running outside herdr's view (started by its full binary path):
     // ask the purrbot on its machine, which also checks processes in the member's folder
     const ask = new Map<string, { name: string; cwd: string; i: number }[]>();
@@ -71,7 +84,9 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   // came back as a plain shell (herdr did not resume its claude), the member is started in it again
   const wake = async (b: WsBot, hint?: { pane?: string }) => {
     const l = liveOf(b);
-    if (l.awake) return { ...l, did: "already awake" };
+    const mine = own(b);
+    if (mine && !hasScreen(engineIn(b))) return { ...l, did: `answers on ${engineLabel(b)}, one message at a time: just write to it (nothing here keeps it open in herdr)` };
+    if (mine ? l.pane : l.awake) return { ...l, did: "already awake" };
     if (!l.local) return { ...l, did: await viaPeer(b, "wake") };
     // herdr only sees an agent it recognises as claude: a bot started by its full versioned path
     // (~/.local/share/claude/versions/2.1.331) is invisible to it, and an Open then started a SECOND copy with
@@ -83,6 +98,20 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     const want = slept && running.includes(slept) ? slept : b.session ?? null;
     const hs = want ? (ensureHerdrSession(want) ? want : "") : running[0];
     if (!hs) return { ...l, did: want ? `herdr session ${want} would not start` : "no herdr session is running" };
+    // thClaws or omp in a pane. Nothing below is theirs: no sleep card, no Discord body, no keys to bring (the pane reads
+    // the model's key itself), no conversation to resume
+    if (mine) {
+      // a pane already in this folder that stands at its shell's prompt is used again: herdr brings an engine's pane back
+      // like that, and a new container would else leave every member asleep. Whatever runs in one is left alone
+      const there = paneIn(hs, b.cwd);
+      const free = there && atPrompt(hs, there);
+      if (there && !free) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}: not started again` };
+      const { engine, line } = engineLine(engineIn(b), memberModel(b, engineIn(b)));
+      const ran = there ? runInPane(hs, there, line) : runInHerdr(hs, b.cwd, b.name, line);
+      invalidateHerdrCache(); // the page asks again at once
+      dlog("team.wake", null, { bot: b.id, via: engine, reused: Boolean(there), ...ran });
+      return { ...l, did: `started ${engineLabel(b)} in ${hs}`, pane: ran.pane };
+    }
     // a session purrbot just brought up holds panes herdr restored on its own, without the member's keys (token,
     // provider, Discord bot key). Close that pane and start it below the proper way, resuming the same conversation.
     const launchFile = [join(b.cwd, ".discord", "launch.sh"), join(b.cwd, "discord", "launch.sh")].find((f) => existsSync(f));
@@ -99,20 +128,11 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     }
     const pids = purr.claudeIn(b.cwd);
     if (pids.length) return { ...l, awake: true, did: `already running here outside herdr's view (pid ${pids.join(", ")}): not started again` };
-    // a pane already in this folder (restored by herdr when its session came back up, or opened by hand): use it. An
-    // engine's pane comes back as a plain shell, whoever asks: a new container would else leave every member asleep
+    // a pane already in this folder (restored by herdr when its session came back up, or opened by hand): use it
     const there = paneIn(hs, b.cwd);
-    const empty = Boolean(there) && ![...herdrAgents(true), ...herdrWaiting(), ...herdrEngines()].some((a) => a.pane === there && a.hsession === hs);
-    const shell = there && empty && (hint?.pane === there || (!hasClaude() && atPrompt(hs, there)));
+    const shell = Boolean(there && hint?.pane === there && !herdrAgents(true).some((a) => a.pane === there && a.hsession === hs) && !herdrWaiting().some((a) => a.pane === there && a.hsession === hs));
     if (there && !shell) return { ...l, awake: true, pane: there, did: `already open in ${hs} ${there}: not started again` };
     const reuse = shell ? there : null;
-    // no Claude Code on this machine (purrclaws in its container): the member's own engine, thClaws or omp, sits there
-    if (!hasClaude()) {
-      const { engine, line } = engineLine(b.cwd);
-      const ran = reuse ? runInPane(hs, reuse, line) : runInHerdr(hs, b.cwd, b.name, line);
-      dlog("team.wake", null, { bot: b.id, via: engine, reused: Boolean(reuse), ...ran });
-      return { ...l, did: `started ${engine} in ${hs}`, pane: ran.pane };
-    }
     // a Discord bot body: its own launch script brings the bot key (from pass) and its exact flags. herdr-sleep's
     // card does not carry the key, and a bot woken from it came up with the Discord plugin failed (pigment on white,
     // 2026-11-29, found by white's agent). Same rule as laris-team tools/space-sleep.sh: RESUME=1 <launch.sh>.
@@ -179,6 +199,7 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
   };
   const sleep = async (b: WsBot) => {
     const l = liveOf(b);
+    if (own(b) && !l.pane) return { ...l, did: b.sleep === "longrun" ? "already asleep" : "sleeps by itself after each answer" };
     if (!l.awake) return { ...l, did: "already asleep" };
     if (!l.local) return { ...l, did: await viaPeer(b, "sleep") };
     const hs = l.herdr ?? b.session ?? "";
@@ -187,8 +208,9 @@ export async function teamControl(purr: Purr, ws: Workspace, what: TeamWhat, bot
     const space = String(l.pane).split(":")[0];
     const shared = herdrAgents(true).filter((a) => a.hsession === hs && a.pane.split(":")[0] === space && a.pane !== l.pane).length > 0;
     const hsTool = purr.fleetTool("herdr-sleep");
-    if (!existsSync(hsTool)) {
-      // no herdr-sleep here (agentbox): close the pane, the transcript stays; Wake resumes its newest conversation
+    if (own(b) || !existsSync(hsTool)) {
+      // no herdr-sleep here (agentbox), or no Claude Code in the pane, which is all it knows: close the pane, the transcript
+      // stays; Wake resumes Claude Code's newest conversation
       const c = Bun.spawnSync(["herdr", ...herdrArgs(hs), "pane", "close", String(l.pane)], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 8000 });
       invalidateHerdrCache(); // the page asks again at once: not "awake" for 3 s more
       dlog("team.sleep", null, { bot: b.id, pane: l.pane, via: "pane close", rc: c.exitCode });

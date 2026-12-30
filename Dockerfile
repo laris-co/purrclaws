@@ -90,6 +90,9 @@ RUN echo /opt/thclaws/lib > /etc/ld.so.conf.d/zz-thclaws.conf && ldconfig \
 ENV THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
 WORKDIR /app
 COPY --from=web /app/dist dist
+# the team a new install opens with. The first start copies it to ~/charter, in the volume, and that copy counts from then on
+COPY charter charter
+ENV PURRBOT_CHARTER=/app/charter
 EXPOSE 4747
 ENTRYPOINT ["purrclaws-entrypoint"]
 

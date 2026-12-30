@@ -3,7 +3,7 @@
 // picker; Settings → Plugins asks again after a switch. The page names no engine by itself, except the one it falls back
 // to until the server answers (or for a person who may not ask: the list is for admins).
 import { useEffect, useState } from "react";
-import { type EngineView, getEngines } from "./api";
+import { type EngineView, getEngineModels, getEngines, getModels, getOmpModels, type ModelOption } from "./api";
 
 let known: EngineView[] | null = null;
 let asking: Promise<EngineView[]> | null = null;
@@ -45,3 +45,7 @@ export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) 
 /** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from Claude's */
 export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id && e.kind === "plugin")?.ownModel);
 export const engineLabel = (v: EngineView[], id: string) => v.find((e) => e.id === id)?.label ?? id;
+/** the models an engine offers: its own list (omp, thClaws), or what Claude Code offers for these credentials */
+export const modelsOf = (v: EngineView[], id: string, cwd: string, auth: string): Promise<ModelOption[]> => (id === "omp" ? getOmpModels() : ownModel(v, id) ? getEngineModels(id) : getModels(cwd, auth));
+/** "zai/glm-5.4:high" -> "glm-5.4": a model as a card has room for it (its whole name is in the tooltip) */
+export const shortModel = (m: string) => m.replace(/^.*\//, "").replace(/:.*$/, "");

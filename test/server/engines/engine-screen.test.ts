@@ -4,16 +4,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { engineLine, engineScreen } from "../../../server/engines/engine-screen";
+import { engineLine, engineScreen, hasScreen } from "../../../server/engines/engine-screen";
 import { termHandlers, type TermSocketData } from "../../../server/herdr/terminals";
-import { writePrefs } from "../../../server/workspaces/prefs";
 
 const dir = mkdtempSync(join(tmpdir(), "purr-screen-"));
-const had = { file: process.env.PURRCLAWS_GLM_KEY_FILE, data: process.env.PURRBOT_DATA_DIR };
-const back = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
+const had = { file: process.env.PURRCLAWS_GLM_KEY_FILE, path: process.env.PATH };
 
 beforeAll(() => {
-  process.env.PURRBOT_DATA_DIR = join(dir, "config");
   process.env.PURRCLAWS_GLM_KEY_FILE = join(dir, "it's a key");
   writeFileSync(join(dir, "it's a key"), "made-up-key\nnot this line\n");
   // stand-ins that say how they were called
@@ -21,15 +18,15 @@ beforeAll(() => {
     writeFileSync(join(dir, name), `#!/bin/sh\necho "${name} key=$ZAI_API_KEY pane=$HERDR_PANE_ID args=$*"\n`);
     chmodSync(join(dir, name), 0o755);
   }
-  writePrefs({ engine: { "/home/you/omp-folder": "omp" } });
 });
 afterAll(() => {
-  back("PURRCLAWS_GLM_KEY_FILE", had.file);
-  back("PURRBOT_DATA_DIR", had.data);
+  if (had.file === undefined) delete process.env.PURRCLAWS_GLM_KEY_FILE;
+  else process.env.PURRCLAWS_GLM_KEY_FILE = had.file;
+  process.env.PATH = had.path;
   rmSync(dir, { recursive: true, force: true });
 });
 
-const args = (cwd: string, model?: string) => engineScreen(cwd, model).argv.slice(1);
+const args = (engine: string, model?: string) => engineScreen(engine, model).argv.slice(1);
 // the line, in the shell a pane would run it in; the stand-ins answer also where the real programs are installed (the line
 // names those by their whole path)
 function inPane(line: string, env: Record<string, string> = {}) {
@@ -37,21 +34,20 @@ function inPane(line: string, env: Record<string, string> = {}) {
   return r.stdout.toString().trim().split("\n");
 }
 
-describe("the folder's own engine", () => {
-  test("thClaws unless the folder runs on omp, on the GLM model", () => {
-    expect(engineScreen("/home/you/demo").engine).toBe("thclaws");
-    expect(args("/home/you/demo")).toEqual(["--cli", "-m", "zai/glm-5.4"]);
-    expect(engineScreen("/home/you/omp-folder").engine).toBe("omp");
-    expect(args("/home/you/omp-folder")).toEqual(["--model", "zai/glm-5.4"]);
+describe("an engine's own screen", () => {
+  test("omp's for omp, thClaws' for any other name, on the GLM model", () => {
+    expect([engineScreen("thclaws").engine, engineScreen("omp").engine, engineScreen("cli").engine]).toEqual(["thclaws", "omp", "thclaws"]);
+    expect(args("thclaws")).toEqual(["--cli", "-m", "zai/glm-5.4"]);
+    expect(args("omp")).toEqual(["--model", "zai/glm-5.4"]);
   });
 
   test("a model picked as provider/id is used; Claude Code's own names are not theirs", () => {
-    expect(args("/home/you/demo", "zai/glm-5.3-flash")).toEqual(["--cli", "-m", "zai/glm-5.3-flash"]);
-    expect(args("/home/you/demo", "opus")).toEqual(["--cli", "-m", "zai/glm-5.4"]);
+    expect(args("thclaws", "zai/glm-5.3-flash")).toEqual(["--cli", "-m", "zai/glm-5.3-flash"]);
+    expect(args("omp", "opus")).toEqual(["--model", "zai/glm-5.4"]);
   });
 
   test("a pane's line reads the key in the pane and tells herdr about thClaws", () => {
-    const { line } = engineLine("/home/you/demo");
+    const { line } = engineLine("thclaws");
     expect(line).not.toContain("made-up-key"); // it would stay in the pane's scrollback
     const [report, engine] = inPane(line);
     expect(report).toContain("args=pane report-agent w1:p1 --source purrclaws --agent thclaws --state idle");
@@ -60,9 +56,17 @@ describe("the folder's own engine", () => {
   });
 
   test("omp needs no word to herdr, and a key the folder brings stays", () => {
-    const out = inPane(engineLine("/home/you/omp-folder").line, { ZAI_API_KEY: "the-folders-own" });
+    const out = inPane(engineLine("omp").line, { ZAI_API_KEY: "the-folders-own" });
     expect(out).toHaveLength(1);
     expect(out[0]).toEndWith("key=the-folders-own pane=w1:p1 args=--model zai/glm-5.4");
+  });
+
+  test("it can sit in a herdr pane only where there is a herdr", () => {
+    process.env.PATH = "/nowhere";
+    expect(hasScreen("thclaws")).toBe(false);
+    process.env.PATH = `${dir}:${had.path}`;
+    expect([hasScreen("thclaws"), hasScreen("omp"), hasScreen("cli"), hasScreen("another-plugin")]).toEqual([true, true, false, false]);
+    process.env.PATH = had.path;
   });
 });
 

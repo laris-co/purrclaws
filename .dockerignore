@@ -24,3 +24,4 @@ docs
 test
 **/*.test.ts
 **/*.md
+!charter/README.md

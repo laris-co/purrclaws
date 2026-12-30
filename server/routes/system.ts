@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import type { Server } from "bun";
 import { readAudit } from "../http/audit";
 import { configFile, readConfig } from "../workspaces/config";
+import { charterInUse } from "../workspaces/teams";
 import { parsers, SITES } from "../http/http";
 import { ompWarm } from "../engines/acp";
 import { isRemote, pairLink, pairQrSvg, pairToken } from "../http/pair";
@@ -41,7 +42,7 @@ export const systemRoutes = (purr: Purr) =>
       claude: purr.claude() ?? "bundled",
       claudeVersion: purr.claudeVersion(),
       configFile: configFile(),
-      charter: process.env.PURRBOT_CHARTER ?? null,
+      charter: charterInUse(),
       uploads: process.env.PURRBOT_UPLOADS ?? null,
       gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null,
       terminals: termStatus(),

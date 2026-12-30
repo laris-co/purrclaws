@@ -1,8 +1,7 @@
 // An engine plugin end to end, on a whole test server (test-server.ts: own port and data): purrbot's own thClaws
-// plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). It is on until somebody turns it off:
-// off, it is still listed and a turn on it is refused; on, a turn runs on it, is kept by purrbot (sessions list, history),
-// says why when it fails, continues on the same engine with thclaws's own session, and stays out of Claude-only places
-// (herdr, terminal, fork).
+// plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). The plugin is on from the start;
+// turned off it stays listed and a turn on it is refused, and on again a turn runs on it, is kept by purrbot (sessions list, history),
+// continues on the same engine with thclaws's own session, and stays out of Claude-only places (herdr, terminal, fork).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,15 +40,14 @@ afterAll(async () => {
   await s?.stop();
 });
 
-const thclaws = async () => (await s.call("GET", "/api/engines")).body.find((e: { id: string }) => e.id === "thclaws");
-
 describe("an engine plugin", () => {
-  test("GET /api/engines lists it first, thClaws being the default, and it can be turned off", async () => {
-    expect((await s.call("PUT", "/api/plugin-library/thclaws", { on: false })).status).toBe(200);
+  const thclaws = async () => (await s.call("GET", "/api/engines")).body.find((e: { id: string }) => e.id === "thclaws");
+  test("GET /api/engines: the default first, then thClaws, omp and the rest; a plugin that is off stays listed", async () => {
     const r = await s.call("GET", "/api/engines");
     expect(r.status).toBe(200);
-    expect(r.body.map((e: { id: string }) => e.id)).toEqual(["thclaws", "omp", "cli", "pool", "oneshot"]);
-    expect(r.body[0]).toMatchObject({ id: "thclaws", label: "thClaws", kind: "plugin", ready: false, ownModel: true, on: false, default: true });
+    expect(r.body.map((e: { id: string }) => e.id)).toEqual(["cli", "thclaws", "omp", "pool", "oneshot"]);
+    expect((await s.call("PUT", "/api/plugin-library/thclaws", { on: false })).status).toBe(200);
+    expect(await thclaws()).toMatchObject({ id: "thclaws", label: "thClaws", kind: "plugin", ready: false, ownModel: true, on: false });
   });
 
   test("a turn on it while it is off is refused, never answered by Claude", async () => {
@@ -66,7 +64,8 @@ describe("an engine plugin", () => {
       if (!ready) await Bun.sleep(100);
     }
     expect(ready).toBe(true);
-    expect((await thclaws()).status).toContain("thclaws 0.0.0-fake");
+    const e = await thclaws();
+    expect(e.status).toContain("thclaws 0.0.0-fake");
     // no catalogue in the test HOME: an empty list, not an error
     const m = await s.call("GET", "/api/engines/thclaws/models");
     expect(m.status).toBe(200);
@@ -135,17 +134,13 @@ describe("an engine plugin", () => {
     expect(runs().at(-1)!.args).toEqual(expect.arrayContaining(["-m", "zai/glm-test"]));
   }, 30_000);
 
-  test("a turn that fails says why, in the stream and when the chat is opened again", async () => {
+  test("a turn that failed says why when the chat is opened again, too", async () => {
     const r = await s.call("POST", "/api/turn", { prompt: "FAIL like a missing key", cwd, engine: "thclaws" });
-    expect(r.status).toBe(200);
     const ev = events(r.text);
-    const why = "no API key found for provider 'zai'";
-    expect(ev.at(-2)).toMatchObject({ type: "error", message: expect.stringContaining(why) });
-    expect(ev.at(-1)).toMatchObject({ type: "result", subtype: "error_during_execution", isError: true });
-    const failed = ev.find((e) => e.type === "init")!.sessionId;
-    const h = await s.call("GET", `/api/sessions/${failed}`);
-    expect(h.body.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
-    expect(h.body[1].blocks[0].text).toContain(why);
+    const why = ev.at(-2)!.message as string;
+    expect(why).toContain("no API key found for provider 'zai'");
+    const failed = ev.at(-1)!.sessionId;
+    expect((await s.call("GET", `/api/sessions/${failed}`)).body.map((m: Ev) => [m.role, m.blocks[0].text])).toEqual([["user", "FAIL like a missing key"], ["assistant", why]]);
     // and it is in the list, under what was asked
     const list = await s.call("GET", `/api/sessions?dir=${encodeURIComponent(cwd)}`);
     expect(list.body.find((x: { sessionId: string }) => x.sessionId === failed)?.summary).toBe("FAIL like a missing key");

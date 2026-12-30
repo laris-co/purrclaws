@@ -31,9 +31,12 @@ export function projectsDir(): string {
 
 /** the root of the git checkout holding dir (a linked worktree's own root), or null outside git */
 export function gitRoot(dir: string): string | null {
-  const p = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore" });
-  const out = p.exitCode === 0 ? p.stdout.toString().trim() : "";
-  return out || null;
+  try {
+    const p = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--show-toplevel"], { stdout: "pipe", stderr: "ignore" });
+    return (p.exitCode === 0 && p.stdout.toString().trim()) || null;
+  } catch {
+    return null; // a machine without git: no turn may fail for that
+  }
 }
 
 export interface TurnHome {

@@ -25,17 +25,16 @@ export function withGlm(env: Record<string, string>): Record<string, string> {
 }
 
 /**
- * Why a turn failed, and what to do about it when it is the key: there is none, or Z.ai refused the one in the file. The
- * engines' own words lead elsewhere then ("set ANTHROPIC_API_KEY", "Use /login").
+ * Why a turn on thClaws or omp failed, in the engine's words. When it is the key those lead astray ("set
+ * ANTHROPIC_API_KEY", "Use /login"): then it says too what is wrong with purrclaws' own, none or refused, and what to do.
  */
-export function aboutKey(why: string, env: Record<string, string>): string {
-  const refused = Boolean(env.ZAI_API_KEY) && env.ZAI_API_KEY === glmKey() && /\b401\b/.test(why);
-  const none = !env.ZAI_API_KEY && /api key|no model selected/i.test(why);
-  if (!refused && !none) return why;
-  // in the container only the computer around it can change the file: compose.yaml says where it is there
+export function failure(why: string, env: Record<string, string>): string {
+  const said = why.trim();
+  const none = !env.ZAI_API_KEY && /api key|no model/i.test(said);
+  const refused = Boolean(env.ZAI_API_KEY) && env.ZAI_API_KEY === glmKey() && /\b401\b/.test(said);
+  if (!none && !refused) return said;
+  // in a container only the computer around it can change the file: compose.yaml says where it is there
   const there = process.env.PURRCLAWS_GLM_KEY_ON_HOST;
-  const how = there
-    ? `On the computer that runs it, in purrclaws' folder:\n\n    (umask 077; cat > ${there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart`
-    : `It belongs in ${glmKeyFile()}`;
-  return `${why}\n\n${none ? "purrclaws has no Z.ai key yet." : "Z.ai refused purrclaws' key."} ${how}`;
+  if (!there) return none ? `${said}\npurrclaws has no GLM key: ${glmKeyFile()} is missing or empty. With the key in that file the next message works.` : `${said}\nZ.ai refused the GLM key in ${glmKeyFile()}. With the right one in that file the next message works.`;
+  return `${said}\n\n${none ? "purrclaws has no GLM key yet." : "Z.ai refused purrclaws' GLM key."} On the computer that runs it, in purrclaws' folder:\n\n    (umask 077; cat > ${there})    # paste the key, press Enter, then Ctrl-D\n    docker compose restart`;
 }

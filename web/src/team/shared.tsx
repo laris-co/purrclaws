@@ -1,12 +1,17 @@
 // Types, texts and small marks the Team page's parts share.
-import { t } from "../lib/i18n";
+import { LANG, t } from "../lib/i18n";
 
 
-export type Live = { git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string;
+// canOpen: it can live in a herdr pane (Claude Code). false: thClaws, omp ... wake for each message, so there is nothing
+// to open, watch or close; awake is then "one of its turns runs now"
+export type Live = { canOpen?: boolean; git?: boolean; branch?: string | null; worktree?: string | null; ws?: string | null; bot: string; name: string; machine: string; local: boolean; awake: boolean; pane: string | null; status: string | null; session: string | null; herdr: string | null; peer?: string | null; liveSession?: string | null; did?: string;
   // its team file's sleep, and for a long-run member what the keeper did last (keep.ts)
   sleep?: "adhoc" | "short" | "longrun" | null;
   keep?: { state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; pane?: string; hsession?: string; at?: string } | null;
 };
+// Can this member live in a herdr pane? The server says so (live); until its first answer the member's engine does: only
+// Claude Code can.
+export const opens = (b: { engine?: string }, l?: Live) => l?.canOpen ?? (!b.engine || ["cli", "pool", "oneshot"].includes(b.engine));
 // Team sleep (Nat 2026-12-07, "what if we start with team charter?"): each member's line in the team file says how it
 // lives between messages. Long run = kept running in herdr and woken again after restarts; short = a warm pool;
 // ad hoc = started for each message.
@@ -42,6 +47,24 @@ export type Act = (what: string, path: string) => Promise<void>;
 export type ChatTo = (cwd: string, session: string | null, peer?: string | null) => Promise<void>;
 
 export type Prefill = { name: string; body: string; machine: string };
+
+// What a member does, one line per language or part ("Reviews the work · ตรวจงาน"): a page in Thai says the Thai first
+const THAI = /[\u0E00-\u0E7F]/;
+export function jobLines(title?: string): string[] {
+  const parts = (title ?? "").split(" · ").map((x) => x.trim()).filter(Boolean);
+  return LANG === "th" ? [...parts.filter((x) => THAI.test(x)), ...parts.filter((x) => !THAI.test(x))] : parts;
+}
+// a card's room for it: two parts, two lines each, the whole of it in the tooltip
+export function Job({ title, className = "text-[13px] leading-[17px]" }: { title?: string; className?: string }) {
+  const [first, second] = jobLines(title);
+  if (!first) return null;
+  return (
+    <span title={title} className={`flex min-w-0 flex-col gap-0.5 ${className}`}>
+      <span className="line-clamp-2 text-mute">{first}</span>
+      {second && <span className="line-clamp-2 text-faint">{second}</span>}
+    </span>
+  );
+}
 
 export const HOW = t("Chat works whether a member is awake or asleep. Open keeps it running in herdr for long work; Close puts it back to sleep, so nothing sits in RAM. Worktrees are yours: this page works per session only.");
 export const MANUAL = t("Made by hand: no charter repo. A team charter in git (Workspaces → Import → Team charter) gives it one.");
