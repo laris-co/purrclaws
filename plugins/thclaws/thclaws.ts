@@ -106,7 +106,8 @@ export function models(env: Record<string, string | undefined> = process.env): {
   try {
     cat = JSON.parse(readFileSync(file, "utf8"));
   } catch {
-    return [];
+    // no catalogue yet (thclaws writes it when its own screen first opens): the one model a turn here runs on anyway
+    return [{ value: "zai/glm-5.4", displayName: "GLM-5.4", description: "Z.ai" }];
   }
   const zai = cat.providers?.zai?.models ?? {};
   return Object.entries(zai)

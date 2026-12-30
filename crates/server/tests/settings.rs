@@ -21,10 +21,7 @@ async fn models_of_each_engine() {
     assert_eq!(s.get("/api/models").await.status(), 404);
     s.ask(Method::PUT, "/api/config", &[], Some(r#"{"engine":"fake"}"#)).await;
     assert_eq!(body(s.get("/api/models?cwd=/tmp&auth=server").await).await, echo);
-    assert_eq!(
-        error(s.get("/api/models?auth=provider:nosuch").await).await,
-        (502, "no provider \"nosuch\" in Settings → Providers".into())
-    );
+    assert_eq!(error(s.get("/api/models?auth=provider:nosuch").await).await, (502, "no provider \"nosuch\" in Settings → Engines".into()));
     assert_eq!(body(s.get("/api/omp/models").await).await, json!([]));
 }
 
@@ -82,7 +79,12 @@ async fn credentials_and_starting_over() {
     let v = body(s.get("/api/auth?cwd=~").await).await;
     assert_eq!(v["server"], json!({ "gateway": "api.z.ai" }));
     assert_eq!(v["folder"], json!({ "status": "none", "token": null, "hasClaudeAuth": false, "gateway": "api.z.ai" }));
-    assert_eq!(body(s.get("/api/info").await).await["gateway"], "api.z.ai");
+    let info = body(s.get("/api/info").await).await;
+    assert_eq!(info["gateway"], "api.z.ai");
+    // a list, also with none open: the page fell over anything else when a session opened
+    assert_eq!(info["terminals"], json!([]));
+    // where the key is read from, never the key
+    assert_eq!(info["glm"], json!({ "from": "file", "file": s.app.settings.glm_key_file }));
 
     s.ask(Method::PUT, "/api/prefs", &[], Some(r#"{"pinnedFolders":["/x"]}"#)).await;
     let reset = async |b: &str| s.ask(Method::POST, "/api/reset", &[], Some(b)).await;

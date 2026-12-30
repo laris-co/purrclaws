@@ -134,7 +134,7 @@ export function UserApp({ me }: { me: Me }) {
           </button>
         ) : (
           <a href="#/" className="px-1 text-[15px] font-semibold">
-            purrbot
+            purrclaws
           </a>
         )}
         <span className="min-w-0 flex-1" />
@@ -204,7 +204,7 @@ function Chat({ id, bot, onTurn }: { id?: string; bot?: Bot; onTurn: () => void 
     if (!prompt || busy) return;
     setText("");
     setBusy(true);
-    setPhase({ label: t("Starting Claude Code"), since: Date.now() });
+    setPhase({ label: t("Starting…"), since: Date.now() });
     setItems((it) => [...it, { kind: "user", id: `u${Date.now()}`, text: prompt }]);
     const ctrl = new AbortController();
     stop.current = ctrl;

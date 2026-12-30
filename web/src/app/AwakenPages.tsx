@@ -39,7 +39,7 @@ export function AwakenAll({ bots, ws }: { bots: WsBot[]; ws?: string }) {
   const [lang, setLang] = useState<string | null | undefined>(undefined);
   const [st, setSt] = useState<Record<string, RunState>>({});
   const { ids } = useIdentities();
-  const list: AwakenBot[] = bots.map((b) => ({ name: b.name, title: b.title, soul: b.soul, folder: b.cwd, workspace: ws, botId: b.id, model: b.model, token: b.token }));
+  const list: AwakenBot[] = bots.map((b) => ({ name: b.name, title: b.title, soul: b.soul, folder: b.cwd, workspace: ws, botId: b.id, model: b.model }));
   const runs = Object.values(st);
   const log: AwakenLine[] = list.flatMap((b) => (st[b.folder]?.log ?? []).slice(-12).map((l) => ({ ...l, text: `${b.name.replace(/ Oracle$/i, "")} · ${l.text}` })));
   const progress = list.length ? list.reduce((a, b) => a + (st[b.folder]?.progress ?? 0), 0) / list.length : 0;

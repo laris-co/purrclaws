@@ -2,7 +2,7 @@
 //   People: who waits for approval (approve as user / admin, or block), everyone else (role, block, a new password
 //   link), an invite link with its QR code, the permission mode every user's turn runs in, and how people get in
 //   (Signin.tsx: the sign-in mode, admins by e-mail, Google sign-in).
-//   Account: my password, my API tokens (for the CLI, the SDK and MCP) and my passkeys.
+//   Account: my password, my API tokens (for the purrbot command, other programs and MCP) and my passkeys.
 // What a person may do is the server's decision (server/http/roles.ts); these only call it.
 import { useEffect, useState } from "react";
 import { KeyRound, Trash2 } from "lucide-react";
@@ -161,7 +161,7 @@ export function PeopleSettings() {
             <option value="default">{t("Ask every time")}</option>
             <option value="acceptEdits">{t("Accept edits in their own folder, ask for the rest")}</option>
           </SelectBox>
-          <p className="text-[12.5px] leading-4 text-faint">{perm?.sandbox ? t("Users' turns run in Claude Code's sandbox: no network, no secrets, reads only the bot's folder, writes only their own.") : t("No sandbox here: users' turns always ask.")}</p>
+          <p className="text-[12.5px] leading-4 text-faint">{perm?.sandbox ? t("Users' turns run fenced in: no network, no secrets, reads only the bot's folder, writes only their own.") : t("No sandbox here: users' turns always ask.")}</p>
         </CRow>
       </CCard>
       {signin && <SigninCard st={signin} onSaved={setSigninSt} onError={setErr} />}
@@ -181,7 +181,8 @@ export function AccountSettings() {
   useEffect(() => void load(), []);
   const act = (p: Promise<unknown>, done?: string) => p.then(() => (setErr(null), done && setNote(done), load())).catch((e: Error) => setErr(e.message));
   if (!me) return <Err e={err} />;
-  const mcp = fresh ? `claude mcp add --transport http purrbot ${location.origin}/mcp --header "Authorization: Bearer ${fresh}"` : "";
+  // the block most agents take in their MCP settings (thClaws, omp and others)
+  const mcp = fresh ? JSON.stringify({ mcpServers: { purrclaws: { type: "http", url: `${location.origin}/mcp`, headers: { Authorization: `Bearer ${fresh}` } } } }) : "";
   return (
     <div className="flex flex-col gap-4">
       <Err e={err} />
@@ -211,7 +212,7 @@ export function AccountSettings() {
             </CRow>
           </CCard>
           <CCard>
-            <CRow label={t("API tokens")} note={t("For the purrbot CLI and SDK (PURRBOT_TOKEN) and for MCP. A token is you, with your role.")}>
+            <CRow label={t("API tokens")} note={t("For the purrbot command (PURRBOT_TOKEN), your own programs and MCP. Whoever has the token is you, with your role.")}>
               <form className="flex w-full flex-wrap gap-2" onSubmit={(e) => (e.preventDefault(), makeToken(tokenName.trim() || "token").then((r) => (setFresh(r.token), setTokenName(""), load())).catch((x: Error) => setErr(x.message)))}>
                 <input aria-label={t("Token name")} placeholder={t("Token name, e.g. laptop")} className={`${cBox(false)} min-w-[160px] flex-1 px-3`} value={tokenName} onChange={(e) => setTokenName(e.target.value)} />
                 <button type="submit" className={primary}>
@@ -222,8 +223,8 @@ export function AccountSettings() {
                 <div className="flex w-full flex-col gap-1.5 pt-1">
                   <p className="text-[13px] leading-4">{t("Shown once: copy it now.")}</p>
                   <input readOnly aria-label={t("New token")} className={`${cBox(false, true)} w-full px-3`} value={fresh} onFocus={(e) => e.target.select()} />
-                  <p className="text-[12.5px] leading-4 text-faint">{t("Add purrbot to Claude Code as MCP:")}</p>
-                  <input readOnly aria-label={t("MCP command")} className={`${cBox(false, true)} w-full px-3`} value={mcp} onFocus={(e) => e.target.select()} />
+                  <p className="text-[12.5px] leading-4 text-faint">{t("Add purrclaws to another agent as an MCP server:")}</p>
+                  <input readOnly aria-label={t("MCP settings")} className={`${cBox(false, true)} w-full px-3`} value={mcp} onFocus={(e) => e.target.select()} />
                 </div>
               )}
               {me.tokens.map((tk) => (

@@ -164,7 +164,7 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
         }
         let known: Vec<_> = app.engines.list().iter().map(|e| e.id().to_string()).collect();
         return Err(Fail::conflict(format!(
-            "no engine \"{name}\" here (there is: {}): pick another one in Settings → Engine",
+            "no engine \"{name}\" here (there is: {}): pick another one in Settings → Engines",
             known.join(", ")
         )));
     };

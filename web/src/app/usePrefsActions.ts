@@ -4,9 +4,10 @@ import { type Prefs, putPrefs } from "../lib/api";
 import { type AppState } from "./useAppState";
 
 export function usePrefsActions({ prefs, setPrefs }: { prefs: Prefs; setPrefs: AppState["setPrefs"] }) {
-  const savePrefs = useCallback((next: Prefs) => {
+  // the page goes on with the new prefs at once; the answer is for a caller that shows whether they were kept (Settings)
+  const savePrefs = useCallback((next: Prefs): Promise<Error | null> => {
     setPrefs(next);
-    putPrefs(next).catch(() => {});
+    return putPrefs(next).then(() => null, (e: Error) => e);
   }, []);
   // one-click archive from a sidebar row (ui.tsx ArchiveButton)
   useEffect(() => {
