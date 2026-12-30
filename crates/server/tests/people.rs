@@ -674,6 +674,43 @@ async fn one_login_at_the_same_moment_is_one_person_and_at_most_fifty_wait() {
     assert!(p.people().await.iter().all(|u| u["login"].as_str().unwrap().len() <= 200));
 }
 
+// with the plugin host itself and the plugin that ships: on until somebody turns it off
+#[tokio::test]
+async fn the_tailnet_way_is_a_plugin_and_goes_with_it() {
+    let s = Server::start_with(|s| {
+        s.tailnet_users = vec!["owner@example.com".into()];
+        s.plugin_dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins")];
+    })
+    .await;
+    let p = Purr(s);
+    let (visitor, owner) = (tailnet("later@example.com"), tailnet("owner@example.com"));
+    let turn = async |on: bool, by: &Headers| p.call("PUT", "/api/plugin-library/signin-tailnet", json!({ "on": on }), by).await;
+    let ways = async || p.get("/api/users/signin", &vec![]).await.body["ways"].as_array().unwrap().contains(&json!("tailnet"));
+    let row = |v: &Value| v["plugins"].as_array().unwrap().iter().find(|p| p["id"] == "signin-tailnet").cloned().unwrap();
+    let v = row(&p.get("/api/users/signin", &vec![]).await.body);
+    assert_eq!(
+        v,
+        json!({ "id": "signin-tailnet", "name": "Tailnet sign-in", "label": "Tailnet login", "kind": "proxy", "on": true, "ready": true, "waysBack": [] })
+    );
+    assert!(ways().await);
+    // off: no way in, nobody written down, and the owner stays
+    assert_eq!(turn(false, &vec![]).await.status, 200);
+    let page = p.get("/", &visitor).await;
+    assert!(page.status == 401 && page.text.contains("Sign in") && !page.text.contains("Waiting for approval"));
+    assert!(p.people().await.is_empty() && !ways().await);
+    assert_eq!(p.get("/api/me", &owner).await.body["role"], "admin");
+    // on again: the same login waits; as an admin they cannot close their own way
+    assert_eq!(turn(true, &vec![]).await.status, 200);
+    assert_eq!(p.get("/", &visitor).await.status, 403);
+    p.put("later@example.com", json!({ "status": "approved", "role": "admin" })).await;
+    let r = turn(false, &visitor).await;
+    assert!(r.status == 409 && r.error().contains("the way you came in: you would be locked out"), "{}", r.text);
+    assert_eq!(p.get("/api/me", &visitor).await.body["role"], "admin");
+    assert_eq!(turn(false, &owner).await.status, 200);
+    assert_eq!(p.get("/api/me", &visitor).await.status, 401);
+    purrclaws::host::manager::stop_all(&p.0.app).await;
+}
+
 // ── modes ──
 
 #[tokio::test]

@@ -22,6 +22,7 @@ use serde_json::Value;
 use super::{Fail, How, Who};
 use crate::App;
 use crate::host::manager::{self, SigninButton};
+use crate::host::manifest::SigninKind;
 use crate::http::who::SessionHow;
 use crate::workspaces::config::{self, SigninConfig};
 
@@ -193,8 +194,15 @@ impl Outside for Host {
     fn buttons(&self, app: &App) -> Vec<SigninButton> {
         app.plugins.signin_buttons()
     }
-    fn installed(&self, _: &App) -> Vec<Installed> {
-        vec![] // the plugin host is issue #12
+    fn installed(&self, app: &App) -> Vec<Installed> {
+        let switches = config::read(app).plugins.unwrap_or_default();
+        let of = |f: manager::Found| {
+            let on = manager::is_on(&f, switches.get(&f.manifest.id));
+            let s = f.manifest.signin?;
+            let proxy = s.kind == SigninKind::Proxy;
+            Some(Installed { id: f.manifest.id, name: f.manifest.name, label: s.label, provider: s.provider, proxy, on })
+        };
+        manager::discover(app).into_iter().filter_map(of).collect()
     }
     fn proxies(&self, app: &App) -> Vec<String> {
         app.plugins.proxy_providers()
