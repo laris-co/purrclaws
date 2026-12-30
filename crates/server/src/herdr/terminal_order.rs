@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use purr_engine::Mode;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::terminals::{Order, size};
 use super::{args, panes};
@@ -22,7 +22,7 @@ use crate::App;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines;
 use crate::http::Fail;
-use crate::sessions::{home, writer};
+use crate::sessions::{home, index, writer};
 use crate::workspaces::{config, prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
@@ -127,19 +127,17 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let given = args::parse(q.get("args").unwrap_or_default()).map_err(Fail::bad)?;
     let bot = q.get("workspace").zip(q.get("bot")).and_then(|(w, b)| store::bot(app, w, b));
     let was = match session {
-        Some(s) => {
-            let (a, s) = (app.clone(), s.to_string());
-            tokio::task::spawn_blocking(move || kept_by(&a, &s)).await.map_err(anyhow::Error::from)?
-        }
+        Some(s) => index::get(app, s).await,
         None => None,
     };
-    let cwd = was.as_ref().map(|k| k.1.clone()).filter(|d| d.is_dir()).unwrap_or(cwd);
+    let cwd = was.as_ref().map(|k| PathBuf::from(&k.cwd)).filter(|d| d.is_dir()).unwrap_or(cwd);
     if let Some(no) = scratch_refusal(&cwd) {
         return Err(Fail::new(403, no));
     }
     // the engine: the session's own, the page's choice, the bot's, the folder's, Settings'
     let name = was
-        .map(|k| k.0)
+        .map(|k| k.engine.clone())
+        .filter(|e| !e.is_empty())
         .or_else(|| q.get("engine").map(String::from))
         .or_else(|| bot.as_ref().and_then(|b| b.engine.clone()))
         .or_else(|| prefs::read(app).engine.and_then(|e| e.get(cwd.to_string_lossy().as_ref()).cloned()))
@@ -200,20 +198,6 @@ fn soul_args(engine: &str, soul: String) -> Vec<String> {
         "omp" => vec!["--append-system-prompt".into(), soul],
         _ => vec![],
     }
-}
-
-/// Which engine a session belongs to, and its folder: the first line of its transcript in `~/.purrbot/projects`.
-fn kept_by(app: &App, session: &str) -> Option<(String, PathBuf)> {
-    use std::io::{BufRead, Read};
-    let name = format!("{session}.jsonl");
-    std::fs::read_dir(app.settings.transcripts.join("projects")).ok()?.flatten().find_map(|d| {
-        let f = std::fs::File::open(d.path().join(&name)).ok()?;
-        let mut line = String::new();
-        std::io::BufReader::new(f.take(64 * 1024)).read_line(&mut line).ok()?;
-        let v: Value = serde_json::from_str(&line).ok()?;
-        (v["type"] == "engine-session").then_some(())?;
-        Some((v["engine"].as_str()?.into(), v["cwd"].as_str()?.into()))
-    })
 }
 
 /// A person's own chat folder is theirs to write: whatever lies there would steer a program that runs unfenced in it.
