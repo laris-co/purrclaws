@@ -2,16 +2,16 @@
 //! the chosen engine, or a herdr pane attached.
 //!
 //! **The model key.** thClaws and omp are programs of their own here and call the model themselves, so each needs the key.
-//! It goes into that one process' environment (`ZAI_API_KEY`), read from the key file when the terminal starts. The other
-//! ways were worse: both programs' own stores (`~/.config/thclaws/.env`, omp's `agent.db`) would leave it on the disk,
-//! where it outlives the terminal and a key that was changed, and a command line can be read by every process. What stays
-//! true: the commands these programs run inherit their environment, so whoever sits at the terminal can read the key. That
-//! is an admin, who can read the key file as well. It is in no answer, no log and no audit line, and herdr never gets it.
+//! It goes into that one process' environment (`ZAI_API_KEY`), read when the terminal starts: the server's, or the one of
+//! the folder or provider that was chosen, as for a chat turn. The other ways were worse: both programs' own stores
+//! (`~/.config/thclaws/.env`, omp's `agent.db`) would leave it on the disk, where it outlives the terminal and a key that
+//! was changed, and every process can read a command line. What stays true: the commands these programs run inherit their
+//! environment, so whoever sits at the terminal (and the model, in a command it is allowed to run) can read the key. That
+//! person is an admin, who can read the key file as well. It is in no answer, no log and no audit line, and herdr never
+//! gets it.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use purr_engine::Mode;
 use serde_json::{Value, json};
@@ -19,14 +19,13 @@ use serde_json::{Value, json};
 use super::terminals::{Order, size};
 use super::{args, panes};
 use crate::App;
+use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::{home, writer};
 use crate::workspaces::{config, prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
-/// The variable both programs read Z.ai's key from.
-const KEY: &str = "ZAI_API_KEY";
 
 /// The query of GET /api/term. The first of a repeated name counts, and an empty one is none.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,7 +63,7 @@ pub async fn make(app: &Arc<App>, q: &Asked) -> Result<Order, Fail> {
         Some(pane) => attach(app, q, pane, cwd).await?,
         None => engine(app, q, session, cwd).await?,
     };
-    let names = json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "modelKey": o.env.contains_key(KEY) });
+    let names = json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows, "env": o.env.len(), "modelKey": o.env.contains_key(GLM_KEY) });
     app.log.add("term.request", session, names);
     Ok(o)
 }
@@ -107,7 +106,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     {
         argv[0] = p.to_string_lossy().into_owned();
     }
-    let mut env = base_env();
+    let mut env = env::clean(app);
     // herdr's program finds its server by these
     env.extend(["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"].iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))));
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
@@ -148,20 +147,18 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let e = engines::pick(app, &name).await?;
     // Claude's model names (opus) mean nothing to these engines: theirs are provider/id
     let model = q.get("model").or(bot.as_ref().and_then(|b| b.model.as_deref())).filter(|m| m.contains('/'));
-    let model = if given.model { None } else { model };
+    // the folder's variables and the credentials that were chosen, as a chat turn gets them
+    let turn = env::for_turn(app, &cwd, &Auth::parse(q.get("auth"))).await?;
+    let model = if given.model { None } else { model.or(turn.model.as_deref()) };
     let Some(run) = e.terminal(&cwd, session, model) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session continues in chat only", e.label())));
     };
-    let mut env = base_env();
-    if q.get("auth") == Some("folder") {
-        env.extend(folder_env(app, &cwd).await);
-    }
+    let mut env = turn.whole(app);
     env.extend(run.env);
-    // the key file; or the server's own variable, where a person started it with one
-    if is_ours(e.id())
-        && let Some(k) = app.glm_key().map(|k| k.expose().to_string()).or_else(|| std::env::var(KEY).ok())
-    {
-        env.insert(KEY.into(), k);
+    if is_ours(e.id()) {
+        // the folder's or the provider's key, else the server's
+        let key = turn.key.map(|k| k.expose().to_string()).or_else(|| app.glm_key().map(|k| k.expose().to_string()));
+        env.extend(key.map(|k| (GLM_KEY.to_string(), k)));
     }
     let mut argv = run.argv;
     let program = argv.first().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).unwrap_or_default();
@@ -229,42 +226,6 @@ fn scratch_refusal(dir: &Path) -> Option<String> {
     })
 }
 
-/// This server's environment without what ties a program to the terminal the server was started from, and without the
-/// way to the model key.
-fn base_env() -> BTreeMap<String, String> {
-    const DROP: [&str; 9] =
-        ["HERDR_", "TMUX", "DIRENV_", "CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PLUGIN_", "CODEX_COMPANION_", "PURRCLAWS_GLM_KEY", KEY];
-    std::env::vars_os()
-        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-        .filter(|(k, _)| !DROP.iter().any(|d| k.starts_with(d)))
-        .collect()
-}
-
-#[derive(serde::Deserialize)]
-struct Direnv(BTreeMap<String, Option<String>>);
-
-/// What the folder's `.envrc` sets (a turn "with the folder's credentials"). direnv is a program with a shell behind it:
-/// there is no library that reads an `.envrc`. One that is not allowed, or fails, gives nothing.
-async fn folder_env(app: &App, cwd: &Path) -> BTreeMap<String, String> {
-    let ask = tokio::process::Command::new("direnv")
-        .args(["export", "json"])
-        .current_dir(cwd)
-        .env_clear()
-        .envs(base_env())
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let said = match tokio::time::timeout(Duration::from_secs(10), ask).await {
-        Ok(Ok(o)) => serde_json::from_slice::<Direnv>(&o.stdout).ok(),
-        _ => None,
-    };
-    let vars: BTreeMap<_, _> = said
-        .map(|d| d.0.into_iter().filter(|(k, _)| !k.starts_with("DIRENV_")).filter_map(|(k, v)| Some((k, v?))).collect())
-        .unwrap_or_default();
-    app.log.add("term.envrc", None, json!({ "cwd": cwd, "names": vars.keys().collect::<Vec<_>>() }));
-    vars
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,7 +258,7 @@ mod tests {
         let ask = |rest: &str| Asked::read(&format!("cwd={}&{rest}", d.path().display()));
         let o = make(&app, &ask("pane=w1:p2&hsession=team&takeover=1")).await.ok().unwrap();
         assert_eq!(o.argv, ["herdr", "--session", "team", "agent", "attach", "w1:p2", "--takeover"]);
-        assert!(!o.env.contains_key(KEY) && o.key == "herdr:w1:p2" && o.full_screen);
+        assert!(!o.env.contains_key(GLM_KEY) && o.key == "herdr:w1:p2" && o.full_screen);
         assert_eq!(make(&app, &ask("pane=w1:p2")).await.ok().unwrap().label, "herdr agent attach w1:p2");
         for (rest, no) in [("pane=w1:p2;ls", "bad pane id"), ("pane=w1:p2&hsession=--help", "bad herdr session")] {
             assert_eq!(make(&app, &ask(rest)).await.err().unwrap().message, no);
