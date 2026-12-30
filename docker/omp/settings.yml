@@ -1,0 +1,4 @@
+# omp in this image (PI_CONFIG_FILES): laid over a person's own ~/.omp/agent/config.yml
+startup:
+  setupWizard: false # it asks for a sign-in and a look; the key is there already. `omp setup` still opens it
+  checkUpdate: false # the image decides which omp runs
