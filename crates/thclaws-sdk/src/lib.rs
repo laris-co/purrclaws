@@ -230,6 +230,10 @@ impl Engine for ThClaws {
         true
     }
 
+    async fn lacks_only_a_key(&self) -> bool {
+        !self.status().await.ready
+    }
+
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
         turn::run(self.inner.clone(), turn, approver, cancel)
     }

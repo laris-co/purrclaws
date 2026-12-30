@@ -136,8 +136,15 @@ POST /api/model/zai/chat/completions       ->  https://api.z.ai/api/coding/paas/
 - **What it costs**: 0.2 ms until the first byte, 0.4 ms on a whole answer (`--example model-route`; Z.ai's own first byte takes
   0.8 to 3.7 s). Every debug line `model.call` says for whom a call was, how it ended and how long it took.
 
-On a computer without the container the key's file belongs to you, and so do the commands you allow: whoever may read your
-files may read it. The server only shuts its own memory there (Linux).
+**How the key gets here.** In the container the entrypoint reads it as root and gives it to the server on standard input
+(`PURRCLAWS_GLM_KEY_FILE=-`): it is in no file the agents' user can open, and `docker compose restart` takes a changed one. On
+Linux the server also closes `/proc/<its pid>` (memory, variables, open files) to other programs of the same user. Without
+the container the key's file belongs to you, and so do the commands you allow: whoever may read your files may read it. There
+too, the key can come from a password store and never be in a file: `pass show glm | PURRCLAWS_GLM_KEY_FILE=- purrclaws`. A
+key in a folder's `.envrc`, or in `pass` for a provider, is where you put it: the server hands it to nobody, but a command
+may open the same file.
+
+A folder or a provider may bring the only key there is: `engines::pick_for` lets an engine pass that lacks nothing else.
 
 ## Who gets in
 

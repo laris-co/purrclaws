@@ -249,9 +249,10 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
     if let Some(no) = fence::scratch_refusal(dir) {
         return Err(Fail::new(403, no));
     }
-    let e = engines::pick(app, engine).await?;
     let auth = Auth::parse(env::chosen(app, cwd).as_deref());
+    let e = engines::pick_for(app, engine, &auth).await?;
     let env = env::for_turn(app, dir, &auth).await?;
+    engines::has_a_key(app, engine, env.key.as_ref()).await?;
     // the model it last answered on, else the folder's. Names without a provider (`sonnet`) mean nothing to our engines
     let last = index::transcript_of(app, id).and_then(|t| transcripts::last_model(&t.file));
     let model = last.or_else(|| prefs::read(app).model.get(cwd).cloned()).or_else(|| env.model.clone()).filter(|m| m.contains('/'));

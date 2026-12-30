@@ -4,7 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use common::{Server, error};
@@ -69,7 +69,7 @@ impl Engine for Script {
         "a test"
     }
     async fn status(&self) -> Status {
-        Status { ready: self.id != "asleep", text: "no key".into() }
+        Status { ready: !["asleep", "keyless"].contains(&self.id), text: "no key".into() }
     }
     async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
         Ok(vec![])
@@ -80,6 +80,9 @@ impl Engine for Script {
     }
     fn takes_key(&self) -> bool {
         self.takes_key
+    }
+    async fn lacks_only_a_key(&self) -> bool {
+        self.id == "keyless"
     }
     async fn history(&self, s: &str) -> Option<Vec<Message>> {
         self.talks.iter().find(|t| t.0 == s).map(|t| t.1.clone())
@@ -879,6 +882,28 @@ async fn stop_finds_a_turn_that_has_not_begun() {
     assert!(ev.last().is_some_and(|e| e["isError"] == true || e["type"] == "error"), "{ev:?}");
     assert_eq!(r.json("/api/timings").await[0]["error"], "stopped");
     assert!(r.app().chat.busy().is_empty());
+}
+
+#[tokio::test]
+async fn a_folder_with_a_key_needs_none_of_the_server() {
+    let r = Rig::start().await;
+    slow_direnv(&r, "0");
+    let says = |s: &str| std::fs::write(r.app().settings.home.join("bin/direnv"), format!("#!/bin/sh\necho '{s}'\n")).unwrap();
+    says(r#"{"ZAI_API_KEY":"made-up-folder-key"}"#);
+    let e = r.add(Script { takes_key: true, ..Script::says("keyless") });
+    let ask = async |auth: &str| r.open(json!({ "prompt": "x", "engine": "keyless", "auth": auth })).await;
+    assert!(ask("folder").await.status().is_success());
+    let t = Instant::now();
+    while e.turns.lock().unwrap().is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(e.last().key.map(|k| k.expose().to_string()).as_deref(), Some("made-up-folder-key"));
+    // the server has none, and the folder brings none after all
+    assert_eq!(ask("server").await.status(), 409);
+    says("{}");
+    let r = ask("folder").await;
+    assert_eq!((r.status().as_u16(), r.text().await.unwrap().contains("not ready (no key)")), (409, true));
 }
 
 #[tokio::test]

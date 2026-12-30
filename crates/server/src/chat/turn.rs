@@ -387,7 +387,11 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         || bot.as_ref().and_then(|b| b.engine.clone()).or_else(|| store::for_path(app, &cwd_text, workspace.as_deref())?.bot.engine);
     let folder = || prefs::engine_of(app, &cwd_text).or_else(|| prefs::engine_of(app, &asked.to_string_lossy()));
     let name = own.or(wanted).or_else(member).or_else(folder).unwrap_or_else(|| engines::default_id(app));
-    let engine = engines::pick(app, &name).await?;
+    // whose key, and what the folder's .envrc says: the turn's choice, the bot's, the folder's, Settings'
+    let bots_login = || bot.as_ref().and_then(|b| b.token.as_ref()).map(|t| format!("token:{t}"));
+    let auth = given(&order.auth).map(String::from).or_else(bots_login).or_else(|| env::chosen(app, &cwd_text));
+    let auth = Auth::parse(auth.as_deref());
+    let engine = engines::pick_for(app, &name, &auth).await?;
     if person && !fence::KEEPS_THE_FENCE.contains(&engine.id()) {
         return Err(Fail::conflict(format!(
             "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engines)",
@@ -395,12 +399,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         )));
     }
 
-    // whose key, and what the folder's .envrc says: the turn's choice, the bot's, the folder's, Settings'. A person's turn
-    // gets the key it runs on, never a variable
-    let bots_login = || bot.as_ref().and_then(|b| b.token.as_ref()).map(|t| format!("token:{t}"));
-    let auth = given(&order.auth).map(String::from).or_else(bots_login).or_else(|| env::chosen(app, &cwd_text));
-    let auth = Auth::parse(auth.as_deref());
     let mut own_env = env::for_turn(app, &cwd, &auth).await?;
+    engines::has_a_key(app, &name, own_env.key.as_ref()).await?;
+    // a person's turn gets the key it runs on, never a variable
     if person {
         own_env.vars.clear();
     }

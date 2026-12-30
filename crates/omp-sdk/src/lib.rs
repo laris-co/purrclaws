@@ -270,6 +270,11 @@ impl Engine for Omp {
         true
     }
 
+    async fn lacks_only_a_key(&self) -> bool {
+        let here = self.inner.here().await;
+        here.omp.is_ok() && here.key.is_none()
+    }
+
     /// The host, when it runs, and the sessions with a turn in it. Between turns it holds none.
     async fn warm(&self) -> Vec<Warm> {
         let host = self.inner.keeper.running().map(|h| h.holds());

@@ -138,7 +138,8 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
         .or_else(|| bot.as_ref().and_then(|b| b.engine.clone()))
         .or_else(|| prefs::read(app).engine.and_then(|e| e.get(cwd.to_string_lossy().as_ref()).cloned()))
         .unwrap_or_else(|| engines::default_id(app));
-    let e = engines::pick(app, &name).await?;
+    let auth = Auth::parse(q.get("auth"));
+    let e = engines::pick_for(app, &name, &auth).await?;
     // both programs would start another, empty talk without a word, under the name of this one
     if let Some(s) = session
         && tokio::time::timeout(HISTORY, e.history(s)).await.ok().flatten().is_none_or(|h| h.is_empty())
@@ -152,7 +153,8 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     // Claude's model names (opus) mean nothing to these engines: theirs are provider/id
     let model = q.get("model").or(bot.as_ref().and_then(|b| b.model.as_deref())).filter(|m| m.contains('/'));
     // the folder's variables and the credentials that were chosen, as a chat turn gets them
-    let turn = env::for_turn(app, &cwd, &Auth::parse(q.get("auth"))).await?;
+    let turn = env::for_turn(app, &cwd, &auth).await?;
+    engines::has_a_key(app, &name, turn.key.as_ref()).await?;
     let model = if given.model { None } else { model.or(turn.model.as_deref()) };
     let Some(run) = e.terminal(&cwd, session, model) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session continues in chat only", e.label())));
