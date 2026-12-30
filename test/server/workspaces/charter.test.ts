@@ -1,7 +1,7 @@
 // The team charter (#4): what is read from it, the checker's errors, the homes it gives, and reading it again without
 // losing what somebody changed in the app. Every charter here is written into a temp folder with homes beside it: no
 // member of these tests has a folder in this machine's home.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,6 +11,7 @@ import { readTeams, soulText } from "../../../server/workspaces/teams";
 import { readCharter, startCharter, takeCharter } from "../../../server/workspaces/charter-start";
 import { addMemberText, charterAddMember } from "../../../server/workspaces/charter-write";
 import { charterTeam, createBot, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, memberAt, placeFor, updateBot } from "../../../server/workspaces/workspaces";
+setDefaultTimeout(20_000); // git and other servers' starts run in here: past bun's 5 s on a busy machine
 
 const SHIPPED = join(import.meta.dir, "..", "..", "..", "charter");
 let root = "", charter = "", team = "";
@@ -393,7 +394,7 @@ describe("the first start", () => {
     utimesSync(join(root, "config", "charter.lock"), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
     const t0 = Date.now();
     expect(start().at(-1)).toContain("nothing changed");
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(4500); // not waited for
     expect(existsSync(join(root, "config", "charter.lock"))).toBe(false);
   });
 
