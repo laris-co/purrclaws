@@ -20,6 +20,7 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use purr_engine::{Message, Part, Role};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -135,6 +136,37 @@ pub fn last_lines(file: &(impl Place + ?Sized), max: usize) -> Vec<Vec<u8>> {
     all.split_off(all.len().saturating_sub(max))
 }
 
+/// What was said in a session, words only: for an engine that has no record of it (`Turn::before`). The newest of it, up to
+/// about 100,000 tokens. Blocking.
+pub fn said(file: &Path) -> Vec<Message> {
+    const MOST: usize = 400_000;
+    let (mut all, mut size) = (Vec::new(), 0);
+    for l in last_lines(file, 5000).into_iter().rev().filter_map(|l| super::from_line::<Value>(&l)) {
+        let role = match l["type"].as_str() {
+            Some("user") => Role::User,
+            // why a turn failed is our own line: nobody said it
+            Some("assistant") if l["isApiErrorMessage"] != true => Role::Assistant,
+            _ => continue,
+        };
+        // a message's content is a list of blocks, or (as other programs write it) just its words
+        let content = &l["message"]["content"];
+        let blocks = content.as_array().into_iter().flatten().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str());
+        let words: Vec<&str> = content.as_str().into_iter().chain(blocks).filter(|t| !t.trim().is_empty()).collect();
+        if words.is_empty() {
+            continue;
+        }
+        let text = words.join("\n\n");
+        size += text.len();
+        // the newest message is told however long it is: without any words there is no talk to go on with
+        if size > MOST && !all.is_empty() {
+            break;
+        }
+        all.push(Message { id: String::new(), role, model: None, at: l["at"].as_u64(), parts: vec![Part::Text(text)] });
+    }
+    all.reverse();
+    all
+}
+
 /// The model of the session's last answer, read from the end of its file. Blocking.
 pub fn last_model(file: &Path) -> Option<String> {
     // a line may be megabytes long (pictures): a few first, more only when none of them says it
@@ -248,6 +280,25 @@ mod tests {
         let text = std::fs::read_to_string(file).unwrap();
         let lines = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
         lines.filter_map(|l| l["message"]["content"][0]["text"].as_str().map(String::from)).collect()
+    }
+
+    #[test]
+    fn what_was_said_is_read_in_both_shapes_and_the_newest_is_never_dropped() {
+        let (app, d) = App::for_test();
+        let (mut w, _) = Writer::open(&app, "fake", d.path(), A).unwrap();
+        // words as a string, as Claude Code writes what a person typed; and as blocks
+        w.user(json!("typed as a string"), 1).unwrap();
+        w.assistant(json!([{ "type": "text", "text": "answered in a block" }]), None, 2).unwrap();
+        w.user(json!([{ "type": "tool_result", "tool_use_id": "t", "content": "no words" }]), 3).unwrap();
+        w.failed("our own line").unwrap();
+        let file = find(&app, A).unwrap().file;
+        let words = |m: &Message| match &m.parts[..] {
+            [Part::Text(t)] => t.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(said(&file).iter().map(words).collect::<Vec<_>>(), ["typed as a string", "answered in a block"]);
+        w.user(json!("x".repeat(500_000)), 4).unwrap();
+        assert_eq!(said(&file).iter().map(|m| words(m).len()).collect::<Vec<_>>(), [500_000]);
     }
 
     #[test]

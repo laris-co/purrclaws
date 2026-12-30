@@ -1,17 +1,15 @@
-// #10: a room where two bots answer, the task board, and Your data, on the Rust server. The team "cafe" (Mali, Krit) is
-// there already. A route the server under test does not have yet (501) is answered by the Bun server beside it, on 4848.
-export default async ({ page, open, shot, api, base }) => {
-  await page.route("**/api/**", async (route) => {
-    const q = route.request();
-    if (q.url().includes("/api/events") || /api\/(rooms|tasks|data)/.test(q.url())) return route.continue(); // always the server under test
-    const r = await route.fetch();
-    if (r.status() !== 501) return route.fulfill({ response: r });
-    console.log(`from the Bun server: ${new URL(q.url()).pathname}`);
-    return route.fulfill({ response: await route.fetch({ url: q.url().replace(base, "http://127.0.0.1:4848") }) });
-  });
+// #10, #24: a room where two bots answer, the task board, and Your data, on the Rust server with real turns. The team
+// "cafe" (Mali, Krit) has to be there: scripts/proof/rooms-seed.sh makes it.
+//   up sh "$(cat scripts/proof/rooms-seed.sh)" && up shot scripts/proof/rooms.mjs <out dir>
+export default async ({ page, open, shot, api }) => {
   const post = (path, body) => api(path, { method: "POST", body });
   const wait = async (path, so, ms = 150_000) => {
     for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(700)) {
+      // a bot may ask for something first: a command is refused (in a room it has @names), a file in its folder is fine
+      for (const c of await api("/api/approvals")) {
+        const run = /^bash$/i.test(c.tool);
+        await post(`/api/approvals/${c.id}`, run ? { allow: false, reason: "No commands here: ask him in this room, write @Krit in your answer." } : { allow: true });
+      }
       const v = await api(path);
       if (so(v)) return v;
     }
@@ -26,8 +24,9 @@ export default async ({ page, open, shot, api, base }) => {
   await page.keyboard.press("Enter");
   const r = await wait(`/api/rooms/${room.id}`, (v) => !v.busy && v.messages.length >= 3);
   console.log("in the room:", r.messages.map((m) => `${m.name}: ${m.text.slice(0, 300)}`).join("\n  "));
-  await page.reload(); // the same address: open() alone would not load it again
-  await page.waitForTimeout(1500);
+  // the page hears of the answers by itself: no reload
+  await page.locator("[data-engine]").nth(1).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(500);
   await shot("room");
 
   const task = (bot, title, detail, more = {}) => post("/api/tasks", { workspace: "cafe", bot, title, detail, ...more });

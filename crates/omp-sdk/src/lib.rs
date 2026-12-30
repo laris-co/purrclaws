@@ -313,6 +313,11 @@ impl Engine for Omp {
         tokio::task::spawn_blocking(move || store.history(&id)).await.ok()?
     }
 
+    async fn knows(&self, session: &str) -> bool {
+        let (store, id) = (self.inner.store.clone(), session.to_string());
+        tokio::task::spawn_blocking(move || store.find(&id).is_some()).await.unwrap_or_default()
+    }
+
     async fn fork(&self, session: &str) -> Result<String> {
         let (store, id) = (self.inner.store.clone(), session.to_string());
         if tokio::task::spawn_blocking(move || store.find(&id)).await.ok().flatten().is_none() {

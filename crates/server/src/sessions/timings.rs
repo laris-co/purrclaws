@@ -343,11 +343,11 @@ mod tests {
             asked: None,
         });
         c.see(&TurnEvent::Init {
+            engine: "fake".into(),
             session_id: "s1".into(),
             model: "zai/glm-5.4".into(),
             cwd: "/x".into(),
             claude_code: "v".into(),
-            engine: "thclaws".into(),
             trace: "t1".into(),
         });
         c.see(&TurnEvent::Delta { text: "h".into() });

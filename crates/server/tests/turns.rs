@@ -34,10 +34,12 @@ struct Script {
     play: Box<Play>,
     talks: Vec<(String, Vec<Message>)>,
     takes_key: bool,
+    /// it has no record of any session
+    forgets: bool,
 }
 impl Script {
     fn new(id: &'static str, play: impl Fn(Turn, Arc<dyn Approver>, CancellationToken) -> Events + Send + Sync + 'static) -> Self {
-        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false }
+        Self { id, turns: Mutex::default(), play: Box::new(play), talks: vec![], takes_key: false, forgets: false }
     }
     /// says `<id> here`
     fn says(id: &'static str) -> Self {
@@ -80,6 +82,9 @@ impl Engine for Script {
     }
     fn takes_key(&self) -> bool {
         self.takes_key
+    }
+    async fn knows(&self, _: &str) -> bool {
+        !self.forgets
     }
     async fn lacks_only_a_key(&self) -> bool {
         self.id == "keyless"
@@ -1089,7 +1094,7 @@ async fn a_persons_turn_stays_in_its_walls() {
     let id = session(&ev);
     assert_eq!(origin::owner_of(app, &id).as_deref(), Some("mai"));
 
-    // a write waits for an admin, and the card says so; mai cannot see or answer it, Skip all does not touch it
+    // a write waits for an admin, and the card says so; mai cannot answer it, Skip all does not touch it
     r.add(asks("Write", ToolKind::Edit, |t| json!({ "path": t.cwd.join("a.txt"), "content": "x" })));
     let (ev, ()) = tokio::join!(as_person(app, &mai, hi.clone()), async {
         let c = r.card().await;
@@ -1187,6 +1192,103 @@ async fn a_person_cannot_name_another_persons_session() {
     let c = Claim::take(app, &mais).unwrap();
     assert!(!app.chat.stop(Some("u:ben:t"), None));
     drop(c);
+}
+
+/// The same walls for people who really signed in, each request over HTTP with their cookie.
+#[tokio::test]
+async fn people_who_signed_in_stay_in_their_walls() {
+    let r = Rig::start().await;
+    let bot = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let mut cookies = Vec::new();
+    for login in ["mai", "ben"] {
+        let v: Value = r.post("/api/users/invite", json!({ "login": login, "name": login, "role": "user" })).await.json().await.unwrap();
+        let token = v["link"].as_str().unwrap().split("?invite=").nth(1).unwrap().to_string();
+        let body = json!({ "token": token, "password": "correct horse battery" }).to_string();
+        let a = r.s.ask(Method::POST, "/api/auth/invite", &[common::REMOTE, ("content-type", "application/json")], Some(&body)).await;
+        assert_eq!(a.status(), 200);
+        let c = a
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|c| c.to_str().ok())
+            .find(|c| c.starts_with("__Host-purrbot_user="))
+            .unwrap();
+        cookies.push(c.split(';').next().unwrap().to_string());
+    }
+    let call = async |who: usize, m: Method, path: &str, body: Value| {
+        let h = [common::REMOTE, ("cookie", cookies[who].as_str()), ("content-type", "application/json")];
+        let body = (!body.is_null()).then(|| body.to_string());
+        r.s.ask(m, path, &h, body.as_deref()).await
+    };
+    let (mai, ben) = (0, 1);
+    let own = bot.join(".purrbot-users/mai");
+
+    // the folder, the engine and the mode she asks for are not hers to choose; a write of hers waits for an admin
+    let e = r.add(asks("Write", ToolKind::Edit, |_| json!({ "path": "a.txt", "content": "x" })));
+    let hi =
+        json!({ "prompt": "hi", "workspace": "demo", "bot": "alpha", "cwd": "/", "engine": "omp", "permissionMode": "bypassPermissions" });
+    let (ev, ()) = tokio::join!(async { read(call(mai, Method::POST, "/api/turn", hi.clone()).await).await }, async {
+        let card = r.card().await;
+        let id = card["id"].as_str().unwrap();
+        // she is told what it waits for, also when she comes back to the chat, and cannot say yes herself
+        let hers: Value = call(mai, Method::GET, "/api/approvals", Value::Null).await.json().await.unwrap();
+        assert_eq!((hers[0]["id"].as_str(), hers[0]["forAdmin"].as_bool()), (Some(id), Some(true)));
+        let path = format!("/api/approvals/{id}");
+        assert_eq!(error(call(mai, Method::POST, &path, json!({ "allow": true })).await).await, (403, "an admin answers this one".into()));
+        // ben hears nothing of it
+        let his: Value = call(ben, Method::GET, "/api/approvals", Value::Null).await.json().await.unwrap();
+        assert_eq!(his, json!([]));
+        assert_ne!(call(ben, Method::POST, &path, json!({ "allow": true })).await.status(), 200);
+        assert_eq!(r.post(&path, json!({ "allow": true })).await.status(), 200);
+    });
+    let t = e.last();
+    assert_eq!((t.cwd.as_path(), t.fence.as_ref().map(|f| f.root.as_path()), t.mode), (own.as_path(), Some(own.as_path()), Mode::Ask));
+    assert!(t.env.is_empty());
+    assert_eq!(words(&ev), "yes");
+    let mais = session(&ev);
+
+    // nobody goes on in, reads or stops the talk of somebody else
+    let admins = session(&r.turn(json!({ "prompt": "hi", "permissionMode": "bypassPermissions" })).await);
+    let before = r.lines(&mais).len();
+    for id in [&mais, &admins, &new_session_id()] {
+        let f = call(ben, Method::POST, "/api/turn", json!({ "prompt": "hi", "sessionId": id })).await;
+        assert_eq!(error(f).await, (403, "not your session".into()));
+        for path in [format!("/api/sessions/{id}"), format!("/api/sessions/{id}/writer"), format!("/api/approvals?session={id}")] {
+            assert_eq!(call(ben, Method::GET, &path, Value::Null).await.status(), 403, "{path}");
+        }
+        assert_eq!(call(ben, Method::POST, "/api/turn/stop", json!({ "sessionId": id })).await.status(), 403);
+    }
+    assert_eq!(r.lines(&mais).len(), before);
+    let his: Value = call(ben, Method::GET, "/api/sessions", Value::Null).await.json().await.unwrap();
+    assert_eq!(his, json!([]));
+    // a turn without a member of the team is none for a person
+    assert_eq!(call(ben, Method::POST, "/api/turn", json!({ "prompt": "hi", "cwd": bot })).await.status(), 403);
+}
+
+/// A chat the engine has no record of any more (its file is gone, or the Bun server ran it) goes on from our own words.
+#[tokio::test]
+async fn an_engine_that_lost_a_talk_is_told_it() {
+    let r = Rig::start().await;
+    let e = r.add(Script::new("fake", |t, _, _| {
+        let call = Event::ToolStart { id: "c".into(), name: "Read".into(), input: json!({ "path": "a" }) };
+        let end = Event::ToolEnd { id: "c".into(), ok: true, output: "long and not said".into(), images: vec![] };
+        events(t, move |_| vec![Event::Text("I look.".into()), call.clone(), end.clone(), Event::Text("It is blue.".into())])
+    }));
+    let id = session(&r.turn(json!({ "prompt": "Which colour is a?" })).await);
+    r.turn(json!({ "prompt": "And b?", "sessionId": id })).await;
+    assert!(e.last().before.is_empty(), "it has its own record");
+
+    let e = r.add(Script { forgets: true, ..Script::says("fake") });
+    r.turn(json!({ "prompt": "Again, please.", "sessionId": id })).await;
+    let t = e.last();
+    let said: Vec<(Speaks, &str)> =
+        t.before.iter().map(|m| (m.role, if let Part::Text(t) = &m.parts[0] { t.as_str() } else { "?" })).collect();
+    let round = |q| [(Speaks::User, q), (Speaks::Assistant, "I look."), (Speaks::Assistant, "It is blue.")];
+    assert_eq!(said, [round("Which colour is a?"), round("And b?")].concat());
+    assert_eq!((t.resume.as_deref(), t.prompt.as_str()), (Some(id.as_str()), "Again, please."));
+    // a new chat has nothing before it
+    r.turn(json!({ "prompt": "hi" })).await;
+    assert!(e.last().before.is_empty());
 }
 
 #[tokio::test]
