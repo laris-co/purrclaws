@@ -6,6 +6,14 @@ import { providerById } from "../workspaces/config";
 import { emit } from "../core/bus";
 const ENGINE_NAME: Record<string, string> = { pool: "Claude Agent SDK · query() (warm pool)", oneshot: "Claude Agent SDK · query() (one-shot)", cli: "claude -p" };
 const CREDS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+// thClaws and omp read neither those nor ANTHROPIC_BASE_URL: their calls go to the provider their model is named by, on
+// GLM with this one key (core/glm.ts)
+const GLM_CRED = "ZAI_API_KEY";
+const CLAUDES = new Set(["cli", "pool", "oneshot"]);
+function ownDest(model: string | undefined, env: Record<string, string>): string {
+  const provider = model?.includes("/") ? model.split("/")[0] : env[GLM_CRED] ? "zai" : "";
+  return provider === "zai" ? "api.z.ai (Z.ai)" : provider || "the engine's own provider";
+}
 // A credential value this long or longer is looked for in a proof record and never written (turnProof). A shorter one
 // is a placeholder (a local gateway takes any text: "test", "dummy"), not a key, and would be found inside model names,
 // pass entry names and hosts.
@@ -58,7 +66,9 @@ export function turnProof(o: { engine: string; engineName?: string; env: Record<
   try {
     if (base) dest = new URL(base).host + (/z\.ai/.test(base) ? " (Z.ai)" : "");
   } catch {}
-  const argv = childArgv(o.session, o.turn);
+  const claudes = CLAUDES.has(o.engine);
+  if (!claudes) dest = ownDest(o.model, o.env);
+  const argv = claudes ? childArgv(o.session, o.turn) : null; // looks for a claude: another engine has none
   const p = {
     engine: o.engine,
     engineName: o.engineName ?? ENGINE_NAME[o.engine] ?? o.engine,
@@ -66,7 +76,7 @@ export function turnProof(o: { engine: string; engineName?: string; env: Record<
     viaP: argv ? /\sclaude -p\b|^claude -p\b/.test(argv) : o.engine === "cli",
     sdkStdio: argv ? argv.includes("--permission-prompt-tool=stdio") : null,
     dest,
-    creds: CREDS.filter((k) => o.env[k]),
+    creds: (claudes ? CREDS : [GLM_CRED]).filter((k) => o.env[k]),
     model: o.model ?? null,
     claudeCode: o.claude ?? null,
     ...providerProof(o.auth, o.env),
@@ -74,7 +84,7 @@ export function turnProof(o: { engine: string; engineName?: string; env: Record<
   // names only, kept whatever a config file or a child process says: a key has the same characters as a pass entry's
   // name (Settings accepts either in keyRef), so a text field of the record that holds a credential value of this
   // turn's env is written as null
-  const values = CREDS.map((k) => o.env[k]).filter((v): v is string => Boolean(v && v.length >= KEY_MIN));
+  const values = [...CREDS, GLM_CRED].map((k) => o.env[k]).filter((v): v is string => Boolean(v && v.length >= KEY_MIN));
   for (const [k, v] of Object.entries(p)) if (typeof v === "string" && values.some((value) => v.includes(value))) (p as Record<string, unknown>)[k] = null;
   return p;
 }

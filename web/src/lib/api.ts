@@ -149,7 +149,7 @@ export const getTeams = () => ok(api.api.teams.get());
 
 export const getWorkspaces = () => ok(api.api.workspaces.get());
 export const getWorkspace = (id: string) => ok(api.api.workspaces({ ws: id }).get());
-export const importWorkspace = (b: { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save: boolean; team?: string }) =>
+export const importWorkspace = (b: { type: "fleet" | "charter" | "openbot"; path: string; name?: string; save: boolean; team?: string; workspace?: string }) =>
   ok(api.api.workspaces.import.post(b));
 // the team check of a file before it is imported (team-check.ts)
 export const checkTeam = (path: string) => ok(api.api.workspaces.check.post({ path }));

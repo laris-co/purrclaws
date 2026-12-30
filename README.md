@@ -46,6 +46,13 @@ folder's newest session that no herdr pane holds, with the folder's `.envrc` thr
 reach the server only through the purr SDK (`sdk/`), a typed client of the HTTP API that any program can use
 (`sdk/README.md`).
 
+## The team that comes with it
+
+[`charter/`](charter/README.md) is a team charter: five cats with one job each, three on thClaws and two on omp. With
+`PURRBOT_CHARTER=<this repo>/charter` the first start copies it to `~/charter`, a git repository of its own, makes each
+member a home in `~/team/<name>` with its soul as `AGENTS.md`, and the page opens on the team. Change it there and
+restart, or press **Read it again** on the Team page; what somebody changed in the app stays.
+
 ## Plugins
 
 Extra pieces run beside purrbot, each in its own process, on and off in Settings → Plugins or with `purrbot plugins`:

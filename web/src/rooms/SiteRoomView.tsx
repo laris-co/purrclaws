@@ -1,10 +1,13 @@
 // One room drawn in the newer looks, with its day lines, times and @mention helpers.
 import { ArrowUp } from "lucide-react";
 import { type WsBot } from "../lib/api";
+import { ApprovalCard } from "../chat/TranscriptItems";
 import { BotAvatar } from "../components/identity";
+import { engineLabel, useEngines } from "../lib/engines";
 import { go } from "../lib/lib";
 import { markdown } from "../lib/util";
 import { LOOK } from "../lib/look";
+import type { Asking } from "./RoomView";
 import { type RoomFull } from "./types";
 import { t } from "../lib/i18n";
 
@@ -91,6 +94,7 @@ export function SiteRoomView({
   room,
   members,
   busy,
+  asking,
   bots,
   text,
   setText,
@@ -101,6 +105,7 @@ export function SiteRoomView({
   room: RoomFull;
   members: WsBot[];
   busy: WsBot | null | undefined;
+  asking: Asking[]; // the tool calls it waits with, for a yes or a no
   bots: WsBot[];
   text: string;
   setText: (value: string) => void;
@@ -109,6 +114,7 @@ export function SiteRoomView({
   end: React.RefObject<HTMLDivElement | null>;
 }) {
   const P = LOOK === "purple";
+  const engines = useEngines();
   const group = members.length > 1;
   const re = mentionRe(members);
   const mark = P ? "font-semibold text-ginger" : "font-semibold text-ink";
@@ -174,6 +180,12 @@ export function SiteRoomView({
           <span className="truncate text-[13.5px] leading-4 font-medium text-ink/90">{m.name}</span>
           <span className="shrink-0 text-[12.5px] leading-4 text-faint">
             {clock(m.at)}
+            {m.engine && (
+              <span data-engine={m.engine} title={t("Answers on @engine", { "@engine": engineLabel(engines, m.engine) })}>
+                {" · "}
+                {engineLabel(engines, m.engine)}
+              </span>
+            )}
             {session(b)}
           </span>
         </div>
@@ -185,7 +197,7 @@ export function SiteRoomView({
     <div className="flex items-center gap-2">
       <BotAvatar of={busy.cwd} size={22} />
       <span className="text-[13.5px] leading-4 font-medium text-ink/90">{busy.name}</span>
-      <span className="text-[13.5px] leading-4 text-mute">{t("is answering")}</span>
+      <span className="text-[13.5px] leading-4 text-mute">{asking.length ? t("asks you first") : t("is answering")}</span>
       <span className="flex animate-pulse gap-1 pl-0.5" aria-hidden="true">
         <span className="size-[5px] rounded-[3px] bg-mute" />
         <span className="size-[5px] rounded-[3px] bg-mute/65" />
@@ -232,6 +244,9 @@ export function SiteRoomView({
           {items}
           {hello}
           {answering}
+          {asking.map((a) => (
+            <ApprovalCard key={a.id} item={{ kind: "approval", id: a.id, tool: a.tool, input: a.input, state: "waiting" }} />
+          ))}
         </div>
         {/* the space under the last message is part of what scrolls into view */}
         <div ref={end} className="h-6" />
