@@ -398,7 +398,7 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
             if !panes::has_engine(&herdr, &a.pane).await {
                 return Err(Fail::conflict(format!("its program in herdr {} has ended: wake it again", a.pane)));
             }
-            let typed = if text.contains('\n') {
+            if text.contains('\n') {
                 // as pasted text, or every line would be a message of its own
                 match herdr.send_text(&a.pane, &format!("\x1b[200~{text}\x1b[201~")).await {
                     Ok(()) => herdr.send_keys(&a.pane, &["Enter"]).await,
@@ -407,14 +407,13 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
             } else {
                 // a tab is a key at its prompt
                 herdr.run(&a.pane, &text.replace('\t', " ")).await
-            };
-            if typed.is_ok() {
-                begun(app, a).await;
             }
-            typed
         }
         r => r.map(drop),
     };
+    if done.is_ok() && a.engine == "thclaws" {
+        begun(app, a).await;
+    }
     panes::invalidate(app);
     done.map_err(|e| match e {
         herdr_sdk::Error::Blocked(_) => Fail::conflict("it waits at a question in its pane: answer that first"),
