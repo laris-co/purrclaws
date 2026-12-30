@@ -1,7 +1,7 @@
 # purrbot API and CLI
 
-The server listens on `http://127.0.0.1:4747` (loopback only). The `purrbot` command (`bin/purrbot.ts`,
-linked as `~/.local/bin/purrbot`) wraps the same API; `PURRBOT_URL` points it elsewhere. `maw purr` is the same CLI as a
+The server listens on `http://127.0.0.1:4747` (loopback only). The command line (`bin/purrbot.ts`;
+`purrclaws` in the container, `purrbot` everywhere) wraps the same API; `PURRBOT_URL` points it elsewhere. `maw purr` is the same CLI as a
 maw plugin (`maw/README.md`).
 
 ## SDK (sdk/)
@@ -30,13 +30,13 @@ runs it with `--help`, and `purrbot help` lists them under "From PATH". purrbot'
 Chat's CLI is one: `ln -s <oracle-chat>/bin/oc.ts ~/.local/bin/purrbot-oc`, then `purrbot oc ls`.
 
 ```
-Chat & sessions   ask · talk · chat · sessions · peek · active · stop · open
+Chat & sessions   ask · talk · chat · sessions · locate · peek · active · online · agents · who · spaces · stale · stop · open
 Bots & teams      ws · bots · add · send · hey · reply · tree · sync · report · move · file · brain · recall
 Rooms & tasks     rooms · room · tasks · task
-Wake & sleep      wake · sleep · keep · summon · release
-Machines & peers  herdr · discord · channel · pair
-Data              data
-Server            plugins · status (serve) · doctor · help · version
+Wake & sleep      wake · sleep · keep · summon · release · skeletons
+Machines & peers  herdr · discord · pair · users · signin
+Data              data · timings
+Server            engines · plugins · status (serve) · doctor · help · version
 ```
 
 - `--ws` defaults to `purrbot ws use <id>` (stored in `~/.config/purrbot/cli.json`; `PURRBOT_CLI_CONFIG` moves that
@@ -48,35 +48,36 @@ Server            plugins · status (serve) · doctor · help · version
   word (`ask neo --json "hi"` keeps its message); `--` ends the flags.
 - Exit codes: `0` ok, `1` runtime error (no server, refused, not found), `2` usage error. Errors go to stderr, with
   the next step on the line below; an empty list says so on stderr, so stdout stays clean.
-- `ask` exits `3` when the turn gave up on an API error: Claude Code used up its retries on a 429 (or met a limit),
-  wrote its own error line as the reply, and still ended with `result` subtype `success`. The CLI reads it from the
-  turn's transcript (`isApiErrorMessage` on its last assistant message) and reports `ok: false`, subtype `error_api`.
+- `ask` exits `3` when the turn ran and failed: no model key, a refusal or a limit of the model's API. `--json` has `ok: false`
+  and `error`, the engine's own words. `1` is a turn that never began (refused, no server), or one that somebody stopped.
 - Colour and symbols only on a terminal: `NO_COLOR=1` or `--no-color` turns them off, `FORCE_COLOR=1` on for a pipe.
   Tables are aligned by display width (Thai and wide characters included) and cut to the terminal's width.
 - `sessions` prints local time (it printed UTC).
 
-`doctor` checks, and only reads: the server answers (and how fast), its version against the CLI's (`/api/info`
-`version`), the routes this CLI calls (an older server has no `keep`: restart it), the data folder, the CLI's config,
-the workspace, Claude Code (the server's and the one on PATH), herdr, maw, the tailnet serve entry for phone pairing,
-and the purrbots on the tailnet (`/api/peers`). It exits 1 when a check fails; warnings do not.
+`doctor` says whether a message can be answered here, and only reads: the server answers, thClaws and omp are ready, there is
+a model key (never its value, and it is not tried), the charter and its teams, herdr and the agents in it, the data folder, the
+CLI's own config, the phone link, other servers on the tailnet. It exits 1 when a check fails; warnings do not.
+
+No engine runs in the command line and no transcript is read by it: the server is asked for everything, so a server on
+another machine (`PURRBOT_URL`) works the same. What a session said last comes from `GET /api/sessions/:id/tail`.
 
 `discord --dry` prints the access rules and where the bot key would come from (whether that `pass` entry exists),
 then stops: it never decrypts the key and never connects.
 
-`active` lists every transcript written in the last N minutes (default 15), newest first: when, who writes it (a
-herdr pane and its state, a running purrbot turn, or no pane) and its newest line. It reads only the last 64 KB of each
-file. `--watch` redraws every 5 s: run it in a herdr pane as a live board. Empty transcripts are hidden (`--all`). `--cols 3` draws block cards in 3 columns with shared borders (session,
-folder, writer, then the newest events one per line: `->` tool, `<-` result, `SY` said, `U` prompt); a card whose transcript
+`active` lists every session written in the last N minutes (default 15), newest first: when, who writes it (a
+herdr pane and its state, a chat turn, or nobody any more) and its newest line. `--watch` redraws every 5 s: run it in a herdr
+pane as a live board. Empty sessions are hidden (`--all`). `--cols 3` draws block cards in 3 columns with shared borders (session,
+folder, writer, then the newest events one per line: `->` tool, `<-` result, `SY` said, `U` prompt, `!!` why a turn failed); a card whose transcript
 moved since the last redraw is marked `*` in amber. The grid is fluid: it fills the pane's width and height, re-measured on
 every redraw, so fewer sessions give taller cards with more events (no TTY: `LINES` / `COLUMNS`).
 `--tab` draws nothing itself: it opens a new herdr tab "active" in the current workspace, splits it into a grid
 (`--cols`, default 3; at most `--max` panes, default 6) and runs `purrbot peek <session> --follow` in each pane, named
 after the session's folder. Close the tab to stop them all.
 
-`peek` reads a session's transcript (read only) and prints it as a timeline in local time: USER prompts (who wrote
-them: `cli` = a pane, `sdk-cli` = a headless purrbot turn), `->` tool calls, `<-` results, SAY text. The header gives
-now, the timezone and how long ago the file was last written, so a stuck or finished session is plain. A bot or folder
-peeks the session its live herdr pane holds, else its newest. `--follow` keeps printing new lines.
+`peek` prints the end of a session as a timeline in local time (read only): USER prompts, `->` tool calls, `<-` results, SAY
+words, FAIL why a turn failed. The header gives now, the timezone and how long ago it was last written, so a stuck or finished
+session is plain. A bot or folder peeks the session its live herdr pane holds, else its newest. `--follow` keeps printing new
+lines.
 
 `ask` and `talk` have three output modes:
 
@@ -91,12 +92,12 @@ The `--json` object of an ad-hoc turn:
 ```json
 {
   "ok": true, "mode": "adhoc",
-  "target": { "ref": "neo", "kind": "oracle", "name": "neo", "cwd": "/opt/Code/github.com/laris-co/neo-oracle", "machine": "m5" },
-  "how": "continue talk session", "session": "5159fa75-...", "engine": "pool", "model": null, "auth": null, "on": "this machine",
+  "target": { "ref": "siam", "kind": "workspace bot", "name": "Siam", "cwd": "/home/purr/team/siam", "machine": "purrclaws" },
+  "how": "continue talk session", "session": "5159fa75-...", "engine": "thClaws 0.162.0", "model": null, "auth": null, "on": "this machine",
   "reply": "...", "subtype": "success", "turns": 1, "ms": 2745, "denied": [],
-  "ran": { "engine": "pool", "dest": "api.anthropic.com (Claude, default)", "model": "claude-opus-5-5", "creds": ["CLAUDE_CODE_OAUTH_TOKEN"] },
-  "file": "~/.claude/projects/.../5159fa75-....jsonl",
-  "where": { "checked": { "machine": "m5", "folder": "...", "worktree": "main checkout", "branch": "main" }, "reported": { "machine": "m5", "session": "..." } },
+  "ran": { "engine": "thclaws", "dest": "api.z.ai", "model": "zai/glm-5.4", "creds": ["..."] },
+  "file": "/home/purr/.purrbot/projects/.../5159fa75-....jsonl",
+  "where": { "checked": { "machine": "purrclaws", "folder": "...", "worktree": "main checkout", "branch": "main" }, "reported": { "machine": "purrclaws", "session": "..." } },
   "dry": false
 }
 ```
@@ -105,19 +106,13 @@ The `--json` object of an ad-hoc turn:
 measured by the CLI; `reported` is parsed from the AI's own WHERE line. A `talk` that went into an open herdr pane
 prints `{ "ok": true, "mode": "live", "sent": true, "herdr": "...", "pane": "...", "session": "...", "replyTo": "..." }`.
 Any failure prints `{ "ok": false, "error": "..." }` and exits 1; a usage error adds `"usage": true` and exits 2.
-A turn that gave up on an API error prints the turn's object with `"ok": false, "subtype": "error_api", "error": "..."`
-and exits 3. `retries` and `lastError` (`"429 1302"`: HTTP status and the provider's code) are on every turn whose
-transcript is on this machine, so a slow turn that did answer (exit `0`, `"retries": 10`) can be told from one that
-gave up. They come from the transcript, read once when the turn ends: a turn on a peer has none here.
+A turn that ran and failed prints the turn's object with `"ok": false, "error": "..."` and exits 3.
 
 `steps` lists what happened under the hood, in order: `thinking` (its text, when the model shows it), `recall`, and
 each `tool` with `name`, `input`, `ok`, `result` (first 2000 characters) and `ms`. `costUsd` is the turn's cost.
 
-To watch it live instead: `--trace` prints, as they happen and timed from the send, `init` (session, model, Claude Code
-version), `thinking`, `-> Tool <input>`, `<- Tool <time, first lines of the result>`, `writing` and `result` (turns,
-ms, cost). In `ask` they go to stderr, so stdout stays the reply. `--debug` adds the server's own log of the turn:
-SessionStart hooks, tools and MCP servers at init (a failed MCP server shows here), the exact `claude` command,
-rate-limit status, and tokens in / cache read / cache write / out. `--debug raw` prints every server line whole.
+To watch it live instead: `--trace` prints, as they happen and timed from the send, `init` (session, model, engine), `thinking`, `-> Tool <input>`, `<- Tool <time, first lines of the result>`, `writing` and `result` (turns,
+ms, cost). In `ask` they go to stderr, so stdout stays the reply. `--debug` adds the server's own log of the turn. `--debug raw` prints every server line whole.
 
 `chat` is a terminal chat on the same session `talk` continues, on the engine the server picks for it. Commands: `/trace`, `/debug` (toggle the views above), `/new`, `/where`,
 `/hey <text>` (types into the agent open in herdr), `/session`, `/json` (the last turn), `/quit`. Ctrl-C stops a
@@ -131,6 +126,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | GET | /api/peers | | `tailnet`: machines online, and the purrbots this server found on them over https, each `ok`, `pair` or `site` for the asking page (null without tailscale) |
 | GET | /api/sessions | `limit`, `dir` | sessions (id, title, cwd, tag, times) |
 | GET | /api/sessions/:id | | messages |
+| GET | /api/sessions/:id/tail | `last` (25, at most 2000) | the newest messages with the time of each: `{session, engine, cwd, title, file, bytes, modified, messages: [{role, uuid, at, model?, failed?, blocks}]}`. Only the end of the transcript is read; `file` and `bytes` are null for a talk that only its engine keeps. Pictures are left out |
 | POST | /api/sessions/:id/file | `{workspace}` | files the session under its team bot (tag) |
 | POST | /api/sessions/:id/fork | `{title?}` | copies the session to a new id (same tag); works while the original is locked |
 | GET | /api/sessions/:id/ask | | the menu its herdr pane waits at, or `ask: null`: `{pane, hsession, ask: {question, options: [{n, label, sub?, text?, on?}], cursor, sends?, left?}}`. `on` on every option: a question with several answers, and whether the box is ticked. `left`: seconds until Claude Code says no by itself (admins) |
@@ -211,48 +207,38 @@ A bot on another machine (`machine:` in its workspace entry) answers through tha
 
 ## Discord
 
-`purrbot discord <oracle|folder>` runs an oracle's Discord bot on the purrbot engine instead of a
-`claude --channels` session. The gateway connection lives in this process (discord.js). Each allowed message becomes
-one turn in the oracle's folder on the pool engine, and each chat (thread, channel or DM) keeps one continuing
-session (`~/.config/purrbot/discord/<repo>.json`).
+`purrbot discord <bot|folder|oracle>` runs a bot's Discord account. The gateway connection lives in this process
+(discord.js). Each allowed message becomes one turn in the bot's folder on its engine, and each chat (thread, channel or DM)
+keeps one continuing session (`~/.config/purrbot/discord/<repo>.json`).
 
-- Proxy, like `purrbot talk` (maw hey): when the oracle is open and idle in herdr in its folder, the message is
-  typed into that pane, and its answer, read from that session's transcript (matched by the Discord message id),
-  goes back to Discord. Nothing open, or busy: a one-time wake, an ad-hoc turn on the pool engine. `--adhoc` always
-  wakes. `--stateless` is the test path with no open Claude Code: it never types into a pane and never resumes, so
+- Proxy, like `purrbot talk` (maw hey): when the bot is open and idle in herdr in its folder, the message is
+  typed into that pane, and its answer, read from that session (matched by the Discord message id),
+  goes back to Discord. Nothing open, or busy: a one-time wake, an ad-hoc turn. `--adhoc` always
+  wakes. `--stateless` never types into a pane and never resumes, so
   every message is a fresh one-time turn (no session kept per chat). The status line says which (`-# live in herdr laris-co wQR:p6 · ...` or `-# one-time wake ...`), and the
   answer tags the person who wrote.
-- Like the sbs channel fork (Soul-Brews-Studio/claude-discord-channel): a room with `threadOnMention: true` opens a
+- A room with `threadOnMention: true` opens a
   thread on a tagged message and answers there; follow-ups in that thread need no tag and the thread is its own chat
   (its own session; joined threads are kept in `~/.config/purrbot/discord/<repo>.joined.json`). `@bot !here`,
   `!here 30m`, `!here 2h` unlocks a room: untagged messages are answered inline until the room is idle for the set
   time (default 10 min, `here.idleMinutes`); `!lock` locks it now (🔓 / 🔒; in memory, a restart locks every room).
   `access.local.json` beside `access.json` holds this machine's own overrides, merged room by room, key by key;
   `deny: true` silences a room here. `--dry` prints every room's merged policy.
-- Who may talk: the channel plugin's own `~/.claude/channels/<repo>/access.json`, gated in the plugin's order:
+- Who may talk: `access.json` in `~/.config/purrbot/discord/<repo>/` (the format of the Discord channel plugin, so its file can be
+  copied there), gated in this order:
   DM allowlist; a room by channel id or its thread's parent, else its guild; room `allowFrom`; `requireMention`
   (a real tag of this bot or a reply to it, never `@here`). `--state <dir>` picks another state folder.
 - `--allow-all` (same as `--skip`): a one-time wake runs with Skip all (bypassPermissions), but only for a trusted
   human (top-level `allowFrom` of `access.json`). Anyone else a room lets in keeps the folder's own mode (ask = denied),
   so an open room never hands out a shell. A live herdr pane keeps its own mode.
-- Claude channel first: a Claude Code session in the oracle's folder started with purrbot's channel
-  (`purrbot channel <oracle>` prints the command: `claude --mcp-config ~/.config/purrbot/channel.mcp.json
-  --dangerously-load-development-channels server:purrbot`) marks `<cwd>/.discord-relay/alive` every 15 s. While it
-  is fresh, the bridge writes each message into `<cwd>/.discord-relay/in/` (the laris plugin's relay format), the
-  session gets it as a real `<channel source="purrbot">` event and answers with its own `reply` / `react` tools
-  (Discord REST as the bot, key from `pass discord/<bot>-token`, the writer tagged). The answer is noted in
-  `out/<message_id>.json` for the bridge's status line. Order: channel, else live pane, else one-time wake.
-  `--no-channel` skips it; `PURRBOT_CHANNEL_DRY=1` on the session writes replies to `out/` only.
-- Stay / sleep (low resource by default): a chat runs as one-time wakes, so no Claude Code process stays open between
+- Stay / sleep (low resource by default): a chat runs as one-time wakes, so nothing stays open between
   messages. `!stay` from a trusted human (top-level `allowFrom`) moves the chat's own session into a persistent herdr
-  pane (`POST /api/sessions/<id>/summon`: the same session, `claude --resume`), and later messages are typed into it
+  pane (`POST /api/sessions/<id>/summon`: the same session), and later messages are typed into it
   (live route). `!sleep` closes that pane (`/release`, refused while it works) and the chat wakes per message again, on
   the same session, so nothing it learned in the pane is lost. Anyone else gets 🚫. The CLI does the same with
-  `purrbot summon <session>` / `purrbot release <session>`. The folder needs its own credentials (`.envrc`), or the
-  pane opens logged out.
+  `purrbot summon <session>` / `purrbot release <session>`.
 - Bot key: `DISCORD_BOT_TOKEN`, else `pass show discord/<repo>-token` (`--token-pass <path>`). Never printed.
 - In Discord: the ack reaction from `access.json`, typing while it works, one status line edited as tools run
   (`-# Bash · Read`), the answer in 2000-character chunks, the first replying to the message. `!new` starts a fresh
   session for that chat; `!where` asks where it runs.
-- Only one body per bot: stop the oracle's `claude --channels` session (or its relay route) before running this,
-  or both answer.
+- Only one body per bot: stop whatever else answers with that bot key before running this, or both answer.

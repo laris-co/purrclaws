@@ -41,6 +41,12 @@ export type ClosedWorktree = Out<Purr["spaces"]["list"]>["closed"][number];
 
 // ── sessions ──
 export type { Session as SessionInfo, HistoryMessage, Writer as SessionWriter, KeepView, SessionKeep as Keep } from "../server/models/sessions";
+import type { Block } from "../server/models/sessions";
+/** one message of GET /api/sessions/:id/tail; at: ms since epoch, null when its engine kept none; failed: it says why a
+ *  turn failed, in the server's words */
+export type TailMessage = { role: string; uuid: string; at: number | null; model?: string; failed?: boolean; blocks: Block[] };
+/** the end of a session (the Rust server's own route). file and bytes: our transcript, null when only its engine keeps one */
+export type SessionTail = { session: string; engine: string; cwd: string; title: string; file: string | null; bytes: number | null; modified: number; messages: TailMessage[] };
 export type SessionsQuery = In<Purr["sessions"]["list"]>;
 export type SessionWriterResult = Out<Purr["sessions"]["writer"]>;
 export type SendToLiveResult = Out<Purr["sessions"]["send"]>;

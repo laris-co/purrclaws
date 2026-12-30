@@ -77,10 +77,12 @@ export function shortCmd(p: Proc): string {
   return s.length > 72 ? `${s.slice(0, 71)}…` : s;
 }
 
-// the purrbot server itself (bun …/purrbot/server.ts, or purrbot serve): closing its space would stop purrbot
+// the server itself (`purrclaws`, `purrclaws serve`, `cargo run -p purrclaws`): closing its space would stop it
 const isPurrbotServer = (p: Proc) => {
   const w = words(p);
-  return w.some((a) => /purrbot/i.test(a) && /(^|\/)server\.ts$/.test(a)) || (w.some((a) => /(^|\/)purrbot(\.ts)?$/.test(a)) && w.includes("serve"));
+  const at = w.findIndex((a) => /(^|\/)purrclaws$/.test(a));
+  // its other first words are commands of this command line
+  return at >= 0 && (w[at + 1] === undefined || w[at + 1] === "serve");
 };
 
 /** what one pane runs, from `herdr pane process-info` (null: herdr did not say, so it is never called idle) */
@@ -94,6 +96,14 @@ export function describePane(info: ProcInfo | null): { idle: boolean; runs: stri
   const lead = main.find((p) => p.pid === info.foreground_process_group_id) ?? main[0] ?? procs[0];
   return { idle: false, runs: shortCmd(lead), pids: procs.map((p) => p.pid), server: procs.some(isPurrbotServer) };
 }
+
+// thClaws' and omp's own screens (`thclaws --cli --resume <id>`, `bun /usr/local/bin/omp …`): herdr does not name every
+// agent, and a space that looks empty to it may be a member's
+const agentOf = (info: ProcInfo | null): string | null => (info?.foreground_processes ?? []).flatMap((p) => words(p).slice(0, 2).map(last)).find((w) => w === "thclaws" || w === "omp") ?? null;
+const processesOf = (run: HerdrRun, hs: string, pane: string): ProcInfo | null => {
+  const r = run(hs, ["pane", "process-info", "--pane", pane]);
+  return r.ok ? (json(r.out)?.result?.process_info ?? null) : null;
+};
 
 /** the TCP ports each process listens on, from one lsof call */
 export function listeningPorts(pids: number[]): Map<number, number[]> {
@@ -131,6 +141,12 @@ export function listSkeletons(
       found.errors.push(`herdr session ${hs}: ${herdrError(!wl.ok || !Array.isArray(ws) ? wl : pl)}`);
       continue;
     }
+    const infos = new Map<string, ProcInfo | null>();
+    const taken = new Set(ps.filter((p) => p.agent).map((p) => p.workspace_id));
+    for (const p of ps.filter((x) => !taken.has(x.workspace_id))) {
+      infos.set(p.pane_id, processesOf(run, hs, p.pane_id));
+      p.agent = agentOf(infos.get(p.pane_id) ?? null);
+    }
     const spaces: Space[] = ws.map((w) => ({
       hsession: hs,
       id: w.workspace_id,
@@ -143,7 +159,7 @@ export function listSkeletons(
     for (const [i, w] of ws.entries()) {
       const space = spaces[i];
       const panes = ps.filter((p) => p.workspace_id === w.workspace_id);
-      // any agent at all (claude, codex, one still at its first-run prompt) means the space is in use
+      // any agent at all (thClaws, omp, one still at its first-run prompt) means the space is in use
       if (!panes.length || space.agents.length) continue;
       const sk: Skeleton = {
         hsession: hs,
@@ -158,8 +174,7 @@ export function listSkeletons(
       };
       let server = false;
       for (const p of panes) {
-        const r = run(hs, ["pane", "process-info", "--pane", p.pane_id]);
-        const d = describePane(r.ok ? (json(r.out)?.result?.process_info ?? null) : null);
+        const d = describePane(infos.get(p.pane_id) ?? null);
         server ||= d.server;
         sk.panes.push({ pane: p.pane_id, cwd: p.foreground_cwd ?? p.cwd ?? "", idle: d.idle, runs: d.runs, pids: d.pids, ports: [] });
       }
@@ -231,7 +246,10 @@ export function closeSkeletons(chosen: Skeleton[], run: HerdrRun): Closed[] {
         done.push({ ...base(s), result: "skipped", why: "already closed" });
         continue;
       }
-      const agent = ps.find((p) => p.workspace_id === s.id && p.agent);
+      const agent = ps
+        .filter((p) => p.workspace_id === s.id)
+        .map((p) => ({ pane_id: p.pane_id, agent: p.agent || agentOf(processesOf(run, hs, p.pane_id)) }))
+        .find((p) => p.agent);
       if (agent) {
         done.push({ ...base(s), result: "skipped", why: `an agent opened in it since the list (${agent.pane_id} ${agent.agent})` });
         continue;

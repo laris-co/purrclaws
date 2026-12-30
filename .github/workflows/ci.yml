@@ -35,6 +35,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: the command line, against a stand-in and against the server built above
+        run: bun install --frozen-lockfile && PURR_SERVER=target/debug/purrclaws bun test test/bin test/sdk test/maw
   # no Mac runs here: this finds what does not compile on one, and docs/rust.md says how to run the tests there
   macos-compiles:
     runs-on: ubuntu-24.04
