@@ -47,7 +47,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_chat_of_the_bun_server_goes_on() {
-        use purr_engine::Engine as _;
         let (app, dir) = App::for_test();
         let (id, cwd) = ("f37c5164-6ea4-4078-a06f-3ce7019a103c", dir.path().join("siam"));
         let old = cwd.join(".thclaws/state/sessions");
