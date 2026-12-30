@@ -2,7 +2,8 @@
 //! folder (who, when, which session, and a gist of the bot's OWN answer, never the person's words). Here: reading and
 //! clearing it, for admins (GET / DELETE /api/bot-memory). Writing it and what a turn is told of it is issue #7.
 
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,9 +26,20 @@ fn file(app: &App, ws: &str, bot: &str) -> Option<PathBuf> {
     (safe(ws) && safe(bot)).then(|| app.settings.data("memory").join(format!("{ws}--{bot}.jsonl")))
 }
 
+// a line is some 300 bytes and nobody asks for more than 2,000 of them: a file that grew for years is read from its end
+const TAIL: u64 = 2_000_000;
+fn tail(f: &Path) -> std::io::Result<Vec<u8>> {
+    let mut f = std::fs::File::open(f)?;
+    let from = f.metadata()?.len().saturating_sub(TAIL);
+    f.seek(SeekFrom::Start(from))?;
+    let mut out = Vec::new();
+    f.take(TAIL).read_to_end(&mut out)?;
+    Ok(out) // the line it was cut in does not parse, so it is left out
+}
+
 /// The newest lines, oldest of them first.
 pub fn read(app: &App, ws: &str, bot: &str, limit: usize) -> Vec<Line> {
-    let text = file(app, ws, bot).and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+    let text = file(app, ws, bot).and_then(|f| tail(&f).ok()).unwrap_or_default();
     let all: Vec<Line> = text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect();
     all[all.len().saturating_sub(limit)..].to_vec()
 }

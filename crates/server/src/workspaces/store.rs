@@ -100,6 +100,9 @@ pub struct Workspace {
     pub bots: Vec<WsBot>,
 }
 
+/// The id of "this computer" in the list: no team may have it.
+const HERE: &str = "local";
+
 /// ASCII ids for files, addresses and tags: `Purr Team!` is `purr-team`.
 pub fn slug(s: &str, fallback: &str) -> String {
     let mut out = String::new();
@@ -132,7 +135,7 @@ pub fn all(app: &App) -> Vec<Workspace> {
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .collect();
     names.sort();
-    names.iter().filter_map(|p| serde_json::from_slice::<Workspace>(&std::fs::read(p).ok()?).ok()).map(with_home).collect()
+    names.iter().filter_map(|p| load(p)).map(with_home).collect()
 }
 
 /// The rows of GET /api/workspaces.
@@ -154,7 +157,39 @@ fn with_home(mut w: Workspace) -> Workspace {
 
 // the file as it is; `get` is what everybody else asks
 fn get_raw(app: &App, id: &str) -> Option<Workspace> {
-    serde_json::from_slice(&std::fs::read(file(app, id)).ok()?).ok()
+    load(&file(app, id))
+}
+fn load(path: &Path) -> Option<Workspace> {
+    let data = std::fs::read(path).ok()?;
+    let w: Workspace =
+        serde_json::from_slice(&data).ok().or_else(|| serde_json::from_value(mended(serde_json::from_slice(&data).ok()?)).ok())?;
+    (!w.id.is_empty()).then_some(w)
+}
+// The Bun server saved what the team file said as it was (`title: 5` as a number). One such word must not cost a person the
+// whole team, so it is read as an import reads it today
+fn mended(mut v: Value) -> Value {
+    let rows = |v: &mut Value, k: &str| v.get_mut(k).and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
+    let words = |o: &mut Map<String, Value>| {
+        for x in o.values_mut().filter(|x| x.is_number() || x.is_boolean()) {
+            *x = json!(js(x));
+        }
+    };
+    let (mut teams, mut bots) = (rows(&mut v, "teams"), rows(&mut v, "bots"));
+    teams.iter_mut().filter_map(Value::as_object_mut).for_each(words);
+    for b in bots.iter_mut().filter_map(Value::as_object_mut) {
+        let has = |k: &str| b.get(k).unwrap_or(&Value::Null).clone();
+        let flags = ["chief", "discord"].map(|k| (k, b.get(k).map(truthy)));
+        let (sleep, quiet, aliases) = (sleep_of(&has("sleep")), quiet_of(&has("quietMin")), has("aliases"));
+        words(b);
+        b.extend(flags.into_iter().filter_map(|(k, f)| Some((k.to_string(), json!(f?)))));
+        b.insert("sleep".into(), json!(sleep));
+        b.insert("quietMin".into(), json!(quiet));
+        b.insert("aliases".into(), json!(aliases.as_array().map(|a| a.iter().map(js).collect::<Vec<_>>())));
+    }
+    if let Some(o) = v.as_object_mut() {
+        o.extend([("teams".to_string(), json!(teams)), ("bots".to_string(), json!(bots))]);
+    }
+    v
 }
 pub fn get(app: &App, id: &str) -> Option<Workspace> {
     get_raw(app, id).map(with_home)
@@ -265,7 +300,7 @@ fn model_alias(m: Option<String>) -> Option<String> {
 }
 
 fn from_fleet(app: &App, path: &str) -> Result<Read, Fail> {
-    let text = std::fs::read(path)?;
+    let text = files::read_small(Path::new(path), teams::FILE_MAX)?;
     let d = yaml::parse(&String::from_utf8_lossy(&text)).map_err(|e| Fail::bad(format!("YAML does not parse: {e}")))?;
     let defaults = &d["defaults"];
     let mut out = Read::default();
@@ -318,7 +353,11 @@ fn from_fleet(app: &App, path: &str) -> Result<Read, Fail> {
 // itself. agents[].description is the soul, channels[] are teams with a lead and members
 fn from_openbot(app: &App, path: &str) -> Result<Read, Fail> {
     let p = Path::new(path);
-    let text = if path.ends_with(".zip") { team_check::unzip(p, "openbot-import.json").unwrap_or_default() } else { std::fs::read(p)? };
+    let text = if path.ends_with(".zip") {
+        team_check::unzip(p, "openbot-import.json").unwrap_or_default()
+    } else {
+        files::read_small(p, teams::FILE_MAX)?
+    };
     let m: Value = serde_json::from_slice(&text).map_err(|_| Fail::bad("no openbot-import.json in that file"))?;
     if m["format"] != "openbot-agent-import" {
         let f = if m["format"].is_null() { "missing".into() } else { js(&m["format"]) };
@@ -372,7 +411,7 @@ fn from_charter(app: &App, path: &str, team: Option<&str>) -> Result<Read, Fail>
             let soul = if m.home {
                 m.soul.clone()
             } else {
-                own.and_then(|f| std::fs::read(f).ok()).map(|b| String::from_utf8_lossy(&b).into_owned())
+                own.and_then(|f| files::read_small(&f, teams::FILE_MAX).ok()).map(|b| String::from_utf8_lossy(&b).into_owned())
             };
             if m.home {
                 out.homes.insert(body.clone(), m.icon.clone());
@@ -417,16 +456,17 @@ fn is_here(app: &App, b: &WsBot) -> bool {
 fn write_homes(app: &App, ws: &Workspace, make: &Homes) -> Result<(), Fail> {
     for b in ws.bots.iter().filter(|b| is_here(app, b)) {
         let (dir, home) = (Path::new(&b.cwd), make.get(&b.cwd));
+        let here = |e: Fail| Fail::new(e.status.as_u16(), format!("{}: {}", b.cwd, e.message));
         if home.is_some() {
-            std::fs::create_dir_all(dir)?;
+            std::fs::create_dir_all(dir).map_err(|e| here(e.into()))?;
         } else if !dir.exists() {
             continue;
         }
         let team = ws.teams.iter().find(|t| Some(&t.name) == b.team.as_ref()).map_or(&ws.name, |t| &t.name);
         let others = ws.bots.iter().filter(|x| x.id != b.id && x.team == b.team).collect();
-        let ours = homes::write_soul(dir, &homes::agents_md(b, Some((team, others))), home.is_some())?;
+        let ours = homes::write_soul(dir, &homes::agents_md(b, Some((team, others))), home.is_some()).map_err(here)?;
         if let Some(icon) = home.filter(|_| ours) {
-            homes::write_face(dir, &b.name, icon.as_deref())?;
+            homes::write_face(dir, &b.name, icon.as_deref()).map_err(here)?;
         }
     }
     Ok(())
@@ -436,7 +476,8 @@ fn write_homes(app: &App, ws: &Workspace, make: &Homes) -> Result<(), Fail> {
 pub fn id_for(name: &str, path: &str) -> String {
     let file = last(path);
     let stem = [".yaml", ".yml", ".json", ".zip"].iter().find_map(|e| file.strip_suffix(e)).unwrap_or(file);
-    slug(name, &slug(stem, "workspace"))
+    let id = slug(name, &slug(stem, "workspace"));
+    if id == HERE { "local-team".into() } else { id }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -510,11 +551,12 @@ pub fn import(app: &App, req: &Import) -> Result<Imported, Fail> {
         None => (next.clone(), None, next.bots.iter().map(|b| (b.id.clone(), b.clone())).collect()),
     };
     if req.save {
-        if let Some(p) = prev.as_ref().filter(|_| changes.is_none()) {
-            // another team under this name: its file is set aside, not lost
+        let there = file(app, &next.id);
+        if changes.is_none() && there.exists() {
+            // another team under this name, or a file nobody can read: it is set aside, not lost
             let aside = dir(app).join("replaced");
             std::fs::create_dir_all(&aside)?;
-            std::fs::rename(file(app, &p.id), aside.join(format!("{}-{}.json", p.id, next.imported_at.replace([':', '.'], "-"))))?;
+            std::fs::rename(there, aside.join(format!("{}-{}.json", next.id, next.imported_at.replace([':', '.'], "-"))))?;
         }
         save(app, &ws)?;
         let team = team.and(first);
@@ -540,12 +582,20 @@ pub fn create(app: &App, name: &str) -> Result<Workspace, Fail> {
     if name.is_empty() {
         return Err(Fail::bad("a workspace needs a name"));
     }
-    let mut id = slug(&name, "");
+    let mut id = slug(&slug(&name, ""), "");
     if !id.starts_with(|c: char| c.is_ascii_alphanumeric()) {
         id = format!("ws-{}", base36(crate::core::debug::now_ms()));
     }
-    while dir(app).join(format!("{id}.json")).exists() {
-        id += "-2";
+    // a file's name holds 48 characters of an id: past them, two ids would be one file, and the second team would be
+    // written over the first
+    let (start, mut n) = (id.get(..40).unwrap_or(&id).trim_end_matches('-').to_string(), 2);
+    while id == HERE || file(app, &id).exists() {
+        if id.len() <= 46 {
+            id += "-2";
+        } else {
+            n += 1;
+            id = format!("{start}-{n}");
+        }
     }
     let ws = Workspace {
         id,
@@ -697,8 +747,9 @@ pub fn create_bot(app: &App, req: &NewBot) -> Result<Created, Fail> {
         return Err(Fail::bad("the folder must be an absolute path"));
     }
     let dir = Path::new(&cwd);
-    std::fs::create_dir_all(dir)?;
-    homes::write_bot_json(dir, Map::from_iter([("name".to_string(), json!(name))]))?;
+    let here = |e: Fail| Fail::bad(format!("{cwd}: {}", e.message));
+    std::fs::create_dir_all(dir).map_err(|e| here(e.into()))?;
+    homes::write_bot_json(dir, Map::from_iter([("name".to_string(), json!(name))])).map_err(here)?;
     let bot = WsBot {
         id,
         name,
@@ -738,7 +789,7 @@ pub fn folder_identity(cwd: &Path) -> FolderIdentity {
         ..Default::default()
     };
     let file = ["CLAUDE.md", "AGENTS.md"].iter().map(|f| cwd.join(f)).find(|f| f.exists());
-    let Some(text) = file.and_then(|f| std::fs::read(f).ok()) else { return out };
+    let Some(text) = file.and_then(|f| files::read_small(&f, teams::FILE_MAX).ok()) else { return out };
     let text = String::from_utf8_lossy(&text);
     let mut lines = text.lines();
     let first = lines.next().unwrap_or_default();
@@ -814,28 +865,39 @@ fn pretty(base: &str) -> String {
     out
 }
 
+// where a new member would live, and whether that is a folder of its own; none: not here
+fn place(app: &App, w: &Workspace, team: &teams::Team, m: &NewMember) -> Result<Option<(String, bool)>, Fail> {
+    if said(m.machine.as_deref()).is_some_and(|x| !x.eq_ignore_ascii_case(&app.settings.machine)) {
+        return Ok(None);
+    }
+    let own = said(m.body.as_deref()).map(|b| slash(&teams::expand(app, &b)).to_string());
+    let is_own = own.is_some();
+    let Some(cwd) = own.or_else(|| teams::home_by_rule(app, team, &m.name)) else { return Ok(None) };
+    if is_own && !Path::new(&cwd).exists() {
+        return Ok(None);
+    }
+    if w.bots.iter().any(|b| slash(&b.cwd) == cwd) {
+        return Err(Fail::bad(format!("{} already has a member in {cwd}", w.name)));
+    }
+    Ok(Some((cwd, is_own)))
+}
+/// Would `join_member` say no? Asked before the charter gets its commit.
+pub fn can_join(app: &App, ws: &str, team: &teams::Team, m: &NewMember) -> Result<(), Fail> {
+    place(app, &wanted(app, ws)?, team, m).map(drop)
+}
+
 /// A member that was just written into the charter joins the team at once, with the id the charter will give it: once its
 /// branch is merged they are one. Its home is made when the team has a rule for homes; a folder of its own must be here
 /// already (none: it is not, so the member joins when the charter is read on its machine).
 pub fn join_member(app: &App, ws: &str, team: &teams::Team, m: &NewMember) -> Result<Option<WsBot>, Fail> {
     let _one = app.teams.one_writer();
     let mut w = wanted(app, ws)?;
-    if said(m.machine.as_deref()).is_some_and(|x| !x.eq_ignore_ascii_case(&app.settings.machine)) {
-        return Ok(None);
-    }
-    let own = said(m.body.as_deref()).map(|b| slash(&teams::expand(app, &b)).to_string());
-    let Some(cwd) = own.clone().or_else(|| teams::home_by_rule(app, team, &m.name)) else { return Ok(None) };
-    if own.is_some() && !Path::new(&cwd).exists() {
-        return Ok(None);
-    }
-    if w.bots.iter().any(|b| slash(&b.cwd) == cwd) {
-        return Err(Fail::bad(format!("{} already has a member in {cwd}", w.name)));
-    }
+    let Some((cwd, own)) = place(app, &w, team, m)? else { return Ok(None) };
     let mut id = slug(&format!("{}-{}", team.name, m.name), "bot");
     while w.bots.iter().any(|b| b.id == id) {
         id += "-2";
     }
-    let who = if own.is_some() { folder_identity(Path::new(&cwd)) } else { FolderIdentity::default() };
+    let who = if own { folder_identity(Path::new(&cwd)) } else { FolderIdentity::default() };
     let bot = WsBot {
         id,
         name: who.name.unwrap_or_else(|| m.name.clone()),
@@ -852,7 +914,7 @@ pub fn join_member(app: &App, ws: &str, team: &teams::Team, m: &NewMember) -> Re
     w.bots.push(bot.clone());
     save(app, &w)?;
     // a folder of its own keeps its own words, unless a soul was given
-    let make = own.is_none() || said(m.soul.as_deref()).is_some();
+    let make = !own || said(m.soul.as_deref()).is_some();
     write_homes(app, &w, &make.then_some((cwd, None)).into_iter().collect())?;
     Ok(Some(bot))
 }

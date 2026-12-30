@@ -15,6 +15,8 @@ use crate::core::files;
 use crate::http::Fail;
 
 pub const MAX: usize = 4 * 1024 * 1024;
+/// A picture an agent put there itself may be larger than one that is sent here, but not without end.
+pub const SHOWN_MAX: u64 = 32 << 20;
 const TYPES: [(&str, &str); 5] =
     [("image/png", "png"), ("image/jpeg", "jpg"), ("image/webp", "webp"), ("image/gif", "gif"), ("image/svg+xml", "svg")];
 
@@ -36,10 +38,10 @@ fn repo_dir(folder: &str) -> PathBuf {
 }
 // the folder's own word about its bot; none when it has no bot.json that can be read
 fn repo_look(folder: &str) -> Option<BotLook> {
-    if folder.is_empty() || !repo_dir(folder).join("bot.json").exists() {
+    if folder.is_empty() {
         return None;
     }
-    let all: Value = serde_json::from_slice(&std::fs::read(repo_dir(folder).join("bot.json")).ok()?).ok()?;
+    let all: Value = serde_json::from_slice(&files::read_small(&repo_dir(folder).join("bot.json"), super::teams::FILE_MAX).ok()?).ok()?;
     let t = |k: &str| all[k].as_str().map(String::from);
     all.is_object().then(|| BotLook { name: t("name"), icon: t("icon"), color: t("color") })
 }
@@ -93,6 +95,8 @@ pub fn content_type(p: &Path) -> &'static str {
 
 /// Save a new picture: in the bot's repository, or (`local`) for this computer only.
 pub fn set(app: &App, key: &str, folder: &str, local: bool, content_type: &str, image: &[u8]) -> Result<Identity, Fail> {
+    // prefs.json and bot.json are read, changed and written: two at once would lose one
+    let _one = app.teams.one_writer();
     let kind = content_type.split(';').next().unwrap_or_default().trim().to_lowercase();
     let ext =
         TYPES.iter().find(|(t, _)| *t == kind).map(|(_, e)| *e).ok_or_else(|| Fail::bad("icon must be png, jpeg, webp, gif or svg"))?;
@@ -125,6 +129,7 @@ pub fn set(app: &App, key: &str, folder: &str, local: bool, content_type: &str, 
 
 /// Drop the picture from one place; the bot's other fields stay.
 pub fn clear(app: &App, key: &str, folder: &str, local: bool) -> Result<Identity, Fail> {
+    let _one = app.teams.one_writer();
     if local {
         let old = local_look(app, key).and_then(|l| l.icon).and_then(|i| inside(&app.settings.data("icons"), Path::new(&i)));
         if let Some(old) = old {

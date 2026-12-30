@@ -104,17 +104,31 @@ pub fn init(dir: &Path, message: &str) -> Result<(), Fail> {
     let mut tree = r.empty_tree().edit().map_err(fail("add"))?;
     for f in walkdir::WalkDir::new(dir).sort_by_file_name().into_iter().filter_entry(|e| e.file_name() != ".git") {
         let f = f.map_err(|e| Fail::new(500, e.to_string()))?;
-        if f.file_type().is_file()
-            && let Ok(rel) = f.path().strip_prefix(dir)
-        {
-            let blob = r.write_blob(std::fs::read(f.path())?).map_err(fail("add"))?;
-            tree.upsert(rel.to_string_lossy().as_ref(), EntryKind::Blob, blob).map_err(fail("add"))?;
-        }
+        let Ok(rel) = f.path().strip_prefix(dir) else { continue };
+        let (kind, data) = if f.file_type().is_file() {
+            (if runs(f.path()) { EntryKind::BlobExecutable } else { EntryKind::Blob }, std::fs::read(f.path())?)
+        } else if f.file_type().is_symlink() {
+            (EntryKind::Link, std::fs::read_link(f.path())?.to_string_lossy().into_owned().into_bytes())
+        } else {
+            continue;
+        };
+        let blob = r.write_blob(data).map_err(fail("add"))?;
+        tree.upsert(rel.to_string_lossy().as_ref(), kind, blob).map_err(fail("add"))?;
     }
     let tree = tree.write().map_err(fail("add"))?.detach();
     r.commit("HEAD", message, tree, gix::commit::NO_PARENT_IDS).map_err(fail("commit"))?;
     // the index too, or git would say that every file was deleted
     r.index_from_tree(&tree).map_err(fail("add"))?.write(Default::default()).map_err(fail("add"))
+}
+
+fn runs(f: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.metadata().is_ok_and(|m| m.permissions().mode() & 0o100 != 0)
+    }
+    #[cfg(not(unix))]
+    false
 }
 
 // lines added and taken away, for files that are only added to in one place
@@ -194,6 +208,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("teams")).unwrap();
         std::fs::write(dir.join("teams/a.yaml"), "name: A\nmembers:\n  - name: x").unwrap();
         std::fs::write(dir.join("empty"), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{PermissionsExt, symlink};
+            symlink("a.yaml", dir.join("teams/b.yaml")).unwrap();
+            std::fs::write(dir.join("up.sh"), "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(dir.join("up.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         init(&dir, "first").unwrap();
         assert_eq!(git(&dir, &["status", "--porcelain", "--branch"]), "## main");
         assert_eq!(git(&dir, &["log", "--format=%s"]), "first");

@@ -19,7 +19,7 @@ fn hash(s: &str) -> String {
     Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 fn read(f: &Path) -> Option<String> {
-    std::fs::read(f).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
+    files::read_small(f, super::teams::FILE_MAX).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 // a link that points nowhere is there too
 fn there(f: &Path) -> bool {
@@ -28,7 +28,7 @@ fn there(f: &Path) -> bool {
 
 /// `.purrbot/bot.json`, with every field somebody wrote in it. Missing or broken: empty.
 pub fn bot_json(cwd: &Path) -> Map<String, Value> {
-    files::read_json(&cwd.join(".purrbot/bot.json"))
+    read(&cwd.join(".purrbot/bot.json")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 pub fn write_bot_json(cwd: &Path, patch: Map<String, Value>) -> Result<(), Fail> {
     let had = bot_json(cwd);
@@ -92,7 +92,7 @@ pub fn write_face(cwd: &Path, name: &str, icon: Option<&Path>) -> Result<(), Fai
     }
     if let Some(icon) = icon.filter(|i| !says("icon") && i.exists()) {
         let file = format!("icon.{}", icon.extension().unwrap_or_default().to_string_lossy().to_lowercase());
-        files::write(&cwd.join(".purrbot").join(&file), &std::fs::read(icon)?, false)?;
+        files::write(&cwd.join(".purrbot").join(&file), &files::read_small(icon, super::icons::SHOWN_MAX)?, false)?;
         face.insert("icon".into(), json!(file));
     }
     write_bot_json(cwd, face)

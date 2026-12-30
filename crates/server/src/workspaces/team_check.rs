@@ -65,8 +65,8 @@ impl Check {
 const BOT_KEYS: [&str; 12] = ["name", "title", "aliases", "team", "chief", "soul", "engine", "model", "cwd", "session", "sleep", "quiet"];
 const TOP_KEYS: [&str; 4] = ["defaults", "teams", "bots", "version"];
 const DEFAULT_KEYS: [&str; 6] = ["team", "session", "sleep", "quiet", "engine", "model"];
-/// no team file is larger; a zip may not unpack to more either
-const MAX: u64 = 8 << 20;
+/// a zip may not unpack to more than a team file may be
+const MAX: u64 = teams::FILE_MAX;
 
 /// `path` with `~`; `team`: of a charter, only this one is checked.
 pub fn check(app: &App, input: &str, team: Option<&str>) -> Check {
@@ -78,6 +78,7 @@ pub fn check(app: &App, input: &str, team: Option<&str>) -> Check {
     let file = Path::new(&path);
     match std::fs::metadata(file) {
         Err(_) => out.err("file", format!("not found: {path}")),
+        Ok(m) if !m.is_dir() && !m.is_file() => out.err("file", format!("not a file: {path}")),
         Ok(m) if m.is_dir() => charter(app, &path, team, &mut out),
         Ok(m) if m.len() > 64 << 20 => out.err("file", "too large for a team file"),
         Ok(_) => one_file(app, file, &mut out),
@@ -100,11 +101,12 @@ fn one_file(app: &App, file: &Path, out: &mut Check) {
     if lower.ends_with(".zip") {
         return zip_file(app, file, out);
     }
-    if lower.ends_with(".json") {
-        return openbot(&std::fs::read(file).unwrap_or_default(), out);
-    }
-    if is_yaml(&lower) {
-        return fleet(app, &String::from_utf8_lossy(&std::fs::read(file).unwrap_or_default()), &name, out);
+    if lower.ends_with(".json") || is_yaml(&lower) {
+        return match files::read_small(file, MAX) {
+            Err(e) => out.err("file", format!("could not be read: {e}")),
+            Ok(b) if lower.ends_with(".json") => openbot(&b, out),
+            Ok(b) => fleet(app, &String::from_utf8_lossy(&b), &name, out),
+        };
     }
     out.err("file", "not a team file: drop a .yaml team file, an OpenBot .zip / .json, or a zip with one team file");
 }
@@ -212,7 +214,7 @@ enum Doc {
     Missing(&'static str),
 }
 fn doc(path: PathBuf) -> Doc {
-    match std::fs::read(&path) {
+    match files::read_small(&path, MAX) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Doc::Missing("is a link to a file that is not on this machine"),
         Err(e) => Doc::Bad(format!("could not be read: {e}")),
         Ok(b) => match yaml::parse(&String::from_utf8_lossy(&b)) {

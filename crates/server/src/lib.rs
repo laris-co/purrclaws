@@ -135,8 +135,10 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         let var = |k: &str| std::env::var(k).ok();
         workspaces::charter_start::start(&team, var("PURRBOT_CHARTER").as_deref(), var("PURRBOT_CHARTER_HOME").as_deref())
     });
-    for line in lines.await? {
-        println!("team charter: {line}");
+    match lines.await {
+        Ok(lines) => lines.iter().for_each(|l| println!("team charter: {l}")),
+        // a server without its team is worth more than none
+        Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
     }
     let address = format!("{}:{}", app.settings.host, app.settings.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;

@@ -33,8 +33,14 @@ pub struct Added {
     pub diff: String,
 }
 
+// characters that YAML takes for the end of a line, or does not take at all, wherever they stand
+fn odd(c: char) -> bool {
+    matches!(c, '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{fffe}' | '\u{ffff}')
+}
+// JSON's quoting is YAML's too, but for these
 fn quoted(v: &str) -> String {
-    serde_json::Value::from(v).to_string()
+    let json = serde_json::Value::from(v).to_string();
+    json.chars().map(|c| if odd(c) { format!("\\u{:04x}", c as u32) } else { c.into() }).collect()
 }
 // one value as YAML writes it on its own line: plain when it can only be a word or a path, quoted when it could be
 // anything else to YAML (a number, a yes, a brace)
@@ -55,8 +61,13 @@ pub fn member_config(m: &NewMember, by: &str, date: &str) -> String {
     }
     out.push("enabled: true".into());
     if let Some(soul) = said(&m.soul) {
-        out.push("soul: |".into());
-        out.extend(soul.lines().map(|l| if l.trim().is_empty() { String::new() } else { format!("  {}", l.trim_end()) }));
+        let soul = soul.replace("\r\n", "\n");
+        if soul.contains(|c| odd(c) || (c.is_control() && c != '\n' && c != '\t')) {
+            out.push(format!("soul: {}", quoted(&soul)));
+        } else {
+            out.push("soul: |".into());
+            out.extend(soul.lines().map(|l| if l.trim().is_empty() { String::new() } else { format!("  {}", l.trim_end()) }));
+        }
     }
     format!("{}\n", out.join("\n"))
 }
@@ -83,7 +94,7 @@ pub fn add_member_text(text: &str, m: &NewMember) -> Result<String, Fail> {
     // an item stands where the others stand
     let indent = lines[at + 1..=end].iter().find(|l| l.trim_start().starts_with("- ")).map_or(2, |l| l.len() - l.trim_start().len());
     let shift = |s: &str| format!("{}{}", " ".repeat(indent), &s[2..]);
-    let mut add = vec![shift(&format!("  - name: {}", m.name))];
+    let mut add = vec![shift(&format!("  - name: {}", scalar(&m.name)))];
     add.extend(role.as_deref().map(shift));
     lines.splice(end + 1..end + 1, add.iter().map(String::as_str));
     Ok(lines.join("\n"))

@@ -13,9 +13,11 @@
 
 use std::path::Path;
 
-use super::store::{self, Import};
+use super::imports::Record;
+use super::store::{self, Import, Source};
 use super::{git, imports, teams};
 use crate::App;
+use crate::core::files::read_small;
 use crate::http::Fail;
 
 fn is_charter(dir: &str) -> bool {
@@ -31,10 +33,35 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
             continue;
         }
         let (a, b) = (e.path(), to.join(e.file_name()));
-        if a.is_dir() { copy_tree(&a, &b)? } else { std::fs::write(b, std::fs::read(a)?)? }
+        if a.is_dir() { copy_tree(&a, &b)? } else { std::fs::write(b, read_small(&a, 64 << 20)?)? }
     }
     Ok(())
 }
+
+// A server may be stopped in the middle of its first start, and half a charter must never be taken for the whole one. So
+// the copy is made in PART, with its first commit; READY is the name it gets when it is complete; then it moves up. (All
+// of it inside the folder: that may be a disk of its own, with nothing writable beside it.)
+const PART: &str = ".purrclaws-part";
+const READY: &str = ".purrclaws-ready";
+
+fn make_copy(from: &Path, to: &Path) -> Result<(), Fail> {
+    let (part, ready) = (to.join(PART), to.join(READY));
+    if !ready.exists() {
+        if part.exists() {
+            std::fs::remove_dir_all(&part)?; // ours, and half
+        }
+        copy_tree(from, &part)?;
+        git::init(&part, FIRST)?;
+        std::fs::rename(&part, &ready)?;
+    }
+    for e in std::fs::read_dir(&ready)? {
+        let e = e?;
+        std::fs::rename(e.path(), to.join(e.file_name()))?;
+    }
+    Ok(std::fs::remove_dir(&ready)?)
+}
+
+const FIRST: &str = "The team charter that came with purrclaws\n";
 
 /// The charter folder this server uses for `from`: itself, or its copy (`true`: made just now).
 pub fn take(from: &str, copy: &str) -> Result<(String, bool), Fail> {
@@ -45,25 +72,31 @@ pub fn take(from: &str, copy: &str) -> Result<(String, bool), Fail> {
         return Ok((from.into(), false));
     }
     let to = Path::new(copy);
-    let empty = std::fs::read_dir(to).map_or(true, |mut d| d.next().is_none());
-    if empty {
-        copy_tree(Path::new(from), to)?;
+    let made = to.join(READY).exists() || std::fs::read_dir(to).map_or(true, |d| d.flatten().all(|e| e.file_name() == PART));
+    if made {
+        make_copy(Path::new(from), to).map_err(|e| Fail::bad(format!("{copy}: the charter could not be copied there: {e}")))?;
     } else if !is_charter(copy) {
         return Err(Fail::bad(format!(
             "{copy} is there already and is not a charter (no teams/ in it): move it away, or set PURRBOT_CHARTER_HOME to another folder"
         )));
     }
     if !to.join(".git").exists() {
-        git::init(to, "The team charter that came with purrclaws\n")?;
+        git::init(to, FIRST)?;
     }
-    Ok((copy.into(), empty))
+    Ok((copy.into(), made))
 }
 
 /// Read the charter's teams into their workspaces, as a start does. What happened, one line each.
 pub fn read(app: &App, dir: &str) -> Vec<String> {
     let found = teams::read(app, dir).teams;
     let all = imports::all(app);
-    let mine: Vec<_> = all.iter().filter(|r| r.source.kind == "charter" && r.source.path == dir).collect();
+    let ours = |s: &Source| s.kind == "charter" && s.path == dir;
+    let mut mine: Vec<Record> = all.iter().filter(|r| ours(&r.source)).cloned().collect();
+    // a team of this charter without a record of its import: the start that brought it was cut off
+    for w in store::all(app).into_iter().filter(|w| ours(&w.source) && !all.iter().any(|r| r.workspace == w.id)) {
+        let team = if let [one] = w.teams.as_slice() { Some(one.name.clone()) } else { None };
+        mine.push(Record { workspace: w.id, team, source: w.source, ..Default::default() });
+    }
     if mine.is_empty() && (!all.is_empty() || !store::all(app).is_empty()) {
         return vec![format!("{dir}: not read, this server has teams already (Workspaces > Import a team brings it in)")];
     }

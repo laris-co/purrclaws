@@ -15,7 +15,11 @@ use serde_json::Value;
 
 use super::yaml::{self, js, truthy};
 use crate::App;
+use crate::core::files::read_small;
 use crate::sessions::keep::{Sleep, quiet_of, sleep_of};
+
+/// No team file, member's file or CLAUDE.md is larger.
+pub const FILE_MAX: u64 = 8 << 20;
 
 /// What the team part of the server keeps in memory.
 #[derive(Default)]
@@ -196,7 +200,7 @@ pub fn stem(file: &str) -> &str {
 }
 
 fn load(path: &Path) -> Option<Value> {
-    yaml::parse(&std::fs::read_to_string(path).ok()?).ok()
+    yaml::parse(&String::from_utf8_lossy(&read_small(path, FILE_MAX).ok()?)).ok()
 }
 
 /// Every team of a charter that can be read. What is wrong with the others is the checker's to say (`team_check`).

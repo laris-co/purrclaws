@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::App;
+use crate::core::files::read_small;
 use crate::http::{B, Fail, P, Q};
 use crate::sessions::bot_memory;
 use crate::workspaces::charter_write::{self, NewMember};
@@ -173,8 +174,10 @@ fn team_file(app: &App, w: &Workspace) -> Result<String, Fail> {
     let is_file = w.source.kind != "charter" && !f.is_empty() && Path::new(&f).is_file();
     if is_file { Ok(f) } else { Err(Fail::not_found("this workspace has no team file")) }
 }
+/// A team file with its pictures in a zip, at most.
+const SHOWN_MAX: u64 = 64 << 20;
 fn text_of(f: &Path) -> std::io::Result<String> {
-    Ok(String::from_utf8_lossy(&std::fs::read(f)?).into_owned())
+    Ok(String::from_utf8_lossy(&read_small(f, SHOWN_MAX)?).into_owned())
 }
 
 /// The charter as it is: the team file and each member's config.yaml, with the commit they are from; of a team file, that
@@ -186,7 +189,7 @@ async fn charter(State(app): Ctx, P(p): P<Ws>) -> Answer<Value> {
         if ws.source.kind != "charter" {
             let f = team_file(app, &ws)?;
             let name = f.rsplit('/').next().unwrap_or(&f);
-            let data = std::fs::read(&f)?;
+            let data = read_small(Path::new(&f), SHOWN_MAX)?;
             let ext = Path::new(&f).extension().unwrap_or_default().to_string_lossy().to_lowercase();
             let packed = PACKED.contains(&ext.as_str());
             let file = if packed || data[..data.len().min(8000)].contains(&0) {
@@ -226,7 +229,7 @@ async fn charter_file(State(app): Ctx, P(p): P<Ws>) -> Result<Response, Fail> {
             store::get(app, &p.ws).ok_or_else(|| Fail::not_found("this workspace has no team file")).and_then(|w| team_file(app, &w))?;
         let name = f.rsplit('/').next().unwrap_or("team-file");
         let safe: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "_.-".contains(c) { c } else { '_' }).collect();
-        Ok((safe, std::fs::read(&f)?))
+        Ok((safe, read_small(Path::new(&f), SHOWN_MAX)?))
     })
     .await?;
     let kind = match name.rsplit('.').next().unwrap_or_default().to_lowercase().as_str() {
@@ -277,6 +280,11 @@ async fn add_member(State(app): Ctx, P(p): P<Ws>, B(b): B<MemberBody>) -> Answer
         let team = team.ok_or_else(|| Fail::bad(format!("team {name} not in {}", ws.source.path)))?;
         if let Some(why) = engine_problem(app, &json!(m.engine)) {
             return Err(Fail::bad(why));
+        }
+        // what would keep it out of the team is said before anything is written: a commit beside a "no" is a surprise. (A name
+        // the charter has already is the charter's to refuse)
+        if !team.members.iter().any(|x| x.name == m.name) {
+            store::can_join(app, &ws.id, &team, &m)?;
         }
         let done =
             charter_write::add_member(Path::new(&ws.source.path), &team.file, &m, &format!("purrclaws on {}", app.settings.machine))?;
@@ -370,7 +378,7 @@ impl IconQuery {
 async fn icon(State(app): Ctx, Q(q): Q<IconQuery>) -> Result<Response, Fail> {
     let found = work(app, move |app| {
         let Some(p) = icons::path(app, &q.key, &folder(app, &q.folder)) else { return Ok(None) };
-        Ok(Some((icons::content_type(&p), std::fs::read(&p)?)))
+        Ok(Some((icons::content_type(&p), read_small(&p, icons::SHOWN_MAX)?)))
     })
     .await?;
     let Some((kind, data)) = found else {
