@@ -57,7 +57,7 @@ The same as a program: `cargo run -p herdr-sdk --example tour` shows what runs o
 - **One request, one connection.** herdr closes the connection after its answer. Only a subscription stays open. So a
   `Herdr` holds nothing open, and finds a herdr that restarted by itself. A call takes about 0.15 ms.
 - **Versions.** Written against protocol 22 (herdr 0.9.5). Another one is not refused: unknown fields are ignored, missing
-  ones get their default. A call that cannot work there fails with `Error::Protocol`, which names both versions.
+  ones and `null` get their default. A call that cannot work there fails with `Error::Protocol`, which names both versions.
 - **A prompt can be refused.** `Error::Blocked`: the agent waits at a question of its own. `Error::NotFound`: herdr knows no
   agent in that pane. That can be an agent herdr does not recognize (thClaws): `run` types into any pane.
 - **A state that changed** comes as `pane.agent_status_changed`, only for the panes that were named (`Watch::Status`).
