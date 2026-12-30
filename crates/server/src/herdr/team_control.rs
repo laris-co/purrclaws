@@ -30,6 +30,7 @@ use crate::engines::{
     tickets::{self, Ticket},
 };
 use crate::http::Fail;
+use crate::http::pass;
 use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::{home, index, live};
 use crate::workspaces::prefs;
@@ -112,7 +113,7 @@ fn last(path: &str) -> &str {
     let p = path.trim_end_matches('/');
     p.rsplit('/').next().unwrap_or(p)
 }
-fn same_folder(a: &str, b: &str) -> bool {
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
     !a.is_empty()
         && !b.is_empty()
         && (a.trim_end_matches('/') == b.trim_end_matches('/') || home::real(Path::new(a)) == home::real(Path::new(b)))
@@ -405,7 +406,13 @@ impl Crew {
         // it asks the model with a ticket, never with the key. The ticket and the folder's variables come through a pipe: they
         // are in no command line, no log, and herdr never has them
         let ticket = tickets::for_pane(app, engine.id(), turn.key.as_ref(), &b.cwd);
-        let mut line = handover::line(app, &argv, &turn, &run.env, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+        // behind the fence its commands reach the hub with a pass, as this member; it goes the same way
+        let mut more = run.env;
+        if let Some(token) = pass::for_member(app, &b.cwd, &self.ws.id, b, session.as_deref()) {
+            more.extend([(pass::VAR.to_string(), token), ("PURRBOT_URL".into(), app.own_url())]);
+            more.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
+        }
+        let mut line = handover::line(app, &argv, &turn, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
         if session.is_none()
             && let Some(file) = self.soul_file(b, engine.id())?
         {
@@ -436,7 +443,7 @@ impl Crew {
         if engine != "omp" || ["AGENTS.md", "CLAUDE.md"].iter().any(|f| Path::new(&b.cwd).join(f).exists()) {
             return Ok(None);
         }
-        let file = self.app.settings.data("souls").join(format!("{}.{}.md", slug(&self.ws.id, "team"), slug(&b.id, "bot")));
+        let file = self.app.settings.open("souls").join(format!("{}.{}.md", slug(&self.ws.id, "team"), slug(&b.id, "bot")));
         files::write(&file, soul.as_bytes(), true)?;
         Ok(Some(file.to_string_lossy().into_owned()))
     }

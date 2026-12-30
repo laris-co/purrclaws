@@ -52,7 +52,7 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
         "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
-        "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(),
+        "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(), "fenced": s.fenced,
     }))
 }
 

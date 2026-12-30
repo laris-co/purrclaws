@@ -183,7 +183,7 @@ async fn a_program_with_input_size_and_an_end() {
 async fn coming_back_taking_over_and_nobody() {
     let s = server("echo hello-from-before; cat").await;
     std::fs::create_dir_all(&s.app.settings.data).unwrap();
-    std::fs::write(s.app.settings.data("config.json"), r#"{"orphanSeconds":1}"#).unwrap();
+    std::fs::write(s.app.settings.data.join("config.json"), r#"{"orphanSeconds":1}"#).unwrap();
     let q = format!("session={S1}");
     let mut a = Ws::open(&s, &q, &[]).await.unwrap();
     a.shows("hello-from-before").await;
@@ -460,7 +460,7 @@ async fn the_program_gets_a_ticket_and_nobody_gets_the_key() {
     let all = format!("{:?} {} {}", w.told, serde_json::to_string(&log).unwrap(), info(&s).await);
     assert!(log.iter().any(|e| e.kind == "term.request" && e.data["ticket"] == true));
     assert!(!all.contains(key) && !all.contains(&ticket) && !w.text().contains(key));
-    assert!(!std::fs::read_to_string(s.app.settings.data("audit.jsonl")).unwrap_or_default().contains(key));
+    assert!(!std::fs::read_to_string(s.app.settings.data.join("audit.jsonl")).unwrap_or_default().contains(key));
     // an engine that is not ours does not get it
     s.app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
     let no = Ws::open(&s, "engine=fake", &[]).await.err().unwrap();

@@ -12,12 +12,12 @@
 //! Admins read and clear it (GET / DELETE /api/bot-memory).
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,7 +42,7 @@ pub struct Speaker {
 fn safe(s: &str) -> bool {
     (1..=80).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
 }
-fn file(app: &App, ws: &str, bot: &str) -> Option<PathBuf> {
+fn file(app: &App, ws: &str, bot: &str) -> Option<DenPath> {
     (safe(ws) && safe(bot)).then(|| app.settings.data("memory").join(format!("{ws}--{bot}.jsonl")))
 }
 
@@ -67,8 +67,8 @@ pub fn remember(app: &App, ws: &str, bot: &str, who: &Speaker, session: &str, an
 
 // a line is some 300 bytes and nobody asks for more than 2,000 of them: a file that grew for years is read from its end
 const TAIL: u64 = 2_000_000;
-fn tail(f: &Path) -> std::io::Result<Vec<u8>> {
-    let mut f = std::fs::File::open(f)?;
+fn tail(f: &DenPath) -> std::io::Result<Vec<u8>> {
+    let mut f = files::open(f)?;
     let from = f.metadata()?.len().saturating_sub(TAIL);
     f.seek(SeekFrom::Start(from))?;
     let mut out = Vec::new();
@@ -84,7 +84,7 @@ pub fn read(app: &App, ws: &str, bot: &str, limit: usize) -> Vec<Line> {
 }
 
 pub fn clear(app: &App, ws: &str, bot: &str) -> std::io::Result<()> {
-    match file(app, ws, bot).map(std::fs::remove_file) {
+    match file(app, ws, bot).map(|f| files::remove(&f)) {
         Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }

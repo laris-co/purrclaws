@@ -11,7 +11,6 @@
 //! "read the file" and "write the file", and none slips past a chain that is just ending.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use indexmap::IndexMap;
@@ -24,6 +23,7 @@ use crate::App;
 use crate::chat::turn::Said;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -174,10 +174,10 @@ fn tail(s: &str, n: usize) -> &str {
     start.map_or(s, |(i, c)| &s[i + c.len_utf8()..])
 }
 
-pub(super) fn dir(app: &App) -> PathBuf {
+pub(super) fn dir(app: &App) -> DenPath {
     app.settings.data("rooms")
 }
-pub(super) fn file(app: &App, id: &str) -> Option<PathBuf> {
+pub(super) fn file(app: &App, id: &str) -> Option<DenPath> {
     is_id(id).then(|| dir(app).join(format!("{id}.json")))
 }
 
@@ -190,7 +190,7 @@ pub(super) fn save(app: &App, r: &Room) -> Result<(), Fail> {
 }
 
 pub fn get(app: &App, id: &str) -> Option<Room> {
-    serde_json::from_slice(&std::fs::read(file(app, id)?).ok()?).ok()
+    serde_json::from_slice(&files::read(&file(app, id)?).ok()?).ok()
 }
 fn must(app: &App, id: &str) -> Result<Room, Fail> {
     get(app, id).ok_or_else(|| Fail::bad("no such room"))
@@ -198,8 +198,7 @@ fn must(app: &App, id: &str) -> Result<Room, Fail> {
 
 /// Every room (or one workspace's), the newest activity first. A file that is not a room is left out.
 pub fn all(app: &App, ws: Option<&str>) -> Vec<Room> {
-    let mut names: Vec<_> =
-        std::fs::read_dir(dir(app)).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    let mut names: Vec<_> = dir(app).list().iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
     names.sort();
     let mut rooms: Vec<Room> = names.iter().filter_map(|n| get(app, n.strip_suffix(".json")?)).collect();
     rooms.retain(|r| ws.is_none_or(|w| r.workspace == w));

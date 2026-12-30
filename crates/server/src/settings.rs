@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::core::den::DenPath;
 use crate::core::secret::Secret;
 
 #[derive(Debug, Clone)]
@@ -16,8 +17,15 @@ pub struct Settings {
     pub machine: String,
     /// the person's home folder (`HOME`)
     pub home: PathBuf,
-    /// `PURRBOT_DATA_DIR`, else `~/.config/purrbot`
+    /// `PURRBOT_DATA_DIR`, else `~/.config/purrbot`: settings, people, keys, teams. In the container it is behind the fence
+    /// (`core::den`): only `core::files` opens what is in it, and no program this server starts can
     pub data: PathBuf,
+    /// `PURRCLAWS_OPEN_DIR`, else the data folder: what the programs this server starts keep themselves (omp's host, the
+    /// plugins), and so every command of an agent can read and change. Nothing the server trusts belongs here
+    pub open: PathBuf,
+    /// this server has a folder that the commands of its agents cannot open: then nobody is its owner for coming from this
+    /// computer (`http::identity`)
+    pub fenced: bool,
     /// `PURRBOT_HOME`, else `~/.purrbot`: transcripts of the engines' sessions
     pub transcripts: PathBuf,
     /// `PURRBOT_UPLOADS`, else `~/.cache/purrbot/uploads`
@@ -128,6 +136,8 @@ impl Settings {
             host: var("PURRBOT_HOST").unwrap_or_else(|| "127.0.0.1".into()),
             port: var("PURRBOT_PORT").and_then(|p| p.parse().ok()).unwrap_or(4747),
             machine: machine.split('.').next().unwrap_or("local").to_lowercase(),
+            open: var("PURRCLAWS_OPEN_DIR").map(PathBuf::from).unwrap_or_else(|| data.clone()),
+            fenced: crate::core::den::is_on(),
             data,
             plugin_dirs: plugin_dirs.into_iter().map(|d| std::path::absolute(&d).unwrap_or(d)).collect(),
             transcripts: var("PURRBOT_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".purrbot")),
@@ -181,6 +191,8 @@ impl Settings {
             machine: "testbox".into(),
             home: dir.to_path_buf(),
             data: dir.join("data"),
+            open: dir.join("open"),
+            fenced: false,
             transcripts: dir.join("transcripts"),
             uploads: dir.join("uploads"),
             dist: dir.join("dist"),
@@ -213,8 +225,12 @@ impl Settings {
     }
 
     /// A file or folder of purrclaws' own data.
-    pub fn data(&self, part: impl AsRef<Path>) -> PathBuf {
-        self.data.join(part)
+    pub fn data(&self, part: impl AsRef<Path>) -> DenPath {
+        DenPath::folder(&self.data).join(part)
+    }
+    /// A file or folder that programs this server starts have to reach too.
+    pub fn open(&self, part: impl AsRef<Path>) -> PathBuf {
+        self.open.join(part)
     }
 
     /// A folder as a person types it: empty is home, `~` is home.

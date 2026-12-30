@@ -201,16 +201,22 @@ impl Hub {
         let queued = || sent("queued", Some("answering now; goes in when it is done".into()));
         let out = match &writer {
             Some(w) if w.by == "chat" => queued(),
-            Some(w) => match self.hands.type_into(&t.id, &(line.typed)(w)).await {
-                Ok(()) => return sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
-                Err(why) if why == live::WORKS => queued(),
-                Err(why) => return sent("error", Some(format!("could not type into its pane: {why}"))),
-            },
+            Some(w) => {
+                // before it reads the line: its answer may come at once
+                self.note_ask(&t.id, reply_to.as_ref());
+                match self.hands.type_into(&t.id, &(line.typed)(w)).await {
+                    Ok(()) => return sent("live", Some(w.pane.clone().unwrap_or_else(|| w.by.into()))),
+                    Err(why) if why == live::WORKS => queued(),
+                    Err(why) => return sent("error", Some(format!("could not type into its pane: {why}"))),
+                }
+            }
             None => sent("turn", None),
         };
         // the turn runs on without the asker, who may be gone when it ends
         let (hub, name) = (self.clone(), bot.name.clone());
         tokio::spawn(async move {
+            // it may be in a terminal by the time the line goes in
+            hub.note_ask(&t.id, reply_to.as_ref());
             let done = if t.id.is_empty() {
                 hub.hands.turn("", &t.cwd, line.asked.clone(), line.bot()).await.map(Done::Said).map_err(|f| f.message)
             } else {

@@ -30,7 +30,7 @@ use crate::engines::{
 use crate::herdr::ask_menu::{self, AskMenu};
 use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::{screen, wezterm};
-use crate::http::Fail;
+use crate::http::{Fail, pass};
 use crate::workspaces::{prefs, store};
 
 /// A pane we woke a session into counts as its writer for so long, though its program has not shown itself yet.
@@ -283,7 +283,12 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
     let ticket = tickets::for_pane(app, e.id(), env.key.as_ref(), cwd);
     let mode = Mode::of(&prefs::permission_of(app, cwd));
     let argv = [run.argv, permission(e.id(), mode).iter().map(|a| a.to_string()).collect()].concat();
-    let line = handover::line(app, &argv, &env, &run.env, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+    // its commands find the hub, as this session, for as long as it is in the pane
+    let mut more = run.env;
+    if let Some(pass) = pass::for_pane(app, cwd, id) {
+        more.extend([pass, ("PURRBOT_URL".into(), app.own_url()), ("PURRBOT_SESSION".into(), id.into())]);
+    }
+    let line = handover::line(app, &argv, &env, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
     Ok(Opens { line, ticket })
 }
 

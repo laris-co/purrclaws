@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 use crate::http::Fail;
 
@@ -94,7 +95,7 @@ pub struct Keep {
     pub member: Option<Member>,
 }
 
-fn file(app: &App) -> std::path::PathBuf {
+fn file(app: &App) -> DenPath {
     app.settings.data("keep.json")
 }
 pub fn all(app: &App) -> BTreeMap<String, Keep> {

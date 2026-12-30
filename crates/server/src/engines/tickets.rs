@@ -223,7 +223,7 @@ impl Tickets {
             .collect();
         rows.sort_by(|a, b| a.id.cmp(&b.id));
         let file = app.settings.data(FILE);
-        if rows.is_empty() && !file.exists() {
+        if rows.is_empty() && !files::exists(&file) {
             return;
         }
         if let Err(e) = files::write_private_json(&file, &rows) {

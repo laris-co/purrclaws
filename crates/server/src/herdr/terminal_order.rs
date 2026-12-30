@@ -21,7 +21,7 @@ use crate::App;
 use crate::chat::fence;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::engines::{self, tickets};
-use crate::http::Fail;
+use crate::http::{Fail, pass};
 use crate::sessions::{index, live, writer};
 use crate::workspaces::{prefs, store};
 
@@ -108,7 +108,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
-    Ok(Order { key, lane, session: None, cwd, label, argv, env, ticket: None, cols, rows, full_screen: true })
+    Ok(Order { key, lane, session: None, cwd, label, argv, env, ticket: None, pass: None, cols, rows, full_screen: true })
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
@@ -164,6 +164,14 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     // for the folder's or the provider's key, else the server's
     let ticket = tickets::for_terminal(app, e.id(), turn.key.as_ref());
     env.extend(ticket.iter().map(|t| (GLM_KEY.to_string(), t.token().to_string())));
+    // its commands find the hub, as this session's member, for as long as the program runs
+    let member = q.get("workspace").zip(bot.as_ref());
+    let whose = || pass::bearer_in(app, &cwd.to_string_lossy(), member.map(|m| m.0), member.map(|m| m.1), session);
+    let pass = pass::issue(app, pass::Kind::Terminal, whose);
+    if let Some(p) = &pass {
+        env.extend([(pass::VAR.to_string(), p.token().to_string()), ("PURRBOT_URL".into(), app.own_url())]);
+        env.extend(session.map(|s| ("PURRBOT_SESSION".to_string(), s.to_string())));
+    }
     let mut argv = run.argv;
     let program = argv.first().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).unwrap_or_default();
     let mode = Mode::of(&prefs::permission_of(app, &cwd.to_string_lossy()));
@@ -176,7 +184,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
     let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
-    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, ticket, label, cols, rows, full_screen: false })
+    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, ticket, pass, label, cols, rows, full_screen: false })
 }
 
 /// The folder's permission as the program's own flag; one the person typed counts more.
