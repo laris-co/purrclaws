@@ -32,6 +32,8 @@ crates/
   then looking is fine only to say that something did *not* happen.
 - A limit that is tested itself: make it an argument (`Patience`, `Spec::warm`) and put a wide gap between "in time" and "too
   late". "At once" is the quickest of some tries: a busy machine only makes some of them slower.
+- A limit on somebody who answers in milliseconds (herdr, an engine's list, another machine) goes through
+  `app.settings.limit(…)`: as written in real life, eight times as long in a test.
 - **A port is 0, a folder is a `tempdir`, variables go into `app.env`**, and what a test starts, it ends. A fixture ends by
   itself when nobody reads it any more.
 - After you wrote a test, break the code it is about and see it fail.
