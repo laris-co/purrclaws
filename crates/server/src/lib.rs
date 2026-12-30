@@ -46,6 +46,8 @@ pub struct App {
     pub origins: sessions::origin::Origins,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub people: http::users::People,
+    pub tailnet: http::tailnet::Tailnet,
 }
 
 impl App {
@@ -62,6 +64,8 @@ impl App {
             origins: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            people: Default::default(),
+            tailnet: Default::default(),
         });
         engines::install(&app);
         app
@@ -127,6 +131,7 @@ pub fn router(app: Arc<App>) -> Router {
 /// Listen, say where, and serve until the program is told to stop.
 pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
+    http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;

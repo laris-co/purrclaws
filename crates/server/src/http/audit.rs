@@ -75,7 +75,7 @@ pub fn who_is(app: &App, headers: &HeaderMap, ip: &str, who: Option<&Who>) -> (S
         let role = if w.role == Role::Admin { "admin" } else { "user" };
         return (format!("{}:{} ({role})", if w.how == How::Tailnet { "tailnet" } else { "user" }, w.login), from);
     }
-    if let Some(l) = pair::tailnet_trusted(app, headers).or_else(|| h("tailscale-user-login").map(String::from)) {
+    if let Some(l) = pair::tailnet_trusted(app, headers, ip).or_else(|| h("tailscale-user-login").map(String::from)) {
         return (format!("tailnet:{l}"), from);
     }
     let proxied = h("x-forwarded-for").is_some() || headers.keys().any(|k| k.as_str().starts_with("tailscale-"));
@@ -119,6 +119,17 @@ pub fn write(app: &App, l: Line<'_>) {
     }
     row.insert("machine".into(), json!(app.settings.machine));
     if files::append_line(&app.settings.data("audit.jsonl"), &Value::Object(row)).is_ok() {
+        app.bus.emit(BusEvent::Audit);
+    }
+}
+
+/// Signing in by a plugin's provider ends with a GET, which is no action: this line says who came back, from where, and
+/// how it ended.
+pub fn write_sign_in(app: &App, who: Option<&str>, from: &str, plugin: &str, result: &str, status: u16) {
+    let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let action = format!("sign in with {plugin}");
+    let row = json!({ "at": at, "who": who, "from": from, "action": action, "result": result, "status": status, "machine": app.settings.machine });
+    if files::append_line(&app.settings.data("audit.jsonl"), &row).is_ok() {
         app.bus.emit(BusEvent::Audit);
     }
 }

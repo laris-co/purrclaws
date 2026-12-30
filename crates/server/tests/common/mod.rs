@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use purrclaws::{App, router, tempdir};
+use purrclaws::{App, Settings, router, tempdir};
 use reqwest::{Client, Method, Response, redirect};
 use serde_json::Value;
 
@@ -17,7 +17,14 @@ pub struct Server {
 
 impl Server {
     pub async fn start() -> Self {
-        let (app, dir) = App::for_test();
+        Self::start_with(|_| {}).await
+    }
+    /// The same with other settings than a test usually has.
+    pub async fn start_with(change: impl FnOnce(&mut Settings)) -> Self {
+        let dir = tempdir::Dir::new();
+        let mut settings = Settings::for_test(dir.path());
+        change(&mut settings);
+        let app = App::new(settings);
         std::fs::create_dir_all(app.settings.dist.join("assets")).unwrap();
         std::fs::write(app.settings.dist.join("index.html"), "<title>purrclaws</title>").unwrap();
         std::fs::write(app.settings.dist.join("assets/a-1.js"), "1").unwrap();

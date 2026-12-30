@@ -24,7 +24,7 @@ use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
-use super::{Fail, audit, roles};
+use super::{Fail, audit, pair, roles, tailnet};
 use crate::App;
 
 /// The largest JSON body (a data import); an upload reads its own body with its own limit.
@@ -131,6 +131,10 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
         audit::write(&app, audit::Line { action, uri: &uri, headers: &headers, ip: &ip, who, body, status, ms });
     };
     let act = audit::is_action(&method, &uri);
+    // a tailnet login counts when it is the owner's: know who that is before the door asks
+    if pair::tailnet_login(&app, &headers, &ip).is_some() {
+        tailnet::refresh(&app).await;
+    }
     let who = match identify(&app, &method, &uri, &headers, &ip) {
         Door::In(w) => w.map(|w| *w),
         Door::Answer(r) => {
@@ -166,8 +170,9 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let status = r.status().as_u16();
     if traced {
-        let path: String =
-            uri.path_and_query().map(|p| if p.as_str().len() < 400 { p.as_str() } else { uri.path() }).unwrap_or_default().into();
+        // the way back from a sign-in provider carries its one-time code: no query of a sign-in route is written down
+        let whole = uri.path_and_query().map(|p| p.as_str()).filter(|p| p.len() < 400 && !p.starts_with("/api/auth/"));
+        let path = whole.unwrap_or(uri.path()).to_string();
         app.log.add("app.http", None, json!({ "method": method.as_str(), "path": path, "status": status, "ms": ms.round() }));
         app.stats.add(format!("{method} {}", route_key(uri.path())), ms);
         if status != 101

@@ -3,6 +3,7 @@ pub mod audit;
 pub mod error;
 pub mod identity;
 pub mod input;
+pub mod pages;
 pub mod pair;
 pub mod passkeys;
 pub mod roles;

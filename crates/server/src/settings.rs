@@ -26,6 +26,17 @@ pub struct Settings {
     pub root: PathBuf,
     /// `PURRBOT_SITES`: other origins whose page may use this server (exact origins)
     pub sites: Vec<String>,
+    /// `PURRBOT_PAIR_BASE`: the address other devices use, when it is not the one `tailscale serve` has for this port
+    pub pair_base: Option<String>,
+    /// `PURRBOT_TAILNET_USERS`: tailnet logins that are admins besides the owner of this machine's node; lower case
+    pub tailnet_users: Vec<String>,
+    /// `PURRBOT_SIGNIN`: the sign-in mode, fixed where the server starts (`http::signin`)
+    pub signin: Option<String>,
+    /// `PURRCLAWS_PROXIES`: addresses besides loopback a proxy of ours connects from, so its headers say who asks. Unsaid,
+    /// in a container: the gateway, which is where the host's own `tailscale serve` comes from (`http::pair`)
+    pub proxies: Vec<String>,
+    /// `TS_SOCKET`, else where tailscaled has it: its local API
+    pub tailscale_socket: PathBuf,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
     pub glm_key_file: PathBuf,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
@@ -39,6 +50,22 @@ pub struct Settings {
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+fn list(name: &str) -> Vec<String> {
+    var(name).unwrap_or_default().split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect()
+}
+
+/// The default gateway, when this is a container. Outside one that address is a router: whoever it lets in is a stranger.
+fn container_gateway() -> Option<String> {
+    let inside = ["/.dockerenv", "/run/.containerenv"].iter().any(|f| Path::new(f).exists());
+    gateway_of(&std::fs::read_to_string("/proc/net/route").ok().filter(|_| inside)?)
+}
+// /proc/net/route: name, destination, gateway ... in hexadecimal, the first byte last
+fn gateway_of(table: &str) -> Option<String> {
+    let hex = table.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|c| c.get(1) == Some(&"00000000"))?;
+    let n = u32::from_str_radix(hex.get(2)?, 16).ok().filter(|n| *n != 0)?;
+    Some(std::net::Ipv4Addr::from(n.swap_bytes()).to_string())
 }
 
 impl Settings {
@@ -62,6 +89,17 @@ impl Settings {
                 .map(|s| s.trim().trim_end_matches('/').to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
+            pair_base: var("PURRBOT_PAIR_BASE").map(|b| b.trim_end_matches('/').to_string()).filter(|b| !b.is_empty()),
+            tailnet_users: list("PURRBOT_TAILNET_USERS"),
+            signin: var("PURRBOT_SIGNIN"),
+            proxies: match var("PURRCLAWS_PROXIES") {
+                Some(_) => list("PURRCLAWS_PROXIES"),
+                None => container_gateway().into_iter().collect(),
+            },
+            tailscale_socket: var("TS_SOCKET").map(PathBuf::from).unwrap_or_else(|| {
+                let known = ["/var/run/tailscale/tailscaled.sock", "/run/tailscale/tailscaled.sock", "/var/run/tailscaled.socket"];
+                known.iter().map(PathBuf::from).find(|p| p.exists()).unwrap_or_else(|| known[0].into())
+            }),
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -85,6 +123,11 @@ impl Settings {
             dist: dir.join("dist"),
             root: dir.join("root"),
             sites: vec![],
+            pair_base: None,
+            tailnet_users: vec![],
+            signin: None,
+            proxies: vec![],
+            tailscale_socket: dir.join("tailscaled.sock"),
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,
             real_engines: false,
@@ -121,5 +164,13 @@ mod tests {
         assert_eq!(s.expand("~"), Path::new("/home/ann"));
         assert_eq!(s.expand("~/Code/x"), Path::new("/home/ann/Code/x"));
         assert_eq!(s.expand(" /srv/y "), Path::new("/srv/y"));
+    }
+
+    #[test]
+    fn the_gateway_of_a_container() {
+        let table = "Iface\tDestination\tGateway \tFlags\neth0\t000013AC\t00000000\t0001\neth0\t00000000\t010013AC\t0003\n";
+        assert_eq!(gateway_of(table).as_deref(), Some("172.19.0.1"));
+        assert_eq!(gateway_of("Iface\tDestination\tGateway\neth0\t00000000\t00000000\t0001\n"), None);
+        assert_eq!(gateway_of(""), None);
     }
 }

@@ -2,9 +2,14 @@
 //! come straight from this computer must say who it is: the pairing token (a cookie set once by `/?pair=<token>`, or
 //! `Authorization: Bearer <token>`), a signed-in person, or a tailnet login that `tailscale serve` vouches for. The token
 //! lives in `pair-token` of the data folder (0600); a new one unpairs every device.
+//!
+//! Here is also what a request's headers are worth. A header is a client's own word unless a proxy of ours set it, so:
+//!   - any sign of a proxy makes a request remote, a header with nothing or nonsense in it too;
+//!   - what a proxy says about the visitor counts only when the connection comes from where our proxies are.
 
 use axum::http::HeaderMap;
 use base64::Engine as _;
+use qrcode::{Color, EcLevel, QrCode};
 use rand::RngCore;
 use subtle::ConstantTimeEq;
 
@@ -15,22 +20,63 @@ pub fn same(a: &str, b: &str) -> bool {
     !a.is_empty() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
 }
 
+/// `n` random bytes as text for an address or a header: a token, an id, a state.
+pub fn random(n: usize) -> String {
+    let mut b = vec![0u8; n];
+    rand::rng().fill_bytes(&mut b);
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
 /// The pairing token; made at its first use, or anew with `renew`.
 pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let file = app.settings.data("pair-token");
-    if !renew
-        && let Ok(t) = std::fs::read_to_string(&file)
-        && !t.trim().is_empty()
-    {
-        return Ok(t.trim().into());
+    let read = || match std::fs::read_to_string(&file) {
+        Ok(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(None),
+    };
+    // a file that cannot be read is an error, never a reason for a new token: that would unpair every device
+    if !renew && let Some(t) = read()? {
+        return Ok(t);
     }
-    let mut b = [0u8; 24];
-    rand::rng().fill_bytes(&mut b);
-    let t = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    // two first requests at once must end with one token
+    let _one = app.people.pairing.lock().unwrap_or_else(|p| p.into_inner());
+    if !renew && let Some(t) = read()? {
+        return Ok(t);
+    }
+    let t = random(24);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
     Ok(t)
 }
 
+/// The link a phone opens to pair; `None`: this server has no address for other devices yet.
+pub async fn link(app: &App) -> Result<Option<String>, std::io::Error> {
+    Ok(match super::tailnet::served_base(app).await {
+        Some(base) => Some(format!("{base}/?pair={}", token(app, false)?)),
+        None => None,
+    })
+}
+
+/// The QR code of a link as an SVG document: dark modules on white, a quiet border so any camera finds it.
+pub fn qr_svg(link: &str) -> Option<String> {
+    const BORDER: usize = 2;
+    const PIXEL: usize = 8;
+    let code = QrCode::with_error_correction_level(link, EcLevel::M).ok()?;
+    let side = (code.width() + 2 * BORDER) * PIXEL;
+    let dark: String = code
+        .to_colors()
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| **c == Color::Dark)
+        .map(|(i, _)| ((i % code.width() + BORDER) * PIXEL, (i / code.width() + BORDER) * PIXEL))
+        .map(|(x, y)| format!("M{x},{y}h{PIXEL}v{PIXEL}h-{PIXEL}z"))
+        .collect();
+    Some(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {side} {side}\"><rect fill=\"#ffffff\" width=\"{side}\" height=\"{side}\"/><path fill=\"#1d1b2e\" d=\"{dark}\"/></svg>"
+    ))
+}
+
+/// The header's text, "" when it is not there or no text.
 pub fn header<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
     h.get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().trim()
 }
@@ -38,33 +84,74 @@ pub fn header<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
 /// A request that came through a Cloudflare tunnel: the edge always sets these, and a client cannot take them off.
 /// cloudflared connects from this computer, so without this a visitor of a tunnel would look like its owner.
 pub fn via_cloudflare(h: &HeaderMap) -> bool {
-    h.contains_key("cf-ray") || h.contains_key("cf-connecting-ip") || header(h, "cdn-loop").to_lowercase().contains("cloudflare")
+    let cdn = |v: &axum::http::HeaderValue| String::from_utf8_lossy(v.as_bytes()).to_lowercase().contains("cloudflare");
+    h.contains_key("cf-ray") || h.contains_key("cf-connecting-ip") || h.get_all("cdn-loop").iter().any(cdn)
 }
 
-/// Did this request come from anywhere but this computer itself?
+fn is_loopback(ip: &str) -> bool {
+    matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
+}
+
+/// Did this request come from anywhere but this computer itself? A header counts by being there: one that holds no
+/// readable text was still set by somebody.
 pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
     via_cloudflare(h)
-        || !header(h, "x-forwarded-for").is_empty()
-        || !header(h, "forwarded").is_empty()
+        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
         || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
-        || !matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
+        || !is_loopback(ip)
 }
 
-/// The tailnet login of an owner: `tailscale serve` sets the header and strips any value a client sends. The owner of this
-/// machine's tailnet node (`http::tailnet`), and `PURRBOT_TAILNET_USERS` (a comma list).
-pub fn tailnet_trusted(app: &App, h: &HeaderMap) -> Option<String> {
-    let login = header(h, "tailscale-user-login").to_lowercase();
-    if login.is_empty() {
-        return None;
+/// Was this server asked by a name of this computer? A page on another site can point its own name at 127.0.0.1 (DNS
+/// rebinding): its requests then come from this computer, with an origin that matches the host, and carry that name here.
+pub fn is_own_name(h: &HeaderMap) -> bool {
+    let Some(host) = h.get("host") else { return true }; // no browser: they always send it
+    let host = String::from_utf8_lossy(host.as_bytes()).trim().to_lowercase();
+    let name = match host.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or_default(),
+        None => host.split(':').next().unwrap_or_default().trim_end_matches('.'),
+    };
+    name == "localhost" || name.ends_with(".localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
+}
+
+/// Does this connection come from where our own proxies are (`tailscale serve`, cloudflared)? On a computer that is the
+/// computer itself. Anybody else who can reach the port (a container's published one) could write any header.
+fn from_our_proxy(app: &App, ip: &str) -> bool {
+    is_loopback(ip) || app.settings.proxies.iter().any(|p| p == ip)
+}
+
+/// The address that asked, for limits: from a hop the client cannot write. A Cloudflare tunnel's `Cf-Connecting-Ip`;
+/// `tailscale serve` adds the visitor at the end of `X-Forwarded-For`, so its last hop; else the connection's own.
+pub fn client_ip(app: &App, h: &HeaderMap, ip: &str) -> String {
+    let or = |s: &str, other: &str| if s.is_empty() { other.to_string() } else { s.chars().take(60).collect() };
+    if !from_our_proxy(app, ip) {
+        return or(ip, "?");
     }
-    let extra = std::env::var("PURRBOT_TAILNET_USERS").unwrap_or_default().to_lowercase();
-    let listed = extra.split(',').map(str::trim).any(|x| x == login);
-    (listed || super::tailnet::owner(app).as_deref() == Some(login.as_str())).then_some(login)
+    if via_cloudflare(h) {
+        return or(header(h, "cf-connecting-ip"), "cloudflare");
+    }
+    let last = h.get_all("x-forwarded-for").iter().next_back().and_then(|v| v.to_str().ok()).unwrap_or_default();
+    or(last.split(',').map(str::trim).rfind(|x| !x.is_empty()).unwrap_or(ip), "?")
+}
+
+/// The tailnet login `tailscale serve` names: it sets the header itself and strips any value a client sends. A Cloudflare
+/// tunnel passes on whatever a visitor sends, and so does a client that connects by itself: there it counts for nothing.
+pub fn tailnet_login(app: &App, h: &HeaderMap, ip: &str) -> Option<String> {
+    let mut all = h.get_all("tailscale-user-login").iter();
+    let login = all.next()?.to_str().ok()?.trim().to_lowercase();
+    // serve sends one: two are not from it
+    (all.next().is_none() && !login.is_empty() && !via_cloudflare(h) && from_our_proxy(app, ip)).then_some(login)
+}
+
+/// The tailnet login of an owner: the owner of this machine's tailnet node (`http::tailnet`) and `PURRBOT_TAILNET_USERS`.
+pub fn tailnet_trusted(app: &App, h: &HeaderMap, ip: &str) -> Option<String> {
+    let login = tailnet_login(app, h, ip)?;
+    (app.settings.tailnet_users.contains(&login) || super::tailnet::owner(app).as_ref() == Some(&login)).then_some(login)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     fn h(kv: &[(&'static str, &str)]) -> HeaderMap {
         kv.iter().map(|(k, v)| (axum::http::HeaderName::from_static(k), v.parse().unwrap())).collect()
@@ -74,14 +161,80 @@ mod tests {
     fn only_a_plain_loopback_request_is_this_computer() {
         assert!(!is_remote(&h(&[]), "127.0.0.1"));
         assert!(is_remote(&h(&[]), "172.17.0.1"), "a published container port");
-        for k in ["x-forwarded-for", "tailscale-user-login", "cf-ray", "forwarded"] {
+        assert!(is_remote(&h(&[]), ""), "an address nobody knows");
+        for k in ["x-forwarded-for", "tailscale-user-login", "cf-ray", "forwarded", "x-real-ip", "via"] {
             assert!(is_remote(&h(&[(k, "x")]), "127.0.0.1"), "{k}");
+            assert!(is_remote(&h(&[(k, "")]), "127.0.0.1"), "{k}, empty");
+            let mut odd = HeaderMap::new();
+            odd.insert(k, HeaderValue::from_bytes(b"\xff\xfe").unwrap());
+            assert!(is_remote(&odd, "127.0.0.1"), "{k}, no text");
         }
+        assert!(via_cloudflare(&h(&[("cdn-loop", "Cloudflare; loops=1")])));
+    }
+
+    #[test]
+    fn a_name_that_is_not_this_computers_is_a_stranger() {
+        for ok in ["localhost:4747", "127.0.0.1:4747", "127.0.0.1", "[::1]:4747", "LOCALHOST", "purr.localhost:4747", "localhost.:80"] {
+            assert!(is_own_name(&h(&[("host", ok)])), "{ok}");
+        }
+        for no in ["evil.example:4747", "evil.example", "localhost.evil.example", "127.0.0.1.evil.example", "10.0.0.7:4747", "", "[::2]:1"]
+        {
+            assert!(!is_own_name(&h(&[("host", no)])), "{no}");
+        }
+        assert!(is_own_name(&h(&[])));
+    }
+
+    #[test]
+    fn what_a_proxy_says_counts_only_from_our_proxy() {
+        let d = crate::tempdir::Dir::new();
+        let mut s = crate::Settings::for_test(d.path());
+        s.tailnet_users = vec!["owner@example.com".into()];
+        s.proxies = vec!["172.19.0.1".into()];
+        let app = App::new(s);
+        let login = h(&[("tailscale-user-login", " Owner@Example.com "), ("x-forwarded-for", "198.51.100.5")]);
+        assert_eq!(tailnet_trusted(&app, &login, "127.0.0.1").as_deref(), Some("owner@example.com"));
+        assert_eq!(tailnet_trusted(&app, &login, "172.19.0.1").as_deref(), Some("owner@example.com"));
+        assert_eq!(tailnet_trusted(&app, &login, "172.19.0.7"), None, "another container writes any header it likes");
+        let mut tunnel = login.clone();
+        tunnel.insert("cf-ray", "8f0-SIN".parse().unwrap());
+        assert_eq!(tailnet_login(&app, &tunnel, "127.0.0.1"), None);
+        let mut twice = login.clone();
+        twice.append("tailscale-user-login", "x@example.com".parse().unwrap());
+        assert_eq!(tailnet_login(&app, &twice, "127.0.0.1"), None);
+        // the address that asked
+        let ip = |kv: &[(&'static str, &str)], ip: &str| client_ip(&app, &h(kv), ip);
+        assert_eq!(ip(&[("x-forwarded-for", "6.6.6.6, 198.51.100.9")], "127.0.0.1"), "198.51.100.9");
+        assert_eq!(ip(&[("cf-ray", "1"), ("cf-connecting-ip", "203.0.113.5"), ("x-forwarded-for", "6.6.6.6")], "127.0.0.1"), "203.0.113.5");
+        assert_eq!(ip(&[("x-forwarded-for", "6.6.6.6")], "192.0.2.4"), "192.0.2.4", "a client's own word");
+        assert_eq!(ip(&[], "127.0.0.1"), "127.0.0.1");
     }
 
     #[test]
     fn an_empty_token_never_matches() {
         assert!(!same("", ""));
         assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
+    }
+
+    #[test]
+    fn one_token_for_all_who_ask_first_and_an_unreadable_one_is_not_replaced() {
+        let (app, _d) = App::for_test();
+        let all: Vec<String> = std::thread::scope(|s| {
+            let t: Vec<_> = (0..8).map(|_| s.spawn(|| token(&app, false).unwrap())).collect();
+            t.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert!(all.iter().all(|t| *t == all[0] && t.len() == 32), "{all:?}");
+        assert_ne!(token(&app, true).unwrap(), all[0]);
+        let f = app.settings.data("pair-token");
+        std::fs::remove_file(&f).unwrap();
+        std::fs::create_dir(&f).unwrap();
+        assert!(token(&app, false).is_err());
+    }
+
+    #[test]
+    fn a_qr_code_is_a_small_svg() {
+        let s = qr_svg("https://box.example.net/?pair=abc").unwrap();
+        assert!(s.starts_with("<svg xmlns=") && s.ends_with("</svg>") && s.contains("#1d1b2e"), "{}", &s[..80]);
+        // the finder pattern's first dark module sits right after the border
+        assert!(s.contains("M16,16h8v8h-8z"));
     }
 }
