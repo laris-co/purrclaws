@@ -150,7 +150,7 @@ it, `session/set_config_option` for a model named `provider/id`, then `session/p
 - `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
   (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from Claude's.
 - The plugin's own process only reports (`status`: `on` when the agent can run) and answers `engine/models`.
-- The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engine, the composer's
+- The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engines, the composer's
   engine picker, `purrbot engines`. An engine plugin that is off or not ready refuses a turn (409); it never falls
   back to Claude quietly. A built-in's name (`cli`, `pool`, `oneshot`, `omp`) cannot be taken.
 - purrbot keeps the transcript (`~/.purrbot/projects/<folder>/<session>.jsonl`), so its sessions are in the list and

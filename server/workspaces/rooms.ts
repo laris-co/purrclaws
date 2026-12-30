@@ -10,9 +10,10 @@
 // Everything is plain JSON under ~/.config/purrbot (rooms/<id>.json, tasks.json): your data, readable and portable.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { emit } from "../core/bus";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { dataDir } from "../core/datadir";
+import { purrbotHome } from "../sessions/session-home";
 import { getWorkspace, type WsBot } from "./workspaces";
 
 const roomsDir = () => dataDir("rooms");
@@ -290,13 +291,13 @@ export function dataMap() {
     }
     return { files, bytes };
   };
-  const projects = join(homedir(), ".claude", "projects");
+  const projects = join(purrbotHome(), "projects");
   return [
     { what: "Workspaces and bots", path: dataDir("workspaces"), ...dirSize(dataDir("workspaces")) },
     { what: "Rooms (group and one-to-one chats)", path: roomsDir(), ...dirSize(roomsDir()) },
     { what: "Tasks", path: tasksFile(), files: existsSync(tasksFile()) ? 1 : 0, bytes: existsSync(tasksFile()) ? size(tasksFile()) : 0 },
     { what: "Settings (providers, defaults; keys stay in pass)", path: dataDir("config.json"), files: 1, bytes: size(dataDir("config.json")) },
-    { what: "Every conversation (Claude Code transcripts, JSONL)", path: projects, ...dirSize(projects) },
+    { what: "Every conversation (thClaws and omp transcripts, JSONL)", path: projects, ...dirSize(projects) },
   ];
 }
 export function exportData() {
@@ -307,7 +308,7 @@ export function exportData() {
         .filter(Boolean)
     : [];
   const rooms = listRooms().map((r) => getRoom(r.id));
-  return { exportedAt: new Date().toISOString(), note: "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.claude/projects. API keys are not here (pass).", workspaces: ws, rooms, tasks: readTasks() };
+  return { exportedAt: new Date().toISOString(), note: "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. API keys are not here.", workspaces: ws, rooms, tasks: readTasks() };
 }
 
 // bring an export back (this machine or another one): only what is missing is added, nothing here is overwritten

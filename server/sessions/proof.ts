@@ -44,7 +44,7 @@ function childArgv(session: string, turn: string | null): string | null {
   return best;
 }
 
-// The provider a turn ran as (`--auth provider:<id>`, Settings → Providers): its id and the NAME of the pass entry its
+// The provider a turn ran as (`--auth provider:<id>`, Settings → Engines): its id and the NAME of the pass entry its
 // key was read from (the provider's keyRef). Two providers can stand on one door (zai and zai2: same host, another
 // key), so dest alone cannot tell their turns apart; these two can. null for server, folder and token credentials.
 const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,30}$/; // the shape Settings saves an id in (config.ts)
@@ -136,9 +136,9 @@ export function readProofs(limit = 200): ProofRow[] {
   const rows = lines.slice(-limit * 2).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && typeof r === "object");
   return foldEnds(rows).slice(-limit).reverse();
 }
-// the 4-way check (scripts/prove-engine.ts) run against this server: two engines x server env / one maw token
-export async function runProof(port: number, token?: string) {
-  const args = ["bun", join(import.meta.dir, "..", "..", "scripts", "prove-engine.ts"), "--url", `http://127.0.0.1:${port}`, ...(token ? ["--token", token] : [])];
+// one tiny turn on each engine that is ready (scripts/prove-engine.ts), run against this server
+export async function runProof(port: number) {
+  const args = ["bun", join(import.meta.dir, "..", "..", "scripts", "prove-engine.ts"), "--url", `http://127.0.0.1:${port}`];
   const p = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { ok: (await p.exited) === 0, output: (out + (err ? `\n${err}` : "")).trim() };

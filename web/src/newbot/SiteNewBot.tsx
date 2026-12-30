@@ -1,6 +1,6 @@
 // New bot, the same form in every look (Nat 2026-12-08): one column of fields. NewBotPage owns the form, its state and
 // the calls, and hands them in.
-import { Cpu, KeyRound, Workflow } from "lucide-react";
+import { Cpu, Workflow } from "lucide-react";
 import { FolderInput } from "../chat/FolderInput";
 import type { Workspace } from "../lib/api";
 import { Cat } from "../components/cat";
@@ -9,7 +9,7 @@ import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 import { type BotForm, SOUL_MAX, starterSoul } from "./newBotText";
 
-export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, engineOptions, engineLabel, modelOptions, tokenOptions }: {
+export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, engineOptions, engineLabel, modelOptions }: {
   form: BotForm;
   setForm: (f: BotForm) => void;
   idTouched: boolean;
@@ -30,7 +30,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   engineOptions: PickOption[];
   engineLabel: string;
   modelOptions: PickOption[];
-  tokenOptions: PickOption[];
 }) {
   const P = LOOK === "purple";
   const idShown = idTouched ? form.id : id;
@@ -81,20 +80,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
       onChange={(v) => setForm({ ...form, model: v })}
       label={modelLabel}
       options={modelOptions}
-      className="w-full"
-      buttonClass={pickerButton}
-    />
-  );
-  const tokenPicker = (
-    <Picker
-      up={false}
-      ariaLabel={t("Credentials")}
-      icon={P ? <KeyRound size={14} className="text-soft" /> : undefined}
-      width={280}
-      value={form.token}
-      onChange={(v) => setForm({ ...form, token: v })}
-      label={form.token ? t("maw token @token", { "@token": form.token }) : t("Default credentials")}
-      options={tokenOptions}
       className="w-full"
       buttonClass={pickerButton}
     />
@@ -175,10 +160,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
             <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Model")}</span>
               {modelPicker}
-            </div>
-            <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
-              <span className={label}>{t("Credentials")}</span>
-              {tokenPicker}
             </div>
           </div>
           <label className="flex flex-col sp-gap-7">

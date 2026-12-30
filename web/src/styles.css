@@ -225,20 +225,20 @@
   font-weight: 700;
   letter-spacing: -0.025em;
 }
-/* the wordmark in the site's colours, two solid words like "build with oracle": purr in the green, bot in the blue */
+/* the wordmark in the site's colours, two solid words like "build with oracle": purr in the green, claws in the blue */
 [data-skin="oracle"] .brand-name {
   font-weight: 700;
 }
 [data-skin="oracle"] .brand-purr {
   color: #16a34a;
 }
-[data-skin="oracle"] .brand-bot {
+[data-skin="oracle"] .brand-claws {
   color: #2563eb;
 }
 [data-skin="oracle"][data-theme="dark"] .brand-purr {
   color: #4ade80;
 }
-[data-skin="oracle"][data-theme="dark"] .brand-bot {
+[data-skin="oracle"][data-theme="dark"] .brand-claws {
   color: #60a5fa;
 }
 

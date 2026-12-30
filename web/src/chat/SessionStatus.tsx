@@ -3,11 +3,12 @@ import { useRef, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { ChevronUp, ShieldOff } from "lucide-react";
+import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { DOT, TONE } from "../lib/lib";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
-// What really runs this session now, like Claude Code's own statusline (Nat 2026-11-29: "can you show current like
+// What really runs this session now, like an engine's own status line (Nat 2026-11-29: "can you show current like
 // this"): when a herdr pane holds the session, that pane's bottom lines (its model, context, account) — the composer's
 // pickers do not apply there, the message is typed into the pane; otherwise the last turn's proof (engine → where, model).
 type SessionStatusData =
@@ -35,6 +36,8 @@ export function SessionStatus({ id }: { id: string }) {
   return <ClassicStatus st={st} id={id} />;
 }
 
+// "thClaws · engine plugin (ACP)" is how the Bun server logs it: people call it thClaws
+const shortEngine = (e: string | null) => e?.split(" · ")[0] || null;
 const WORD = { need: t("needs you"), work: t("working"), idle: t("live, idle") } as const;
 const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 
@@ -48,18 +51,21 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
   const model = st.kind === "pane" ? f.model : modelName(st.model);
   const ctx = st.kind === "pane" ? f.ctxPct : undefined;
   const tone = st.kind === "pane" ? paneTone(st.status) : null;
-  const creds = st.kind === "turn" ? (st.creds.includes("CLAUDE_CODE_OAUTH_TOKEN") ? t("Claude token") : st.creds.includes("ANTHROPIC_AUTH_TOKEN") ? t("provider key") : st.creds.includes("ANTHROPIC_API_KEY") ? t("API key") : t("Claude login")) : null;
+  // the server names the credential a turn carried, never its value; none named: say nothing about a key
+  const creds = st.kind === "turn" ? (st.creds.some((c) => /^(ZAI_API_KEY|glm_key)$/.test(c)) ? t("GLM key") : st.creds.length ? t("API key") : null) : null;
+  const engine = st.kind === "turn" ? shortEngine(st.engine) : null;
+  const dest = st.kind === "turn" ? goesTo(st.dest) : null;
   const raw =
     st.kind === "pane"
       ? st.lines.map((l) => l.replace(/\\~/g, "~"))
-      : [`📡 ${id.slice(0, 8)} • ${st.model ?? "?"} • ${st.engine ?? "?"} → ${st.dest ?? "?"} · 🔐 ${creds}${st.ctx ? ` · ${t("ctx")} ${Math.round(st.ctx / 1000)}k` : ""}`];
+      : [`📡 ${id.slice(0, 8)} • ${st.model ?? "?"} • ${st.engine ?? "?"}${dest ? ` → ${st.dest}` : ""}${creds ? ` · 🔐 ${creds}` : ""}${st.ctx ? ` · ${t("ctx")} ${Math.round(st.ctx / 1000)}k` : ""}`];
   return (
     <div className="relative mx-auto mt-2 flex max-w-[760px] justify-center">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrbot ran it. Click for the whole line.")}
+        title={st.kind === "pane" ? t("herdr @session @pane: the pane's status line. Click for every line.", { "@session": st.hsession, "@pane": st.pane }) : t("The last turn of this session, as purrclaws ran it. Click for the whole line.")}
         className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full px-2.5 py-1 text-[12px] leading-4 whitespace-nowrap text-soft hover:bg-side"
       >
         {tone && (
@@ -77,7 +83,7 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
             <span className="@max-2xl:hidden">{sep}</span>
           </>
         )}
-        {model && (
+        {model && model !== engine && (
           <span className="shrink-0 font-medium text-ink">
             {model}
             {f.effort && <span className="font-normal text-faint"> · {f.effort}</span>}
@@ -85,12 +91,17 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
         )}
         {st.kind === "turn" && (
           <>
-            {sep}
+            {model && model !== engine && sep}
             <span className="min-w-0 truncate">
-              {st.engine ?? "?"} → {st.dest ?? "?"}
+              {engine ?? "?"}
+              {dest && ` → ${dest}`}
             </span>
-            {sep}
-            <span className="shrink-0 @max-xl:hidden">{creds}</span>
+            {creds && (
+              <>
+                <span className="@max-xl:hidden">{sep}</span>
+                <span className="shrink-0 @max-xl:hidden">{creds}</span>
+              </>
+            )}
             {st.ctx ? (
               <>
                 {sep}

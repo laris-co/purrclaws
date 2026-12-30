@@ -16,6 +16,7 @@ import { commonModels } from "../models/common";
 import { SessionState, SystemOmpWarm, SystemWhere, systemModels } from "../models/system";
 import type { Purr } from "../app";
 import { defaultEngine } from "../engines/registry";
+import { glmState } from "../core/glm";
 
 const ipOf = (server: unknown, req: Request) => (server as Server<unknown> | null)?.requestIP(req)?.address;
 const peerUrl = (machine: string) =>
@@ -45,6 +46,7 @@ export const systemRoutes = (purr: Purr) =>
       charter: charterInUse(),
       uploads: process.env.PURRBOT_UPLOADS ?? null,
       gateway: process.env.ANTHROPIC_BASE_URL ? new URL(process.env.ANTHROPIC_BASE_URL).host : null,
+      glm: glmState(),
       terminals: termStatus(),
     }))
     // which purrbot runs a machine's bots: this one (local) or a peer from PURRBOT_PEERS (the CLI asks there)
