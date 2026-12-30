@@ -769,7 +769,10 @@ async function turn(req: Request, body: TurnRequest) {
             // thClaws and omp: what went wrong, before the result that only says that it did. (Claude Code says it as its answer)
             const why = enginePlugin || engine === "omp" ? failureOf(m) : "";
             if (why) send({ type: "error", message: why });
-            if (why && engine === "omp") ompFailed.set(m.session_id, why);
+            if (why && engine === "omp") {
+              ompFailed.set(m.session_id, why);
+              if (ompFailed.size > 500) ompFailed.delete(ompFailed.keys().next().value!);
+            }
             send({
               type: "result",
               subtype: m.subtype,

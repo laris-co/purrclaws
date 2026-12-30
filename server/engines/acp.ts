@@ -211,6 +211,7 @@ export async function* acpTurn(t: AcpTurn): AsyncGenerator<SDKMessage> {
   };
   t.signal.addEventListener("abort", stop);
   let finished = false, failure: string | null = null;
+  // (the result of a stopped turn has no reason in it: who pressed Stop knows it)
   const because = (why: string) => t.explain?.(why) ?? why;
   (async () => {
     try {
@@ -263,10 +264,10 @@ export async function* acpTurn(t: AcpTurn): AsyncGenerator<SDKMessage> {
       flush();
       if (r.error) failure = because(r.error.data?.details ?? r.error.message ?? "prompt failed");
       const cancelled = r.result?.stopReason === "cancelled" || t.signal.aborted;
-      push({ type: "result", subtype: cancelled ? "error_during_execution" : failure ? "error_during_execution" : "success", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: Boolean(cancelled || failure), result: failure ?? "", usage: r.result?.usage ?? {}, permission_denials: [], uuid: crypto.randomUUID() });
+      push({ type: "result", subtype: cancelled ? "error_during_execution" : failure ? "error_during_execution" : "success", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: Boolean(cancelled || failure), result: (!cancelled && failure) || "", usage: r.result?.usage ?? {}, permission_denials: [], uuid: crypto.randomUUID() });
     } catch (e) {
       failure = because((e as Error).message);
-      if (session) push({ type: "result", subtype: "error_during_execution", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: true, result: failure, permission_denials: [], uuid: crypto.randomUUID() });
+      if (session) push({ type: "result", subtype: "error_during_execution", session_id: session, duration_ms: Date.now() - started, num_turns: turns, total_cost_usd: 0, is_error: true, result: t.signal.aborted ? "" : failure, permission_denials: [], uuid: crypto.randomUUID() });
     } finally {
       finished = true;
       W.wake?.();
