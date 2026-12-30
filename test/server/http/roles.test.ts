@@ -776,7 +776,7 @@ describe("security review 4", () => {
       delete process.env.PURRBOT_USER_DISK_MB;
     }
     expect(overDisk(big)).toBeNull();
-  });
+  }, 180_000); // four turns, one after the other: seen at 40 s each on a machine under load
   test("#2 the sweep kills what a turn left running with the person's TMPDIR", async () => {
     const { sweepFenced } = await import("../../../server/engines/user-limits");
     const dir = join(s.dir, "sweep-me");
