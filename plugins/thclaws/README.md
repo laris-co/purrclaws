@@ -1,7 +1,7 @@
 # thClaws engine plugin
 
 Runs purrbot turns on **thClaws** (the `thclaws` CLI) instead of Claude Code. Pick it per folder in the composer's
-engine picker, for every folder in Settings → Engine, or per turn with `--engine thclaws`. The answer streams in,
+engine picker, for every folder in Settings → Engines, or per turn with `--engine thclaws`. The answer streams in,
 each tool call shows as it runs, and a thClaws chat stays on thClaws: its next message continues the same thClaws
 session.
 
@@ -16,7 +16,7 @@ purrbot ask . --engine thclaws --zai "what is in this folder?"
 
 thClaws reads its keys from the environment. purrbot passes the turn's own:
 
-- a **Z.ai provider** in purrbot (Settings → Providers, or `--zai`) arrives as Claude Code's `ANTHROPIC_BASE_URL` +
+- a **Z.ai provider** in purrbot (Settings → Engines, More GLM keys, or `--zai`) arrives as Claude Code's `ANTHROPIC_BASE_URL` +
   `ANTHROPIC_AUTH_TOKEN`; the plugin hands that key to thClaws as `ZAI_API_KEY` and runs `zai/<the provider's model>`
   (`zai/glm-5.4` when it names none). Only an address on `z.ai` hands its key over;
 - a folder's `.envrc` with thClaws's own variables (`ZAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` ...) works as

@@ -23,18 +23,17 @@ auth?: string;
 authOptions?: AuthOptions | null;
 onAuth?: (a: string) => void;
 models?: ModelOption[] | null;
-modelChoice?: string;
+modelChoice?: string; // chosen here; "" = the default
+modelDefault?: string; // what the default is, when this bot or Settings names one
 onModel?: (m: string) => void;
-args?: string;
-onArgs?: (a: string) => void;
 attach?: "blocks" | "path"; // chat: images as content blocks; terminal: the staged path typed into the draft (Heeler)
 queued?: string[]; // messages waiting for the running turn to end
 onUnqueue?: (i: number) => void;
 permission?: Permission;
 onPermission?: (p: Permission) => void;
 footer?: React.ReactNode; // a line of session actions under the composer (herdr)
-engine?: string; // "" = Settings' engine; pool | oneshot | cli | omp, or an engine plugin's id
-onEngine?: (e: string) => void; // absent: fixed (an omp or engine-plugin session stays on its engine)
+engine?: string; // "" = Settings' engine; thclaws, omp, or an engine plugin's id
+onEngine?: (e: string) => void; // absent: fixed (a session stays on the engine it began on)
 engineNote?: string; // why it is fixed, when it is not the session's (a team member's own engine)
 };
 
@@ -43,8 +42,6 @@ export type ComposerView = Omit<ComposerProps, "attach" | "queued" | "terminal">
   attach: "blocks" | "path";
   queued: string[];
   terminal: boolean;
-  showArgs: boolean;
-  setShowArgs: Dispatch<SetStateAction<boolean>>;
   text: string;
   setText: Dispatch<SetStateAction<string>>;
   files: ComposerFile[];

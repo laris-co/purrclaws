@@ -166,12 +166,10 @@ export const chatRoutes = (purr: Purr) =>
         parse: "lenient",
         body: t.Object({ token: t.Optional(t.String({ description: "a maw token name to try as well ([A-Za-z0-9_-], up to 40); anything else is ignored", examples: ["alpha"] })) }),
         response: { 200: t.Object({ ok: t.Boolean(), output: t.String() }) },
-        detail: { summary: "Run the engine proof", description: "Runs scripts/prove-engine.ts against this server (two engines, server env and one token) and answers its output. Called by the Proof page." },
+        detail: { summary: "Run the engine proof", description: "Runs scripts/prove-engine.ts against this server (one tiny turn on each engine that is ready) and answers its output. Called by the Proof page." },
       },
-      async ({ purr, body }) => {
-        const tk = body.token;
-        return await runProof(purr.port, tk && /^[A-Za-z0-9_-]{1,40}$/.test(tk) ? tk : undefined);
-      },
+      // the body's token is purrbot's (a Claude login to try as well); thClaws and omp have none
+      async ({ purr }) => await runProof(purr.port),
     )
     .post(
       "/github",

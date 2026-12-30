@@ -2,42 +2,41 @@
 // the look picker): one hook, so each look's layout is its own component.
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type AuthOptions, type Config, getAuth, getConfig, getModels, type ModelOption, putConfig } from "../lib/api";
-import { defaultEngine, useEngines } from "../lib/engines";
+import { type Config, getConfig, type Prefs, type Provider, putConfig } from "../lib/api";
+import { defaultEngine, engineLabel, engineModelKey, engineStatus, loadEngines, useEngines } from "../lib/engines";
 import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
 import { hosted } from "../lib/host";
-import { type Info, type Sec } from "./parts";
-import { Providers } from "./Providers";
+import { type Info, KEYS, type Sec } from "./parts";
 import { t } from "../lib/i18n";
 
-export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
+export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs: Prefs, savePrefs: (next: Prefs) => Promise<Error | null>) {
   const [cfg, setCfg] = useState<Config>({});
   const [saved, setSaved] = useState<Config>({});
   const [info, setInfo] = useState<Info | null>(null);
-  const [auth, setAuth] = useState<AuthOptions | null>(null);
-  const [models, setModels] = useState<ModelOption[]>([]);
+  const [modelDraft, setModelDraft] = useState<Record<string, string>>({}); // engine id -> model, not saved yet
+  const [notKept, setNotKept] = useState(false); // the server did not take the models: Save stays there to try again
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [grouping, setGrouping] = useState(() => localStorage.getItem("purrbot-sidebar") ?? "bots");
   const [debugOpen, setDebugOpen] = useState(() => localStorage.getItem("purrbot-debug") === "1");
-  const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
   // the Claude look shows one section at a time; Purple opens Providers, Import defaults and the paths in place
   // #/settings?s=people opens one section (the People link, a pending login's notice)
   const [section, setSection] = useState<Sec>(() => {
     const s = new URLSearchParams(location.hash.split("?")[1] ?? "").get("s");
-    return (["claude", "providers", "plugins", "people", "account", "import", "browser", "kept", "hidden"] as const).find((x) => x === s) ?? "claude";
+    return (["engines", "plugins", "people", "account", "import", "browser", "kept", "hidden"] as const).find((x) => x === s) ?? "engines";
   });
-  const [open, setOpen] = useState({ providers: false, import: false, paths: false });
-  const toggle = (k: keyof typeof open) => setOpen((o) => ({ ...o, [k]: !o[k] }));
+  const loadInfo = (): Promise<Info | null> =>
+    fetch("/api/info")
+      .then((r) => r.json())
+      .then((i: Info) => (setInfo(i), i))
+      .catch(() => null);
 
   useEffect(() => {
     getConfig().then((c) => {
       setCfg(c);
       setSaved(c);
     });
-    fetch("/api/info").then((r) => r.json()).then(setInfo);
-    getAuth("~").then(setAuth).catch(() => {});
-    getModels("~", "server").then(setModels).catch(() => {});
+    void loadInfo();
   }, []);
   useEffect(() => {
     localStorage.setItem("purrbot-sidebar", grouping);
@@ -45,25 +44,45 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   useEffect(() => {
     localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0");
   }, [debugOpen]);
-  useEffect(() => {
-    localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0");
-  }, [claudeDebug]);
 
-  const dirty = JSON.stringify(cfg) !== JSON.stringify(saved);
+  // each engine's model is a pref ("<engine>:*", lib/engines.ts), the rest is config.json; one Save writes both
+  const savedModel = (id: string) => prefs.model[engineModelKey(id)] ?? "";
+  const engineModel = (id: string) => modelDraft[id] ?? savedModel(id);
+  const engineModelChanged = (id: string) => engineModel(id) !== savedModel(id);
+  const setEngineModel = (id: string, m: string) => (setModelDraft((d) => ({ ...d, [id]: m })), setDone(false));
+  const modelsChanged = Object.keys(modelDraft).filter(engineModelChanged);
+  const cfgDirty = JSON.stringify(cfg) !== JSON.stringify(saved);
+  const dirty = cfgDirty || modelsChanged.length > 0 || notKept;
   const changed = (k: keyof Config) => JSON.stringify(cfg[k]) !== JSON.stringify(saved[k]);
-  const changes = Math.max(dirty ? 1 : 0, (Object.keys({ ...saved, ...cfg }) as (keyof Config)[]).filter(changed).length);
-  const set = (k: keyof Config, v: string | number | undefined) => {
+  const changes = Math.max(cfgDirty ? 1 : 0, (Object.keys({ ...saved, ...cfg }) as (keyof Config)[]).filter(changed).length) + (notKept ? Object.keys(modelDraft).length : modelsChanged.length);
+  const sectionChanged = (s: Sec) => Boolean(KEYS[s]?.some(changed)) || (s === "engines" && modelsChanged.length > 0);
+  const set = (k: keyof Config, v: string | number | Provider[] | undefined) => {
     setCfg({ ...cfg, [k]: v === "" ? undefined : v });
+    setDone(false);
+  };
+  // a key that goes takes the default that names it along: a new chat would be refused ("no provider ...")
+  const removeProvider = (id: string) => {
+    setCfg({ ...cfg, providers: (cfg.providers ?? []).filter((p) => p.id !== id), ...(cfg.defaultAuth === `provider:${id}` ? { defaultAuth: undefined } : {}) });
     setDone(false);
   };
   const save = async () => {
     setError(null);
     try {
-      const c = await putConfig(cfg);
-      setCfg(c);
-      setSaved(c);
+      if (cfgDirty) {
+        const c = await putConfig(cfg);
+        setCfg(c);
+        setSaved(c);
+        void loadEngines(true); // the list marks the default one, and the composer reads it there
+      }
+      if (modelsChanged.length || notKept) {
+        // every draft, not only what differs: after a failed try the page's own prefs already hold them
+        const failed = await savePrefs({ ...prefs, model: { ...prefs.model, ...Object.fromEntries(Object.entries(modelDraft).map(([id, m]) => [engineModelKey(id), m])) } });
+        setNotKept(Boolean(failed));
+        if (failed) throw failed;
+      }
+      setModelDraft({});
       setDone(true);
-      fetch("/api/info").then((r) => r.json()).then(setInfo);
+      void loadInfo();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -73,59 +92,27 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   // be picked (every turn would be refused) unless it already is the engine
   const engines = useEngines();
   const engineNow = defaultEngine(engines, cfg.engine);
-  const engineOption = (long: boolean) =>
-    engines.map((e) => (
-      <option key={e.id} value={e.id} disabled={!e.ready && engineNow !== e.id}>
-        {e.ready ? (long && e.note ? `${e.label} · ${e.note}` : e.label) : t("@engine · turn it on in Plugins first", { "@engine": e.label })}
-      </option>
-    ));
-  const engineOptions = <>{engineOption(true)}</>;
-  // the newer looks' select is narrow: short names that fit closed (Classic keeps the long ones above)
-  const engineOptionsShort = <>{engineOption(false)}</>;
-  const modelOptions = (
+  const engineOptions = (
     <>
-      <option value="">{t("Claude Code's own default")}</option>
-      {models.filter((m) => m.value !== "default").map((m) => (
-        <option key={m.value} value={m.value}>
-          {m.displayName.toLowerCase() === m.value ? m.displayName : `${m.value} · ${m.displayName}`}
+      {engines.map((e) => (
+        <option key={e.id} value={e.id} disabled={!e.ready && engineNow !== e.id}>
+          {e.ready ? e.label : t("@engine · @status", { "@engine": e.label, "@status": engineStatus(e) })}
         </option>
       ))}
+      {/* a name in config.json this server has no engine for: shown as it is, so Save does not change it unseen */}
+      {!engines.some((e) => e.id === engineNow) && <option value={engineNow}>{engines.length ? t("@engine · not on this server", { "@engine": engineLabel(engines, engineNow) }) : engineLabel(engines, engineNow)}</option>}
     </>
   );
-  const autoNote = t("the folder's .envrc when it has Claude auth, else the server env");
-  const credOptions = (auto: string) => (
-    <>
-      <option value="">{auto}</option>
-      <option value="server">{t("Server env")}{auth?.server.gateway ? ` (${auth.server.gateway})` : ""}</option>
-      <option value="folder">{t("Folder .envrc")}</option>
-      {(auth?.tokens ?? []).map((tk) => (
-        <option key={tk} value={`token:${tk}`}>
-          maw token {tk}
-        </option>
-      ))}
-      {(cfg.providers ?? []).map((p) => (
-        <option key={p.id} value={`provider:${p.id}`}>
-          {p.name}
-        </option>
-      ))}
-    </>
-  );
-  const providers = <Providers list={cfg.providers ?? []} onChange={(providers) => (setCfg({ ...cfg, providers }), setDone(false))} />;
   const kept = [
     [t("Server settings"), info?.configFile ?? "~/.config/purrbot/config.json"],
-    [t("Pins, tokens, models, arguments"), "~/.config/purrbot/prefs.json"],
+    [t("Pins, hidden sessions, engines and models"), "~/.config/purrbot/prefs.json"],
     [t("Imported workspaces"), "~/.config/purrbot/workspaces/"],
     [t("Backups from Reset"), "~/.config/purrbot/backups/"],
     [t("Attached files"), "~/.cache/purrbot/uploads/"],
     [t("Bot icons in a repo"), t("<bot folder>/.purrbot/bot.json")],
-    [t("Claude Code sessions (not purrbot's)"), "~/.claude/projects/"],
+    [t("Conversations"), "~/.purrbot/projects/"],
   ];
-  const server = (
-    <>
-      {info ? `${info.host}:${info.port}` : "…"}
-      {info?.gateway ? ` · ${t("model gateway @g", { "@g": info.gateway })}` : ` · ${t("Claude Code login on this computer")}`}
-    </>
-  );
+  const server = info ? `${info.host}:${info.port}` : "…";
   // the look picker: each look a card with its three colours; a pick reloads the page
   const lookCards = (grid: string) => (
     <div className={grid}>
@@ -172,6 +159,6 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void) {
   const theme = { label: t("Theme"), value: dark ? "dark" : "light", onChange: (v: string) => setDark(v === "dark"), options: [{ value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }] };
   const sidebar = { label: t("Sidebar grouping"), value: grouping, onChange: setGrouping, options: [{ value: "bots", label: t("Bots") }, { value: "folders", label: t("Folders") }, { value: "sessions", label: t("Sessions") }] };
   const notSaved = changes === 1 ? t("@n change not saved", { "@n": changes }) : t("@n changes not saved", { "@n": changes });
-  return { dark, setDark, cfg, setCfg, saved, setSaved, info, setInfo, auth, setAuth, models, setModels, error, setError, done, setDone, grouping, setGrouping, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug, section, setSection, open, setOpen, toggle, dirty, changed, changes, set, save, engineNow, engineOptions, engineOptionsShort, modelOptions, autoNote, credOptions, providers, kept, server, lookCards, siteLinks, sites, theme, sidebar, notSaved };
+  return { cfg, info, loadInfo, error, done, debugOpen, setDebugOpen, section, setSection, dirty, changed, sectionChanged, set, removeProvider, save, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, kept, server, lookCards, siteLinks, sites, theme, sidebar, notSaved };
 }
 export type SettingsState = ReturnType<typeof useSettings>;

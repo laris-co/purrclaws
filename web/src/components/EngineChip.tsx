@@ -1,7 +1,7 @@
 // The engine that answers for a team member (thClaws, omp ...), with its model when it has one of its own: on the Team
 // page, the team's home, the member's page and beside its answers in a room.
 import { Workflow } from "lucide-react";
-import { engineLabel, shortModel, useEngines } from "../lib/engines";
+import { engineLabel, engineStatus, shortModel, useEngines } from "../lib/engines";
 import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 
@@ -11,7 +11,7 @@ export function EngineChip({ engine, model, className = "" }: { engine?: string;
   const view = engines.find((e) => e.id === engine);
   const label = engineLabel(engines, engine);
   // the list is asked for once a page load: until it is here nothing can be called missing
-  const bad = !engines.length || view?.ready ? null : view ? t("Not ready (@status): see Settings → Plugins", { "@status": view.status ?? t("off") }) : t("This server has no engine named @engine", { "@engine": engine });
+  const bad = !engines.length || view?.ready ? null : view ? t("Not ready: @status. See Settings → Engines", { "@status": engineStatus(view) }) : t("This server has no engine named @engine", { "@engine": engine });
   const tip = [t("Answers on @engine", { "@engine": label }), model ? t("model @model", { "@model": model }) : "", bad].filter(Boolean).join(" · ");
   return (
     <span
