@@ -11,11 +11,11 @@
 //!
 //! Admins read and clear it (GET / DELETE /api/bot-memory).
 
-use std::path::PathBuf;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::transcripts::last_lines;
 use crate::App;
 use crate::core::debug::now_ms;
 use crate::core::files;
@@ -65,10 +65,22 @@ pub fn remember(app: &App, ws: &str, bot: &str, who: &Speaker, session: &str, an
     let _ = files::append_line(&f, &line);
 }
 
+// a line is some 300 bytes and nobody asks for more than 2,000 of them: a file that grew for years is read from its end
+const TAIL: u64 = 2_000_000;
+fn tail(f: &Path) -> std::io::Result<Vec<u8>> {
+    let mut f = std::fs::File::open(f)?;
+    let from = f.metadata()?.len().saturating_sub(TAIL);
+    f.seek(SeekFrom::Start(from))?;
+    let mut out = Vec::new();
+    f.take(TAIL).read_to_end(&mut out)?;
+    Ok(out) // the line it was cut in does not parse, so it is left out
+}
+
 /// The newest lines, oldest of them first.
 pub fn read(app: &App, ws: &str, bot: &str, limit: usize) -> Vec<Line> {
-    let lines = file(app, ws, bot).map(|f| last_lines(&f, limit)).unwrap_or_default();
-    lines.iter().filter_map(|l| serde_json::from_slice(l).ok()).collect()
+    let text = file(app, ws, bot).and_then(|f| tail(&f).ok()).unwrap_or_default();
+    let all: Vec<Line> = text.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect();
+    all[all.len().saturating_sub(limit)..].to_vec()
 }
 
 pub fn clear(app: &App, ws: &str, bot: &str) -> std::io::Result<()> {
