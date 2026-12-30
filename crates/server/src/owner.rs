@@ -23,21 +23,27 @@ pub fn welcome(app: &App) {
     }
 }
 
+/// Where the command line finds the number of the pipe that holds the owner's token.
+pub const TOKEN_FD: &str = "PURRBOT_OWNER_FD";
+
 /// `purrclaws as-owner <program> …`, as root: read the owner's token, become the ordinary user for good, and be that
 /// program. It comes back only with a reason why not.
 ///
-/// The program has the token in its environment, and every command of an agent is the same user. So the program must be one
-/// that this user cannot read: Linux closes the `/proc` of such a program from its first instruction on. The image makes
+/// The token goes through a pipe that the program reads once, never through its environment: whatever a program starts
+/// gets the environment it was started with, also a variable that it has deleted since (Bun's `spawn` does), and those
+/// are programs whose `/proc` any command of an agent reads.
+///
+/// And every command of an agent is the same user. So the program must be one that this user cannot read: Linux closes the `/proc` of such a program from its first instruction on. The image makes
 /// `bun` so for whoever comes with the group den, and only for them (mode 0715, root:den): this process takes the group for
 /// the one moment of the exec, and the program does not have it.
 #[cfg(target_os = "linux")]
 pub fn run(command: Vec<String>) -> String {
+    use std::io::Write;
+    use std::os::fd::IntoRawFd;
     use std::os::unix::fs::MetadataExt;
     use std::os::unix::process::CommandExt;
 
     use nix::unistd::{Gid, Group, Uid, User, setfsgid, setgroups, setresgid, setresuid};
-
-    use crate::http::pass;
 
     let Some((program, args)) = command.split_first() else { return "as-owner needs a program to run".into() };
     if !Uid::effective().is_root() {
@@ -71,7 +77,24 @@ pub fn run(command: Vec<String>) -> String {
     if let Err(e) = become_user() {
         return format!("could not become {name}: {e}");
     }
-    let e = std::process::Command::new(program).args(args).env(pass::VAR, token).env("HOME", &user.dir).env("USER", &name).exec();
+    // a token is far shorter than what a pipe holds, so writing it waits for nobody. Neither end closes itself at the exec
+    let pipe = nix::unistd::pipe().map_err(std::io::Error::from).and_then(|(read, write)| {
+        std::fs::File::from(write).write_all(token.as_bytes())?;
+        Ok(read.into_raw_fd())
+    });
+    let fd = match pipe {
+        Ok(fd) => fd,
+        Err(e) => return format!("could not hand the token over: {e}"),
+    };
+    let e = std::process::Command::new(program)
+        .args(args)
+        .env(TOKEN_FD, fd.to_string())
+        .env("HOME", &user.dir)
+        .env("USER", &name)
+        // what it would otherwise take from folders the agents write: transpiled code, and plugins to load in itself
+        .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0")
+        .env("PURRBOT_PLUGIN_DIRS", "/app/plugins:/var/lib/purrclaws/plugins")
+        .exec();
     format!("could not run {program}: {e}")
 }
 #[cfg(not(target_os = "linux"))]

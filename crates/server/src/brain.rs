@@ -326,7 +326,7 @@ impl Kept {
     fn day(&self) -> Option<String> {
         Some(chrono::DateTime::from_timestamp_millis(self.at()?)?.format("%Y-%m-%d").to_string())
     }
-    /// DenPath say the note and its section; of an old brain it is what maw brain printed.
+    /// Ours say the note and its section; of an old brain it is what maw brain printed.
     fn place(&self, brain: &str, room: Option<&str>, i: u32) -> String {
         match &self.2 {
             Some(p) if p.contains(['/', '.', '#']) => p.clone(),

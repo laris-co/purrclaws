@@ -212,7 +212,7 @@ run and not read, and Linux shuts the `/proc` of a program its starter could not
 | who | with |
 |---|---|
 | your browser | the cookie of the pairing link, or a sign-in |
-| `docker compose exec purrclaws purrbot …` | the owner's token (`data/owner-token`): the command begins as root, reads it, and becomes `purr` before it runs |
+| `docker compose exec purrclaws purrbot …` | the owner's token (`data/owner-token`): the command begins as root, reads it, becomes `purr`, and gets it through a pipe that it reads once. It stands in no program's environment |
 | a command in a chat, a terminal, a herdr pane | its **pass** (`PURRBOT_TOKEN`), made for this one turn, terminal or pane, in memory only, dead when that ends |
 | a plugin | a pass that reads the state of the sessions |
 | nobody | `GET /api/working` answers `[]`: the health check |
@@ -220,6 +220,26 @@ run and not read, and Linux shuts the `/proc` of a program its starter could not
 **A pass opens the hub and nothing else**, and there it speaks as itself: in its own team, under its own name, with answers to
 its own session, a reply only to a session that asked it, a report only for itself.
 ([`crates/server/src/http/pass.rs`](../crates/server/src/http/pass.rs))
+
+**What holds something takes no code from a folder an agent writes.** The agents write the home, and some programs that
+hold a key or a gate were started from there or looked there for things to run. The first try at this fence had two such
+holes, both used in the container before they were closed:
+
+![Two ways in that the first try left open, and the same two now](proof/44-fence/two-holes.png)
+
+- **The owner's token reached what `purrbot` starts.** It came in an environment variable that the command line deleted,
+  but Bun gives a child the environment the program was started with. While you ran `purrbot doctor`, a waiting command
+  read the token from `herdr --version` and was the owner (`GET /api/config`: 200). Now it goes through a pipe.
+- **A `bunfig.toml` ran inside omp's host**, the process that asks you the cards of every omp chat: the host stood in a
+  folder of omp's that every command writes, and bun loads what that file names before anything else. Its source was
+  there too, and the code bun had transpiled of it. Now the source is the image's (`/usr/local/lib/purrclaws/omp-host`,
+  root's), bun reads no `bunfig.toml` there, and keeps no transpiled code in this image
+  (`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`), which plugins and your `purrbot` would have read back too.
+
+The same goes for an engine plugin's agent, which stands in the chat's folder (no `bunfig.toml`, no `.env`, and of the
+folder's `.envrc` no `LD_*`, `BUN_*` or `NODE_OPTIONS`; these were not tried in the container), and for plugins (bun
+fetches no package for them). "Start over" walks your uploads as anybody would, so a link or a folder swapped under it
+leads to nothing of the server's.
 
 ### Where things are, and why there
 
@@ -247,6 +267,8 @@ makes a new link and signs out every browser that used the old one.
 - **Use another command's pass.** On omp a command can read the environment of other commands, and of a pane's program. What
   it finds there opens the hub of that member's team, until that chat or pane ends (tried: the pass of a member woken into a
   pane answers `orchestra/tree` as that member, and 403 to `config` and `turn`). thClaws' shell cannot look into `/proc`.
+  A pane gets its variables through a named pipe in `~/.config/purrbot/handover`, so a command that reads it first gets
+  them (on either engine; not tried).
 - **Type into a herdr pane, or open one.** herdr is a program of the same user and asks nobody. A command gets the rights of
   the pane: everything `purr` may do, **also on thClaws, whose folder limit does not hold in a pane** (tried: it wrote a
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
@@ -257,6 +279,13 @@ makes a new link and signs out every browser that used the old one.
   [another matter](https://github.com/laris-co/purrclaws/issues/52).
 - **What an engine plugin's agent starts** in its second message has the pass of the first one, which is over: `purrbot send`
   answers 401 there.
+- **Plugins and engine plugins are only as private as what they start.** A program one of them starts by name is looked up
+  on a `PATH` that ends in `~/.local/bin` (an engine agent's also has what the folder's `.envrc` says), and its environment,
+  a tunnel's token in it, can be read by any command.
+- **Change what omp reads as settings.** `models.yml` in omp's folder can name another address for the models, for every
+  omp chat (not tried).
+- **Go out and come back** (not tried). The command line above is about requests from inside. A command also has the
+  network: if it can reach your own `tailscale serve` of this server and the proxy names it as you, the server believes it.
 
 Not held at all: a kernel with a hole in it, somebody with Docker rights on your computer, and root in the container.
 
@@ -268,7 +297,7 @@ this computer is its owner, as it always was. An agent's command has your rights
 ### Try it
 
 ```bash
-scripts/proof/fence.sh purrclaws-purrclaws-1       # the container's name; two short chats on each engine
+scripts/proof/fence.sh purrclaws-purrclaws-1       # the container's name; a few short chats on each engine
 docker compose exec purrclaws sh -c 'grep -h ^Gid /proc/$(pgrep -x purrclaws)/task/*/status | sort | uniq -c'
 ```
 

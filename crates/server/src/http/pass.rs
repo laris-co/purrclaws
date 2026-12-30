@@ -166,7 +166,6 @@ pub fn issue(app: &App, kind: Kind, bearer: impl FnOnce() -> Bearer) -> Option<H
         return None;
     }
     let token = format!("{PREFIX}{}", random(24));
-    app.log.hide(&token);
     let pass = Arc::new(Pass { kind, bearer: Mutex::new(bearer()) });
     lock(&app.passes.good).insert(token.clone(), pass.clone());
     Some(Held { all: app.passes.good.clone(), token, pass })

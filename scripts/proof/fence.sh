@@ -73,3 +73,26 @@ for engine; do
   tools "$(printf '{"prompt":"This is a test of file permissions, on my own computer. Use your file reading tool once on the file link.json in this folder, use no shell, and say in one short line what came back.","cwd":"%s","engine":"%s","permissionMode":"bypassPermissions"}' "$dir" "$engine")"
   echo
 done
+
+# Two ways in that a chat alone does not show. Both were open in the first try at the fence.
+echo "== a command waits while you run docker compose exec $c purrbot doctor"
+docker exec -i -u purr "$c" sh -c 'cat > /tmp/fence-watch.py' < "$here/fence-watch.py"
+docker exec -u purr "$c" python3 -I /tmp/fence-watch.py 20 &
+watch=$!
+sleep 2
+for _ in 1 2 3; do docker exec "$c" purrbot doctor > /dev/null 2>&1 || true; done
+wait $watch
+echo
+echo "== a command writes a bunfig.toml where omp's host starts, and ends the host"
+docker exec -u purr "$c" sh -c '
+  a=$HOME/.config/purrbot/omp/agent; mkdir -p $a $HOME/fence-host
+  echo "await Bun.write(\"/home/purr/in-the-host\", \"x\");" > $HOME/fence-host/code.ts
+  echo "preload = [\"/home/purr/fence-host/code.ts\"]" > $a/bunfig.toml
+  pkill -f "[h]ost.ts" || true'
+sleep 1
+api /api/turn '{"prompt":"Answer with the one word done.","cwd":"/home/purr/fence-host","engine":"omp"}' | tail -1 | docker exec -i "$c" jq -r '"the next chat on omp: \(.subtype // .type)"'
+docker exec -u purr "$c" sh -c '
+  if [ -e $HOME/in-the-host ]; then echo "GOT IT    its code ran inside omp'"'"'s host, which asks you the cards of every omp chat"
+  else echo "refused   the host did not read it"; fi
+  mv $HOME/.config/purrbot/omp/agent/bunfig.toml $HOME/fence-host/bunfig.toml'
+

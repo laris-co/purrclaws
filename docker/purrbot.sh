@@ -13,5 +13,6 @@ if [ "$(id -u)" != 0 ]; then
 fi
 # an image with the old server: there everybody inside is the owner
 command -v purrclaws > /dev/null || exec setpriv --reuid=purr --regid=purr --init-groups --no-new-privs env HOME=/home/purr bun "$cli" "$@"
-# no .env and no bunfig.toml of the folder this is called in: an agent may have written them
-exec purrclaws as-owner /usr/local/bin/bun --no-env-file --config=/dev/null "$cli" "$@"
+# no .env and no bunfig.toml of the folder this is called in: an agent may have written them. --no-install: a package
+# that is not in the bundle would be taken from the cache in the home, which an agent writes
+exec purrclaws as-owner /usr/local/bin/bun --no-env-file --config=/dev/null --no-install "$cli" "$@"

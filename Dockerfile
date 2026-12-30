@@ -90,6 +90,8 @@ COPY docker/omp/settings.yml /opt/omp/settings.yml
 COPY --from=release --chmod=755 /herdr /usr/local/bin/herdr
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/purrclaws-entrypoint
 COPY --chmod=755 docker/purrbot.sh /usr/local/bin/purrbot
+# the omp host's source, root's: the server runs it from here, not from a folder an agent can write
+COPY crates/omp-sdk/host /usr/local/lib/purrclaws/omp-host
 # The user is purr, uid 1000; Ubuntu's image has a user "ubuntu" there. The group den is for the server alone: purr is not
 # in it, and /var/lib/purrclaws/data is its folder (docs/security.md).
 RUN ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/local/bin/omp \
@@ -98,6 +100,9 @@ RUN ln -s bun /usr/local/bin/bunx && ln -s /opt/omp/node_modules/.bin/omp /usr/l
 # there is no keychain here, and the image decides which thClaws and omp run. PURRCLAWS_CONTAINER: the server may treat a
 # browser at the published port as one at this computer (compose.yaml publishes it on 127.0.0.1 only)
 ENV PURRCLAWS_CONTAINER=1 THCLAWS_DISABLE_KEYCHAIN=1 THCLAWS_UPDATE_CHECK=0 PI_CONFIG_FILES=/opt/omp/settings.yml
+# bun keeps what it transpiles under the home and runs it from there the next time. Agents write the home, and the server's
+# plugins and your own purrbot run on bun
+ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 WORKDIR /app
 COPY --from=web /app/dist dist
 # the team a new install opens with. The first start copies it to ~/charter, in the volume, and that copy counts from then on

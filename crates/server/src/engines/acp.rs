@@ -145,6 +145,12 @@ impl Agent {
         let mut env = spec.base.clone();
         env.extend(turn.env.clone());
         env.extend(spec.env.clone());
+        // behind the fence it starts from inside the den and holds the plugin's secrets and the gate of this folder's chats.
+        // The folder's .envrc is the agent's: nothing of it may load code into it
+        if den::is_on() {
+            env.retain(|k, _| !(k.starts_with("LD_") || k.starts_with("BUN_") || k == "NODE_OPTIONS"));
+            env.insert("BUN_RUNTIME_TRANSPILER_CACHE_PATH".into(), "0".into());
+        }
         let Some(program) = spec.cmd.first() else { return Err(format!("{}: no command", spec.label)) };
         let mut c = tokio::process::Command::new(program);
         c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(&env);
@@ -889,7 +895,12 @@ pub fn for_ever(s: &str) -> &'static str {
     }
 }
 
-/// The folder an engine plugin's agent runs in is the turn's; a script of the plugin is started by its whole path.
+/// The folder an engine plugin's agent runs in is the turn's; a script of the plugin is started by its whole path. Bun
+/// reads no `bunfig.toml` and no `.env` of that folder (the first can load any code into the agent before its script), and
+/// fetches no package.
 pub fn script(bun: &Path, file: &Path) -> Vec<String> {
-    vec![bun.display().to_string(), file.display().to_string()]
+    let mut all = vec![bun.display().to_string()];
+    all.extend(["--no-env-file", "--config=/dev/null", "--no-install"].map(String::from));
+    all.push(file.display().to_string());
+    all
 }

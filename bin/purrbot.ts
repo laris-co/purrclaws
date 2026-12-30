@@ -13,7 +13,7 @@
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { dataDir } from "../server/core/datadir";
@@ -93,9 +93,22 @@ function cliFail(e: PurrError): void {
   die(`no purrbot server answers at ${e.url}`, serverHint(e.url));
 }
 // the owner's token (docker/purrbot.sh, in the container) opens everything of this one server: no program this command
-// starts gets it, and no other machine
-const OWNER = process.env.PURRBOT_TOKEN?.startsWith("pbo_") ? process.env.PURRBOT_TOKEN : undefined;
-if (OWNER) delete process.env.PURRBOT_TOKEN;
+// starts gets it, and no other machine. It comes through a pipe that is read once and closed, never in the environment:
+// Bun.spawn gives a child the environment this program was started with, also a variable deleted since, and every
+// command of an agent may read a child's (crates/server/src/owner.rs)
+function ownerToken(): string | undefined {
+  const fd = Number(process.env.PURRBOT_OWNER_FD);
+  if (!(fd > 2)) return undefined;
+  try {
+    if (!fstatSync(fd).isFIFO()) return undefined; // a purrbot started by this one: the pipe is gone
+    const token = readFileSync(fd, "utf8").trim();
+    closeSync(fd);
+    return token.startsWith("pbo_") ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const OWNER = ownerToken();
 const purr = new Purr({ url: BASE, onError: cliFail, token: REMOTE ? undefined : OWNER });
 // a peer's purrbot (a team member on another machine): the same client, its address
 const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base, token: undefined }));

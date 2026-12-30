@@ -83,6 +83,9 @@ pub struct Launch {
     pub instead: Option<Vec<OsString>>,
     /// how its process is started, when not by `spawn()`
     pub start: Option<Start>,
+    /// a folder that already holds the host's source and that no other program can write. Without it the source is written
+    /// into `data` at each start
+    pub source: Option<PathBuf>,
     pub patience: Patience,
 }
 
@@ -425,10 +428,14 @@ impl Launch {
                 c
             }
             None => {
-                let dir = unpack(&self.data)?;
+                let dir = match &self.source {
+                    Some(dir) => dir.clone(),
+                    None => unpack(&self.data)?,
+                };
                 let mut c = Command::new(&omp.bun);
-                // no .env of a folder is read, and the folder it stands in has no bunfig.toml
-                c.arg("--no-env-file").arg(dir.join("host.ts")).arg(&omp.package);
+                // no .env and no bunfig.toml of the folder it stands in is read (a bunfig.toml can load any code first),
+                // and no package is fetched
+                c.args(["--no-env-file", "--config=/dev/null", "--no-install"]).arg(dir.join("host.ts")).arg(&omp.package);
                 c
             }
         };
@@ -436,7 +443,8 @@ impl Launch {
             .envs(environment())
             .env("PI_CODING_AGENT_DIR", &agent)
             .env("PI_NO_TITLE", "1")
-            .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", self.data.join("bun"))
+            // what bun keeps there it later runs: not where others may write what the source may not be written to
+            .env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", self.source.as_ref().map_or_else(|| self.data.join("bun"), |_| "0".into()))
             .current_dir(&agent)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -725,6 +733,35 @@ mod tests {
         std::fs::write(dir.join("gate.ts"), "nothing asks").unwrap();
         assert_eq!(unpack(d.path()).unwrap(), dir);
         assert_eq!(std::fs::read_to_string(dir.join("gate.ts")).unwrap(), SOURCE[1].1);
+    }
+
+    // behind the fence: the data folder is one every command of an agent writes
+    #[test]
+    fn a_host_with_its_own_source_takes_no_code_from_the_data_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let (data, sealed) = (d.path().join("data"), d.path().join("sealed"));
+        let mut launch = Launch {
+            data: data.clone(),
+            sessions: d.path().join("s/sessions"),
+            instead: None,
+            start: None,
+            source: None,
+            patience: Patience::default(),
+        };
+        let omp = Program { bun: "bun".into(), package: "/opt/omp".into(), version: "omp".into() };
+        let cache = |c: &Command| {
+            let found = c.as_std().get_envs().find(|(k, _)| *k == "BUN_RUNTIME_TRANSPILER_CACHE_PATH");
+            found.and_then(|(_, v)| v.map(|v| v.to_owned()))
+        };
+        let plain = launch.command(&omp).unwrap();
+        assert_eq!(cache(&plain), Some(data.join("bun").into()));
+        launch.source = Some(sealed.clone());
+        let c = launch.command(&omp).unwrap();
+        let args: Vec<_> = c.as_std().get_args().collect();
+        // bun must read no bunfig.toml of the folder it stands in: it can load any code before the host
+        assert_eq!(&args[..3], ["--no-env-file", "--config=/dev/null", "--no-install"]);
+        assert_eq!(args[3], sealed.join("host.ts"));
+        assert_eq!(cache(&c), Some("0".into()), "bun keeps no code anywhere");
     }
 
     #[tokio::test]

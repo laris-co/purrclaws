@@ -102,7 +102,14 @@ impl Omp {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 default_model: DEFAULT_MODEL.into(),
-                launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, start: None, patience: Patience::default() },
+                launch: Launch {
+                    data: data.into(),
+                    sessions: sessions.clone(),
+                    instead: None,
+                    start: None,
+                    source: None,
+                    patience: Patience::default(),
+                },
                 keeper: Default::default(),
                 store: Arc::new(store::Store::new(sessions)),
                 models: Mutex::default(),
@@ -153,6 +160,12 @@ impl Omp {
     /// Who starts the host's process, when that takes more than `spawn()`. Nothing async may be in it.
     pub fn started_by(self, start: impl Fn(&mut Command) -> std::io::Result<Child> + Send + Sync + 'static) -> Self {
         self.with(|i| i.launch.start = Some(host::Start(Arc::new(start))))
+    }
+    /// Run the host from this folder (`host.ts` and what it imports, see [`SOURCE_FOLDER`]) instead of writing it into the
+    /// data folder: for a computer where other programs of the same user write there. Then bun keeps no transpiled code
+    /// either.
+    pub fn source_in(self, folder: impl Into<PathBuf>) -> Self {
+        self.with(|i| i.launch.source = Some(folder.into()))
     }
     /// Load the host now, so the first turn does not wait for it.
     pub async fn load(&self) -> Result<()> {

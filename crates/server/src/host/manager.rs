@@ -401,6 +401,11 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
         engine: OnceLock::new(),
     });
     let mut c = tokio::process::Command::new(&bun);
+    // behind the fence: a package that is not beside it would be fetched into, or taken from, the cache in the home, which
+    // the agents write, and run in a program that holds the plugin's secrets
+    if den::is_on() {
+        c.arg("--no-install");
+    }
     c.arg(&p.entry).current_dir(&p.dir).env_clear().envs(&env);
     let (a1, r1, a2, r2) = (Arc::downgrade(app), Arc::downgrade(&run), Arc::downgrade(app), Arc::downgrade(&run));
     let both = |a: &Weak<App>, r: &Weak<Run>| Some((a.upgrade()?, r.upgrade()?));

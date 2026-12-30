@@ -43,6 +43,14 @@ fn main() -> std::process::ExitCode {
             Ok(said) => said.iter().for_each(|l| eprintln!("purrclaws: {l}")),
             Err(e) => return fail(&e.to_string()),
         }
+        // where plugins of yours were before the fence: a command of an agent writes there, so nothing is started from it
+        let old = settings.open("plugins");
+        if old != settings.data.join("plugins") && std::fs::read_dir(&old).is_ok_and(|mut d| d.next().is_some()) {
+            eprintln!(
+                "purrclaws: the plugins in {} are not started any more. From the host: docker compose cp <plugin> purrclaws:/var/lib/purrclaws/plugins/",
+                old.display()
+            );
+        }
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(r) => r,
