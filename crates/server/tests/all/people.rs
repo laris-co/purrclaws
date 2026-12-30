@@ -48,7 +48,7 @@ impl Got {
     }
     /// a phone with the sign-in cookie of this answer
     fn signed_in(&self) -> Headers {
-        let c = self.cookies.iter().find(|c| c.starts_with("purrbot_user=")).expect("a sign-in cookie");
+        let c = self.cookies.iter().find(|c| c.starts_with("__Host-purrbot_user=")).expect("a sign-in cookie");
         with(phone(), &[("cookie", c.split(';').next().unwrap())])
     }
 }
@@ -370,7 +370,7 @@ async fn a_wrong_name_and_a_wrong_password_answer_the_same() {
     let r = p.login("  MAI ", PASSWORD, &phone()).await;
     assert_eq!((r.status, r.body["login"].as_str(), r.body["how"].as_str()), (200, Some("mai"), Some("session")));
     let c = &r.cookies[0];
-    assert!(c.starts_with("purrbot_user=") && c.ends_with("; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"), "{c}");
+    assert!(c.starts_with("__Host-purrbot_user=") && c.ends_with("; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"), "{c}");
 }
 
 // the server hashes for a name it does not know too, so the clock does not say who is here
@@ -472,7 +472,7 @@ async fn nothing_is_kept_in_clear() {
     let mai = p.person("mai", "user").await;
     let key = p.token(&mai).await[0].1[7..].to_string();
     let link = p.invite(json!({ "login": "fay" })).await;
-    let sid = mai[1].1.trim_start_matches("purrbot_user=").to_string();
+    let sid = mai[1].1.trim_start_matches("__Host-purrbot_user=").to_string();
     p.login("mai", "a wrong but telling password", &phone()).await;
     let all = [p.file("users.json"), p.file("user-sessions.json"), p.file("audit.jsonl")].concat();
     for secret in [PASSWORD, &key, &link, &sid, "telling"] {
@@ -851,9 +851,11 @@ async fn very_long_input_is_refused_and_nothing_breaks() {
     ] {
         assert_eq!(p.call("POST", path, body, &phone()).await.status, 422, "{path}");
     }
-    let deep = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
-    let r = p.0.ask(Method::POST, "/api/auth/login", &[("x-forwarded-for", "203.0.113.9")], Some(&deep)).await;
-    assert_eq!(r.status(), 400);
+    for (levels, status) in [(4_000, 400), (20_000, 413)] {
+        let deep = format!("{}1{}", "[".repeat(levels), "]".repeat(levels));
+        let r = p.0.ask(Method::POST, "/api/auth/login", &[("x-forwarded-for", "203.0.113.9")], Some(&deep)).await;
+        assert_eq!(r.status(), status);
+    }
     let sid = "s".repeat(20_000);
     for h in [
         ("cookie", format!("purrbot_user={sid}")),
@@ -996,8 +998,10 @@ async fn an_invite_link_leads_to_this_server() {
         let v: Value = r.json().await.unwrap();
         v["link"].as_str().unwrap().split("/?invite=").next().unwrap().to_string()
     };
+    assert_eq!(ask(&s.base).await, s.app.own_url());
     for other in ["http://localhost:5173", "http://127.0.0.1:9999", "http://localhost"] {
-        assert_eq!(ask(other).await, s.app.own_url(), "{other} is another program of this computer");
+        let r = s.ask(Method::POST, "/api/users/invite", &[("origin", other)], Some(r#"{"login":"mai"}"#)).await;
+        assert_eq!(error(r).await, (403, "origin not allowed".into()), "{other} is another program of this computer");
     }
 }
 
