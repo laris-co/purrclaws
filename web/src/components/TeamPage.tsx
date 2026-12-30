@@ -55,7 +55,9 @@ export function TeamPage() {
       const s = r?.ok ? ((await r.json()) as { sessionId: string }[])[0]?.sessionId : undefined;
       if (s) session = s;
     }
-    const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}`;
+    // a new chat names the member, so the turn brings who it is and its team lists the session
+    const bot = ws?.bots.find((b) => b.cwd === cwd)?.id;
+    const hash = session ? `#/s/${session}` : `#/new?cwd=${encodeURIComponent(cwd)}${bot ? `&bot=${encodeURIComponent(bot)}` : ""}`;
     if (peer) window.open(`${peer}/${hash}`, "_blank", "noopener");
     else location.hash = hash;
   };

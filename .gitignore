@@ -12,3 +12,5 @@ site-dist/
 # Serena keeps its index and local settings here; .serena/project.yml (which languages, what to skip) is shared
 .serena/*
 !.serena/project.yml
+# scratch files of whoever works in a checkout: scripts, logs, pictures. They name machines, and this repo is public
+.tmp/

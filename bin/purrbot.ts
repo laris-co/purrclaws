@@ -20,7 +20,7 @@ import { dataDir } from "../server/core/datadir";
 import { pairQrText, servedBase } from "../server/http/pair";
 import { Purr, PurrError } from "../sdk";
 import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
-import { claudeDir, claudeFile, gitRoot, realCwd, turnFile } from "../server/sessions/session-home";
+import { claudeDir, claudeFile, gitRoot, purrbotProjectDir, realCwd, turnFile } from "../server/sessions/session-home";
 import { neverAnswered } from "../server/sessions/answered";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
@@ -948,16 +948,18 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
+  // engine: only when asked for (thclaws | omp | cli | pool | oneshot, or another engine plugin). None: the server picks
+  // it, the session's, the team member's, the folder's or Settings' (server/engines/registry.ts engineOf)
+  // direct (no server) and purrbot-lite: the direct engine (--engine codex | thclaws, else Claude's claude -p --resume)
+  const engine = local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : undefined;
   const body = {
     prompt: text + (t.askWhere ? WHERE_ASK : ""),
     cwd,
     sessionId: pick.sessionId,
-    model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai ? undefined : bot?.model)),
+    // a member's own model goes with its engine on the server; a machine that is asked without its name is told it here
+    model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai || !(local || t.remote) ? undefined : bot?.model)),
     auth,
-    // engine: claude -p unless asked (cli | pool | oneshot | omp, or an engine plugin: thclaws ...)
-    // talk/chat: the pool engine keeps the process warm between turns of one session (2-3 s a turn instead of 7-12 s)
-    // direct (no server) and purrbot-lite: the direct engine (--engine codex | thclaws, else Claude's claude -p --resume)
-    engine: local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : flags.live ? "pool" : "cli",
+    engine,
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
@@ -981,11 +983,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const r: TurnResult = {
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
-    how: pick.how, session: pick.sessionId ?? "", engine: body.engine, model: body.model ?? null, auth: auth ?? null,
+    how: pick.how, session: pick.sessionId ?? "", engine: engine ?? bot?.engine ?? "default", model: body.model ?? bot?.model ?? null, auth: auth ?? null,
     on: local === "direct" ? "this machine (direct, no server)" : base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
   if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else ${local === "direct" ? "this shell's" : "purrbot-lite's"} env, signs it in\n`);
-  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${body.engine} · model ${body.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
+  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${r.engine} · model ${r.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
   if (flags.dry) {
     note("· dry run: nothing sent\n");
     return { ...r, ok: true };
@@ -1047,8 +1049,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     }
     if (e.type === "init") {
       r.session = e.sessionId;
+      if (!local && e.engine) r.engine = e.engine; // the one the server picked
       if (typeof e.cwd === "string" && e.cwd) ranIn = e.cwd;
-      if (print === "text" && !trace) note(`· session ${e.sessionId} · ${e.model ?? ""}\n`);
+      if (print === "text" && !trace) note(`· session ${e.sessionId} · ${[!local && e.engine, e.model].filter(Boolean).join(" · ")}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
     } else if (e.type === "approval" && (print === "text" || print === "chat")) {
@@ -1088,7 +1091,9 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       // -private-tmp-x), and its init message reports that path. Without one, the folder the server ran in stands in
       // (a new session asked for a subfolder starts at the repo root, session-home.ts), resolved on this machine only
       // another direct engine (codex, thclaws) keeps its transcript its own way: it says where
-      r.file = local && localEngine && localEngine.id !== "claude" ? (localEngine.sessionFile(ranIn ?? cwd, id) ?? "") : turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
+      // thClaws' and omp's: the server keeps (or links) theirs in ~/.purrbot/projects
+      const own = pr?.engine && !["cli", "pool", "oneshot"].includes(pr.engine);
+      r.file = own && base === BASE ? join(purrbotProjectDir(ranIn ?? cwd), `${id}.jsonl`) : local && localEngine && localEngine.id !== "claude" ? (localEngine.sessionFile(ranIn ?? cwd, id) ?? "") : turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
     } else if (e.type === "error") {
       r.error = e.message;
       if (print === "text") die(e.message);
@@ -1514,8 +1519,8 @@ if (cmd === "doctor") {
   out(w.bots, () => {
     if (!bots.length) return none(`no bots in ${wsId()}`, `add one: purrbot add <folder> --ws ${wsId()}`);
     printTable(
-      bots.map((b) => [b.id, b.name, `${b.model ?? "default"}${b.token ? ` · ${b.token}` : ""}`, ...(machines ? [b.machine ?? "here"] : []), P.dim(b.cwd.replace(homedir(), "~"))]),
-      { head: ["id", "name", "model", ...(machines ? ["machine"] : []), "folder"] },
+      bots.map((b) => [b.id, b.name, b.engine ?? "default", `${b.model ?? "default"}${b.token ? ` · ${b.token}` : ""}`, ...(machines ? [b.machine ?? "here"] : []), P.dim(b.cwd.replace(homedir(), "~"))]),
+      { head: ["id", "name", "engine", "model", ...(machines ? ["machine"] : []), "folder"] },
     );
   });
 } else if (cmd === "add") {
@@ -1594,7 +1599,7 @@ if (cmd === "doctor") {
   let pick = await pickSession(t);
   const dim = P.dim;
   const bold = P.bold;
-  const engine = typeof flags.engine === "string" ? flags.engine : "pool";
+  const engine = typeof flags.engine === "string" ? flags.engine : (t.bot?.engine ?? "default");
   console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
   const { createInterface } = await import("node:readline");
@@ -1724,7 +1729,7 @@ if (cmd === "doctor") {
   // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
   // bot or a reply to it, never @here), ack reaction, 2000-character chunks, the first chunk replies to the message.
   if (!pos[1]) usage("discord needs the oracle (or folder) whose bot it runs");
-  flags.live ??= true; // the pool engine, and talk's session memory key
+  flags.live ??= true; // talk's session memory key
   const t = await target(pos[1]);
   t.askWhere = false;
   const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
@@ -2100,7 +2105,7 @@ if (cmd === "doctor") {
     busy.set(m.channelId, next.catch(() => {}));
   });
   client.once("clientReady", () => {
-    console.log(`purrbot discord: ${client.user?.tag} (${client.user?.id}) answers for ${t.kind} ${t.name} · ${t.cwd} · engine ${typeof flags.engine === "string" ? flags.engine : "pool"}`);
+    console.log(`purrbot discord: ${client.user?.tag} (${client.user?.id}) answers for ${t.kind} ${t.name} · ${t.cwd} · engine ${typeof flags.engine === "string" ? flags.engine : (t.bot?.engine ?? "default")}`);
     if (allowAll) console.log(`  allow all: Skip all for ${(access().allowFrom ?? []).length} trusted humans (allowFrom); everyone else asks (= denied)`);
     console.log(`  in ${client.guilds.cache.size} servers · ${Object.keys(mem).length} chats remembered · Ctrl-C to stop`);
   });

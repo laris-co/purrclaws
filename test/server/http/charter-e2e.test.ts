@@ -19,6 +19,7 @@ const boot = async () => {
     PATH: [bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
     PURRBOT_DATA_DIR: join(tmp, "config"),
     PURRBOT_HOME: join(tmp, "purrbot-home"),
+    PURRBOT_ENGINE: "", // purrclaws' own default: thClaws
     PURRBOT_CHARTER: join(ROOT, "charter"),
     PURRBOT_PLUGIN_DIRS: join(ROOT, "plugins"),
     THCLAWS_BIN: join(ROOT, "test", "fixtures", "fake-thclaws.ts"),

@@ -19,9 +19,10 @@ type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "
   wsBot: { id: string } | undefined;
   wsId: string;
   permission: Permission;
+  engineName: string; // what the turn starts on, for the line over the answer
 };
 
-export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, args, claudeDebug, wsBot, wsId, permission, refreshList }: Deps) {
+export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, args, claudeDebug, wsBot, wsId, permission, engineName, refreshList }: Deps) {
   const send = useCallback(
     async (prompt: string, attachments: { path: string; mediaType: string }[] = []) => {
       if (view === "terminal") return setInject(prompt);
@@ -50,7 +51,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
       ]);
       let live = "";
       let thinking = "";
-      setPhase({ label: t("Starting Claude Code"), since: Date.now() });
+      setPhase({ label: t("Starting @engine", { "@engine": engineName }), since: Date.now() });
       const onEvent = (e: TurnEvent) => {
         if (e.type === "init") {
           setModel(e.model);
@@ -122,7 +123,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
         refreshList();
       }
     },
-    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug],
+    [view, route, cwd, sessionId, auth, modelChoice, args, refreshList, liveWriter, claudeDebug, engineName],
   );
   return send;
 }

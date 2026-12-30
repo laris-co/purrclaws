@@ -119,7 +119,7 @@ ms, cost). In `ask` they go to stderr, so stdout stays the reply. `--debug` adds
 SessionStart hooks, tools and MCP servers at init (a failed MCP server shows here), the exact `claude` command,
 rate-limit status, and tokens in / cache read / cache write / out. `--debug raw` prints every server line whole.
 
-`chat` is a terminal chat on the same session `talk` continues, on the warm pool engine. Commands: `/trace`, `/debug` (toggle the views above), `/new`, `/where`,
+`chat` is a terminal chat on the same session `talk` continues, on the engine the server picks for it. Commands: `/trace`, `/debug` (toggle the views above), `/new`, `/where`,
 `/hey <text>` (types into the agent open in herdr), `/session`, `/json` (the last turn), `/quit`. Ctrl-C stops a
 running reply, clears a half-typed line, or leaves on an empty one. Piped input works: every line gets its answer.
 
@@ -139,15 +139,18 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | POST | /api/orchestra/send | `{ws, bot, to: main\|all\|<session>, text}` | ⌘J: idle sessions get a one-shot turn, live ones are typed into |
 | POST | /api/orchestra/sync | `{ws, bot, ask?, minutes?}` | ask every worktree, collect, hand to main; poll /api/orchestra/sync/:id |
 | POST | /api/orchestra/sync/:id/report | `{session, text}` | a live worktree answers a sync |
-| POST | /api/turn | `{prompt, cwd, sessionId?, model?, auth?, args?, workspace?, bot?, permissionMode?, turnId?}` | NDJSON: init, recall, phase, thinking_delta, delta, assistant, user, result, error |
+| POST | /api/turn | `{prompt, cwd?, sessionId?, engine?, model?, auth?, args?, workspace?, bot?, permissionMode?, turnId?}` | NDJSON: init (with the `engine` that runs it), recall, phase, thinking_delta, delta, assistant, user, result, error. The engine is the first one named by: the turn, its session, the team member, the folder's choice, Settings. No `cwd`: the named bot's folder, else home |
 | POST | /api/turn/stop | `{turnId?, sessionId?}` | `{stopped}`; leaving a stream only detaches |
 | GET | /api/workspaces | | workspaces |
 | GET | /api/workspaces/:id | | one workspace with bots |
 | POST | /api/workspaces/new | `{name}` | new empty workspace |
-| POST | /api/workspaces/:id/add | `{cwd, name?, title?, soul?, model?, token?}` | adds an existing folder as a bot |
-| POST | /api/workspaces/import | `{type: fleet\|charter\|openbot, path, name?, save}` | imported workspace |
-| PUT | /api/workspaces/:id/bots/:bot | bot fields | updated bot |
-| POST | /api/bots | `{name, id?, title?, soul?, model?, token?, cwd?, workspace?}` | new bot (folder made) |
+| POST | /api/workspaces/:id/add | `{cwd, name?, title?, soul?, engine?, model?, token?}` | adds an existing folder as a bot |
+| POST | /api/workspaces/import | `{type: fleet\|charter\|openbot, path, name?, team?, save}` | imported workspace. The same source again: its changes come in, what somebody changed in the app stays, and `changes` says both (charter/README.md) |
+| POST | /api/workspaces/check | `{path}` | a team file, an OpenBot import or a charter folder, checked like a compiler: `{type, ok, bots, teams, lines: [{level, where, text}]}`; an unknown engine is an error with the list of known ones |
+| GET | /api/workspaces/:id/charter | | the charter's files as they are, its HEAD commit, and what the checker says about them (`check`) |
+| POST | /api/workspaces/:id/charter/members | `{name, role?, engine?, model?, soul?, body?, machine?, token?}` | the member as a commit on a branch of the charter, and in the team at once: `{branch, commit, files, inWorkspace}` |
+| PUT | /api/workspaces/:id/bots/:bot | bot fields, `engine` and `model` too (400 for an engine this server does not have) | updated bot |
+| POST | /api/bots | `{name, id?, title?, soul?, engine?, model?, token?, cwd?, workspace?}` | new bot (folder made, soul as its AGENTS.md) |
 | GET | /api/herdr | | live Claude Code panes in every running herdr session |
 | POST | /api/herdr/move | `{sessionIds, workspace?}` | `{moved, skipped, filed}` (working panes never closed) |
 | GET | /api/brain | `cwd` | brain status |
@@ -156,7 +159,7 @@ running reply, clears a half-typed line, or leaves on an empty one. Piped input 
 | POST | /api/brain/search | `{cwd, q, k?}` | `{hits, ms}` |
 | GET | /api/brain/graph | `cwd` | real layout (points, links) |
 | GET | /api/models, /api/auth | `cwd`, `auth` | model and credential options |
-| GET | /api/engines | | the engines a turn can run on: `cli`, `pool`, `oneshot`, `omp`, then every engine plugin (on or off) with `ready`, `ownModel`, `status` (admins) |
+| GET | /api/engines | | the engines a turn can run on, the default first: thClaws, `omp`, other engine plugins (on or off), and Claude Code's `cli`, `pool`, `oneshot` where there is one, with `ready`, `ownModel`, `status` (admins) |
 | GET | /api/engines/:id/models | | an engine plugin's own models (`provider/id`), from its `engine/models` call; 409 when it is off (admins) |
 | GET/PUT | /api/config, /api/prefs | | settings |
 | GET | /api/plugin-library | | `{plugins, dirs, machine}`: every plugin found, its switch, settings, status and log |

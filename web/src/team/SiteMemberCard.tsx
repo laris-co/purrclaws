@@ -5,7 +5,9 @@ import { useGithub } from "../components/github";
 import { type WsBot } from "../lib/api";
 import { coatFor } from "../components/cat";
 import { LOOK } from "../lib/look";
-import { type Act, type ChatTo, type Live, repoLabel } from "./shared";
+import { EngineChip } from "../components/EngineChip";
+import { shortPath } from "../lib/util";
+import { type Act, type ChatTo, Job, type Live, repoLabel } from "./shared";
 import { t } from "../lib/i18n";
 
 // the folder's repo as the Purple card writes it (owner/repo, mono, in the accent); "local only" when it has none
@@ -47,20 +49,23 @@ export function bandShare(tint: string) {
 // One member as a card in the newer looks (Paper designs): a band in its cat's colour with the cat, the lead / machine
 // badges and its state (the "needs you" badge answers the trust question in one click, as in Classic); then who it is,
 // where it runs, and its actions. The GitHub line and the git chips of the Classic card are on the bot page (the band).
+// A member on thClaws or omp has no pane to open: it is ready at any time, and Chat is all it needs.
 export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | undefined; busy: string | null; act: Act; chat: ChatTo }) {
   const P = LOOK === "purple";
   const tint = useTint(b.cwd) ?? coatFor(keyOf(b.cwd));
   const awake = Boolean(l?.awake);
+  const ready = l?.canOpen === false && !awake;
+  const lively = awake || ready;
   // claude started in its pane but has no session yet: it may wait at a first-run prompt (trust this folder?). A fresh
   // claude that got past it is idle with no session either (no transcript before its first message): herdr's "idle"
   // says it is at the prompt, not at a question (nsmbox, 2026-12-11: 7 idle members all showed "needs you").
   const waiting = awake && !l?.session && Boolean(l?.pane) && l?.status !== "idle";
-  const tone: Tone = !awake ? "rest" : waiting || l?.status === "needs you" || l?.status === "blocked" ? "need" : l?.status === "working" ? "work" : "idle";
+  const tone: Tone = ready ? "idle" : !awake ? "rest" : waiting || l?.status === "needs you" || l?.status === "blocked" ? "need" : l?.status === "working" ? "work" : "idle";
   const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
   const remote = l?.local === false;
   const via = remote ? ` · ${t("goes to the purrbot on @machine", { "@machine": l?.machine ?? "" })}` : "";
   const pane = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : `${t("pane")} `}${l.pane}`.trim() : b.session ? `${t("session")} ${b.session}` : "";
-  const where = `${l?.machine ?? b.machine ?? t("this machine")}${pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
+  const where = `${l?.machine ?? b.machine ?? t("this machine")}${l?.canOpen === false ? ` · ${shortPath(b.cwd)}` : pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
   const trust = () => void act(b.id, `bots/${b.id}/trust`);
   const wake = () => void act(b.id, `bots/${b.id}/wake`);
   const sleep = () => void act(b.id, `bots/${b.id}/sleep`);
@@ -85,7 +90,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
       }
     >
       <span className={`size-1.5 shrink-0 rounded-full ${P ? P_DOT[tone] : C_DOT[tone]}`} />
-      {STATE[tone]}
+      {ready ? t("ready") : STATE[tone]}
     </span>
   );
   const driftLine = drift && (
@@ -110,14 +115,14 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   return (
     <div
       style={{ "--tint": tint, "--band": `${bandShare(tint)}%` } as React.CSSProperties}
-      className={`flex min-w-0 flex-col overflow-hidden rounded-[14px] border ${tone === "need" ? "border-[#ecd9b8] dark:border-[#3b3326]" : awake ? "border-raise" : "border-line"} ${awake ? "bg-card" : "bg-card/60"}`}
+      className={`flex min-w-0 flex-col overflow-hidden rounded-[14px] border ${tone === "need" ? "border-[#ecd9b8] dark:border-[#3b3326]" : lively ? "border-raise" : "border-line"} ${lively ? "bg-card" : "bg-card/60"}`}
     >
       <a
         href={`#/wbot/${b.id}`}
         title={t("@name: its page", { "@name": b.name })}
-        className={`group relative flex h-[76px] shrink-0 items-center justify-center ${awake ? "bg-[color:color-mix(in_oklab,var(--tint)_var(--band),var(--card))]" : "bg-side dark:bg-field"}`}
+        className={`group relative flex h-[76px] shrink-0 items-center justify-center ${lively ? "bg-[color:color-mix(in_oklab,var(--tint)_var(--band),var(--card))]" : "bg-side dark:bg-field"}`}
       >
-        <BotAvatar of={b.cwd} size={44} className={`transition duration-200 group-hover:scale-105 ${awake ? "" : "opacity-45"}`} />
+        <BotAvatar of={b.cwd} size={44} className={`transition duration-200 group-hover:scale-105 ${lively ? "" : "opacity-45"}`} />
         {(b.chief || remote) && (
           <span className="absolute top-2.5 left-2.5 flex gap-1">
             {b.chief && (
@@ -136,13 +141,18 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
       </a>
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-4">
         <div className="flex min-w-0 flex-col sp-gap-3">
-          <p className={`truncate text-[15px] leading-[18px] font-medium ${awake ? "" : "text-ink/90"}`}>{b.name}</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className={`min-w-0 flex-1 truncate text-[15px] leading-[18px] font-medium ${lively ? "" : "text-ink/90"}`}>{b.name}</p>
+            <EngineChip engine={b.engine} model={b.model} />
+          </div>
           {waiting ? (
             <p className="truncate text-[13px] leading-[17px] text-[#b7791f] dark:text-[#f0b35a]" title={tips.waiting}>
               {t("Waiting at a prompt in pane @pane", { "@pane": l?.pane ?? "" })}
             </p>
           ) : (
-            <p className="min-h-[17px] truncate text-[13px] leading-[17px] text-mute">{b.title}</p>
+            <div className="min-h-[17px]">
+              <Job title={b.title} />
+            </div>
           )}
         </div>
         <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={t("machine · herdr session · Claude token")}>
@@ -155,12 +165,12 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
               {t("Trust folder")}
             </button>
           )}
-          {!awake && (
+          {!lively && (
             <button type="button" disabled={!!busy} onClick={wake} title={tips.open} className={primary}>
               {busy === b.id ? "…" : t("Open")}
             </button>
           )}
-          <button type="button" onClick={talk} title={tips.chat} className={plain}>
+          <button type="button" onClick={talk} title={tips.chat} className={l?.canOpen === false ? primary : plain}>
             {t("Chat")}
           </button>
           {canWatch && (
@@ -168,7 +178,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
               {t("Watch")}
             </button>
           )}
-          {awake && (
+          {awake && l?.canOpen !== false && (
             <button type="button" disabled={!!busy} onClick={sleep} title={tips.close} className="ml-auto shrink-0 text-[13px] leading-4 text-mute hover:text-ink disabled:opacity-50">
               {busy === b.id ? "…" : t("Close")}
             </button>
