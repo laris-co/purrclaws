@@ -14,8 +14,8 @@ impl Terminals {
     pub fn type_line(&self, _session: &str, _text: &str) -> bool {
         false
     }
-    /// `terminals` in GET /api/info.
+    /// `terminals` in GET /api/info: a list, or the chat page falls over once it has a session.
     pub fn view(&self) -> Value {
-        json!({ "open": 0 })
+        json!([])
     }
 }

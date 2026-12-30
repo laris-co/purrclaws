@@ -46,6 +46,7 @@ pub struct App {
     pub engines: engines::Engines,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
+    pub transcripts: sessions::transcripts::Transcripts,
     pub sessions: sessions::Sessions,
     pub panes: herdr::panes::Panes,
     pub herdr: herdr::State,
@@ -63,6 +64,7 @@ pub struct App {
 impl App {
     pub fn new(settings: Settings) -> Arc<Self> {
         let port = AtomicU16::new(settings.port);
+        let chat = chat::Chat::new(settings.data("locks"));
         let panes = herdr::panes::Panes::new(&settings);
         let app = Arc::new(Self {
             settings,
@@ -73,8 +75,9 @@ impl App {
             saving: Default::default(),
             stats: Default::default(),
             engines: Default::default(),
-            chat: Default::default(),
+            chat,
             origins: Default::default(),
+            transcripts: Default::default(),
             sessions: Default::default(),
             panes,
             herdr: Default::default(),
@@ -166,6 +169,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
+    app.chat.listens_on(at.port());
     // only now that the port is ours: a second server that could not start must not end the first one's tasks
     workspaces::rooms::settle(&app);
     workspaces::tasks::settle(&app);
@@ -195,6 +199,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let stop = async move {
         stopped().await;
         ending.closing.cancel();
+        // turns end cleanly: their transcripts are closed, and so are the streams somebody reads
+        ending.chat.stop_all();
         brain::build::stop_all(&ending);
     };
     let closing = app.closing.clone();
@@ -207,6 +213,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         r = axum::serve(listener, service).with_graceful_shutdown(stop) => r?,
         _ = late => {}
     }
+    app.chat.ended(std::time::Duration::from_secs(3)).await;
     // a plugin that does not go by itself is made to (6 s at most, counted from the stop)
     let _ = plugins.await;
     for e in app.engines.list() {
