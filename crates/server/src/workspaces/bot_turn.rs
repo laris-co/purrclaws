@@ -13,7 +13,7 @@ use super::store::WsBot;
 use crate::App;
 use crate::chat::turn::{self, Said, TurnRequest};
 use crate::http::{Fail, Who};
-use crate::sessions::answer;
+use crate::sessions::{answer, index};
 
 /// How a bot takes one turn.
 #[async_trait]
@@ -60,7 +60,8 @@ impl BotTurn for HereOrPeer {
             // its talk is open in a pane or a terminal: asked there, not beside it
             (Err(f), Some(id)) if ["herdr", "terminal"].iter().any(|by| f.more.get("writer").is_some_and(|w| w["by"] == *by)) => {
                 let text = answer::ask(app, &id, &words).await?;
-                Ok(Said { text, session: Some(id) })
+                let engine = index::get(app, &id).await.map(|row| row.engine.clone());
+                Ok(Said { text, session: Some(id), engine })
             }
             (r, _) => r,
         }
@@ -141,6 +142,7 @@ struct Heard {
     whole: String,
     error: String,
     session: Option<String>,
+    engine: Option<String>,
     failed: bool,
     /// at least one line was an event
     any: bool,
@@ -154,7 +156,10 @@ impl Heard {
         self.any |= e["type"].is_string();
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(String::from);
         match e["type"].as_str().unwrap_or_default() {
-            "init" => self.session = text(&e["sessionId"]).or(self.session.take()),
+            "init" => {
+                self.session = text(&e["sessionId"]).or(self.session.take());
+                self.engine = text(&e["engine"]);
+            }
             "result" => {
                 self.ended = true;
                 self.session = text(&e["sessionId"]).or(self.session.take());
@@ -185,7 +190,7 @@ impl Heard {
         if text.is_empty() && !self.ended {
             return Err(Fail::new(502, "the turn was cut off before it said anything"));
         }
-        Ok(Said { text, session: self.session })
+        Ok(Said { text, session: self.session, engine: self.engine })
     }
 }
 
@@ -203,16 +208,16 @@ mod tests {
     #[test]
     fn the_words_after_the_last_tool_call() {
         let s = heard(&[
-            json!({ "type": "init", "sessionId": "new" }),
+            json!({ "type": "init", "sessionId": "new", "engine": "omp" }),
             json!({ "type": "delta", "text": "Let me look." }),
             json!({ "type": "user", "blocks": [] }),
             json!({ "type": "delta", "text": " All " }),
             json!({ "type": "delta", "text": "good. " }),
             json!({ "type": "result", "subtype": "success", "isError": false }),
         ]);
-        assert_eq!(s.unwrap(), Said { text: "All good.".into(), session: Some("new".into()) });
+        assert_eq!(s.unwrap(), Said { text: "All good.".into(), session: Some("new".into()), engine: Some("omp".into()) });
         let s = heard(&[json!({ "type": "assistant", "blocks": [{ "type": "text", "text": "whole" }, { "type": "tool_use" }] })]);
-        assert_eq!(s.unwrap(), Said { text: "whole".into(), session: Some("old".into()) });
+        assert_eq!(s.unwrap(), Said { text: "whole".into(), session: Some("old".into()), engine: None });
     }
 
     #[test]

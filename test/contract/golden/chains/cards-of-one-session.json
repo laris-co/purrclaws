@@ -1,0 +1,34 @@
+{
+  "case": "chains/cards-of-one-session",
+  "routes": [
+    "GET /api/approvals"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write a.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "GET /api/approvals?session={asks-chat}",
+    "GET /api/approvals?session=a1000000-0000-4000-8000-000000000001",
+    "GET /api/sessions/{asks-chat}/writer",
+    "POST /api/approvals/{asks-card} {}"
+  ],
+  "answer": {
+    "its own": [
+      "<asks-card>"
+    ],
+    "another's": [],
+    "what it is doing": {
+      "status": 200,
+      "body": {
+        "writer": {
+          "by": "chat"
+        }
+      }
+    },
+    "an answer without allow is a no": [
+      {
+        "type": "approval_done",
+        "id": "<asks-card>",
+        "allow": false
+      }
+    ]
+  }
+}

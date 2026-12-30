@@ -1,0 +1,250 @@
+{
+  "case": "edges/settings",
+  "answer": {
+    "GET /api/engines/No%20Such/models": {
+      "status": 404,
+      "body": {
+        "error": "no plugin \"No Such\""
+      }
+    },
+    "PUT /api/prefs {}": {
+      "status": 200,
+      "body": {
+        "pinnedSessions": [
+          "a1000000-0000-4000-8000-000000000001"
+        ],
+        "pinnedFolders": [
+          "<home>/Code/github.com/demo-org/alpha-oracle"
+        ],
+        "auth": {
+          "<home>/Code/github.com/demo-org/beta-app": "folder"
+        },
+        "model": {
+          "<home>/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+          "oracle:alpha-oracle": "zai/glm-5.4"
+        },
+        "args": {
+          "<home>/Code/github.com/demo-org/beta-app": "--demo-flag two"
+        },
+        "bots": {
+          "oracle:beta-oracle": {
+            "name": "Beta (here)",
+            "icon": "<home>/.config/purrbot/icons/beta.png",
+            "color": "#e0a458"
+          },
+          "oracle:nameless": {
+            "name": "No icon"
+          }
+        },
+        "hiddenSessions": [
+          "a1000000-0000-4000-8000-000000000005"
+        ],
+        "archivedSessions": [
+          "b2000000-0000-7000-8000-000000000002"
+        ],
+        "engine": {
+          "<home>/Code/github.com/demo-org/beta-app": "omp"
+        },
+        "perm": {
+          "<home>/Code/github.com/demo-org/beta-app": "acceptEdits"
+        }
+      }
+    },
+    "PUT /api/prefs {\"nonsense\":1,\"pinnedSessions\":[\"x\",\"x\"],\"hiddenSessions\":[]}": {
+      "status": 200,
+      "body": {
+        "pinnedSessions": [
+          "x",
+          "x"
+        ],
+        "pinnedFolders": [
+          "<home>/Code/github.com/demo-org/alpha-oracle"
+        ],
+        "auth": {
+          "<home>/Code/github.com/demo-org/beta-app": "folder"
+        },
+        "model": {
+          "<home>/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+          "oracle:alpha-oracle": "zai/glm-5.4"
+        },
+        "args": {
+          "<home>/Code/github.com/demo-org/beta-app": "--demo-flag two"
+        },
+        "bots": {
+          "oracle:beta-oracle": {
+            "name": "Beta (here)",
+            "icon": "<home>/.config/purrbot/icons/beta.png",
+            "color": "#e0a458"
+          },
+          "oracle:nameless": {
+            "name": "No icon"
+          }
+        },
+        "hiddenSessions": [],
+        "archivedSessions": [
+          "b2000000-0000-7000-8000-000000000002"
+        ],
+        "engine": {
+          "<home>/Code/github.com/demo-org/beta-app": "omp"
+        },
+        "perm": {
+          "<home>/Code/github.com/demo-org/beta-app": "acceptEdits"
+        }
+      }
+    },
+    "PUT /api/prefs {\"model\":{\"thclaws:*\":\"zai/glm-5.4-air\"},\"engine\":{\"{home}/Code/notes\":\"\"},\"perm\":{\"{home}/Code/notes\":\"plan\"},\"auth\":{\"{home}/Code/notes\":\"provider:demo\"},\"args\":{\"{home}/Code/notes\":\"--x\"}}": {
+      "status": 200,
+      "body": {
+        "pinnedSessions": [
+          "x",
+          "x"
+        ],
+        "pinnedFolders": [
+          "<home>/Code/github.com/demo-org/alpha-oracle"
+        ],
+        "auth": {
+          "<home>/Code/notes": "provider:demo"
+        },
+        "model": {
+          "thclaws:*": "zai/glm-5.4-air"
+        },
+        "args": {
+          "<home>/Code/notes": "--x"
+        },
+        "bots": {
+          "oracle:beta-oracle": {
+            "name": "Beta (here)",
+            "icon": "<home>/.config/purrbot/icons/beta.png",
+            "color": "#e0a458"
+          },
+          "oracle:nameless": {
+            "name": "No icon"
+          }
+        },
+        "hiddenSessions": [],
+        "archivedSessions": [
+          "b2000000-0000-7000-8000-000000000002"
+        ],
+        "engine": {},
+        "perm": {}
+      }
+    },
+    "PUT /api/config {}": {
+      "status": 200,
+      "body": {
+        "plugins": {
+          "hello": {
+            "on": false,
+            "settings": {
+              "greeting": "Good morning"
+            }
+          },
+          "went-away": {
+            "on": true,
+            "settings": {
+              "a": "b"
+            }
+          }
+        }
+      }
+    },
+    "PUT /api/config {\"orphanSeconds\":5,\"defaultPermission\":\"sometimes\",\"userPermission\":\"bypassPermissions\",\"engine\":\"\"}": {
+      "status": 200,
+      "body": {
+        "orphanSeconds": 5,
+        "defaultPermission": "sometimes",
+        "plugins": {
+          "hello": {
+            "on": false,
+            "settings": {
+              "greeting": "Good morning"
+            }
+          },
+          "went-away": {
+            "on": true,
+            "settings": {
+              "a": "b"
+            }
+          }
+        }
+      }
+    },
+    "PUT /api/config {\"orphanSeconds\":100000,\"defaultPermission\":\"plan\",\"providers\":[{\"id\":\"a\",\"name\":\" \",\"baseUrl\":\"https://a.example.com/\",\"keyRef\":\"a/b\"},{\"id\":\"a\",\"name\":\"Twice\",\"baseUrl\":\"https://a.example.com\",\"keyRef\":\"a/b\"}]}": {
+      "status": 200,
+      "body": {
+        "defaultPermission": "plan",
+        "providers": [
+          {
+            "id": "a",
+            "name": "Twice",
+            "baseUrl": "https://a.example.com",
+            "keyRef": "a/b",
+            "models": {}
+          }
+        ],
+        "plugins": {
+          "hello": {
+            "on": false,
+            "settings": {
+              "greeting": "Good morning"
+            }
+          },
+          "went-away": {
+            "on": true,
+            "settings": {
+              "a": "b"
+            }
+          }
+        }
+      }
+    },
+    "PUT /api/config {\"defaultPermission\":\"default\",\"providers\":null}": {
+      "status": 422,
+      "body": {
+        "error": "body.providers: must be array",
+        "on": "body",
+        "property": "providers"
+      }
+    },
+    "GET /api/where?cwd=": {
+      "status": 200,
+      "body": {}
+    },
+    "GET /api/where?cwd={home}/Code/github.com/demo-org/alpha-oracle/wt/login-fix/&cwd=/&cwd=~": {
+      "status": 200,
+      "body": {
+        "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix/": {
+          "git": true,
+          "branch": "login-fix",
+          "worktree": "login-fix"
+        },
+        "/": {
+          "git": false,
+          "branch": null,
+          "worktree": null
+        }
+      }
+    },
+    "GET /api/peer?machine=": {
+      "status": 200,
+      "body": {
+        "local": true,
+        "host": "testbox"
+      }
+    },
+    "POST /api/pool/release": {
+      "status": 200,
+      "body": {
+        "released": []
+      }
+    },
+    "PUT /api/users/settings": {
+      "status": 422,
+      "body": {
+        "error": "body.userPermission: required",
+        "on": "body",
+        "property": "userPermission"
+      }
+    }
+  }
+}

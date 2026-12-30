@@ -98,8 +98,11 @@ pub fn known(app: &App, p: &Process, started: u64) -> Option<String> {
 pub async fn look(app: &App, p: &Process, started: Option<u64>, text: &str) -> Option<String> {
     let on_screen: Vec<String> = screen::thclaws_sessions(text).map(String::from).collect();
     let Some(started) = started else {
-        // the process cannot be asked (another person's, or it is gone in this moment): the screen's first word
-        return on_screen.into_iter().next();
+        // the process cannot be asked (another person's, or it is gone in this moment): the screen's first word, read once
+        // and not written down, as nothing says that it is true
+        let id = on_screen.into_iter().next()?;
+        lock(&app.panes.known.0).get_or_insert_default().insert(key(p, 0), id.clone());
+        return Some(id);
     };
     let cwd = PathBuf::from(&p.cwd);
     let id = tokio::task::spawn_blocking(move || find(&cwd, started, &on_screen)).await.ok()??;

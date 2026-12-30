@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::core::secret::Secret;
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     /// `PURRBOT_HOST`: loopback, always, on a computer; `0.0.0.0` only in a container
@@ -41,6 +43,26 @@ pub struct Settings {
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret, else `secrets/glm_key` in the root: the file with the model key
     pub glm_key_file: PathBuf,
+    /// the model key itself, when `PURRCLAWS_GLM_KEY_FILE` is `-`: read from standard input once, at the start. Then it is in
+    /// no file that a command of an agent could open. A new key needs a new start
+    pub glm_key: Option<Secret>,
+    /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
+    pub model_host: String,
+    /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
+    /// https, or this computer: the key goes there with every call
+    pub zai_base_url: Option<String>,
+    /// `PURRCLAWS_OMP_BASE_URL`: the same for omp, which reads no `ZAI_BASE_URL`: one address for both of its ways to talk
+    /// (`/v1/messages`, `/chat/completions`). Only from this server's environment: its `models.yml` lies where a command of
+    /// an agent can write, and the key goes where this says
+    pub omp_base_url: Option<String>,
+    /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
+    pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
+    /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
+    /// others reach the port, any of them can send `Host: 127.0.0.1`.
+    pub container: bool,
+    /// `PURRCLAWS_PORT`: the port on the computer itself, when a container's is published under another one
+    pub published_port: Option<u16>,
     /// `PURRCLAWS_FAKE_ENGINE=1`: the scripted engine for tests is in the list
     pub fake_engine: bool,
     /// thClaws and omp are in the list (not in a unit test)
@@ -74,6 +96,14 @@ fn gateway_of(table: &str) -> Option<String> {
 fn addresses(name: &str) -> Vec<String> {
     let all = std::env::var(name).unwrap_or_default();
     all.split(',').map(|s| s.trim().trim_end_matches('/').to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// An address the model key may go to, without the slash at the end.
+fn model_address(text: &str) -> Option<String> {
+    let url = reqwest::Url::parse(text).ok()?;
+    let here = matches!(url.host_str()?, "localhost" | "127.0.0.1" | "[::1]");
+    let clean = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
+    (clean && (url.scheme() == "https" || (url.scheme() == "http" && here))).then(|| text.trim_end_matches('/').to_string())
 }
 
 /// The key's file when nobody named one: where docker compose mounts it, else `secrets/glm_key` in the root, where the
@@ -115,6 +145,25 @@ impl Settings {
             glm_key_file: var("PURRCLAWS_GLM_KEY_FILE")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
+            glm_key: None,
+            model_host: crate::http::model::ZAI.into(),
+            zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
+                let taken = model_address(&u);
+                if taken.is_none() {
+                    eprintln!("ZAI_BASE_URL is left out: the GLM key goes only to an https:// address, or to http://127.0.0.1");
+                }
+                taken
+            }),
+            omp_base_url: var("PURRCLAWS_OMP_BASE_URL").and_then(|u| {
+                let taken = model_address(&u);
+                if taken.is_none() {
+                    eprintln!("PURRCLAWS_OMP_BASE_URL is left out: the GLM key goes only to an https:// address, or to http://127.0.0.1");
+                }
+                taken
+            }),
+            glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
+            published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
             watch: var("PURRBOT_WATCH").as_deref() != Some("0"),
@@ -144,11 +193,23 @@ impl Settings {
             proxies: vec![],
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
+            glm_key: None,
+            model_host: "http://127.0.0.1:9".into(), // nobody is there
+            zai_base_url: None,
+            omp_base_url: None,
+            glm_key_on_host: None,
+            container: false,
+            published_port: None,
             fake_engine: true,
             real_engines: false,
             watch: false,
             keeper: false,
         }
+    }
+
+    /// The key comes on standard input, not from a file.
+    pub fn key_on_stdin(&self) -> bool {
+        self.glm_key_file == Path::new("-")
     }
 
     /// A file or folder of purrclaws' own data.
@@ -179,6 +240,15 @@ mod tests {
         assert_eq!(s.expand("~"), Path::new("/home/ann"));
         assert_eq!(s.expand("~/Code/x"), Path::new("/home/ann/Code/x"));
         assert_eq!(s.expand(" /srv/y "), Path::new("/srv/y"));
+    }
+
+    #[test]
+    fn the_model_key_goes_out_encrypted_or_stays_here() {
+        assert_eq!(model_address("https://api.z.ai/api/paas/v4/").as_deref(), Some("https://api.z.ai/api/paas/v4"));
+        assert_eq!(model_address("http://127.0.0.1:8080/v4").as_deref(), Some("http://127.0.0.1:8080/v4"));
+        for bad in ["http://api.z.ai/v4", "http://127.0.0.1.example.com", "https://me:pw@api.z.ai", "ftp://127.0.0.1", "api.z.ai", ""] {
+            assert_eq!(model_address(bad), None, "{bad}");
+        }
     }
 
     #[test]

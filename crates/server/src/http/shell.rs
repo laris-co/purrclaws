@@ -4,9 +4,9 @@
 //!   2. who is this ([`super::identity`]): somebody, nobody on a public route, or an answer instead (sign in, pair)
 //!   3. the request fits its route's schema ([`super::schema`]), else 422
 //!   4. the role table ([`super::roles`]): may they, then the route's guard for a person with role user
-//!   5. the page that asks is one of ours (same origin or an allowed site), or no page at all
+//!   5. the page that asks is one of ours (same origin or an allowed site), or no page at all ([`super::browser`])
 //!   6. the handler
-//!   7. a person's filter on the answer, Server-Timing, the log, the audit line, CORS
+//!   7. a person's filter on the answer, Server-Timing, the log, the audit line, CORS, what the browser may do with it
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -25,7 +25,7 @@ use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
-use super::{Fail, audit, pair, roles, tailnet};
+use super::{Fail, audit, browser, crowd, pair, roles, tailnet};
 use crate::App;
 use crate::core::debug::{ms1, num};
 
@@ -65,26 +65,6 @@ fn preflight(h: &HeaderMap, site: &HeaderValue) -> Response {
     o.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
     o.insert(header::VARY, HeaderValue::from_static("Origin"));
     r
-}
-
-/// Only pages served from this machine (or an allowed site) may drive the API. A WebSocket has no CORS, so without this
-/// any website open in the browser could type into a terminal.
-pub fn same_origin(app: &App, h: &HeaderMap) -> bool {
-    let Some(origin) = h.get(header::ORIGIN) else { return true }; // curl and other programs
-    let Ok(origin) = origin.to_str() else { return false };
-    if app.settings.sites.iter().any(|s| s == origin) {
-        return true;
-    }
-    let Ok(u) = url::Url::parse(origin) else { return false };
-    if matches!(u.host_str(), Some("127.0.0.1" | "localhost")) {
-        return true;
-    }
-    let host = match (u.host_str(), u.port()) {
-        (Some(h), Some(p)) => format!("{h}:{p}"),
-        (Some(h), None) => h.to_string(),
-        _ => return false,
-    };
-    ["host", "x-forwarded-host"].iter().any(|k| h.get(*k).and_then(|v| v.to_str().ok()) == Some(host.as_str()))
 }
 
 type Times = Mutex<HashMap<String, VecDeque<f64>>>;
@@ -146,8 +126,13 @@ pub fn colon(pattern: &str) -> String {
 }
 
 pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Response {
+    let r = answered(&app, req, next).await;
+    browser::with_headers(&app, r)
+}
+
+async fn answered(app: &Arc<App>, req: Request, next: Next) -> Response {
     let t0 = Instant::now();
-    let site = site_of(&app, req.headers());
+    let site = site_of(app, req.headers());
     if let Some(s) = &site
         && req.method() == Method::OPTIONS
         && req.uri().path().starts_with("/api/")
@@ -157,14 +142,15 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let ip = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_string()).unwrap_or_default();
     let (method, uri, headers) = (req.method().clone(), req.uri().clone(), req.headers().clone());
     let line = |action: String, who: Option<&Who>, body: Option<Value>, status: u16, ms: Option<u64>| {
-        audit::write(&app, audit::Line { action, uri: &uri, headers: &headers, ip: &ip, who, body, status, ms });
+        audit::write(app, audit::Line { action, uri: &uri, headers: &headers, ip: &ip, who, body, status, ms });
     };
     let act = audit::is_action(&method, &uri);
+    let path: String = uri.path().chars().take(200).collect();
     // a tailnet login counts when it is the owner's: know who that is before the door asks
-    if pair::tailnet_login(&app, &headers, &ip).is_some() {
-        tailnet::refresh(&app).await;
+    if pair::tailnet_login(app, &headers, &ip).is_some() {
+        tailnet::refresh(app).await;
     }
-    let who = match identify(&app, &method, &uri, &headers, &ip) {
+    let who = match identify(app, &method, &uri, &headers, &ip) {
         Door::In(w) => w.map(|w| *w),
         Door::Answer(r) => {
             // pairing and refused actions are written down too
@@ -176,8 +162,9 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
                     r.status().as_u16(),
                     None,
                 );
-            } else if act && r.status() == StatusCode::UNAUTHORIZED {
-                line(format!("{method} {} (refused: not paired)", uri.path()), None, None, 401, None);
+            } else if act {
+                let why = if r.status() == StatusCode::UNAUTHORIZED { "refused: not paired" } else { "refused" };
+                line(format!("{method} {path} ({why})"), None, None, r.status().as_u16(), None);
             }
             return with_cors(r, site.as_ref());
         }
@@ -188,7 +175,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     let query = uri.query().filter(|q| !q.is_empty() && !uri.path().starts_with("/api/auth/")).map(|q| format!("?{q}")).unwrap_or_default();
     let pattern = req.extensions().get::<MatchedPath>().map(|m| colon(m.as_str()));
     let mut handled = None;
-    let mut r = match checked(&app, req, who.as_ref(), act, &mut body_seen).await {
+    let mut r = match checked(app, req, who.as_ref(), crowd::who_counts(app, who.as_ref(), &headers, &ip), act, &mut body_seen).await {
         Ok((req, rule, asked)) => {
             let work = async {
                 let t1 = Instant::now();
@@ -196,7 +183,7 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
                 handled = Some(t1.elapsed().as_secs_f64() * 1000.0);
                 match (&who, rule) {
                     (Some(w), Some(rule)) if !w.is_admin() && rule.filter != roles::Filter::None => {
-                        filtered(&app, rule.filter, w, asked, r).await
+                        filtered(app, rule.filter, w, asked, r).await
                     }
                     _ => r,
                 }
@@ -237,9 +224,13 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
         }
     }
     if act {
-        line(format!("{method} {}", uri.path()), who.as_ref(), body_seen, status, Some(ms.round() as u64));
+        line(format!("{method} {path}"), who.as_ref(), body_seen, status, Some(ms.round() as u64));
     }
     with_cors(r, site.as_ref())
+}
+
+fn ours(app: &App, h: &HeaderMap) -> bool {
+    browser::same_origin(app, h) && !browser::other_page(app, h)
 }
 
 // steps 3 to 5: read the request, check it, and put what the handler takes into its extensions
@@ -247,6 +238,7 @@ async fn checked(
     app: &Arc<App>,
     req: Request,
     who: Option<&Who>,
+    crowd: Option<String>,
     act: bool,
     seen: &mut Option<Value>,
 ) -> Result<(Request, Option<roles::Rule>, Option<usize>), Fail> {
@@ -255,7 +247,7 @@ async fn checked(
     let path = parts.uri.path().to_string();
     let Some(pattern) = parts.extensions.get::<MatchedPath>().map(|m| colon(m.as_str())) else {
         // the web page, or an API path nothing answers: for anybody who got in
-        return if path.starts_with("/api/") && !same_origin(app, &parts.headers) {
+        return if path.starts_with("/api/") && !ours(app, &parts.headers) {
             Err(Fail::new(403, "origin not allowed"))
         } else if path.starts_with("/otel/") && !who.is_some_and(Who::is_admin) {
             Err(Fail::new(403, "admins only"))
@@ -276,7 +268,13 @@ async fn checked(
             Some(_) => MAX_JSON_USER,
             None => MAX_JSON_STRANGER,
         };
+        // a stranger's body is small, and they wait for nobody: they all come from one address behind a container's
+        // published port or an office's router, and who sends slowly there would hold up every sign-in
+        let place = app.crowd.place(who.and(crowd.as_deref())).await;
         let bytes = to_bytes(body, most).await.map_err(|_| Fail::new(413, "the request is too large"))?;
+        if crowd.is_some() && crowd::too_many_values(&bytes, crowd::MOST_VALUES) {
+            return Err(Fail::new(413, "the request is too large"));
+        }
         input.body = match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => v,
             Err(_) if parse == Parse::Lenient => json!({}),
@@ -284,12 +282,13 @@ async fn checked(
             Err(e) => return Err(Fail::bad(format!("JSON Parse error: {e}"))),
         };
         if act {
-            *seen = Some(audit::mask(&input.body, 0));
+            *seen = Some(audit::body(&input.body, route.and_then(|r| r.body.as_ref())));
         }
         if let Some(s) = route.and_then(|r| r.body.as_ref()) {
             schema::check("body", s, &input.body)?;
         }
         body = Body::from(bytes);
+        drop(place);
     }
     let rule = roles::rule_for(&method, &pattern);
     roles::allowed(who, rule)?;
@@ -303,8 +302,11 @@ async fn checked(
     if site_of(app, &parts.headers).is_some() && pattern.starts_with("/openapi") {
         return Err(Fail::new(403, "origin not allowed"));
     }
-    if (path.starts_with("/api/") || path.starts_with("/otel/") || path == "/mcp") && !same_origin(app, &parts.headers) {
+    if !ours(app, &parts.headers) {
         return Err(Fail::new(403, "origin not allowed"));
+    }
+    if browser::sent_by_a_form(&parts.method, &parts.headers, parse != Parse::None) {
+        return Err(Fail::new(415, "a form cannot do this: send JSON, with content-type: application/json"));
     }
     parts.extensions.insert(input);
     if let Some(w) = who {

@@ -302,7 +302,9 @@ impl Hub {
                 at: busy.then(now_ms),
             }
         });
-        let started = now_ms();
+        let (started, reports) = (now_ms(), reports.collect::<Vec<_>>());
+        // nobody to ask and nobody to tell: whoever asked hears it now
+        let nobody = tree.main.is_none() && reports.is_empty();
         let sync = Sync {
             id: id.clone(),
             bot: SyncBot { ws: w.id.clone(), id: bot.id.clone(), name: bot.name.clone() },
@@ -311,8 +313,8 @@ impl Hub {
             ask,
             started,
             deadline: started + wait.as_millis() as u64,
-            reports: reports.collect(),
-            delivered: None,
+            reports,
+            delivered: nobody.then(no_main),
         };
         self.go_on(Kept { sync: sync.clone(), person: self.person.clone(), header, asked: HashSet::new() }, wait).await;
         self.app.log.add("orchestra.sync", sync.main.as_deref(), json!({ "id": sync.id, "bot": bot.id, "worktrees": sync.reports.len() }));
@@ -420,6 +422,10 @@ impl Hub {
 
 fn remove(f: &Path) -> std::io::Result<()> {
     std::fs::remove_file(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+
+fn no_main() -> Delivered {
+    Delivered::Error { error: "this bot has no main session yet".into() }
 }
 
 fn own<'a>(s: &'a mut Sync, session: &str) -> Option<&'a mut Report> {

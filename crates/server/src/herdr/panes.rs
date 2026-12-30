@@ -406,7 +406,7 @@ async fn named(app: &App, herdr: &Herdr, pane: &Pane, pid: u32, cwd: Option<&str
     let cwd = cwd.or(pane.cwd.as_deref()).unwrap_or_default().to_string();
     let process = identity::Process { terminal: pane.terminal_id.clone(), pid, cwd };
     let started = identity::starts(vec![pid]).await.get(&pid).copied();
-    if let Some(id) = started.and_then(|at| identity::known(app, &process, at)) {
+    if let Some(id) = identity::known(app, &process, started.unwrap_or(0)) {
         return Some(id);
     }
     let text = herdr.read(&pane.pane_id, Read::unwrapped(1000)).await.ok()?.text;
@@ -500,6 +500,9 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
 pub async fn close(app: &App, hsession: &str, pane: &str) -> Result<(), Fail> {
     let done = client(app, hsession)?.close_pane(pane).await;
     invalidate(app);
+    if done.is_ok() {
+        app.tickets.pane_closed(app, hsession, pane);
+    }
     Ok(done?)
 }
 
@@ -579,8 +582,10 @@ mod tests {
         let (app, d) = App::for_test();
         let herdr = FakeHerdr::start(&d.path().join(".config/herdr"), "demo");
         let all = fake::recorded();
-        let (thclaws, shell, omp) =
+        let (mut thclaws, shell, omp) =
             (all["pane.process_info thclaws"].clone(), all["pane.process_info"].clone(), all["pane.process_info omp"].clone());
+        // the recorded pid may be somebody's on this machine, and then its start would not fit the screen; this one is nobody's
+        thclaws["result"]["process_info"]["foreground_processes"][0]["pid"] = json!(999_999_999);
         herdr.on("pane.process_info", move |p| match p["pane_id"].as_str() {
             Some("w1:p1") => thclaws.clone(),
             Some("w2:p1") => omp.clone(),

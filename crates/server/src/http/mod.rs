@@ -1,8 +1,11 @@
 //! The HTTP side: who asks (identity, roles), what a request must look like (schema), and the shell around every route.
 pub mod audit;
+pub mod browser;
+pub mod crowd;
 pub mod error;
 pub mod identity;
 pub mod input;
+pub mod model;
 pub mod openapi;
 pub mod pages;
 pub mod pair;

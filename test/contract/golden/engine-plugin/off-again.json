@@ -1,0 +1,21 @@
+{
+  "case": "engine-plugin/off-again",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/cats",
+    "body": {
+      "on": false
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "on": false,
+      "state": "off"
+    }
+  }
+}

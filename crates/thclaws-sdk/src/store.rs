@@ -126,7 +126,7 @@ impl Store {
         }
     }
 
-    fn find(&self, id: &str) -> Option<PathBuf> {
+    pub fn find(&self, id: &str) -> Option<PathBuf> {
         if !is_session_id(id) {
             return None;
         }
@@ -155,6 +155,27 @@ impl Store {
             turn_usage: vec![],
         };
         Ok(Open { session, path })
+    }
+
+    /// A session thClaws has no file of, begun with what was said in it so far. Who speaks takes turns in there, the person
+    /// first: a model refuses anything else.
+    pub fn retell(&self, cwd: &Path, id: &str, model: &str, before: &[Message]) -> Result<Open> {
+        let mut said: Vec<types::Message> = Vec::new();
+        for m in before {
+            let words: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.trim()) } else { None }).collect();
+            let words = words.join("\n\n");
+            let role = if m.role == Role::User { types::Role::User } else { types::Role::Assistant };
+            if words.is_empty() || said.is_empty() && role != types::Role::User {
+                continue;
+            }
+            match said.last_mut().filter(|l| l.role == role) {
+                Some(l) => l.content.push(ContentBlock::text(words)),
+                None => said.push(types::Message { role, content: vec![ContentBlock::text(words)] }),
+            }
+        }
+        let mut open = self.create(cwd, id, model)?;
+        open.save(said).map_err(failed)?;
+        Ok(open)
     }
 
     /// The session `id`, to go on with in `cwd`. Its file stays where it is. A fenced turn finds only what is in its own
@@ -229,19 +250,39 @@ impl Store {
         Some(lines.enumerate().filter_map(|(n, l)| message(id, n, &l)).collect())
     }
 
-    /// The same talk under a new id: every line as it is, but the id in the first.
+    /// The same talk under a new id.
     pub fn fork(&self, id: &str) -> Result<String> {
         let from = self.find(id).ok_or_else(|| EngineError::NoSession(id.into()))?;
         let new = new_session_id();
+        self.copy(&from, &new)?;
+        Ok(new)
+    }
+
+    /// A talk that a `thclaws` program began in `cwd` under an id of its own (`sess-…`), from now on also under `id`. False:
+    /// `id` is there already, or that talk is not.
+    pub fn adopt(&self, cwd: &Path, theirs: &str, id: &str) -> Result<bool> {
+        let plain = theirs.starts_with("sess-") && theirs.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let Some(from) = file_in(cwd, theirs).filter(|_| plain && is_session_id(id) && file_in(cwd, id).is_none()) else {
+            return Ok(false);
+        };
+        self.copy(&from, id)?;
+        self.remember(cwd);
+        Ok(true)
+    }
+
+    /// A session's file beside itself as `new`: every line as it is, but the id in the first.
+    fn copy(&self, from: &Path, new: &str) -> Result<()> {
         let to = from.with_file_name(format!("{new}.jsonl"));
         let part = to.with_extension("part");
+        // left by a program that was killed in the middle of this copy: it would stand in the way for ever
+        let _ = std::fs::remove_file(&part);
         let copy = || -> std::io::Result<()> {
             let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&part)?);
-            for line in BufReader::new(std::fs::File::open(&from)?).lines() {
+            for line in BufReader::new(std::fs::File::open(from)?).lines() {
                 let line = line?;
                 match serde_json::from_str::<Value>(&line) {
                     Ok(mut v) if v["type"] == "header" => {
-                        v["id"] = new.as_str().into();
+                        v["id"] = new.into();
                         writeln!(out, "{v}")?;
                     }
                     _ => writeln!(out, "{line}")?,
@@ -253,8 +294,7 @@ impl Store {
         copy().map_err(|e| {
             let _ = std::fs::remove_file(&part);
             EngineError::Failed(format!("the session could not be copied: {e}"))
-        })?;
-        Ok(new)
+        })
     }
 }
 

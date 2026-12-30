@@ -45,6 +45,7 @@ into the program and written to the data folder when a host starts; nothing is i
 | `host/host.ts` | the host: opens a session from omp's file, runs the turn, closes it |
 | `host/gate.ts` | what asks a person, what is refused, the fence's paths |
 | `host/tools.ts` | our own `bash`, and the file tools of a fenced turn |
+| `host/screen.ts` | not the host's: the extension that tells omp's own screen where to ask for the model |
 
 ## How long it takes
 
@@ -69,7 +70,11 @@ does not call it, so nobody pays for a host before somebody uses omp.
   omp only ever hears "once". A tool that does more than its name says asks under another name: a web page is
   `read (fetch)`, so "always" for web pages does not open `ssh://` addresses. No answer, a lost channel and a stop are a no; the reason of a no reaches the model. If the
   gate did not load, the turn fails before the model is called.
-- **The key** goes over the host's stdin and lives in omp's in-memory auth. It is in no variable, argument, file or log.
+- **No key in the host** when the program that uses this crate offers a door (`Omp::through`, as the purrclaws server does): omp
+  then asks that program for the model, with a pass that ends with the host, or with the turn when the turn brought a key of
+  its own. The same address goes to omp's own screen in a terminal, through a small extension (`host/screen.ts`): omp has no
+  variable for it.
+- **The key**, without a door, goes over the host's stdin and lives in omp's in-memory auth. It is in no variable, argument, file or log.
   On Linux the host closes `/proc/<its pid>` to other processes of the same user. A key that a command prints is cut out
   before the model, the session file or the page gets it. The file tools do not open `/run/secrets`. *Not covered:* `bash`. If a command
   of the agent can read the key's file, an approved command can use it. That is for the deployment to separate.

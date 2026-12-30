@@ -1,0 +1,101 @@
+{
+  "case": "edges/plugins-and-panes",
+  "answer": {
+    "PUT /api/plugin-library/hello {}": {
+      "status": 200,
+      "body": {
+        "on": false,
+        "settings": {
+          "greeting": "Good morning"
+        }
+      }
+    },
+    "PUT /api/plugin-library/Hello": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "POST /api/plugin-library/hello/action/Greet": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "PUT /api/plugin-library/hello {\"on\":true,\"settings\":{\"greeting\":5}}": {
+      "status": 422,
+      "body": {
+        "error": "body.settings.greeting: must be string",
+        "on": "body",
+        "property": "settings.greeting"
+      }
+    },
+    "POST /api/plugins/hello-maw undefined": {
+      "status": 200,
+      "body": {
+        "ok": false,
+        "code": 1,
+        "output": "",
+        "error": "error: Module not found \"<app>/plugin-host.ts\"\n"
+      }
+    },
+    "GET /api/machines/local/pane/w1:p1?lines=0": {
+      "status": 200
+    },
+    "GET /api/machines/local/pane/w1:p1?lines=-5": {
+      "status": 200
+    },
+    "GET /api/machines/nosuch/pane/w1:p1": {
+      "status": 200
+    },
+    "POST /api/herdr/show {}": {
+      "status": 400,
+      "body": {
+        "error": "bad herdr session, workspace or pane"
+      }
+    },
+    "POST /api/herdr/show {\"hsession\":\"demo\",\"workspace\":\"a-b\"}": {
+      "status": 400,
+      "body": {
+        "error": "bad herdr session, workspace or pane"
+      }
+    },
+    "POST /api/herdr/move {}": {
+      "status": 200,
+      "body": {
+        "moved": [],
+        "skipped": [],
+        "filed": []
+      }
+    },
+    "POST /api/herdr/move {\"sessionIds\":[],\"workspace\":\"local\"}": {
+      "status": 200,
+      "body": {
+        "moved": [],
+        "skipped": [],
+        "filed": []
+      }
+    },
+    "GET /api/herdr/layout?session=e5000000-0000-4000-8000-00000000dead": {
+      "status": 500,
+      "body": {
+        "error": "Executable not found in $PATH: \"herdr\""
+      }
+    },
+    "GET /api/herdr/targets": {
+      "status": 500,
+      "body": {
+        "error": "Executable not found in $PATH: \"herdr\""
+      }
+    },
+    "GET /api/agents?minutes=0&sdk=0": {
+      "status": 200,
+      "body": [
+        "at",
+        "daemon",
+        "rows",
+        "throwaway"
+      ]
+    }
+  }
+}

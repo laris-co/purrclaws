@@ -1,0 +1,161 @@
+{
+  "case": "edges/people",
+  "answer": {
+    "[ada] PUT /api/users/u_ada000000001 {\"role\":\"user\"}": {
+      "status": 200,
+      "body": {
+        "id": "u_ada000000001",
+        "login": "ada",
+        "name": "Ada",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_ada00001",
+            "name": "laptop",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          }
+        ],
+        "passkeys": []
+      }
+    },
+    "[ada] PUT /api/users/u_ada000000001 {\"status\":\"blocked\"}": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "[ada] DELETE /api/users/u_ada000000001": {
+      "status": 403,
+      "body": {
+        "error": "admins only"
+      }
+    },
+    "PUT /api/users/u_mai000000002 {}": {
+      "status": 200,
+      "body": {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_mai00001",
+            "name": "phone",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          },
+          {
+            "id": "t_mai00002",
+            "name": "old laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": [
+          {
+            "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+            "name": "Mai's phone",
+            "createdAt": 1796083200000
+          }
+        ]
+      }
+    },
+    "PUT /api/users/u_mai000000002 {\"name\":\"\"}": {
+      "status": 200,
+      "body": {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_mai00001",
+            "name": "phone",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          },
+          {
+            "id": "t_mai00002",
+            "name": "old laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": [
+          {
+            "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+            "name": "Mai's phone",
+            "createdAt": 1796083200000
+          }
+        ]
+      }
+    },
+    "PUT /api/users/u_mai000000002 {\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"}": {
+      "status": 422,
+      "body": {
+        "error": "body.name: must not have more than 80 characters",
+        "on": "body",
+        "property": "name"
+      }
+    },
+    "POST /api/users/invite {\"login\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}": {
+      "status": 422,
+      "body": {
+        "error": "body.login: must not have more than 80 characters",
+        "on": "body",
+        "property": "login"
+      }
+    },
+    "POST /api/users/invite {\"login\":\"someone@example.com\"}": {
+      "status": 200,
+      "body": {
+        "login": "someone@example.com",
+        "name": "someone@example.com",
+        "role": "user"
+      }
+    },
+    "[mai] POST /api/me/tokens": {
+      "status": 200,
+      "body": {
+        "token": "<api token people.1>",
+        "meta": {
+          "id": "<token people.2>",
+          "name": "token",
+          "createdAt": "<now>"
+        }
+      }
+    },
+    "[mai] DELETE /api/me/passkeys/nope": {
+      "status": 404,
+      "body": {
+        "error": "no such passkey"
+      }
+    },
+    "DELETE /api/me/tokens/nope": {
+      "status": 404,
+      "body": {
+        "error": "no such token"
+      }
+    }
+  }
+}
