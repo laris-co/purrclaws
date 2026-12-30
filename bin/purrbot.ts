@@ -81,6 +81,7 @@ function failed(status: number, error: string | undefined, method: string, path:
   // the server's catch-all answer: no such route there, so that server is older than this CLI (it was "not found")
   if (status === 404 && err === "not found")
     die(`the server at ${base} has no ${method} ${path.split("?")[0]}: it is older than this CLI (${VERSION})`, "a newer one: git pull && docker compose up -d --build · purrbot doctor checks the rest");
+  if (status === 501) die(`${method} ${path.split("?")[0]}: ${err}`);
   die(err, err === "no such workspace" ? "purrbot ws lists the workspaces" : undefined);
 }
 
@@ -158,6 +159,8 @@ function printTable(rows: string[][], o: { head?: string[]; align?: ("left" | "r
   const width = tty ? (process.stdout.columns ?? 120) - (o.indent?.length ?? 0) : undefined;
   for (const l of table(rows, { head: tty && o.head ? o.head.map((h) => P.dim(h)) : undefined, align: o.align, flex: o.flex, maxWidth: width })) console.log((o.indent ?? "") + l);
 }
+// a line of ours that names a command, by the name this program was called
+const say = (s: string) => console.log(named(s));
 // an empty list: said on stderr (stdout stays clean for a script), with the next step
 const none = (what: string, next?: string) => process.stderr.write(PE.dim(named(`${what}${next ? ` · ${next}` : ""}\n`)));
 
@@ -751,7 +754,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     base = url;
     delete (body as { workspace?: string }).workspace;
     delete (body as { bot?: string }).bot;
-    note(`· on ${bot.machine} (its purrbot ${base})\n`);
+    note(`· on ${bot.machine} (its server ${base})\n`);
   }
   const r: TurnResult = {
     ok: false, mode: "adhoc",
@@ -1002,11 +1005,11 @@ if (cmd === "doctor") {
   const r = await purr.pairLink();
   out(r.link ? { link: r.link, port: r.port } : { link: null, port: r.port, next: `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}` }, () => {
     if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
-    if (!r.link) return console.log(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again.`);
+    if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again.`);
     console.log(`Open on the phone (or scan):\n  ${r.link}\n`);
     console.log(qrText(r.link));
     console.log(`Or show the code on this computer's screen: the page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
-    console.log("Keep this link private: it is the key to this server. purrbot pair --new makes a new one.");
+    say("Keep this link private: it is the key to this server. purrbot pair --new makes a new one.");
   });
 } else if (cmd === "users") {
   // people and roles: admins only, through the API like everything here
@@ -1070,20 +1073,20 @@ if (cmd === "doctor") {
   const show = (r: Signin) =>
     out(r, () => {
       const word = { owner: "owner only", nopassword: "no password", everything: "everything" }[r.mode];
-      console.log(`sign-in: ${P.cyan(word)}${r.from === "env" ? P.dim(" (PURRBOT_SIGNIN, fixed where purrbot starts)") : r.from === "default" ? P.dim(" (the default)") : ""}`);
+      console.log(`sign-in: ${P.cyan(word)}${r.from === "env" ? P.dim(" (PURRBOT_SIGNIN, fixed where the server starts)") : r.from === "default" ? P.dim(" (the default)") : ""}`);
       const WAY: Record<string, string> = { password: "name and password", invite: "invite links", passkey: "passkeys", signin: "sign-in plugins (Google)", tailnet: "tailnet logins", token: "API tokens" };
       console.log(`open: this computer, a paired device, the tailnet owner${r.ways.length ? `, ${r.ways.map((w) => WAY[w] ?? w).join(", ")}` : ""}`);
       console.log(`admins by e-mail: ${r.admins.length ? r.admins.join(", ") : P.dim("none (everyone who signs in with Google waits for approval)")}`);
       for (const p of r.plugins) {
         if (p.kind === "proxy") {
           console.log(`\n${p.name} (${p.id}): ${p.on ? P.green("on") : P.dim("off")}`);
-          console.log(p.on ? "  a tailnet login comes in by itself (a new one waits for approval): no button, nothing to register" : P.dim("  a tailnet login gets the sign-in page: purrbot plugins on " + p.id));
+          say(p.on ? "  a tailnet login comes in by itself (a new one waits for approval): no button, nothing to register" : P.dim("  a tailnet login gets the sign-in page: purrbot plugins on " + p.id));
           continue;
         }
         console.log(`\n${p.name} (${p.id}): ${p.ready ? P.green("ready") : p.on ? P.yellow("on, not set up") : P.dim("off")}`);
         console.log(`  redirect URIs to register at the provider:\n${p.waysBack.map((w) => `    ${w}`).join("\n")}`);
       }
-      if (!r.plugins.length) console.log(P.dim("\nno sign-in plugins (purrbot plugins lists the library)"));
+      if (!r.plugins.length) say(P.dim("\nno sign-in plugins (purrbot plugins lists the library)"));
     });
   if (sub === "show" || sub === "ls") show(await purr.signin.get());
   else if (sub === "mode") {
@@ -1141,7 +1144,7 @@ if (cmd === "doctor") {
     }
     const p = (await purr.plugins.update(id, { settings })) as Plug;
     out(p, () => {
-      console.log(`${p.name}: saved${p.on ? ", restarting with the new settings" : " (off: purrbot plugins on " + id + ")"}`);
+      say(`${p.name}: saved${p.on ? ", restarting with the new settings" : " (off: purrbot plugins on " + id + ")"}`);
       printTable(Object.entries(p.settings).map(([k, v]) => [P.dim(k), v]), { indent: "  " });
     });
   } else if (sub === "run") {
@@ -1183,7 +1186,7 @@ if (cmd === "doctor") {
   } else if (sub === "new") {
     if (!pos[2]) usage("ws new needs a name");
     const w = await purr.workspaces.create(pos.slice(2).join(" "));
-    out(w, () => console.log(`made workspace ${w.id} (${w.name}) · use it: purrbot ws use ${w.id}`));
+    out(w, () => say(`made workspace ${w.id} (${w.name}) · use it: purrbot ws use ${w.id}`));
   } else if (sub === "use") {
     if (!pos[2]) usage("ws use needs a workspace id (purrbot ws lists them)");
     const id = pos[2];
@@ -1200,7 +1203,7 @@ if (cmd === "doctor") {
     // local is no stored workspace (the server has no GET /api/workspaces/local): say what it is instead of failing
     if (id === "local") {
       out({ id: "local", name: "This computer", kind: "local", bots: [] }, () =>
-        console.log(`${P.bold("This computer")} (local) · not a team: ask a folder or an oracle by name\n${P.dim("teams: purrbot ws · switch: purrbot ws use <id>")}`),
+        say(`${P.bold("This computer")} (local) · not a team: ask a folder or an oracle by name\n${P.dim("teams: purrbot ws · switch: purrbot ws use <id>")}`),
       );
       process.exit(0);
     }
@@ -1223,7 +1226,7 @@ if (cmd === "doctor") {
     by: typeof flags.by === "string" ? flags.by : process.env.PURRBOT_BOT_NAME || "you",
     run: !flags.later,
   });
-  out(t, () => console.log(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
+  out(t, () => say(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
 } else if (cmd === "tasks") {
   if (wsId() === "local") usage("tasks belong to a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const ts = await purr.tasks.list(wsId());
@@ -1362,7 +1365,7 @@ if (cmd === "doctor") {
   const dim = P.dim;
   const bold = P.bold;
   const engine = typeof flags.engine === "string" ? flags.engine : (t.bot?.engine ?? "default");
-  console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
+  say(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
   const { createInterface } = await import("node:readline");
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: bold("you> "), historySize: 200 });
@@ -1466,7 +1469,7 @@ if (cmd === "doctor") {
     if (!closed) rl.prompt();
   }
   // piped input (a script) ends here too, after every line it sent has been answered
-  console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
+  say(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
   process.exit(0);
 } else if (cmd === "discord") {
   // one chat, one memory (Nat 2026-12-06 "not sure why diff session id?"): a busy live pane used to send the message to
@@ -1943,7 +1946,7 @@ if (cmd === "doctor") {
         for (const p of s.panes) console.log(`      ${P.dim(p.pane.padEnd(8))} ${p.idle ? P.dim(p.runs) : p.runs}${ports(p)}`);
       }
       const can = shown.filter((s) => !s.keep).length;
-      if (can) console.log(P.dim(`\nclose ${pos.length > 1 ? "them" : "all"}: purrbot skeletons ${pos.slice(1).join(" ")}${pos.length > 1 ? " " : ""}--close${pos.length > 1 ? "" : "  ·  some: purrbot skeletons <space>... --close"}\nclosing stops what runs in them (servers, tunnels); folders and worktrees stay`));
+      if (can) say(P.dim(`\nclose ${pos.length > 1 ? "them" : "all"}: purrbot skeletons ${pos.slice(1).join(" ")}${pos.length > 1 ? " " : ""}--close${pos.length > 1 ? "" : "  ·  some: purrbot skeletons <space>... --close"}\nclosing stops what runs in them (servers, tunnels); folders and worktrees stay`));
     });
   } else {
     if (!chosen.length) die(`nothing to close in ${where}`, found.skeletons.length ? "every space with no agent there stays open (see purrbot skeletons)" : undefined);
@@ -2342,7 +2345,7 @@ if (cmd === "doctor") {
   const { cwd, bot, ws } = await resolveBot(ref);
   if (!build) {
     const st = await purr.brain.status(cwd);
-    out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
+    out(st, () => say(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
   } else {
     for await (const e of purr.brain.build({ cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id })) {
       if (asJson) console.log(JSON.stringify(e));
@@ -2391,7 +2394,7 @@ if (cmd === "doctor") {
     s = await purr.orchestra.syncState(s.id);
     show();
   }
-  out(s, () => console.log(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) purrbot sync status: ${BASE}/api/orchestra/sync/${s.id}`));
+  out(s, () => say(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) its state: ${BASE}/api/orchestra/sync/${s.id}`));
 } else if (cmd === "send") {
   if (!pos[1] || !pos[2]) usage(`${typed} needs a bot and a text`);
   const ws = wsId();
@@ -2412,7 +2415,7 @@ if (cmd === "doctor") {
     from: process.env.PURRBOT_BOT_NAME || undefined,
   });
   out(r, () => {
-    console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a purrbot turn or a herdr pane)"}`);
+    console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a chat turn or a herdr pane)"}`);
     for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? (x.session ? x.session.slice(0, 8) : "new session")} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
   });
 } else if (cmd === "reply") {

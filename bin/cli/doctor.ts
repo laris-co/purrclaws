@@ -68,7 +68,7 @@ export function evaluate(f: DoctorFacts): Check[] {
     if (f.engines?.ok) {
       // the built-in ones and what is switched on; a plugin that is off is nobody's problem
       const all = f.engines.value.filter((e) => e.kind === "builtin" || e.on);
-      for (const e of all) add(e.id, e.ready ? "ok" : e.default ? "fail" : "warn", `${e.label}${e.default ? " (the default)" : ""}: ${[e.ready ? "ready" : "not ready", e.id === info.claude ? info.claudeVersion : null, e.status, e.ready ? null : e.note].filter(Boolean).join(" · ")}`);
+      for (const e of all) add(e.id, e.ready ? "ok" : e.default ? "fail" : "warn", `${e.label}${e.default ? " (the default)" : ""}: ${[e.ready ? "ready" : "not ready", e.status ?? (e.id === info.claude ? info.claudeVersion : null), e.ready ? null : e.note].filter(Boolean).join(" · ")}`);
       if (!all.some((e) => e.ready)) add("engines", "fail", "no engine is ready: nobody can answer a message");
     } else if (f.engines) failed("engines", f.engines, "fail");
     const key = info.glm;
