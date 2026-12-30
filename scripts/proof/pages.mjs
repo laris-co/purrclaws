@@ -64,7 +64,12 @@ function look_at() {
     return layers.reverse().reduce((under, c) => over(c, under), [255, 255, 255, 1]);
   };
   const lum = (c) => c.slice(0, 3).map((v) => ((v /= 255), v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
-  for (const e of document.querySelectorAll("body *")) {
+  // a scene or a dialog over the whole window: what lies under it is not to be reached, and need not be
+  const over_all = [...document.querySelectorAll("body *")].findLast((e) => {
+    const r = e.getBoundingClientRect();
+    return getComputedStyle(e).position === "fixed" && r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && getComputedStyle(e).pointerEvents !== "none" && seen(e);
+  });
+  for (const e of (over_all ?? document.body).querySelectorAll("*")) {
     if (e.closest("svg,canvas,[aria-hidden=true],.xterm") || !seen(e)) continue;
     const s = getComputedStyle(e), r = e.getBoundingClientRect();
     const texts = own(e);
@@ -175,7 +180,7 @@ export default async ({ page, context, open, api, outDir, base }) => {
     const said = new Set(talk.split("\n"));
     const ours = text.split("\n").filter((l) => !said.has(l)).join("\n").replace(FINE, "");
     now.old = OLD.flatMap((r) => ours.match(r)?.[0] ?? []);
-    now.empty = main.trim().length < 40;
+    now.empty = main.trim().length < 40 && !(await page.locator("canvas").count());
     // sideways scrolling of the whole page is a layout fault at any width
     now.wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth > 2);
     const file = `${name.replace(/\W+/g, "-")}.png`;

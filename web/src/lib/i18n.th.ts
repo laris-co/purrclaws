@@ -1361,6 +1361,7 @@ export const TH: Record<string, string> = {
   "Send it again after that time, or pick another GLM key under the message box.": "รอให้ถึงเวลานั้นแล้วส่งใหม่ หรือเลือก GLM key อื่นใต้ช่องข้อความ",
   "Send it again in a moment.": "รอสักครู่แล้วส่งใหม่",
   "Send it again. If it says the same, pick another model under the message box.": "ลองส่งใหม่ ถ้ายังขึ้นแบบเดิม ให้เลือกโมเดลอื่นใต้ช่องข้อความ",
+  "Skip": "ข้าม",
   "Start a new chat and tell it what matters.": "เริ่มแชตใหม่ แล้วเล่าเฉพาะเรื่องที่สำคัญให้มันฟัง",
   "Start a new chat soon and tell it what matters.": "อีกไม่นานควรเริ่มแชตใหม่ แล้วเล่าเฉพาะเรื่องที่สำคัญให้มันฟัง",
   "Start the first chat": "เริ่มแชตแรก",
