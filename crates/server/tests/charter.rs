@@ -664,7 +664,7 @@ fn a_folder_that_is_no_charter_is_said_and_stops_nothing() {
 fn a_start_that_was_cut_off_before_the_record_knows_its_team() {
     let c = Cats::new();
     c.start();
-    std::fs::remove_dir_all(c.app.settings.data("workspaces/imports")).unwrap();
+    std::fs::remove_dir_all(c.app.settings.data.join("workspaces/imports")).unwrap();
     assert_eq!(c.start(), ["Cats: 2 members on thclaws, omp, nothing changed"]);
     let r = imports::read(&c.app, "cats").unwrap();
     assert_eq!((r.team.as_deref(), r.file.as_deref()), (Some("Cats"), Some("cats.yaml")));
@@ -685,7 +685,7 @@ fn servers_that_start_on_one_empty_home_at_the_same_moment() {
     assert_eq!(git(&c.mine(), &["status", "--porcelain"]), "");
     assert_eq!(git(&c.mine(), &["rev-list", "--count", "HEAD"]), "1");
     // a lock that a killed start left behind an hour ago is nobody's
-    let lock = c.app.settings.data("charter.lock");
+    let lock = c.app.settings.data.join("charter.lock");
     std::fs::create_dir(&lock).unwrap();
     let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     std::fs::File::open(&lock).unwrap().set_modified(hour_ago).unwrap();
