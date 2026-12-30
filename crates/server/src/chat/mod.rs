@@ -223,11 +223,22 @@ fn alive(pid: u32) -> bool {
 pub struct Claim {
     app: Arc<App>,
     pub session: String,
+    /// nobody is told: it is no turn
+    quiet: bool,
 }
 
 impl Claim {
     /// `None`: a chat turn writes it already, here or on another server of this machine.
     pub fn take(app: &Arc<App>, session: &str) -> Option<Self> {
+        let mut c = Self::quiet(app, session)?;
+        c.quiet = false;
+        app.bus.emit(BusEvent::TurnStarted { id: session.into() });
+        app.bus.emit(BusEvent::Working { ids: app.chat.busy() });
+        Some(c)
+    }
+
+    /// The same for a moment that is no turn (a session on its way into a pane): held, and nobody hears of a turn.
+    pub fn quiet(app: &Arc<App>, session: &str) -> Option<Self> {
         if !lock(&app.chat.busy).insert(session.into()) {
             return None;
         }
@@ -235,9 +246,7 @@ impl Claim {
             lock(&app.chat.busy).remove(session);
             return None;
         }
-        app.bus.emit(BusEvent::TurnStarted { id: session.into() });
-        app.bus.emit(BusEvent::Working { ids: app.chat.busy() });
-        Some(Self { app: app.clone(), session: session.into() })
+        Some(Self { app: app.clone(), session: session.into(), quiet: true })
     }
 }
 
@@ -251,6 +260,9 @@ impl Drop for Claim {
             let _ = std::fs::remove_file(f);
         }
         lock(&chat.busy).remove(&self.session);
+        if self.quiet {
+            return;
+        }
         self.app.bus.emit(BusEvent::TurnEnded { id: self.session.clone() });
         self.app.bus.emit(BusEvent::Working { ids: chat.busy() });
     }

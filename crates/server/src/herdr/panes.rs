@@ -267,8 +267,9 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
     let told = agent.and_then(Agent::session_id).map(String::from);
     let (engine, session, cwd) = match pane.agent.as_deref() {
         Some("omp") if told.is_some() => ("omp", told, None),
-        // herdr does not know thClaws, and omp's session only from its integration: the program's arguments tell
-        Some("omp") | None => {
+        // herdr does not know thClaws (unless the line that started it said so, as the Bun server's does), and omp's session
+        // only from its integration: the program's arguments tell
+        Some("omp" | "thclaws") | None => {
             let running = herdr.running(&pane.pane_id).await.ok()?;
             match running.programs.iter().find_map(|p| Some((engine_of(p)?, p))) {
                 Some(("thclaws", p)) => {
@@ -279,7 +280,7 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
                     ("thclaws", id, p.cwd.clone())
                 }
                 Some((_, p)) => ("omp", resumed(p), p.cwd.clone()),
-                None if pane.agent.is_some() => ("omp", None, None),
+                None if pane.agent.as_deref() == Some("omp") => ("omp", None, None),
                 None => return None,
             }
         }
@@ -311,10 +312,11 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
 /// waits for a person is `blocked` in every list, and nothing types a message into its question.
 async fn status(herdr: &Herdr, engine: &str, pane: &Pane, agent: Option<&Agent>) -> Status {
     let word = agent.map_or(pane.status, |a| a.status);
-    if word == Status::Blocked || agent.is_some_and(|a| a.screen_detection_skipped) {
+    // for thClaws somebody said "idle" once, when it started: only its screen tells
+    if word == Status::Blocked || (engine != "thclaws" && agent.is_some_and(|a| a.screen_detection_skipped)) {
         return word;
     }
-    match herdr.read(&pane.pane_id, Read::visible()).await {
+    match herdr.read(&pane.pane_id, screen::what_to_read(engine)).await {
         // herdr says "done" for an idle one that nobody looked at yet; the screen cannot know that
         Ok(s) => match screen::status(engine, &s.text) {
             Some(Status::Idle) if word == Status::Done => word,
@@ -337,6 +339,11 @@ pub async fn pane_status(app: &App, hsession: &str, pane: &str) -> Result<String
         None => herdr.running(pane).await?.programs.iter().find_map(engine_of).unwrap_or_default().into(),
     };
     Ok(status(&herdr, &engine, &p, agent.as_ref()).await.to_string())
+}
+
+/// Does one of our engines run in this pane right now? Without one it is a shell, and what is typed there is a command.
+pub async fn has_engine(herdr: &Herdr, pane: &str) -> bool {
+    herdr.running(pane).await.is_ok_and(|r| r.programs.iter().any(|p| engine_of(p).is_some()))
 }
 
 /// Which of our engines a program is, when it is one that a person can talk to.
@@ -596,12 +603,28 @@ mod tests {
         herdr.on("agent.list", |_| fake::recorded()["agent.list blocked"].clone());
         // herdr knows nothing of thClaws: its screen tells
         herdr.on("pane.read", |p| {
-            screen_of(if p["source"] == "visible" { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+            screen_of(if p["lines"] != 1000 { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
         });
         let live = agents(&app, true).await;
         assert_eq!(live.iter().map(|a| a.status.as_str()).collect::<Vec<_>>(), ["blocked", "blocked"]);
         herdr.on("pane.get", |_| fake::result(json!({ "pane": { "pane_id": "w1:p1", "agent_status": "unknown" } })));
         assert_eq!(pane_status(&app, "demo", "w1:p1").await.unwrap(), "blocked");
+    }
+
+    #[tokio::test]
+    async fn a_thclaws_that_herdr_was_told_of() {
+        let (app, _d, herdr) = demo();
+        // `herdr pane report-agent --agent thclaws --state idle`, as the Bun server types it in front of the program
+        let pane = json!({ "pane_id": "w1:p1", "terminal_id": "t", "workspace_id": "w1", "agent": "thclaws", "agent_status": "idle", "screen_detection_skipped": true });
+        let (a, b) = (pane.clone(), pane);
+        herdr.on("pane.list", move |_| fake::result(json!({ "panes": [a] })));
+        herdr.on("agent.list", move |_| fake::result(json!({ "agents": [b] })));
+        herdr.on("pane.read", |p| {
+            screen_of(if p["lines"] != 1000 { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+        });
+        let live = agents(&app, true).await;
+        assert_eq!((live[0].engine.as_str(), live[0].session_id.as_str()), ("thclaws", "sess-18f605085b7412b7"));
+        assert_eq!(live[0].status, "blocked", "it said idle when it started, and never again");
     }
 
     #[tokio::test]
@@ -686,7 +709,7 @@ mod tests {
     #[tokio::test]
     async fn sessions_leave_herdr() {
         let (app, _d, herdr) = demo();
-        herdr.on("pane.read", |p| screen_of(if p["source"] == "visible" { "  ⠙ Thinking (2s)" } else { THCLAWS }));
+        herdr.on("pane.read", |p| screen_of(if p["lines"] != 1000 { "  ⠙ Thinking (2s)" } else { THCLAWS }));
         // the recorded omp does not say that it reports by itself: then its screen counts, and it is no omp screen
         let ids = ["sess-18f605085b7412b7", OMP, "nobody"].map(String::from);
         let r = move_from_herdr(&app, &ids).await;
