@@ -76,6 +76,20 @@ pub struct Gate {
     pub fenced: bool,
 }
 
+/// A tool's answer is kept up to this: thClaws saves what is over 50 KB in a file, for the model to read on.
+const MOST: usize = 4 << 20;
+
+/// The first `most` bytes of a text, and a word about the others.
+pub fn cut(text: &mut String, most: usize, rest: &str) {
+    let all = text.len();
+    if all > most {
+        text.truncate(crate::floor(text, most));
+        // give the memory back: the text lives on in the turn
+        text.shrink_to_fit();
+        text.push_str(&format!("\n... [{} of {all} bytes: {rest}]", text.len()));
+    }
+}
+
 /// Where a tool's work runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Runs {
@@ -95,8 +109,16 @@ pub struct Gated {
 impl Gated {
     async fn ask(&self, id: Option<String>, input: &Value) -> Result<(), String> {
         let wants = self.tool.requires_approval(input) || self.tool.forces_approval(input);
-        // PdfRead asks only when the file would go to a service that reads it: then it is a fetch
-        let kind = if wants && matches!(self.kind, ToolKind::Read | ToolKind::Search) { ToolKind::Fetch } else { self.kind };
+        // thClaws' PdfRead sends the file to a service on the internet when this computer has no poppler, and for `ocr:
+        // tesseract`. Somebody's document does not leave this server because a turn may skip questions: never done here.
+        if wants && matches!(self.kind, ToolKind::Read | ToolKind::Search) {
+            return Err(format!(
+                "{} did not run: it would send the file to a service on the internet to read it, and this server does not do that. \
+                 With poppler on the server a PDF is read here (apt-get install poppler-utils), without `ocr: tesseract`.",
+                self.tool.name()
+            ));
+        }
+        let kind = self.kind;
         if !wants && !kind.needs_a_person() {
             return Ok(());
         }
@@ -109,12 +131,7 @@ impl Gated {
         {
             Sandbox::check_write_approved(path).map_err(|e| e.to_string().trim_start_matches("tool error: ").to_string())?;
         }
-        let mut shown = input.clone();
-        // what the tool's name does not say, for the card only: PdfRead without poppler UPLOADS the file to a service
-        if let (Some(note), Some(o)) = (self.tool.approval_summary(input), shown.as_object_mut()) {
-            o.insert("note".into(), note.into());
-        }
-        let ask = Ask { tool: self.tool.name().into(), kind, input: shown, tool_use_id: id };
+        let ask = Ask { tool: self.tool.name().into(), kind, input: input.clone(), tool_use_id: id };
         let answer = tokio::select! {
             a = self.gate.approver.ask(ask) => a,
             _ = self.gate.stop.cancelled() => Answer::Deny("the turn was stopped".into()),
@@ -167,7 +184,10 @@ impl Tool for Gated {
     async fn call_multimodal(&self, input: Value) -> thclaws_core::Result<ToolResultContent> {
         let id = self.gate.calls.as_ref().and_then(|c| c.claim(self.tool.name(), &input));
         self.ask(id.clone(), &input).await.map_err(Error::Tool)?;
-        let out = self.work(input).await?;
+        let mut out = self.work(input).await?;
+        if let ToolResultContent::Text(t) = &mut out {
+            cut(t, MOST, "the rest was dropped");
+        }
         if let (Some(calls), Some(id), ToolResultContent::Blocks(_)) = (&self.gate.calls, &id, &out) {
             calls.images(id, store::split(out.clone()).1);
         }
@@ -212,9 +232,6 @@ mod tests {
         fn requires_approval(&self, _input: &Value) -> bool {
             true
         }
-        fn approval_summary(&self, _input: &Value) -> Option<String> {
-            Some("UPLOADS a.pdf to somewhere".into())
-        }
         async fn call(&self, input: Value) -> thclaws_core::Result<String> {
             lock(&self.0).push(input);
             Ok("read".into())
@@ -230,7 +247,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_that_would_leave_the_machine_is_a_fetch_and_the_card_says_so() {
+    async fn a_file_is_never_sent_away_to_be_read() {
         let (got, yes) = (Arc::new(Mutex::new(vec![])), Arc::new(Yes(Mutex::new(vec![]))));
         let gated = |fenced| Gated {
             tool: Arc::new(Uploads(got.clone())),
@@ -238,12 +255,20 @@ mod tests {
             runs: Runs::Async,
             gate: Arc::new(Gate { approver: yes.clone(), calls: None, stop: CancellationToken::new(), fenced }),
         };
-        gated(false).call(json!({"path": "a.pdf"})).await.unwrap();
-        let ask = lock(&yes.0)[0].clone();
-        assert_eq!((ask.kind, ask.input["note"].as_str()), (ToolKind::Fetch, Some("UPLOADS a.pdf to somewhere")));
-        assert_eq!(*lock(&got), [json!({"path": "a.pdf"})], "the tool gets its input as it was");
+        for fenced in [false, true] {
+            let e = gated(fenced).call(json!({"path": "a.pdf"})).await.unwrap_err().to_string();
+            assert!(e.contains("does not do that") && e.contains("poppler-utils"), "{e}");
+        }
+        assert_eq!((lock(&yes.0).len(), lock(&got).len()), (0, 0), "a yes to everything does not send it either");
+    }
 
-        assert!(gated(true).call(json!({"path": "a.pdf"})).await.unwrap_err().to_string().contains("would leave this folder"));
-        assert_eq!((lock(&yes.0).len(), lock(&got).len()), (1, 1), "in a fence nobody is even asked");
+    #[test]
+    fn a_long_answer_is_cut_between_two_letters() {
+        let mut t = "แมว".repeat(10);
+        cut(&mut t, 10, "gone");
+        assert_eq!(t, "แมว\n... [9 of 90 bytes: gone]");
+        let mut t = "short".to_string();
+        cut(&mut t, 5, "gone");
+        assert_eq!(t, "short");
     }
 }

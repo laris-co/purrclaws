@@ -346,9 +346,15 @@ async fn no_key_no_turn_and_the_status_says_how() {
     assert_eq!(e.models().await.unwrap()[0].value, "zai/glm-5.4");
 }
 
-/// The key goes into one place: the header of the request. A small server plays Z.ai and refuses it.
+/// The key goes into one place: the header of the request. A small server plays Z.ai and refuses it. Once it is the
+/// server's key, once one the turn brought.
 #[tokio::test]
 async fn the_key_is_in_the_request_and_nowhere_else() {
+    the_key_of(false).await;
+    the_key_of(true).await;
+}
+
+async fn the_key_of(the_turn: bool) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     const KEY: &str = "made-up-key-abcdef-987654";
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -377,8 +383,9 @@ async fn the_key_is_in_the_request_and_nowhere_else() {
         }
     });
     let p = place();
-    let e = ThClaws::new(|| Some(format!("{KEY}\n"))).base_url(url);
-    let ev = all(&e, turn(&p.root, "hello"), Arc::new(DenyAll)).await;
+    let e = ThClaws::new(move || Some(if the_turn { "made-up-key-of-the-server".into() } else { format!("{KEY}\n") })).base_url(url);
+    assert!(e.takes_key());
+    let ev = all(&e, Turn { key: the_turn.then(|| Key::new(KEY)), ..turn(&p.root, "hello") }, Arc::new(DenyAll)).await;
     let asked = got.await.unwrap();
     let post = asked.last().unwrap();
     assert!(post.starts_with("POST /v4/chat/completions") && post.contains(&format!("Bearer {KEY}")), "{post}");
@@ -509,6 +516,14 @@ async fn attached_files_can_be_opened() {
     let next = Turn { resume: Some(session(&ev)), ..turn(&cwd, &(call("Read", json!({"path": copy})) + "\ntell")) };
     assert_eq!(text(&all(&e, next, Arc::new(DenyAll)).await), "from the upload");
 
+    // something without an end is no file
+    #[cfg(unix)]
+    {
+        let ev =
+            all(&e, Turn { attachments: vec![file("/dev/zero".into(), "text/plain")], ..turn(&cwd, "say ok") }, Arc::new(DenyAll)).await;
+        assert!(outcome(&ev).error.unwrap().contains("not there any more"));
+    }
+
     // a model that sees gets the picture itself, and the history has it
     let t = Turn { attachments: files, model: Some("zai/glm-4.6v".into()), ..turn(&cwd, "say ok") };
     let ev = all(&e, t, Arc::new(DenyAll)).await;
@@ -571,4 +586,54 @@ async fn office_documents_can_be_read() {
         assert!(end.0 && end.1.contains(word), "{word}: {end:?}");
     }
     assert_eq!((ends.len(), who.tools().len()), (3, 0));
+}
+
+/// A folder nobody worked in yet, and several people start there at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_turns_of_a_folder_at_the_same_time() {
+    let (e, _) = engine();
+    let p = place();
+    for n in 0..10 {
+        let cwd = p.folder(&n.to_string());
+        let all_at_once = (0..8).map(|_| {
+            let (e, t) = (e.clone(), turn(&cwd, "say hi"));
+            tokio::spawn(async move { outcome(&all(&e, t, Arc::new(DenyAll)).await).error })
+        });
+        for error in futures::future::join_all(all_at_once).await {
+            assert_eq!(error.unwrap(), None);
+        }
+        assert_eq!(e.sessions(Some(&cwd), 20).await.len(), 8);
+    }
+}
+
+/// A fenced person writes a `.git` of their own: its files name other files, and nothing of those may reach the prompt.
+#[tokio::test]
+async fn a_made_up_repo_does_not_open_a_fence() {
+    let (e, _) = engine();
+    let p = place();
+    let (mine, other) = (p.folder("team/ann"), p.folder("team/bob"));
+    std::fs::write(other.join("diary.txt"), "TOP SECRET").unwrap();
+    std::fs::write(other.join("HEAD"), "TOP SECRET").unwrap();
+    let fenced = |script: String| Turn { fence: Some(Fence { root: mine.clone() }), ..turn(&mine, &script) };
+    for (file, says) in [(".git/HEAD", "ref: ../../bob/diary.txt"), (".git", "gitdir: ../bob")] {
+        let _ = std::fs::remove_dir_all(mine.join(".git"));
+        let write = call("Write", json!({"path": file, "content": says})) + "\nsay ok";
+        assert!(ends(&all(&e, fenced(write), Arc::new(AllowAll)).await)[0].0, "{file} can be written");
+        let system = text(&all(&e, fenced("system".into()), Arc::new(AllowAll)).await);
+        assert!(system.contains(&mine.display().to_string()) && !system.contains("TOP"), "{file}: {system}");
+    }
+}
+
+#[tokio::test]
+async fn a_long_answer_of_a_tool_does_not_travel_whole() {
+    let (e, script) = engine();
+    let p = place();
+    std::fs::write(p.root.join("a.log"), "0123456789\n".repeat(1 << 20)).unwrap();
+    let ev = all(&e, turn(&p.root, &(call("Read", json!({"path": "a.log"})) + "\nsay ok")), Arc::new(DenyAll)).await;
+    let (ok, shown) = ends(&ev).remove(0);
+    assert!(ok && shown.len() < 51_000 && shown.contains("tool-output"), "{}", shown.len());
+    let sent = serde_json::to_string(&script.seen.lock().unwrap().last().unwrap().messages).unwrap();
+    assert!(sent.len() < 70_000, "{}", sent.len());
+    let kept = std::fs::read_dir(p.root.join(".thclaws/state/tool-output")).unwrap().next().unwrap().unwrap();
+    assert!(kept.metadata().unwrap().len() < 5 << 20);
 }

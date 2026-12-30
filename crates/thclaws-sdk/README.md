@@ -23,7 +23,7 @@ fn main() {
     thclaws_sdk::maybe_handle_confine_subcommand();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         // the key is asked for at every turn, and stays in memory
-        let thclaws = ThClaws::new(|| std::fs::read_to_string("/run/secrets/glm_key").ok());
+        let thclaws = ThClaws::new(|| std::fs::read_to_string("/run/secrets/glm_key").ok()).key_file("/run/secrets/glm_key");
         let turn = Turn { cwd: "/home/ann/shop".into(), prompt: "Make a sign for the door.".into(), ..Default::default() };
         let mut events = thclaws.run(turn, Arc::new(OnlyWrites), CancellationToken::new());
         while let Some(e) = events.next().await {
@@ -47,7 +47,7 @@ GLM_KEY_FILE=~/glm.key cargo run -p thclaws-sdk --example turn -- ~/shop "Make a
 
 | | tools | the person is asked |
 |---|---|---|
-| look | Read, Ls, Glob, Grep, PdfRead, DocxRead, XlsxRead, PptxRead, Skill, SkillList, SkillSearch | no; but PdfRead, when the file would leave the machine (see below) |
+| look | Read, Ls, Glob, Grep, PdfRead, DocxRead, XlsxRead, PptxRead, Skill, SkillList, SkillSearch | no |
 | write | Write, Edit, TodoWrite | yes |
 | act | Bash, WebFetch, WebSearch | yes |
 | help | Task: a helper with a history of its own | its Write, Bash … ask like the turn's own |
@@ -55,13 +55,18 @@ GLM_KEY_FILE=~/glm.key cargo run -p thclaws-sdk --example turn -- ~/shop "Make a
 Plan mode has the first row only. A fence (`Turn::fence`) has the first two: no shell, no network, no helper, and files
 only inside the folder, with links followed first. `src/tools.rs` says why each other tool of thClaws is not here.
 
-**PDFs need poppler.** Without `pdftotext` on the machine thClaws uploads a PDF to a service to read it. That is a question of
-its own (kind `Fetch`, and the card's input has a `note` with the address), and in a fence it is refused. Install
-`poppler-utils` to read PDFs locally.
+**PDFs need poppler.** Without `pdftotext` on the machine thClaws would upload a PDF to a service to read it. That never
+happens here, whatever the approver says: PdfRead answers that `poppler-utils` is missing. (`ocr: tesseract` is the same
+service, so it is refused too.)
 
-`Bash`, `TodoWrite` and `Task` have thClaws' names and forms, but are ours: thClaws' own use the folder, the environment and
-the usage file of the whole process. Bash runs in thClaws' kernel sandbox: a command writes only in the turn's folder, the
-temporary folder and the package managers' caches, and cannot read `/proc`.
+**Memory is shared too.** `Grep` stops at 1 MB of found lines, an answer of a tool is kept up to 4 MB (the model gets 50 KB
+and a file with the rest), and an office document is measured first: 100 MB unpacked, 5 million cells, and tables as
+.xlsx, .xlsm or .xls only.
+
+`Bash`, `Grep`, `TodoWrite` and `Task` have thClaws' names and forms, but are ours: thClaws' own use the folder, the
+environment, the usage file or the memory of the whole process. Bash runs in thClaws' kernel sandbox: a command writes only in the turn's folder, the
+temporary folder and the package managers' caches, and cannot read `/proc`. Name the file of your key with
+`ThClaws::key_file(…)`: then no command can open that either.
 
 ## What it keeps apart
 

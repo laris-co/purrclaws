@@ -68,6 +68,7 @@ async fn run() -> Result<(), String> {
         let file = file.clone();
         move || std::fs::read_to_string(&file).ok()
     })
+    .key_file(&file)
     .key_hint(format!("put a Z.ai key in {file}, or name another file in GLM_KEY_FILE"));
     if script {
         thclaws = thclaws.provider(|| Arc::new(thclaws_sdk::script::Script::default()));

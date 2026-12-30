@@ -11,7 +11,9 @@ pub fn install(app: &App) {
     let file = app.settings.glm_key_file.clone();
     let hint = format!("put your Z.ai (GLM) key in {} (or name another file in PURRCLAWS_GLM_KEY_FILE)", file.display());
     // the file is read at every turn, so a new key counts without a restart
-    let mut engine = ThClaws::new(move || Secret::from_file(&file).map(|k| k.expose().to_string()))
+    let key = file.clone();
+    let mut engine = ThClaws::new(move || Secret::from_file(&key).map(|k| k.expose().to_string()))
+        .key_file(file)
         .key_hint(hint)
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
         .folders_file(app.settings.data("thclaws-folders"));

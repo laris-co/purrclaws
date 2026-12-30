@@ -10,12 +10,12 @@ use std::sync::Arc;
 use base64::Engine as _;
 use futures::StreamExt;
 use purr_engine::{Approver, Attachment, CancellationToken, EngineError, Event, Events, Mode, Outcome, Result, Stop, Turn, new_session_id};
-use thclaws_core::agent::{Agent, AgentEvent};
+use thclaws_core::agent::{Agent, AgentEvent, TOOL_RESULT_CONTEXT_LIMIT};
 use thclaws_core::types::{ContentBlock, ImageSource, Message, Role, ToolResultContent};
 use thclaws_core::workdir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-use crate::gate::{Calls, Gate, Gated, Runs};
+use crate::gate::{Calls, Gate, Gated, Runs, cut};
 use crate::model::{self, Meter};
 use crate::store::Open;
 use crate::{Inner, blocking, lock, prompt, shell, store, tools};
@@ -126,12 +126,13 @@ impl Ready {
                 return Err(fail(format!("{} is outside the folder this person may use", root.display())));
             }
         }
-        let (provider, key) = model::provider(&self.inner, &self.model).map_err(fail)?;
+        let (provider, key) = model::provider(&self.inner, &self.model, turn.key.as_ref()).map_err(fail)?;
         let mut open = match &turn.resume {
             Some(_) => self.inner.store.open(&root, &self.id, fenced)?,
             None => self.inner.store.create(&root, &self.id, &self.model)?,
         };
         open.set_model(&self.model)?;
+        store::tidy(&root)?;
 
         let skills = tools::skills(&root, fenced);
         let names = tools::names(turn.mode == Mode::Plan, fenced, !skills.skills.is_empty());
@@ -145,7 +146,8 @@ impl Ready {
 
         let (calls, meter) = (Arc::new(Calls::default()), Arc::new(Meter::default()));
         let gate = |calls| Arc::new(Gate { approver: self.approver.clone(), calls, stop: self.stop.clone(), fenced });
-        let bash = shell::Bash { env: turn.env.clone(), key: key.clone(), model: self.model.clone() };
+        let bash =
+            shell::Bash { env: turn.env.clone(), key: key.clone(), model: self.model.clone(), key_file: self.inner.key_file.clone() };
         let kit = tools::Kit { names, skills, shell: Arc::new(bash) };
         let main = gate(Some(calls.clone()));
         let mut registry = kit.behind(&main);
@@ -209,10 +211,12 @@ impl Ready {
                         }
                     }
                     Some(Ok(AgentEvent::ToolCallResult { id, name, output, .. })) => {
-                        let (ok, text) = match output {
+                        let (ok, mut text) = match output {
                             Ok(t) => (!(name == "Bash" && shell::failed(&t)), t),
                             Err(e) => (false, e.strip_prefix("tool error: ").unwrap_or(&e).to_string()),
                         };
+                        // the model gets that much and a file with the rest; the page and the talk need no more
+                        cut(&mut text, TOOL_RESULT_CONTEXT_LIMIT, "the model can read the rest in .thclaws/state/tool-output");
                         self.ended(&calls, &id, ok, &text);
                         results.push((id, ok, text));
                     }
@@ -308,7 +312,7 @@ fn content(root: &Path, prompt: &str, files: &[Attachment], sees: bool) -> Resul
     let mut named = Vec::new();
     for f in files {
         let picture = matches!(f.media_type.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif");
-        let small = std::fs::metadata(&f.path).is_ok_and(|m| m.len() <= MAX_IMAGE);
+        let small = std::fs::metadata(&f.path).is_ok_and(|m| m.is_file() && m.len() <= MAX_IMAGE);
         if picture && sees && small {
             let bytes = std::fs::read(&f.path).map_err(|e| EngineError::Failed(format!("cannot read {}: {e}", f.path.display())))?;
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -328,7 +332,8 @@ fn content(root: &Path, prompt: &str, files: &[Attachment], sees: bool) -> Resul
 /// upload) is copied beside the sessions.
 fn reachable(root: &Path, file: &Path) -> Result<PathBuf> {
     let gone = || EngineError::Failed(format!("the attached file {} is not there any more", file.display()));
-    let real = file.canonicalize().map_err(|_| gone())?;
+    // a file: a device or a pipe has no end
+    let real = file.canonicalize().ok().filter(|f| f.is_file()).ok_or_else(gone)?;
     if let Ok(rel) = real.strip_prefix(root) {
         return Ok(rel.into());
     }

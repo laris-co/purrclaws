@@ -63,6 +63,35 @@ pub struct Bash {
     /// the model's key: a variable that holds it is not handed on, whatever its name is
     pub key: String,
     pub model: String,
+    /// the file the key is in, when it is in one: no command can open it
+    pub key_file: Option<PathBuf>,
+}
+
+/// The command in the kernel sandbox, or why it does not run (thClaws refuses in a shared process without a sandbox).
+fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Command, String> {
+    let plain = confine::shell_command_async(command)?;
+    let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) else { return Ok(plain) };
+    let mut policy = confine::current_policy()?.ok_or("there is no sandbox for commands")?;
+    // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in them
+    policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
+    policy.deny_read.push(file);
+    confine::confined_command(command, &policy).ok_or_else(|| "the sandbox for commands is not there any more".into())
+}
+
+fn all_but(root: PathBuf, file: &Path) -> Vec<PathBuf> {
+    if !file.starts_with(&root) {
+        return vec![root];
+    }
+    let inside = std::fs::read_dir(&root).into_iter().flatten().flatten();
+    // a link that leads to a folder above the file would open it again
+    inside.filter_map(|e| e.path().canonicalize().ok().map(|to| (e.path(), to))).fold(Vec::new(), |mut all, (at, to)| {
+        if at == to {
+            all.extend(all_but(at, file));
+        } else if !file.starts_with(&to) {
+            all.push(to);
+        }
+        all
+    })
 }
 
 impl Bash {
@@ -114,11 +143,14 @@ impl Tool for Bash {
         // `npm install && npm run dev`: the install gets its time, the server after it goes to the background
         let server = is_server_command(&asked);
         let (command, alone) = match asked.rsplit_once("&&") {
-            Some((before, last)) if server => (format!("{before}&& {{ {} & }}", last.trim()), false),
+            Some((before, last)) if server && whole(before) => (format!("{before}&& {{ {} & }}", last.trim()), false),
             _ => (asked.clone(), server),
         };
         // the first call finds out which sandbox this computer has, by running programs
-        let cmd = workdir::spawn_blocking_scoped(move || confine::shell_command_async(&command)).await;
+        let cmd = {
+            let key_file = self.key_file.clone();
+            workdir::spawn_blocking_scoped(move || confined(&command, key_file.as_deref())).await
+        };
         let cmd = cmd.map_err(|_| Error::Tool("the sandbox for commands broke down".into()))?.map_err(Error::Tool)?;
 
         let mut child = self.command(cmd, &cwd).spawn().map_err(|e| Error::Tool(format!("could not start the command: {e}")))?;
@@ -149,13 +181,32 @@ impl Tool for Bash {
                 if held {
                     said.push_str("\n(a program this command started is still running and holds its output; not waiting for it)");
                 }
-                if let Some(hint) = confine::denied_hint(&said) {
-                    said.push_str(&format!("\n\n{hint}"));
+                // thClaws' own hint names a setting that switches the sandbox off; there is none here
+                if confine::denied_hint(&said).is_some() {
+                    said.push_str(
+                        "\n\nnote: the sandbox may have refused this. Commands here write only in the working directory, the temporary \
+                         folder and the caches of package managers, and do not read /proc.",
+                    );
                 }
                 Ok(said.trim_start_matches('\n').into())
             }
         }
     }
+}
+
+/// Does this end outside of quotes? The `&&` of `echo "a && vite"` is no place to cut a command.
+fn whole(command: &str) -> bool {
+    let mut open = None;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (open, c) {
+            (None | Some('"'), '\\') => drop(chars.next()),
+            (None, '"' | '\'') => open = Some(c),
+            (Some(o), c) if o == c => open = None,
+            _ => {}
+        }
+    }
+    open.is_none()
 }
 
 const EXIT: &str = "[exit code ";
@@ -251,9 +302,16 @@ mod tests {
     }
 
     #[test]
+    fn a_command_is_not_cut_inside_quotes() {
+        assert!(whole("npm install ") && whole(r#"echo "it's" "#) && whole(r#"echo \" "#));
+        assert!(!whole(r#"echo "a "#) && !whole("echo 'a \\' '") && !whole(r#"echo "a\" "#));
+    }
+
+    #[test]
     fn the_environment_has_the_folders_variables_and_no_key() {
         let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other")];
-        let b = Bash { env: env.map(|(k, v)| (k.into(), v.into())).into(), key: "made-up-key-1234".into(), model: "m".into() };
+        let b =
+            Bash { env: env.map(|(k, v)| (k.into(), v.into())).into(), key: "made-up-key-1234".into(), model: "m".into(), key_file: None };
         let cmd = b.command(tokio::process::Command::new("true"), Path::new("/"));
         let set: BTreeMap<String, Option<String>> =
             cmd.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();

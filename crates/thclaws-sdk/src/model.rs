@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use purr_engine::{Model, Usage, without_secrets};
+use purr_engine::{Key, Model, Usage, without_secrets};
 use thclaws_core::cloudgate;
 use thclaws_core::model_catalogue::{EffectiveCatalogue, TokenUsage};
 use thclaws_core::providers::openai::OpenAIProvider;
@@ -39,9 +39,14 @@ pub fn choose(inner: &Inner, asked: Option<&str>) -> (String, Option<u32>) {
     (model, budget)
 }
 
-/// The client for `model`, and the key it holds (to cut it out of every text that leaves the engine).
-pub fn provider(inner: &Inner, model: &str) -> Result<(Arc<dyn Provider>, String), String> {
-    let key = inner.key();
+/// Clients kept: each has its open connections.
+const CLIENTS: usize = 8;
+
+/// The client for `model`, and the key it holds (to cut it out of every text that leaves the engine). `own` is the key the
+/// turn brought; without one it is the server's.
+pub fn provider(inner: &Inner, model: &str, own: Option<&Key>) -> Result<(Arc<dyn Provider>, String), String> {
+    let own = own.map(|k| k.expose().trim().to_string()).filter(|k| !k.is_empty());
+    let key = own.or_else(|| inner.key());
     if let Some(key) = &key {
         // a tool that reads the key file gives the model a placeholder instead
         thclaws_core::secret_redact::register("GLM_KEY", key);
@@ -54,15 +59,17 @@ pub fn provider(inner: &Inner, model: &str) -> Result<(Arc<dyn Provider>, String
     }
     let key = key.ok_or_else(|| format!("thClaws has no key: {}", inner.key_hint))?;
     // one client for as long as the key is the same: the next turn finds the connection open
-    let mut kept = crate::lock(&inner.client);
-    if let Some((k, client)) = kept.as_ref().filter(|(k, _)| *k == key) {
-        return Ok((client.clone(), k.clone()));
+    let mut kept = crate::lock(&inner.clients);
+    if let Some(at) = kept.iter().position(|(k, _)| *k == key) {
+        kept[..=at].rotate_right(1);
+        return Ok((kept[0].1.clone(), key));
     }
     let url = format!("{}/chat/completions", inner.base_url.trim_end_matches('/'));
     let client = OpenAIProvider::new(key.clone()).with_base_url(url).with_strip_model_prefix(ZAI);
     // thClaws' own gate for texts that must not reach a cloud model
     let client = cloudgate::wrap(Arc::new(client));
-    *kept = Some((key.clone(), client.clone()));
+    kept.insert(0, (key.clone(), client.clone()));
+    kept.truncate(CLIENTS);
     Ok((client, key))
 }
 
@@ -253,6 +260,21 @@ mod tests {
     fn who_sees_pictures() {
         assert!(sees("zai/glm-4.6v") && sees("zai/glm-5v-turbo"));
         assert!(!sees("zai/glm-5.4") && !sees("zai/glm-5.3-flash"));
+    }
+
+    #[test]
+    fn a_client_for_every_key_and_not_for_ever() {
+        let e = crate::ThClaws::new(|| Some("made-up-key-of-the-server".into()));
+        let of = |k: Option<&str>| provider(&e.inner, crate::DEFAULT_MODEL, k.map(Key::new).as_ref()).unwrap();
+        let (server, key) = of(None);
+        assert_eq!(key, "made-up-key-of-the-server");
+        assert_eq!(of(Some("made-up-key-of-ann\n")).1, "made-up-key-of-ann");
+        assert_eq!(of(Some(" ")).1, "made-up-key-of-the-server", "an empty one is none");
+        assert!(Arc::ptr_eq(&server, &of(None).0), "the connection stays open");
+        for n in 0..20 {
+            of(Some(&format!("made-up-key-{n:04}")));
+        }
+        assert_eq!(crate::lock(&e.inner.clients).len(), CLIENTS);
     }
 
     #[test]

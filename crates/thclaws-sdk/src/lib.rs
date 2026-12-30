@@ -28,10 +28,12 @@
 //!   and team mailboxes in process-wide slots; the tools that write those are not here at all.
 //! - **The key in memory.** It goes from the caller's closure into the HTTP client, and nowhere else ([`model`]).
 
+mod documents;
 mod gate;
 mod model;
 mod prompt;
 pub mod script;
+mod search;
 mod shell;
 mod store;
 pub mod tools;
@@ -68,12 +70,13 @@ pub struct ThClaws {
 struct Inner {
     key: Key,
     key_hint: String,
+    key_file: Option<PathBuf>,
     default_model: String,
     base_url: String,
     /// the model behind the turns, in tests
     provider: Option<MakeProvider>,
-    /// the client that was made for a key, for the next turn
-    client: Mutex<Option<(String, Arc<dyn Provider>)>>,
+    /// the clients of the keys used last, the newest first, for the next turns
+    clients: Mutex<Vec<(String, Arc<dyn Provider>)>>,
     store: store::Store,
     /// sessions a turn is writing now
     busy: Mutex<HashSet<String>>,
@@ -95,10 +98,11 @@ impl ThClaws {
             inner: Arc::new(Inner {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
+                key_file: None,
                 default_model: DEFAULT_MODEL.into(),
                 base_url: CODING_PLAN.into(),
                 provider: None,
-                client: Mutex::default(),
+                clients: Mutex::default(),
                 store: store::Store::default(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
@@ -115,10 +119,11 @@ impl ThClaws {
             Err(shared) => Inner {
                 key: shared.key.clone(),
                 key_hint: shared.key_hint.clone(),
+                key_file: shared.key_file.clone(),
                 default_model: shared.default_model.clone(),
                 base_url: shared.base_url.clone(),
                 provider: shared.provider.clone(),
-                client: Mutex::default(),
+                clients: Mutex::default(),
                 store: shared.store.clone(),
                 busy: Mutex::default(),
                 closing: CancellationToken::new(),
@@ -132,6 +137,10 @@ impl ThClaws {
     /// What a person does to give the key: the text of [`Engine::status`] while there is none.
     pub fn key_hint(self, hint: impl Into<String>) -> Self {
         self.with(|i| i.key_hint = hint.into())
+    }
+    /// The file the key is read from, if it is in one: the commands of a turn cannot open it, whoever allowed them.
+    pub fn key_file(self, file: impl Into<PathBuf>) -> Self {
+        self.with(|i| i.key_file = Some(file.into()))
     }
     /// The model of a turn that names none, instead of [`DEFAULT_MODEL`].
     pub fn default_model(self, model: impl Into<String>) -> Self {
@@ -165,6 +174,11 @@ pub fn version() -> &'static str {
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The largest place not after `at` where a text can be cut.
+fn floor(text: &str, at: usize) -> usize {
+    (0..=at.min(text.len())).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0)
 }
 
 /// File work off the async threads.
@@ -201,6 +215,11 @@ impl Engine for ThClaws {
         blocking(move || model::catalogue(&first)).await
     }
 
+    /// A folder or a provider of Settings may bring its own: the client is made per key, so it is one more argument.
+    fn takes_key(&self) -> bool {
+        true
+    }
+
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
         turn::run(self.inner.clone(), turn, approver, cancel)
     }
@@ -223,7 +242,7 @@ impl Engine for ThClaws {
     fn terminal(&self, _cwd: &Path, session: Option<&str>, model: Option<&str>) -> Option<TerminalCommand> {
         let mut argv = vec!["thclaws".to_string(), "--cli".into()];
         // the thinking level behind the model is this crate's; the command line does not know it
-        let (model, _) = model::parse(model.unwrap_or(&self.inner.default_model));
+        let (model, _) = model::choose(&self.inner, model);
         argv.extend(["--model".into(), model]);
         if let Some(s) = session {
             argv.extend(["--resume".into(), s.into()]);

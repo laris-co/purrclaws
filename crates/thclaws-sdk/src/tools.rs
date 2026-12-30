@@ -13,7 +13,8 @@
 //! - MCP servers and hooks of a folder's settings: they are programs that somebody's repo would start without a question
 //!
 //! `TodoWrite`, `Bash` and `Task` are ours, with thClaws' names and forms: its own use the process' folder, environment and
-//! usage file.
+//! usage file. So is `Grep`, and the readers of office documents measure a file first: one search or one document could
+//! take all the memory the turns share.
 
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
@@ -26,13 +27,15 @@ use thclaws_core::permissions::{AgentOrigin, DenyApprover, PermissionMode};
 use thclaws_core::skills::{SkillListTool, SkillSearchTool, SkillStore, SkillTool};
 use thclaws_core::tools::todo::{TodoItem, write_todos};
 use thclaws_core::tools::{
-    DocxReadTool, EditTool, GlobTool, GrepTool, LsTool, PdfReadTool, PptxReadTool, ReadTool, TodoWriteTool, Tool, ToolRegistry,
-    WebFetchTool, WebSearchTool, WriteTool, XlsxReadTool, req_str,
+    DocxReadTool, EditTool, GlobTool, LsTool, PdfReadTool, PptxReadTool, ReadTool, TodoWriteTool, Tool, ToolRegistry, WebFetchTool,
+    WebSearchTool, WriteTool, XlsxReadTool, req_str,
 };
 use thclaws_core::{Error, prompts, workdir};
 
+use crate::documents::Measured;
 use crate::gate::{Gate, Gated, Runs};
 use crate::model::{Meter, Metered};
+use crate::search::Grep;
 use crate::{prompt, shell, store};
 
 /// When a tool is offered.
@@ -109,17 +112,17 @@ pub(crate) struct Kit {
 }
 
 impl Kit {
-    fn tool(&self, name: &str) -> Option<(Arc<dyn Tool>, Runs)> {
+    fn tool(&self, name: &str, gate: &Gate) -> Option<(Arc<dyn Tool>, Runs)> {
         let skill = || SkillTool::new(self.skills.clone());
         Some(match name {
             "Read" => (Arc::new(ReadTool), Runs::Blocking),
             "Ls" => (Arc::new(LsTool), Runs::Blocking),
             "Glob" => (Arc::new(GlobTool), Runs::Blocking),
-            "Grep" => (Arc::new(GrepTool), Runs::Blocking),
+            "Grep" => (Arc::new(Grep { stop: gate.stop.clone() }), Runs::Blocking),
             "PdfRead" => (Arc::new(PdfReadTool), Runs::Blocking),
-            "DocxRead" => (Arc::new(DocxReadTool), Runs::Blocking),
-            "XlsxRead" => (Arc::new(XlsxReadTool), Runs::Blocking),
-            "PptxRead" => (Arc::new(PptxReadTool), Runs::Blocking),
+            "DocxRead" => (Arc::new(Measured(Arc::new(DocxReadTool))), Runs::Blocking),
+            "XlsxRead" => (Arc::new(Measured(Arc::new(XlsxReadTool))), Runs::Blocking),
+            "PptxRead" => (Arc::new(Measured(Arc::new(PptxReadTool))), Runs::Blocking),
             "Write" => (Arc::new(WriteTool), Runs::Blocking),
             "Edit" => (Arc::new(EditTool), Runs::Blocking),
             "TodoWrite" => (Arc::new(Todos), Runs::Blocking),
@@ -138,7 +141,7 @@ impl Kit {
     pub fn behind(&self, gate: &Arc<Gate>) -> ToolRegistry {
         let mut all = ToolRegistry::new();
         for (name, kind, _) in TOOLS.iter().filter(|(n, ..)| self.names.contains(n)) {
-            if let Some((tool, runs)) = self.tool(name) {
+            if let Some((tool, runs)) = self.tool(name, gate) {
                 all.register(Arc::new(Gated { tool, kind: *kind, runs, gate: gate.clone() }));
             }
         }

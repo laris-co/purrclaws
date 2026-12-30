@@ -78,6 +78,32 @@ async fn the_folders_variables_and_never_the_key() {
     assert!(said.contains("THCLAWS_MODEL=zai/glm-5.4"));
 }
 
+/// The key's own file, with a yes to everything, and written so that no filter for the plain key would see it.
+async fn no_command_opens_the_file_with_the_key() {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap()).canonicalize().unwrap();
+    let dir = home.join(format!("key-test-{}", new_session_id()));
+    std::fs::create_dir_all(dir.join("secrets")).unwrap();
+    let file = dir.join("secrets/zai");
+    std::fs::write(&file, KEY).unwrap();
+    std::fs::write(dir.join("secrets/other"), "beside it").unwrap();
+    std::os::unix::fs::symlink(dir.join("secrets"), dir.join("door")).unwrap();
+    let p = place();
+    let tries = |e: ThClaws| {
+        let (d, root) = (dir.display().to_string(), p.root.clone());
+        async move {
+            let c = bash(&format!("base64 {d}/secrets/zai; base64 {d}/door/zai; cat {d}/secrets/other; ls /usr/bin/env"));
+            ends(&all(&e, turn(&root, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0).1
+        }
+    };
+    let (open, _) = engine();
+    assert!(tries(open).await.contains("bWFkZS11cC1rZXk"), "without its name nobody can keep it closed");
+    let (e, _) = engine();
+    let said = tries(e.key_file(&file)).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(!said.contains("bWFkZS11cC1rZXk") && said.matches("Permission denied").count() >= 2, "{said}");
+    assert!(said.contains("beside it") && said.contains("/usr/bin/env"), "{said}");
+}
+
 async fn the_sandbox_keeps_a_command_in_its_folder() {
     let p = place();
     let (a, b) = (p.folder("ann"), p.folder("bob"));
@@ -142,7 +168,7 @@ fn main() {
         return;
     }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
-    println!("\nrunning 7 tests with a shell");
+    println!("\nrunning 8 tests with a shell");
     macro_rules! test {
         ($($name:ident)*) => { $(
             let t = Instant::now();
@@ -152,6 +178,7 @@ fn main() {
     }
     test! {
         allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
+        no_command_opens_the_file_with_the_key
         the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
     }
     println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
