@@ -9,10 +9,10 @@
 // A turn opens its session from omp's file, runs, and closes it again. Nothing is kept between turns but the loaded SDK
 // (that is what takes a second), so a terminal `omp --resume <id>` and this host can take turns on one session.
 import { mkdirSync } from "node:fs";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, running, textOf } from "./tools";
+import { bash, fenced, killGroup, refusal, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -171,6 +171,8 @@ async function fileOf(id: string): Promise<string | null> {
   for await (const f of new Bun.Glob(`*/*_${id}.jsonl`).scan({ cwd: sessionsRoot, absolute: true })) return f;
   return null;
 }
+/** omp's folder for the sessions of `cwd`. The first time it is asked, omp moves folders it named in an older way: so ask it
+ *  before a file is looked for, a path found earlier leads nowhere afterwards. */
 const folderFor = (cwd: string) => sdk.SessionManager.getDefaultSessionDirAsync(cwd, path.dirname(sessionsRoot)) as Promise<string>;
 
 // ── a turn ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -266,6 +268,7 @@ async function run(m: Run, live: Live): Promise<void> {
     if (fence && cwd !== fence && !cwd.startsWith(fence + path.sep)) return end({ stop: "failed", error: "the folder of this turn is outside the person's own folder" });
 
     if (m.resume) {
+      await folderFor(cwd);
       const file = await fileOf(m.session);
       if (!file) return end({ stop: "failed", error: `omp has no session ${m.session}` });
       store = await sdk.SessionManager.open(file, undefined, undefined, { initialCwd: cwd, throwIfMissing: true, suppressBreadcrumb: true });
@@ -373,8 +376,11 @@ async function run(m: Run, live: Live): Promise<void> {
     await store.ensureOnDisk();
     await session.prompt(prompt, { ...(images.length ? { images } : {}), expandPromptTemplates: false, runCommands: false, throwOnDrop: true });
     if (live.stop.signal.aborted) end({ stop: "cancelled" });
-    else if (last?.stopReason === "error" || last?.stopReason === "aborted") end({ stop: "failed", error: clean(last.errorMessage || "the model stopped without an answer") });
-    else if (last?.stopReason === "length") end({ stop: "limit" });
+    else if (last?.stopReason === "error" || last?.stopReason === "aborted") {
+      const { text, dump } = refusal(last.errorMessage || "the model stopped without an answer");
+      if (dump && path.basename(path.dirname(dump)) === "http-400-requests") await rm(dump, { force: true }).catch(aside);
+      end({ stop: "failed", error: clean(text) });
+    } else if (last?.stopReason === "length") end({ stop: "limit" });
     else if (!last) end({ stop: "failed", error: "the model gave no answer" });
     else end({ stop: "end" });
   } catch (e) {
@@ -412,7 +418,8 @@ async function fork(session: string, to: string) {
   const from = await sdk.SessionManager.open(file, undefined, undefined, { throwIfMissing: true, suppressBreadcrumb: true });
   const cwd = from.getCwd();
   await from.close();
-  const m = await sdk.SessionManager.forkFrom(file, cwd, await folderFor(cwd), undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
+  const folder = await folderFor(cwd);
+  const m = await sdk.SessionManager.forkFrom((await fileOf(session)) ?? file, cwd, folder, undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
   await m.ensureOnDisk();
   await m.close();
   return to;

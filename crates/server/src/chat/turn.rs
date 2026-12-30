@@ -74,6 +74,8 @@ pub enum TurnEvent {
         model: String,
         cwd: String,
         claude_code: String,
+        /// its id in GET /api/engines
+        engine: String,
         trace: String,
     },
     Delta {
@@ -413,8 +415,17 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
     let kept = prefs::models_of(app, engine.id(), &cwd_text);
     let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
-    let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
-    let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
+    // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
+    let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
+    // the member the turn names, else the one who lives in this folder (a room, the hub and the command line name none)
+    let lives_here = || store::member_at(app, &asked.to_string_lossy()).or_else(|| store::member_at(app, &cwd_text)).map(|f| f.bot);
+    let at_home = bot.clone().or_else(lives_here);
+    let bots = || at_home.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // (an engine plugin has models of its own, which Settings' default is none of)
+    let settings = || {
+        let ours = session.is_none() && engines::is_built_in(engine.id());
+        config::read(app).default_model.filter(|m| ours && !is_claudes(m))
+    };
     let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
         (m, _) => m.or_else(settings),
@@ -792,6 +803,7 @@ impl Ready {
             model: model.clone(),
             cwd: cwd.clone(),
             claude_code: version.clone(),
+            engine: engine.id().into(),
             trace: trace.clone(),
         };
         let (sid, dir, shown) = (id.clone(), self.turn.cwd.clone(), model.clone());
@@ -929,9 +941,12 @@ impl Ready {
             if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
                 let _ = t.failed(why);
             }
-            let (e, model) = (t.entry.clone(), open.model.clone());
-            let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &proof::dest(&model))).await;
+            let (e, model, to) =
+                (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host_of(&self.app, self.engine.id())));
+            let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &to)).await;
         }
+        // whoever hears the result may ask for the list at once: it must not wait for the watcher to see the file
+        crate::sessions::index::touch(&self.app, vec![open.session.clone()]).await;
         if why.is_none()
             && let Some((ws, b)) = self.workspace.as_deref().zip(self.bot.as_ref())
         {
@@ -975,6 +990,8 @@ pub struct Said {
     /// the words after its last tool call, trimmed
     pub text: String,
     pub session: Option<String>,
+    /// the engine it answered on
+    pub engine: Option<String>,
 }
 
 /// Run a turn and wait for its words. A turn that failed is an error with its reason.
@@ -984,7 +1001,7 @@ pub async fn ask(app: &Arc<App>, order: TurnRequest, who: &Who) -> Result<Said, 
     let (mut words, mut whole, mut err, mut out, mut failed) = (String::new(), String::new(), String::new(), Said::default(), false);
     while let Some(e) = s.next().await {
         match e {
-            TurnEvent::Init { session_id, .. } => out.session = Some(session_id),
+            TurnEvent::Init { session_id, engine, .. } => (out.session, out.engine) = (Some(session_id), Some(engine)),
             TurnEvent::Delta { text } => words.push_str(&text),
             TurnEvent::User { .. } => words.clear(),
             TurnEvent::Assistant { blocks } => {
@@ -1019,8 +1036,15 @@ mod tests {
         assert_eq!(v(TurnEvent::ThinkingDelta { text: "x".into() }), json!({ "type": "thinking_delta", "text": "x" }));
         assert_eq!(v(TurnEvent::Phase { phase: "writing", tool: None }), json!({ "type": "phase", "phase": "writing" }));
         assert_eq!(
-            v(TurnEvent::Init { session_id: "s".into(), model: "m".into(), cwd: "/".into(), claude_code: "c".into(), trace: "t".into() })["claudeCode"],
-            "c"
+            v(TurnEvent::Init {
+                session_id: "s".into(),
+                model: "m".into(),
+                cwd: "/".into(),
+                claude_code: "c".into(),
+                engine: "omp".into(),
+                trace: "t".into()
+            }),
+            json!({ "type": "init", "sessionId": "s", "model": "m", "cwd": "/", "claudeCode": "c", "engine": "omp", "trace": "t" })
         );
         let r = TurnEvent::Result {
             subtype: "success".into(),

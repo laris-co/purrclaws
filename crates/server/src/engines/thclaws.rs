@@ -14,7 +14,7 @@ pub fn install(app: &Arc<App>) {
     // the file is read at every turn, so a new key counts without a restart
     let (key, at) = (Arc::downgrade(app), Arc::downgrade(app));
     let mut engine = ThClaws::new(move || Some(key.upgrade()?.glm_key()?.expose().to_string()))
-        .screen_asks(move || at.upgrade().map(|a| model::base(&a)).unwrap_or_default())
+        .screen_asks(move || at.upgrade().map(|a| model::thclaws_base(&a)).unwrap_or_default())
         .key_hint(super::key_hint(&app.settings))
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
         .folders_file(app.settings.data("thclaws-folders"));
@@ -23,6 +23,9 @@ pub fn install(app: &Arc<App>) {
     }
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);
+    }
+    if let Some(at) = &app.settings.zai_base_url {
+        engine = engine.base_url(at.clone());
     }
     adopt_old(app, &engine);
     app.engines.add(Arc::new(engine));

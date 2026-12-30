@@ -1,0 +1,57 @@
+{
+  "case": "engine-plugin/kept",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{cat-chat}"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "<uuid kept.1>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Hello"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid kept.2>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Meow: Hello"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid kept.3>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Again"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid kept.4>",
+        "model": "cats/tabby",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Meow: Again (cats/tabby)"
+          }
+        ]
+      }
+    ]
+  }
+}

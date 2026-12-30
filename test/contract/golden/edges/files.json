@@ -1,0 +1,62 @@
+{
+  "case": "edges/files",
+  "answer": {
+    "GET /api/file?path={home}/Pictures": {
+      "status": 400,
+      "body": {
+        "error": "images only"
+      }
+    },
+    "GET /api/file?path=Pictures/cat.png": {
+      "status": 404,
+      "body": {
+        "error": "not found"
+      }
+    },
+    "GET /api/file?path={home}/Code/../Pictures/cat.png": {
+      "status": 200,
+      "body": "�PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0001\b\u0006\u0000\u0000\u0000\u001f\u0015ĉ\u0000\u0000\u0000\rIDATx�cd��P\u000f\u0000\u0003�\u0001�Z4}k\u0000\u0000\u0000\u0000IEND�B`�"
+    },
+    "POST /api/github {\"paths\":[\"~/Code/github.com/demo-org/alpha-oracle\",\"relative/path\",\"\",\"{home}/Code/github.com/demo-org/alpha-oracle/wt\",\"{home}/Code/github.com/demo-org/alpha-oracle/ψ\"]}": {
+      "status": 200,
+      "body": {
+        "~/Code/github.com/demo-org/alpha-oracle": null,
+        "relative/path": null,
+        "": null,
+        "<home>/Code/github.com/demo-org/alpha-oracle/wt": "https://github.com/demo-org/alpha-oracle/tree/main/wt",
+        "<home>/Code/github.com/demo-org/alpha-oracle/ψ": "https://github.com/demo-org/alpha-oracle/tree/main/ψ"
+      }
+    },
+    "POST /api/github {\"paths\":[]}": {
+      "status": 200,
+      "body": {}
+    },
+    "POST /api/upload?name=แมว น้อย.png&type=image/png": {
+      "status": 200,
+      "body": {
+        "path": "<uploads>/<new>-_.png",
+        "mediaType": "image/png",
+        "name": "_.png",
+        "size": 1
+      }
+    },
+    "POST /api/upload?name=../&type=": {
+      "status": 200,
+      "body": {
+        "path": "<uploads>/<new>-.._",
+        "mediaType": "application/octet-stream",
+        "name": ".._",
+        "size": 1
+      }
+    },
+    "POST /api/upload?name=.env": {
+      "status": 200,
+      "body": {
+        "path": "<uploads>/<new>-.env",
+        "mediaType": "application/octet-stream",
+        "name": ".env",
+        "size": 1
+      }
+    }
+  }
+}

@@ -2,8 +2,9 @@
 //! in a terminal or a herdr pane. They ask here as if this were Z.ai, with a ticket ([`crate::engines::tickets`]) where a
 //! client puts its key; the ticket is taken off, the key is put on, and the answer goes back piece by piece as it comes.
 //!
-//! It is no proxy for anything else: one host, the two chat routes our engines use, nothing followed, and only for programs
-//! on this computer. It stands beside the shell (`http::shell`), not in it: who asks is no person, so there is nobody to
+//! It is no proxy for anything else: Z.ai, or the address this server's environment names for an engine (`ZAI_BASE_URL`,
+//! `PURRCLAWS_OMP_BASE_URL`; never one the asker names), the two chat routes our engines use, nothing followed, and only
+//! for programs on this computer. It stands beside the shell (`http::shell`), not in it: who asks is no person, so there is nobody to
 //! sign in, and a ticket is worth nothing at any other route.
 //!
 //! thClaws, inside this server, does not come through here. It is the program that has the key, and a call to itself would
@@ -31,6 +32,9 @@ use crate::engines::tickets::{Entry, No};
 
 /// Where a client's base address ends here. Both of omp's two ways to talk to Z.ai start from one address.
 pub const BASE: &str = "/api/model/zai";
+/// The same for thClaws' own program: it goes where thClaws' chat goes, which is this server's `ZAI_BASE_URL` when it has
+/// one. omp reads no such thing: its calls go to Z.ai, or to `PURRCLAWS_OMP_BASE_URL`.
+pub const THCLAWS_BASE: &str = "/api/model/thclaws";
 /// Z.ai's own.
 pub const ZAI: &str = "https://api.z.ai";
 /// What a client asks for behind [`BASE`], and where that is at Z.ai (the coding plan).
@@ -46,6 +50,11 @@ const SILENT: Duration = Duration::from_secs(600);
 /// The address an engine outside this server is given instead of Z.ai's.
 pub fn base(app: &App) -> String {
     format!("{}{BASE}", app.own_url())
+}
+
+/// The one thClaws' own program is given.
+pub fn thclaws_base(app: &App) -> String {
+    format!("{}{THCLAWS_BASE}", app.own_url())
 }
 
 pub fn routes(app: Arc<App>) -> Router {
@@ -144,7 +153,12 @@ async fn pass_on(State(app): State<Arc<App>>, ConnectInfo(at): ConnectInfo<Socke
         return no(StatusCode::FORBIDDEN, "permission_error", "the model is not for web pages");
     }
     let path = parts.uri.path();
-    let Some((name, there)) = path.strip_prefix(BASE).and_then(|p| ROUTES.iter().find(|(r, _)| *r == p)) else {
+    let thclaws = path.strip_prefix(THCLAWS_BASE);
+    let asked_for = match thclaws {
+        Some(p) => ROUTES[..1].iter().find(|(r, _)| *r == p), // it only ever asks the first
+        None => path.strip_prefix(BASE).and_then(|p| ROUTES.iter().find(|(r, _)| *r == p)),
+    };
+    let Some((name, there)) = asked_for else {
         return no(StatusCode::NOT_FOUND, "not_found_error", "only the model's chat is here");
     };
     if parts.method != Method::POST {
@@ -214,8 +228,12 @@ async fn pass_on(State(app): State<Arc<App>>, ConnectInfo(at): ConnectInfo<Socke
         headers.insert(header::CONTENT_LENGTH, n.into());
     }
     let query = parts.uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-    let asked =
-        http.post(format!("{}{there}{query}", app.settings.model_host)).headers(headers).body(reqwest::Body::wrap_stream(counted)).send();
+    let operators = if thclaws.is_some() { &app.settings.zai_base_url } else { &app.settings.omp_base_url };
+    let url = match operators {
+        Some(theirs) => format!("{theirs}{name}{query}"),
+        None => format!("{}{there}{query}", app.settings.model_host),
+    };
+    let asked = http.post(url).headers(headers).body(reqwest::Body::wrap_stream(counted)).send();
     // dropped with this handler when the client goes: the call to Z.ai ends with it
     let answer = tokio::select! {
         r = asked => r,

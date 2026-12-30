@@ -127,12 +127,20 @@ struct Rig {
 }
 impl Rig {
     async fn start() -> Self {
+        Self::start_at(None).await
+    }
+    /// `own`: the server's `ZAI_BASE_URL`, as a path on the stand-in.
+    async fn start_at(own: Option<&'static str>) -> Self {
         let zai_ = Arc::new(Zai::default());
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = format!("http://{}", l.local_addr().unwrap());
         let app = axum::Router::new().fallback(zai).with_state(zai_.clone());
         tokio::spawn(async move { axum::serve(l, app).await });
-        let s = Server::start_with(|s| s.model_host = host).await;
+        let s = Server::start_with(move |s| {
+            s.zai_base_url = own.map(|path| format!("{host}{path}"));
+            s.model_host = host;
+        })
+        .await;
         std::fs::write(&s.app.settings.glm_key_file, format!("{KEY}\n")).unwrap();
         Self { s, zai: zai_ }
     }
@@ -204,6 +212,48 @@ async fn the_answer_comes_piece_by_piece_and_the_key_is_put_on_here() {
     );
     let log = serde_json::to_string(&r.s.app.log.since(0, None).iter().map(|e| e.data.clone()).collect::<Vec<_>>()).unwrap();
     assert!(!log.contains(KEY) && !log.contains(t.token()), "{log}");
+}
+
+#[tokio::test]
+async fn thclaws_own_program_goes_where_its_chat_goes_and_omp_to_zai() {
+    for (own, goes_to) in [(None, "/api/coding/paas/v4/chat/completions"), (Some("/gateway/v4"), "/gateway/v4/chat/completions")] {
+        let r = Rig::start_at(own).await;
+        let t = r.s.app.tickets.give("terminal", None);
+        let a = r.ask("/api/model/thclaws/chat/completions", t.token(), "hi").await;
+        assert_eq!(a.status().as_u16(), 200);
+        a.text().await.unwrap();
+        assert_eq!(r.zai.last().at, goes_to);
+        // omp's door does not move with it
+        r.ask(CHAT, t.token(), "hi").await.text().await.unwrap();
+        assert_eq!(r.zai.last().at, "/api/coding/paas/v4/chat/completions");
+        // and nothing else is behind thClaws' door
+        assert_eq!(r.ask("/api/model/thclaws/v1/messages", t.token(), "hi").await.status().as_u16(), 404);
+    }
+}
+
+/// omp's `models.yml` is in the agent's home: it moves nothing here. Only the server's environment does.
+#[tokio::test]
+async fn omp_goes_where_the_servers_environment_says() {
+    let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let there = format!("http://{}", elsewhere.local_addr().unwrap());
+    let seen = Arc::new(Zai::default());
+    let app = axum::Router::new().fallback(zai).with_state(seen.clone());
+    tokio::spawn(async move { axum::serve(elsewhere, app).await });
+    let own = format!("{there}/zai");
+    let s = Server::start_with(move |s| {
+        s.omp_base_url = Some(own);
+        s.model_host = "http://127.0.0.1:9".into(); // nobody is there
+    })
+    .await;
+    std::fs::write(&s.app.settings.glm_key_file, format!("{KEY}\n")).unwrap();
+    let t = s.app.tickets.give("omp", None);
+    let auth = format!("Bearer {}", t.token());
+    for (path, at) in [(CHAT, "/zai/chat/completions"), (MESSAGES, "/zai/v1/messages")] {
+        let a = s.ask(Method::POST, path, &[("authorization", &auth)], Some(r#"{"say":"hi"}"#)).await;
+        assert_eq!(a.status().as_u16(), 200);
+        a.text().await.unwrap();
+        assert_eq!(seen.last().at, at);
+    }
 }
 
 #[tokio::test]

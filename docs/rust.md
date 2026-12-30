@@ -118,6 +118,12 @@ puts both into the engine's `Turn` and refuses (409) when that engine cannot run
 and omp can). A model key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
 
+`ZAI_BASE_URL` in the server's own environment sends thClaws' calls, and the key with them, to another address: an `https://` one,
+or `http://` on this computer. Anything else is left out, with a line in the server's output. omp does not read it: its calls
+go to Z.ai, unless `PURRCLAWS_OMP_BASE_URL` names another address, under the same rule. A `baseUrl` in omp's `models.yml` moves
+nothing: that file is where a command of an agent can write, and the key goes where the address says. The proof log says for each
+turn where it went.
+
 ## The hub
 
 `hub.rs` and `hub/`: a bot's checkouts as a tree, a line to its sessions (`send`), and a report from all its worktrees
@@ -134,6 +140,7 @@ its key would be:
 ```
 POST /api/model/zai/v1/messages            ->  https://api.z.ai/api/anthropic/v1/messages
 POST /api/model/zai/chat/completions       ->  https://api.z.ai/api/coding/paas/v4/chat/completions
+POST /api/model/thclaws/chat/completions   ->  the same, or ZAI_BASE_URL of this server
 ```
 
 - **The route** (`http/model.rs`) puts the key in the ticket's place and passes the call on; the answer comes back piece by
