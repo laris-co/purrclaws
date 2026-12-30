@@ -153,7 +153,7 @@ export function MemberCard({ b, l, busy, act, chat }: {
               void act(b.id, `bots/${b.id}/trust`);
             }
           }}
-          title={awake && !l?.session && l?.pane ? t("Click: answer Claude Code's 'trust this folder?' with Yes") : undefined}
+          title={awake && !l?.session && l?.pane ? t("Click: answer 'trust this folder?' with Yes") : undefined}
           className={`absolute top-3 right-3 flex items-center gap-1.5 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium text-soft ${awake && !l?.session && l?.pane ? "cursor-pointer ring-1 ring-[#d98a1c] hover:bg-bg" : ""}`}
         >
           <span className={`size-2 rounded-full ${awake ? (l?.status === "working" ? "animate-pulse bg-[#3f9a5a]" : l?.status === "needs you" || l?.status === "blocked" ? "bg-[#d98a1c]" : "bg-[#3f9a5a]") : "bg-[#9a948a]"}`} />
@@ -164,19 +164,18 @@ export function MemberCard({ b, l, busy, act, chat }: {
         <p className="truncate text-[17px] leading-tight font-semibold">{b.name}</p>
         <p className="truncate text-[13px] text-faint">{b.title}</p>
         <GithubLink path={b.cwd} showMissing className="font-mono text-[11.5px]" />
-        <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title={t("machine · herdr session · Claude token")}>
+        <p className="mt-1 truncate font-mono text-[11.5px] text-faint" title={t("machine · herdr session")}>
           {l?.machine ?? b.machine ?? t("this machine")}
           {awake && l?.pane ? ` · ${`${l.herdr ?? ""} ${l.pane}`.trim()}` : b.session ? ` · ${t("session")} ${b.session}` : ""}
-          {b.token ? ` · ${b.token}` : ""}
         </p>
         {(b.sleep || l?.sleep) && (
           <p className="mt-0.5"><SleepChip sleep={l?.sleep ?? b.sleep} keep={l?.keep} /></p>
         )}
         {l?.local && <WhereLine w={l} />}
         {awake && !l?.session && l?.pane && (
-          <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title={t("claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)")}>
+          <p className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#b86e0a]" title={t("It started but has no session yet: it is waiting at a first-run prompt (trust this folder?)")}>
             {t("waiting at a prompt in herdr pane @pane", { "@pane": l.pane })}
-            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/trust`)} className="rounded-md border border-[#b86e0a]/40 px-2 py-0.5 font-semibold hover:bg-[#b86e0a]/10 disabled:opacity-50" title={t("Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)")}>
+            <button type="button" disabled={!!busy} onClick={() => void act(b.id, `bots/${b.id}/trust`)} className="rounded-md border border-[#b86e0a]/40 px-2 py-0.5 font-semibold hover:bg-[#b86e0a]/10 disabled:opacity-50" title={t("Answer 'trust this folder?' with Yes (only if that is the question on screen)")}>
               {t("Trust folder")}
             </button>
           </p>
@@ -204,7 +203,7 @@ export function MemberCard({ b, l, busy, act, chat }: {
               <Power size={13} /> {busy === b.id ? "…" : t("Open")}
             </button>
           )}
-          {l?.local === false && <span className="text-[11px] text-faint" title={t("Open / Close go to the purrbot on that machine")}>{t("via")} {l.machine}</span>}
+          {l?.local === false && <span className="text-[11px] text-faint" title={t("Open / Close go to the purrclaws on that machine")}>{t("via")} {l.machine}</span>}
         </div>
       </div>
     </div>

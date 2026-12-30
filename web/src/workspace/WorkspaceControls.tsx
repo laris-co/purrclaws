@@ -94,7 +94,7 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
   );
   const boxes = [
     box("workspaces", t("Imported workspaces"), "~/.config/purrbot/workspaces", true),
-    box("prefs", t("Settings"), t("pins, tokens, models, arguments and icons kept on this computer"), false),
+    box("prefs", t("Settings"), t("pins, engines, models and icons kept on this computer"), false),
     box("uploads", t("Attached files"), "~/.cache/purrbot/uploads", true),
   ];
   const buttons = sure ? (
@@ -136,11 +136,11 @@ export function ResetPanel({ onDone }: { onDone: () => void }) {
   return (
     <section className="flex min-w-0 flex-[1_1_346px] flex-col gap-3.5 rounded-[14px] border border-raise px-5 sp-py-18">
       <div className="flex flex-col sp-gap-3">
-        <h3 className="text-[15px] leading-5 font-semibold">{t("Reset purrbot")}</h3>
+        <h3 className="text-[15px] leading-5 font-semibold">{t("Reset purrclaws")}</h3>
         <p className="text-[13px] leading-[17px] text-mute">{t("Start fresh on this machine.")}</p>
       </div>
       <div className="flex flex-col sp-gap-11">{boxes}</div>
-      <p className="text-[13px] leading-[19px] text-mute">{t("Files move to a backups folder. Nothing is deleted. Claude Code sessions, bot folders and repos are not touched.")}</p>
+      <p className="text-[13px] leading-[19px] text-mute">{t("Files move to a backups folder. Nothing is deleted. Conversations, bot folders and repos are not touched.")}</p>
       {done}
       <div className="mt-auto flex justify-end">{buttons}</div>
     </section>

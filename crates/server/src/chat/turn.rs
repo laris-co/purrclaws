@@ -386,7 +386,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     let engine = engines::pick(app, &name).await?;
     if person && !fence::KEEPS_THE_FENCE.contains(&engine.id()) {
         return Err(Fail::conflict(format!(
-            "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engine)",
+            "{} cannot keep a person's chat inside its folder: an admin picks thClaws or omp for this bot (Settings → Engines)",
             engine.label()
         )));
     }
@@ -402,11 +402,14 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     }
     let key = proof::KeyName::of(app, &auth, own_env.key.is_some());
 
-    // the model: this turn's, the bot's, the one the session last answered on, Settings' for a new session, the engine's
-    let chosen = given(&order.model).map(String::from).or(model_arg);
+    // the model: this turn's, the composer's choice for this bot, the bot's own, the engine's in Settings > Engines, the one
+    // the session last answered on, Settings' old default for a new session, the engine's. The page shows the same order
+    // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
+    let kept = prefs::models_of(app, engine.id(), &cwd_text);
+    let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
     let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
     let settings = || config::read(app).default_model.filter(|m| session.is_none() && !is_claudes(m));
-    let model = match (chosen.or_else(bots), known.as_ref().map(|k| k.file.clone())) {
+    let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
         (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
         (m, _) => m.or_else(settings),
     }

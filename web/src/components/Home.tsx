@@ -52,7 +52,7 @@ function SiteHome({ sessions, error, prefs, herdr, onPin }: HomeProps) {
       ].join(" · ")
     : t("Reading the sessions on this computer…");
   const empty = sessions && !list.length && (
-    <p className="mt-8 text-center text-soft">{sessions.length ? t("No session matches “@q”.", { "@q": q }) : t("No Claude Code sessions yet. Start one with New chat.")}</p>
+    <p className="mt-8 text-center text-soft">{sessions.length ? t("No session matches “@q”.", { "@q": q }) : t("No sessions yet. Start one with New chat.")}</p>
   );
   const rows = list.slice(0, 120).map((s, i) => <SiteSessionRow key={s.sessionId} s={s} agent={herdr.find((a) => a.sessionId === s.sessionId)} last={i === Math.min(list.length, 120) - 1} />);
 

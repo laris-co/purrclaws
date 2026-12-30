@@ -28,7 +28,7 @@ const read = (f: string) => readFileSync(join(root, f), "utf8");
 
 const WORD = /[A-Za-z]{2,}/;
 // shown as they are, on purpose: the wordmark's two halves, a key cap, a unit, a path that is only an example
-const AS_IS = new Set(["purr", "bot", "esc", "ms", "~/path/to/project"]);
+const AS_IS = new Set(["purr", "claws", "esc", "ms", "~/path/to/project"]);
 
 // each rule: what it caught, its pattern, the text to judge
 const RULES: [string, RegExp, (m: RegExpExecArray) => string][] = [

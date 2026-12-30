@@ -322,7 +322,7 @@ async fn refusals_come_before_the_stream() {
         (
             json!({ "prompt": "x", "engine": "cli" }),
             409,
-            "no engine \"cli\" here (there is: fake, asleep): pick another one in Settings → Engine".into(),
+            "no engine \"cli\" here (there is: fake, asleep): pick another one in Settings → Engines".into(),
         ),
         (json!({ "prompt": "x", "engine": "asleep" }), 409, "engine asleep is not ready (no key): see Settings → Plugins".into()),
         (json!({ "prompt": 5 }), 422, "body.prompt: must be string".into()),
@@ -474,6 +474,22 @@ async fn which_model() {
     assert_eq!(got().as_deref(), Some("zai/c:high"));
     r.turn(json!({ "prompt": "x", "model": "default" })).await;
     assert_eq!(got(), None);
+
+    // Settings > Engines keeps a model per engine, and the composer one per bot: also for a turn that names none
+    let keep = |m: Value| purrclaws::workspaces::prefs::write(r.app(), &json!({ "model": m })).unwrap();
+    keep(json!({ "fake:*": "zai/engines", "omp:*": "zai/not-this-one" }));
+    r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(got().as_deref(), Some("zai/engines"));
+    r.turn(json!({ "prompt": "x", "sessionId": id })).await;
+    assert_eq!(got().as_deref(), Some("zai/engines"), "as the page does for a session that is there");
+    keep(json!({ "fake:*": "zai/engines", "fake:oracle:lisa-oracle": "zai/lisas" }));
+    r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(got().as_deref(), Some("zai/lisas"));
+    r.turn(json!({ "prompt": "x", "model": "zai/c" })).await;
+    assert_eq!(got().as_deref(), Some("zai/c"));
+    keep(json!({ "fake:*": "", "fake:oracle:lisa-oracle": "" }));
+    r.turn(json!({ "prompt": "x" })).await;
+    assert_eq!(got().as_deref(), Some("zai/a"), "an empty choice is none");
 }
 
 #[tokio::test]
@@ -548,7 +564,7 @@ async fn the_key_and_the_variables_of_a_turn() {
     let p = proof().await;
     assert_eq!((p["provider"].as_str(), p["keyRef"].as_str()), (Some("zai2"), Some("glm/two")));
     let (s, w) = error(r.open(json!({ "prompt": "x", "auth": "provider:nosuch" })).await).await;
-    assert_eq!((s, w.as_str()), (400, "no provider \"nosuch\" in Settings → Providers"));
+    assert_eq!((s, w.as_str()), (400, "no provider \"nosuch\" in Settings → Engines"));
 
     // the folder's choice counts for whoever names none; a person's turn gets the key and no variable
     let bot = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });

@@ -2,7 +2,7 @@
   "id": "cloudflare-tunnel",
   "name": "Cloudflare tunnel",
   "version": "1.0.0",
-  "description": "A public https address for this purrbot through cloudflared. With no token: a quick tunnel, a new random trycloudflare.com address each start, no Cloudflare account. With a token: your own tunnel and its hostname.",
+  "description": "A public https address for this purrclaws through cloudflared. With no token: a quick tunnel, a new random trycloudflare.com address each start, no Cloudflare account. With a token: your own tunnel and its hostname.",
   "entry": "index.ts",
   "warning": "The address is public. Anyone who opens it sees only the pairing page, and must pair (purrbot pair) before anything else.",
   "fields": [
