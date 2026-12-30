@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { charterAddMember, type NewMember } from "../workspaces/charter-write";
 import { dlog, traced } from "../core/debug";
 import { herdrEnv } from "../core/env";
+import { git } from "../core/git";
 import { herdrAgents, herdrAgentsAsync, herdrArgs, herdrWaiting } from "../herdr/herdr";
 import { or, parsers } from "../http/http";
 import { clearIcon, identityOf, serveIcon, setIcon } from "../workspaces/identity";
@@ -17,7 +18,8 @@ import { expandDir } from "../core/paths";
 import { checkTeamFile } from "../herdr/team-check";
 import { teamControl, type TeamWhat } from "../herdr/team-control";
 import { readTeams, type Member } from "../workspaces/teams";
-import { addExistingBot, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, listWorkspaces, updateBot, type Workspace } from "../workspaces/workspaces";
+import { addExistingBot, charterTeam, createBot, createWorkspace, deleteWorkspace, getWorkspace, importWorkspace, joinMember, listWorkspaces, placeFor, updateBot, type Workspace } from "../workspaces/workspaces";
+import { engineProblem } from "../engines/registry";
 import { commonModels } from "../models/common";
 import { teamModels } from "../models/team";
 import { macros, NAME } from "./macros";
@@ -48,7 +50,8 @@ const iconScope = t.Object({
 const botFields = {
   title: t.Optional(t.String({ examples: ["Reviewer"] })),
   soul: t.Optional(t.String({ description: "At most 2000 characters are kept.", examples: ["You review pull requests of demo-app, short and kind."] })),
-  model: t.Optional(t.String({ examples: ["sonnet"] })),
+  engine: t.Optional(t.String({ description: "The engine that answers for it (GET /api/engines); one this server does not have is a 400. Empty: its folder's choice, then Settings'.", examples: ["thclaws"] })),
+  model: t.Optional(t.String({ description: "That engine's model: provider/id for thClaws and omp.", examples: ["zai/glm-5.4"] })),
   token: t.Optional(t.String({ description: "A maw token NAME, never the key." })),
 };
 // the team control answers (rows of members, what was done) vary by action and by where the member lives: no 200
@@ -79,16 +82,17 @@ export const teamRoutes = (purr: Purr) =>
         name: t.Optional(t.String({ examples: ["Demo team"] })),
         save: t.Optional(t.Boolean({ description: "false or absent: only a preview, nothing is written." })),
         team: t.Optional(t.String({ description: "A charter: import only this team.", examples: ["demo"] })),
+        workspace: t.Optional(t.String({ description: "Read it again into this workspace, which came from the same path: its team, whatever it is called there now (400 for another source).", examples: ["demo-team"] })),
       }),
       response: { 200: "Workspace", 400: "ErrorBody" },
-      detail: { summary: "Import a team", description: "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept (and a team file's bot folders are made)." },
+      detail: { summary: "Import a team", description: "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept, and the members' folders are made (a team file's, and the homes a charter gives). The same source again brings its changes in; what somebody changed in the app stays, and `changes` says both. It also says what could not be done, like a home that cannot be written." },
     }, ({ body }) => or(400, () => importWorkspace({ ...body, type: body.type ?? "fleet" })))
     // the "compile check" of a dropped team file (team-check.ts): its kind, errors (no import) and warnings
     .post("/workspaces/check", {
       parse: "lenient",
       body: t.Object({ path: t.Optional(t.String({ description: "The dropped file (~ allowed).", examples: ["/home/you/Downloads/team.zip"] })) }),
       response: { 200: "TeamCheck", 400: "ErrorBody" },
-      detail: { summary: "Check a team file", description: "Says what kind of file it is and what is wrong with it, like a compiler: errors stop an import, warnings do not. A zip holding one team file is unpacked next to it." },
+      detail: { summary: "Check a team file", description: "Says what kind of file (or charter folder) it is and what is wrong with it, like a compiler: errors stop an import, warnings do not. A zip holding one team file is unpacked next to it." },
     }, ({ body, status }) => (body.path ? checkTeamFile(body.path) : status(400, { error: "path?" })))
     .get("/workspaces/:ws", {
       match: { ws: ID },
@@ -129,7 +133,7 @@ export const teamRoutes = (purr: Purr) =>
         mainSession: t.Optional(t.Nullable(t.String({ description: "A session id; null or anything else clears it.", examples: ["11111111-2222-3333-4444-555555555555"] }))),
       }),
       response: { 200: "WsBot", 400: "ErrorBody" },
-      detail: { summary: "Change a bot", description: "Bot settings: name, title, soul, model, token, folder, aliases and its main session. Fields left out stay as they are." },
+      detail: { summary: "Change a bot", description: "Bot settings: name, title, soul, engine, model, token, folder, aliases and its main session. Fields left out stay as they are. Its AGENTS.md follows while nobody changed that file." },
     }, ({ params, body }) => or(400, () => updateBot(params.ws, params.bot, body)))
     // answer Claude Code's first-run "trust this folder?" for a member waiting on it (Nat pressed Wake all and four sat
     // at the question, 2026-11-29). Only when the pane really shows that question; a person clicks it, nothing automatic.
@@ -232,7 +236,7 @@ export const teamRoutes = (purr: Purr) =>
       return await teamControl(purr, ws, "bot", "m", params.act as "wake" | "sleep", "POST", query);
     })
     // Charter build: a new member goes into the charter as a commit on its own branch (charter-write.ts), and into this
-    // workspace right away (when its folder exists here). POST {name, role?, body?, machine?, token?}
+    // workspace right away (joinMember). POST {name, role?, body?, machine?, engine?, model?, soul?, token?}
     // the charter itself, read-only (Nat 2026-11-29: "it should have team charter file display yaml?"): the team file and
     // each member's oracles/<name>/config.yaml as they are in the charter repo, with its HEAD commit
     // the workspace's own team file as a download (only that one file, never a path from the request): a Response, for
@@ -272,8 +276,9 @@ export const teamRoutes = (purr: Purr) =>
         return { repo: f, head: "team file", files: [{ path: name, text: readFileSync(f, "utf8") }] };
       }
       const root = ws.source.path;
-      const team = readTeams(root).teams.find((t) => t.name === ws.teams[0]?.name);
-      if (!team) return status(404, { error: "team not found in the charter" });
+      const team = charterTeam(ws);
+      // the team's file is gone, or its YAML is broken: what the checker says about it is the answer
+      if (!team) return status(404, { error: checkTeamFile(root, ws.teams[0]?.name).lines.map((l) => `${l.where}: ${l.text}`).join("; ") || "team not found in the charter" });
       const files: { path: string; text: string }[] = [];
       const add = (rel: string) => {
         const f = join(root, rel);
@@ -281,8 +286,13 @@ export const teamRoutes = (purr: Purr) =>
       };
       add(join("teams", team.file));
       for (const m of team.members) add(join("oracles", m.name, "config.yaml"));
-      const head = Bun.spawnSync(["git", "-C", root, "log", "-1", "--format=%h %ad %s", "--date=format:%Y-%m-%d %H:%M"], { stdout: "pipe" }).stdout.toString().trim();
-      return { repo: root, head, files };
+      let head: string;
+      try {
+        head = git(root, ["log", "-1", "--format=%h %ad %s", "--date=format:%Y-%m-%d %H:%M"]);
+      } catch (e) {
+        head = (e as Error).message; // no git here, no commit yet, a repository of another user: said where the commit would be
+      }
+      return { repo: root, head, files, check: checkTeamFile(root, team.name).lines };
     })
     .post("/workspaces/:ws/charter/members", {
       match: { ws: NAME },
@@ -293,22 +303,26 @@ export const teamRoutes = (purr: Purr) =>
         role: t.Optional(t.String({ examples: ["Reviewer"] })),
         body: t.Optional(t.String({ description: "Its folder; when it exists here the member joins this workspace too.", examples: ["/home/you/Code/alpha-oracle"] })),
         machine: t.Optional(t.String({ examples: ["alpha-box"] })),
+        engine: t.Optional(t.String({ description: "The engine that answers for it (400 for one this server does not have).", examples: ["omp"] })),
+        model: t.Optional(t.String({ examples: ["zai/glm-5.4"] })),
+        soul: t.Optional(t.String({ description: "Who it is, in a few sentences.", examples: ["You are Alpha. You read a change before you judge it."] })),
         token: t.Optional(t.String({ description: "A Claude token NAME." })),
       }),
       response: { 200: "TeamCharterCommit", 400: "ErrorBody", 404: "ErrorBody" },
-      detail: { summary: "Add a member to the charter", description: "Commits the new member to the charter on a branch of its own (nothing is pushed), and adds it to this workspace when its folder is here." },
+      detail: { summary: "Add a member to the charter", description: "Commits the new member to the charter on a branch of its own (nothing is pushed), and adds it to this workspace: in a new home when the team has a rule for homes (bodies: ~/team/{name}), else when its folder is here." },
     }, ({ purr, params, body, status }) => {
       const ws = getWorkspace(params.ws);
       if (!ws) return status(404, noWorkspace);
       if (ws.source.type !== "charter") return status(400, { error: "not a charter workspace" });
       const m: NewMember = { ...body, name: body.name ?? "" };
-      const team = ws.teams[0]?.name;
-      const teamFile = readTeams(ws.source.path).teams.find((t) => t.name === team)?.file;
-      if (!teamFile) return status(400, { error: `team ${team} not in ${ws.source.path}` });
+      const team = charterTeam(ws);
+      if (!team) return status(400, { error: `team ${ws.teams[0]?.name} not in ${ws.source.path}` });
+      const bad = engineProblem(m.engine);
+      if (bad) return status(400, { error: bad });
       return or(400, () => {
-        const r = charterAddMember(ws.source.path, teamFile, m, `purrbot on ${purr.machine}`);
-        let added: unknown = null;
-        if (m.body && existsSync(m.body)) added = addExistingBot(ws.id, { cwd: m.body, name: m.name, title: m.role, token: m.token });
+        placeFor(ws.id, team, m); // refused before anything is written into the charter
+        const r = charterAddMember(ws.source.path, team.file, m, `purrclaws on ${purr.machine}`);
+        const added = joinMember(ws.id, team, m);
         dlog("charter.add", null, { ws: ws.id, name: m.name, branch: r.branch, commit: r.commit });
         return { ...r, inWorkspace: Boolean(added) };
       });
@@ -335,10 +349,9 @@ export const teamRoutes = (purr: Purr) =>
         const ws = r.workspace ? getWorkspace(String(r.workspace)) : null;
         if (ws?.source.type === "charter") {
           try {
-            const team = ws.teams[0]?.name;
-            const file = readTeams(ws.source.path).teams.find((t) => t.name === team)?.file;
+            const file = charterTeam(ws)?.file;
             const name = String(r.folder).split("/").pop() ?? r.bot.id;
-            if (file) return { ...r, charter: charterAddMember(ws.source.path, file, { name, role: r.bot.title, body: String(r.folder), machine: purr.machine, token: r.bot.token }, `purrbot New bot on ${purr.machine}`) };
+            if (file) return { ...r, charter: charterAddMember(ws.source.path, file, { name, role: r.bot.title, body: String(r.folder), machine: purr.machine, engine: r.bot.engine, model: r.bot.model, soul: r.bot.soul, token: r.bot.token }, `purrclaws New bot on ${purr.machine}`) };
           } catch (e) {
             return { ...r, charter: { error: (e as Error).message } };
           }

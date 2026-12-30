@@ -5,11 +5,11 @@ import { dlog, traced } from "../core/debug";
 import { authOptions, parseAuth } from "../core/env";
 import { or, parsers, whoOf } from "../http/http";
 import { ompModels } from "../engines/omp";
-import { engineViews } from "../engines/registry";
+import { engineViews, memberEngine } from "../engines/registry";
 import { callPlugin, PluginError, pluginWho } from "../host/plugin-manager";
 import { expandDir } from "../core/paths";
 import { readPrefs, writePrefs } from "../workspaces/prefs";
-import { resetPurrbot } from "../workspaces/workspaces";
+import { memberAt, resetPurrbot } from "../workspaces/workspaces";
 import { commonModels } from "../models/common";
 import { ConfigBody, configModels, type ModelOption, PrefsBody } from "../models/config";
 import type { Purr } from "../app";
@@ -76,8 +76,16 @@ export const configRoutes = (purr: Purr) =>
     .get("/auth", {
       query: t.Object({ cwd: t.Optional(cwdQuery) }),
       response: { 200: "AuthOptions" },
-      detail: { summary: "List the credentials a folder can use", description: "Claude token names in pass, Settings' providers, what the folder's .envrc brings and where its turns go. Names only, never values. The composer and Settings call it." },
-    }, ({ query }) => traced("authOptions()", { dir: query.cwd ?? null }, () => authOptions(query.cwd ? expandDir(query.cwd) : null)))
+      detail: { summary: "List the credentials a folder can use", description: "Claude token names in pass, Settings' providers, what the folder's .envrc brings and where its turns go, and the team member who lives there. Names only, never values. The composer and Settings call it." },
+    }, ({ query }) => {
+      const dir = query.cwd ? expandDir(query.cwd) : null;
+      const m = dir ? memberAt(dir) : null;
+      const engine = memberEngine(m?.bot);
+      return {
+        ...traced("authOptions()", { dir: query.cwd ?? null }, () => authOptions(dir)),
+        ...(m && engine ? { member: { workspace: m.workspace, bot: m.bot.id, name: m.bot.name, engine, model: m.bot.model } } : {}),
+      };
+    })
     .get("/omp/models", {
       response: { 200: t.Array(configModels.ModelOption) },
       detail: { summary: "List omp's models", description: "omp's model roles first, then every chat model `omp models ls` knows. Cached 10 minutes. The picker calls it for folders on the omp engine." },

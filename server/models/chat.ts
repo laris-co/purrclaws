@@ -18,18 +18,18 @@ const optStr = (description: string, examples?: string[]) => t.Optional(t.Nullab
 export const TurnRequest = t.Object(
   {
     prompt: optStr("what to say; trimmed, empty is a 400 \"empty prompt\"", ["List the files in this folder"]),
-    cwd: optStr("the folder (\"~\" expanded, default home); not a folder is a 400. A subfolder's new session runs at its repo root", ["/home/you/Code/demo-app"]),
+    cwd: optStr("the folder (\"~\" expanded; none: the named bot's folder, else home); not a folder is a 400. A subfolder's new session runs at its repo root", ["/home/you/Code/demo-app"]),
     sessionId: optStr("resume this session; another writer on it is a 409", ["11111111-2222-3333-4444-555555555555"]),
     model: optStr("none or \"default\": purrbot names one", ["sonnet"]),
     auth: optStr("credentials: server | folder | token:<name> | provider:<id>; none: the workspace bot's token, else Settings", ["token:alpha"]),
     args: optStr("extra Claude Code flags, quoted like a shell; a managed or bad flag is a 400", ["--model sonnet"]),
     debug: t.Optional(t.Nullable(t.Boolean({ description: "OTEL and claude --debug lines into /api/debug; the pool engine runs one-shot" }))),
     attachments: t.Optional(t.Nullable(t.Array(Attachment))),
-    workspace: optStr("with bot: that workspace bot's soul, model, token and hub note", ["demo-app"]),
+    workspace: optStr("with bot: that workspace bot's soul, engine, model, token and hub note", ["demo-app"]),
     bot: optStr("the workspace bot this turn is", ["alpha"]),
     permissionMode: optStr("default (ask) | acceptEdits | bypassPermissions; anything else is default. None: the folder's choice, then Settings", ["acceptEdits"]),
     turnId: optStr("the caller's id for the turn (first 64 chars), so Stop finds it before the session id exists", ["turn-demo-1"]),
-    engine: optStr("cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli", ["cli"]),
+    engine: optStr("cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the team member's, the folder's, Settings', thclaws", ["thclaws"]),
     origin: optStr("who is typing: human (the web composer, the iOS app, a person on Discord) or agent (the CLI, the SDK, rooms, helpers). None or anything else: agent. Recorded per session (GET /api/sessions origin)", ["human"]),
     via: optStr("the client, for the record ([a-z0-9:_-], up to 40)", ["web"]),
     trace: optStr("the caller's id for this message across every hop (Oracle Chat's queue, this turn, the answer): [A-Za-z0-9._:-], up to 64. None: purrbot makes one and returns it in init", ["oc-20261216-ab12cd"]),
@@ -82,7 +82,7 @@ export type TurnTokens = UnwrapSchema<typeof TurnTokens>;
 export const TurnEvent = t.Union(
   [
     t.Object({ type: t.Literal("recall"), ms: t.Number(), hits: t.Array(t.Object({ where: t.String(), score: t.Number(), text: t.String() })) }),
-    t.Object({ type: t.Literal("init"), sessionId: t.String(), model: t.String(), cwd: t.String(), claudeCode: t.String(), trace: t.Optional(t.String({ description: "this message's trace id (the caller's, or one purrbot made)" })) }),
+    t.Object({ type: t.Literal("init"), sessionId: t.String(), model: t.String(), cwd: t.String(), claudeCode: t.String(), engine: t.Optional(t.String({ description: "the engine that runs this turn (GET /api/engines)" })), trace: t.Optional(t.String({ description: "this message's trace id (the caller's, or one purrbot made)" })) }),
     t.Object({ type: t.Literal("delta"), text: t.String() }),
     t.Object({ type: t.Literal("thinking_delta"), text: t.String() }),
     t.Object({ type: t.Literal("phase"), phase: t.Union([t.Literal("thinking"), t.Literal("writing"), t.Literal("tool")]), tool: t.Optional(t.String()) }),

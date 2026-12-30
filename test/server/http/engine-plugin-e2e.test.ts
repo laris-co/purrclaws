@@ -1,6 +1,6 @@
 // An engine plugin end to end, on a whole test server (test-server.ts: own port and data): purrbot's own thClaws
-// plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). The plugin is listed while it is
-// off, a turn on it is refused until it is on, and then a turn runs on it, is kept by purrbot (sessions list, history),
+// plugin (plugins/thclaws) with a stand-in thclaws (test/fixtures/fake-thclaws.ts). The plugin is on from the start;
+// turned off it stays listed and a turn on it is refused, and on again a turn runs on it, is kept by purrbot (sessions list, history),
 // continues on the same engine with thclaws's own session, and stays out of Claude-only places (herdr, terminal, fork).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
@@ -41,11 +41,13 @@ afterAll(async () => {
 });
 
 describe("an engine plugin", () => {
-  test("GET /api/engines lists the built-ins, then the plugin, off", async () => {
+  const thclaws = async () => (await s.call("GET", "/api/engines")).body.find((e: { id: string }) => e.id === "thclaws");
+  test("GET /api/engines: the default first, then thClaws, omp and the rest; a plugin that is off stays listed", async () => {
     const r = await s.call("GET", "/api/engines");
     expect(r.status).toBe(200);
-    expect(r.body.map((e: { id: string }) => e.id)).toEqual(["cli", "pool", "oneshot", "omp", "thclaws"]);
-    expect(r.body.at(-1)).toMatchObject({ id: "thclaws", label: "thClaws", kind: "plugin", ready: false, ownModel: true, on: false });
+    expect(r.body.map((e: { id: string }) => e.id)).toEqual(["cli", "thclaws", "omp", "pool", "oneshot"]);
+    expect((await s.call("PUT", "/api/plugin-library/thclaws", { on: false })).status).toBe(200);
+    expect(await thclaws()).toMatchObject({ id: "thclaws", label: "thClaws", kind: "plugin", ready: false, ownModel: true, on: false });
   });
 
   test("a turn on it while it is off is refused, never answered by Claude", async () => {
@@ -58,11 +60,11 @@ describe("an engine plugin", () => {
     expect((await s.call("PUT", "/api/plugin-library/thclaws", { on: true })).status).toBe(200);
     let ready = false;
     for (let i = 0; i < 80 && !ready; i++) {
-      ready = (await s.call("GET", "/api/engines")).body.at(-1)?.ready === true;
+      ready = (await thclaws())?.ready === true;
       if (!ready) await Bun.sleep(100);
     }
     expect(ready).toBe(true);
-    const e = (await s.call("GET", "/api/engines")).body.at(-1);
+    const e = await thclaws();
     expect(e.status).toContain("thclaws 0.0.0-fake");
     // no catalogue in the test HOME: an empty list, not an error
     const m = await s.call("GET", "/api/engines/thclaws/models");

@@ -8,6 +8,46 @@ import { LOOK } from "../lib/look";
 import { MANUAL } from "./shared";
 import { t } from "../lib/i18n";
 
+// what the checker says about the charter as it is now (team-check.ts): an error means the last change was not read in
+export type CharterLine = NonNullable<import("../../../server/models/team").TeamCharter["check"]>[number];
+export function CheckLines({ lines }: { lines: CharterLine[] }) {
+  if (!lines.length) return null;
+  const errors = lines.some((l) => l.level === "error");
+  return (
+    <div data-charter-check={errors ? "error" : "warning"} className={`rounded-xl border px-4 py-3 text-[13px] leading-[19px] ${errors ? "border-danger/40" : "border-line"}`}>
+      <p className={`font-medium ${errors ? "text-danger" : "text-soft"}`}>{errors ? t("The team file has a mistake, so the team is as it was before it:") : t("The team file says something that does not do what it means:")}</p>
+      <ul className="mt-1 flex flex-col gap-0.5">
+        {lines.map((l, i) => (
+          <li key={i} className="[overflow-wrap:anywhere] text-soft">
+            <span className="font-mono text-[12px] text-ink">{l.where}</span> {l.text}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+// the errors in a charter as it is on disk now; none for a team that has no charter
+async function charterErrors(ws: Workspace): Promise<CharterLine[]> {
+  if (ws.source.type !== "charter") return [];
+  const r = await fetch(`/api/workspaces/${ws.id}/charter`);
+  // a team file that cannot be read at all is a 404 with the reason in words. Any other refusal is no mistake in the file:
+  // a person who is not an admin may not read it (403)
+  if (!r.ok && r.status !== 404) return [];
+  const d = (await r.json()) as { check?: CharterLine[]; error?: string };
+  return r.ok ? (d.check ?? []).filter((l) => l.level === "error") : [{ level: "error", where: "teams/", text: d.error ?? `HTTP ${r.status}` }];
+}
+/** those errors for the Team page, and a way to look again now */
+export function useCharterErrors(ws: Workspace) {
+  const [errors, setErrors] = useState<CharterLine[]>([]);
+  const look = async () => {
+    const now = await charterErrors(ws).catch(() => [] as CharterLine[]);
+    setErrors(now);
+    return now;
+  };
+  useEffect(() => void look(), [ws.id, ws.importedAt, ws.source.type]);
+  return { errors, look };
+}
+
 // text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link
 export type CharterFile = import("../../../server/models/team").TeamCharter["files"][number];
 export const bytes = (n = 0) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -114,7 +154,7 @@ export function Yaml({ text }: { text: string }) {
 // is open); the Claude look: a box under the "Team file" link with every file as a tab.
 export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: string; form?: React.ReactNode; footer?: React.ReactNode }) {
   const manual = ws.source.type === "manual";
-  const [d, setD] = useState<{ repo: string; head: string; files: CharterFile[] } | null>(null);
+  const [d, setD] = useState<{ repo: string; head: string; files: CharterFile[]; check?: CharterLine[] } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [sel, setSel] = useState(0);
   useEffect(() => {
@@ -128,7 +168,7 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
     return () => {
       alive = false;
     };
-  }, [wsId, manual]);
+  }, [wsId, manual, ws.importedAt]);
   const f = d?.files[sel];
   const content = manual ? (
     <p className="text-[12.5px] leading-[18px] text-soft">{MANUAL}</p>
@@ -168,6 +208,11 @@ export function CharterView({ ws, wsId, form, footer }: { ws: Workspace; wsId: s
               {x.path}
             </button>
           ))}
+        </div>
+      )}
+      {Boolean(d?.check?.length) && (
+        <div className="border-b border-line px-3 py-2.5">
+          <CheckLines lines={d!.check!} />
         </div>
       )}
       <div className="max-h-[420px] overflow-auto px-4 py-3">{content}</div>

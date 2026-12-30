@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot } from "../lib/api";
 import { setHashParam } from "../lib/lib";
 import { BrainCard } from "../components/Brain";
+import { EngineChip } from "../components/EngineChip";
 import { shortPath } from "../lib/util";
 import { useWorkspace, tagPrefix } from "./context";
 import { PURPLE, siteBtn, NewChatLink, LeadBadge, BotPageHead, BotSessions } from "./siteParts";
@@ -39,8 +40,13 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   live.splice(0, live.length, ...live.filter((a) => !seen.has(a.sessionId) && seen.add(a.sessionId)));
   const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
   const others = mine.filter((s) => !live.some((a) => a.sessionId === s.sessionId));
-  const mono = [shortPath(bot.cwd), bot.model ?? t("default model"), bot.token && t("token @token", { "@token": bot.token }), bot.machine].filter(Boolean).join(" · ");
-  const lead = bot.chief && <LeadBadge />;
+  const mono = [shortPath(bot.cwd), bot.engine ? null : (bot.model ?? t("default model")), bot.token && t("token @token", { "@token": bot.token }), bot.machine].filter(Boolean).join(" · ");
+  const badges = (
+    <>
+      {bot.chief && <LeadBadge />}
+      <EngineChip engine={bot.engine} model={bot.model} />
+    </>
+  );
   const settingsButton = (
     <button type="button" onClick={() => showSettings(!settings)} aria-pressed={settings} className={siteBtn(settings)}>
       <SlidersHorizontal size={15} strokeWidth={PURPLE ? 2 : 1.7} /> {t("Bot settings")}
@@ -52,7 +58,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
       live={live.length > 0}
       name={bot.name}
       crumb={{ href: "#/", label: `${t("Bots")} · ${ws?.name ?? ""}` }}
-      badges={lead}
+      badges={badges}
       line={bot.title}
       mono={mono}
       github={bot.cwd}
@@ -68,7 +74,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
       fallback={`/wbot/${bot.id}`}
     />
   );
-  const teamFile = ws && ws.source.type !== "manual" ? <TeamFileBlock ws={ws} mark={bot.id} /> : null;
+  const teamFile = ws && ws.source.type !== "manual" ? <TeamFileBlock ws={ws} mark={bot.member ? `/${bot.member}/` : bot.id} /> : null;
   const list = mine.length ? (
     others.length > 0 && <BotSessions title={live.length ? t("Other sessions") : t("Sessions")} note={t("in this workspace")} sessions={others} prefs={prefs} onPin={onPin} />
   ) : (

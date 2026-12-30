@@ -9,6 +9,7 @@ const cache = new Map<string, { at: number; url: string | null }>();
 const TTL = 60_000;
 
 const git = (dir: string, ...args: string[]) => {
+  if (!Bun.which("git")) return "";
   const r = Bun.spawnSync(["git", "-C", dir, ...args], { stdout: "pipe", stderr: "ignore" });
   return r.exitCode === 0 ? r.stdout.toString().trim() : "";
 };
