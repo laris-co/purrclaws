@@ -57,7 +57,8 @@ export function direnvFor(cwd: string): Direnv {
   return traced("direnvFor()", { cwd }, () => direnvInner(cwd));
 }
 function direnvInner(cwd: string): Direnv {
-  if (!Bun.which("direnv")) return { status: "none", vars: {} };
+  // a chat may outlive its folder: Bun throws on a working folder that is not there, and GET /api/auth answered 500
+  if (!Bun.which("direnv") || !existsSync(cwd)) return { status: "none", vars: {} };
   // direnv reports only what CHANGES against the env it runs in: run it without the server's gateway variables, or a
   // folder that sets the same gateway as the server would report nothing and lose it when the gateway is dropped
   const clean = baseEnv();

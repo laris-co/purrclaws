@@ -1300,4 +1300,6 @@ export const TH: Record<string, string> = {
   "Rooms (group and one-to-one chats)": "ห้องแชต (ทั้งกลุ่มและคุยสองคน)",
   "Settings (engine, defaults; the model key is not in it)": "ตั้งค่า (engine และค่าเริ่มต้น ไม่มี key ของโมเดล)",
   "Every conversation (JSONL)": "บทสนทนาทั้งหมด (JSONL)",
+  // an engine without its key
+  "needs the GLM key (below)": "ขาด GLM key (ดูด้านล่าง)",
 };

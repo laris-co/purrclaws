@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Config, getConfig, type Prefs, putConfig } from "../lib/api";
-import { defaultEngine, engineLabel, engineModelKey, engineStatus, useEngines } from "../lib/engines";
+import { defaultEngine, engineLabel, engineModelKey, engineStatus, loadEngines, useEngines } from "../lib/engines";
 import { LOOK, LOOKS, SITE_LOOK_DEFAULT, setLook } from "../lib/look";
 import { hosted } from "../lib/host";
 import { type Info, KEYS, type Sec } from "./parts";
@@ -24,7 +24,11 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
     const s = new URLSearchParams(location.hash.split("?")[1] ?? "").get("s");
     return (["engines", "plugins", "people", "account", "import", "browser", "kept", "hidden"] as const).find((x) => x === s) ?? "engines";
   });
-  const loadInfo = () => fetch("/api/info").then((r) => r.json()).then(setInfo).catch(() => {});
+  const loadInfo = (): Promise<Info | null> =>
+    fetch("/api/info")
+      .then((r) => r.json())
+      .then((i: Info) => (setInfo(i), i))
+      .catch(() => null);
 
   useEffect(() => {
     getConfig().then((c) => {
@@ -62,6 +66,7 @@ export function useSettings(dark: boolean, setDark: (v: boolean) => void, prefs:
         const c = await putConfig(cfg);
         setCfg(c);
         setSaved(c);
+        void loadEngines(true); // the list marks the default one, and the composer reads it there
       }
       if (modelsChanged.length) {
         const failed = await savePrefs({ ...prefs, model: { ...prefs.model, ...Object.fromEntries(modelsChanged.map((id) => [engineModelKey(id), modelDraft[id]])) } });

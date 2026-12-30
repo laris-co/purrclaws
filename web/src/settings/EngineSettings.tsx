@@ -5,24 +5,28 @@ import { useState } from "react";
 import { type EngineView } from "../lib/api";
 import { engineNote, engineStatus, loadEngines, ownModel, useEngines, useModelsOf } from "../lib/engines";
 import { t } from "../lib/i18n";
-import { CCard, CRow, cBox, SelectBox } from "./parts";
+import { CCard, CRow, cBox, type Info, SelectBox } from "./parts";
 import { type SettingsState } from "./useSettings";
 
 const link = "hit text-soft underline-offset-2 hover:text-ink hover:underline";
 
+// an engine whose program is there but whose key is not would refuse every turn: that is not "ready"
+const stateOf = (e: EngineView, glm: Info["glm"]): { ok: boolean; said: string } =>
+  e.ready && glm && !glm.from && (e.id === "thclaws" || e.id === "omp") ? { ok: false, said: t("needs the GLM key (below)") } : { ok: e.ready, said: engineStatus(e) };
+
 export function EngineSettings({ s }: { s: SettingsState }) {
   const { cfg, info, changed, set, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, loadInfo } = s;
   const engines = useEngines();
+  const glm = info?.glm;
   const [test, setTest] = useState<{ busy: boolean; said?: string }>({ busy: false });
   // asks the server again: is each engine ready, is the key there. A model's own answer is the Proof page's check
   const check = async () => {
     setTest({ busy: true });
-    const [now] = await Promise.all([loadEngines(true), loadInfo()]);
+    const [now, i] = await Promise.all([loadEngines(true), loadInfo()]);
     const at = new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    const all = now.map((e) => `${e.label}: ${e.ready ? t("ready") : engineStatus(e)}`).join(" · ");
+    const all = now.map((e) => `${e.label}: ${stateOf(e, i?.glm).ok ? t("ready") : stateOf(e, i?.glm).said}`).join(" · ");
     setTest({ busy: false, said: t("Checked at @time. @all", { "@time": at, "@all": all || t("This server has no engine.") }) });
   };
-  const glm = info?.glm;
   return (
     <div className="flex flex-col gap-4">
       <CCard>
@@ -56,7 +60,7 @@ export function EngineSettings({ s }: { s: SettingsState }) {
       </CCard>
       <CCard>
         {engines.map((e) => (
-          <EngineRow key={e.id} e={e} own={ownModel(engines, e.id)} model={engineModel(e.id)} dot={engineModelChanged(e.id)} onModel={(m) => setEngineModel(e.id, m)} />
+          <EngineRow key={e.id} e={e} state={stateOf(e, glm)} own={ownModel(engines, e.id)} model={engineModel(e.id)} dot={engineModelChanged(e.id)} onModel={(m) => setEngineModel(e.id, m)} />
         ))}
         {!engines.length && <p className="py-4 text-[13px] leading-[18px] text-mute">{t("This server has no engine.")}</p>}
       </CCard>
@@ -99,12 +103,11 @@ const State = ({ ok, text }: { ok: boolean; text: string }) => (
 );
 
 // one engine: what it is, how it is now, and its model for every chat that chose none
-function EngineRow({ e, own, model, dot, onModel }: { e: EngineView; own: boolean; model: string; dot: boolean; onModel: (m: string) => void }) {
+function EngineRow({ e, state, own, model, dot, onModel }: { e: EngineView; state: { ok: boolean; said: string }; own: boolean; model: string; dot: boolean; onModel: (m: string) => void }) {
   const models = useModelsOf(e.id);
-  const said = engineStatus(e);
   return (
     <CRow label={e.label} note={engineNote(e)} dot={dot}>
-      <State ok={e.ready} text={e.ready ? (said === t("ready") ? t("Ready") : t("Ready · @status", { "@status": said })) : said} />
+      <State ok={state.ok} text={state.ok ? (state.said === t("ready") ? t("Ready") : t("Ready · @status", { "@status": state.said })) : state.said} />
       {own && (
         <SelectBox aria-label={t("Model of @engine", { "@engine": e.label })} className={`${cBox(dot)} pl-3`} value={model} onChange={(x) => onModel(x.target.value)}>
           <option value="">{t("Default model")}</option>
