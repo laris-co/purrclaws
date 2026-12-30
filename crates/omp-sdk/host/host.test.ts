@@ -2,9 +2,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { type Answer, classify, gate, inside, nameOf, needsPerson, TOOLS, withoutMentions } from "./gate";
+import { type Answer, classify, gate, inside, isThere, nameOf, needsPerson, ownMentions, TOOLS, withoutMentions } from "./gate";
 import { bash, commandEnv, endsInTime, fenced, refusal, running } from "./tools";
 
 let top = "", root = "";
@@ -32,7 +32,7 @@ function fakePi() {
 
 describe("what asks a person", () => {
   const cwd = "/tmp";
-  const kind = async (tool: string, input: unknown) => (await classify(tool, input, cwd)).kind;
+  const kind = async (tool: string, input: unknown) => (await classify(tool, input, root)).kind;
   test("by what a call does, not by its name alone", async () => {
     expect(await kind("read", { path: "src/a.ts" })).toBe("read");
     expect(await kind("read", { path: "src/a.ts:10-20" })).toBe("read");
@@ -57,6 +57,56 @@ describe("what asks a person", () => {
       for (const t of ["read", "grep", "glob", "write"]) expect((await classify(t, { path: p }, cwd)).no).toContain("not readable");
     }
     expect((await classify("read", { path: "processes.md" }, cwd)).no).toBeUndefined();
+  });
+
+  test("what is outside the folder is not read without a question", async () => {
+    const home = path.relative(homedir(), path.join(top, "secret.txt"));
+    for (const p of ["../secret.txt", path.join(top, "secret.txt"), `~/${home}`, "~", "~/.ssh", "file-link", "up", "up/secret.txt", "file-link:1-5", "up/a.zip:b/c.txt", "a.txt;../secret.txt", "a.txt ../secret.txt", "../*.txt", "up/*", "up/**/*.txt", "/etc/pass*", "dangling"]) {
+      for (const t of ["read", "grep"]) expect([t, p, await classify(t, { path: p }, root)]).toEqual([t, p, { kind: "other", outside: true }]);
+      expect([p, await classify("write", { path: p.split(";")[0] }, root)]).toEqual([p, { kind: "edit", outside: !p.startsWith("a.txt;") && !p.startsWith("a.txt ") }]);
+    }
+    expect(await classify("glob", { pattern: "../*" }, root)).toMatchObject({ outside: true });
+    for (const p of ["a.txt", ".", "/", "own-link", "sub/../a.txt", root, `${root}/new.txt`, "new/deep.txt", "a.txt:2-3", "*.txt", "**/*", "x~y", "@types/a.d.ts", "[id]/page.tsx", "a#b"]) {
+      expect([p, await classify("read", { path: p }, root)]).toEqual([p, { kind: "read", outside: false }]);
+    }
+    expect(await classify("grep", { pattern: "/etc" }, root)).toEqual({ kind: "search", outside: false });
+    // a file that came with the message
+    expect(await classify("read", { path: path.join(top, "secret.txt") }, root, [path.join(top, "secret.txt")])).toEqual({ kind: "read", outside: false });
+    expect([nameOf("read", "other", true), nameOf("write", "edit", true)]).toEqual(["read (outside)", "write (outside)"]);
+  });
+  test("a folder with a space or a comma in its name: its own files are not outside", async () => {
+    const own = path.join(top, "My Plants, (2)");
+    mkdirSync(path.join(own, "src"), { recursive: true });
+    for (const p of [own, `${own}/`, `${own}/a.txt`, `${own}/src/b.txt:2-3`, `${own}/**/*.ts`, `${own}/a.txt;${own}/src`, `~/${path.relative(homedir(), own)}/a.txt`, "a.txt"]) {
+      expect([p, await classify("read", { path: p }, own)]).toEqual([p, { kind: "read", outside: false }]);
+    }
+    // the name of the folder in front opens nothing else
+    for (const p of [`${own}/../secret.txt`, `${own} x/a.txt`, `${own}/a.txt;${top}/secret.txt`, `${own}/a.txt ../secret.txt`, `${own};../secret.txt`, path.join(top, "secret.txt")]) {
+      expect([p, (await classify("read", { path: p }, own)).outside]).toEqual([p, true]);
+    }
+  });
+  test("a path that says one thing and means another is refused", async () => {
+    for (const p of [":/etc/x", ":~/.bashrc", ":../x", "@/etc/x", "@~/.bashrc", " ~/.bashrc", "~/.bashrc ", "\u00a0/etc/x", "[/etc/x#1F2E]", "[~/.bashrc#1F]", "file:///etc/x", "FILE:/etc/x", "\\\\?\\C:\\x", "a\u202egpj.sh", "a\nb", "a\u200bb", "\ufeffa"]) {
+      for (const t of ["read", "grep", "write", "edit"]) expect([t, p, (await classify(t, { path: p }, root)).no]).toEqual([t, p, expect.stringContaining("not plainly a path")]);
+    }
+  });
+  test("a name that omp finds in another spelling is looked at in that one", async () => {
+    symlinkSync(path.join(top, "secret.txt"), path.join(root, "it\u2019s.txt"));
+    symlinkSync("/dev/null", path.join(root, "e\u2019s"));
+    expect((await classify("read", { path: "it's.txt" }, root)).outside).toBe(true);
+    expect((await classify("read", { path: "e's" }, root)).no).toContain("not readable");
+  });
+  test("a file is read by its own name, not by the end of another one's", async () => {
+    writeFileSync(path.join(root, "two words.txt"), "x");
+    for (const p of ["a.txt", "a.txt:1-2", "sub", ".", "own-link", "a.txt;sub", "a.txt sub", "two words.txt", "a.txt:x/y", "*.none", "https://x.y", "a.txt;https://x.y", "it's.txt", "../secret.txt", "dangling"]) expect([p, await isThere(p, root)]).toEqual([p, true]);
+    for (const p of ["x.txt", "ub/a.txt", "a.txt;x.txt", "words.txt", "nothing at all"]) expect([p, await isThere(p, root)]).toEqual([p, false]);
+    const g = await play(TOOLS.all, { ok: true, why: "" });
+    expect(await g.last("read", { path: "x.txt" })).toMatchObject({ block: true, reason: expect.stringContaining("there is no x.txt here") });
+    expect(await g.last("write", { path: "x.txt" })).toBeUndefined();
+  });
+  test("a prompt names files of its own folder only", async () => {
+    for (const t of ["look at @a.txt and @sub/x.ts.", "mail ann@example.com", "no names", "@own-link"]) expect(await ownMentions(t, root)).toBe(t);
+    for (const t of ["look at @../secret.txt", '@"../secret.txt"', "(@~/.ssh/id_ed25519)", "@/etc/passwd", "see @file-link.", "@a.txt and @up/secret.txt", "@:~/x"]) expect(await ownMentions(t, root)).toBe(withoutMentions(t));
   });
 
   const play = async (tools: string[], answer: Answer, fence?: { root: string; also: string[] }) => {
@@ -102,6 +152,8 @@ describe("what asks a person", () => {
     for (const t of ["bash", "web_search", "task"]) expect(await fence.last(t, {})).toMatchObject({ block: true });
     expect((await fence.approve("write", { path: "../out.txt" }))[1]).toBe("deny");
     expect(await fence.last("read", { path: "up/secret.txt" })).toMatchObject({ block: true, reason: expect.stringContaining("outside your folder") });
+    // a name that only omp takes for one outside: no card for an admin to say yes to
+    for (const p of ["~/.config/x", "~", "/etc/passwd"]) expect(await fence.last("read", { path: p })).toMatchObject({ block: true, reason: expect.stringContaining("outside your folder") });
     expect([plan.asked.length, fence.asked.length]).toEqual([0, 0]);
     expect((await fence.approve("write", { path: "new.txt" }))[1]).toBe("once");
   });

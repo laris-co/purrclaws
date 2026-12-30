@@ -35,6 +35,8 @@ pub struct Asker {
     /// cards on show: the turn's stream ends after their last word
     pub(super) cards: TaskTracker,
     pub(super) mode: Mode,
+    /// what the folder was set to when the turn began
+    pub(super) folder: String,
     pub(super) cwd: PathBuf,
     /// a person's turn; `None`: an admin's
     pub(super) walls: Option<Walls>,
@@ -94,22 +96,37 @@ impl Asker {
             return Verdict::Yes;
         }
         if self.mode == Mode::Plan {
-            return Verdict::No("This turn only plans: nothing is changed or run.".into());
+            return Verdict::No("This turn only plans: nothing is changed or run, and nothing outside its folder is read.".into());
         }
-        if self.mode == Mode::SkipAll || self.was_allowed(&call.tool) {
+        // the folder's choice as it is now, both ways: who takes "Skip all" back while a turn runs means this turn too
+        let now = prefs::permission_of(&self.app, &self.cwd.to_string_lossy());
+        let skip = Mode::SkipAll.name();
+        let mode = if self.mode == Mode::SkipAll && self.folder == skip && now != skip { Mode::of(&now) } else { self.mode };
+        if mode == Mode::SkipAll || now == skip {
             return Verdict::Yes;
         }
-        if prefs::permission_of(&self.app, &self.cwd.to_string_lossy()) == Mode::SkipAll.name() {
-            return Verdict::Yes;
-        }
-        let files = || files_below(&self.cwd, &self.cwd, &call.input);
-        if self.mode == Mode::AcceptEdits
-            && call.kind == ToolKind::Edit
-            && files().is_some_and(|f| !f.iter().any(|p| fence::starts_programs(p)))
-        {
+        let files = if call.kind == ToolKind::Edit { files_below(&self.cwd, &self.cwd, &call.input) } else { None };
+        // "always" was said to a card with a harmless file on it: a file that makes programs run later is asked for each time
+        let harmless = files.as_ref().is_none_or(|f| !f.iter().any(|p| fence::starts_programs(p)));
+        if harmless && (self.was_allowed(&call.tool) || mode == Mode::AcceptEdits && files.is_some()) {
             return Verdict::Yes;
         }
         Verdict::Person
+    }
+
+    /// What the card says besides the call itself: where a file really is when its name does not tell, and that it makes
+    /// programs run later.
+    fn hints(&self, call: &Ask) -> approvals::Hints {
+        let mut h = approvals::Hints::default();
+        for name in fence::paths_of(&call.input).unwrap_or_default() {
+            let to = fence::leads_to(&self.app.settings.home, &self.cwd, name);
+            let real = to.as_ref().map_or_else(|| PathBuf::from(name), |t| t.clone().unwrap_or_default());
+            if call.kind == ToolKind::Edit && (fence::starts_programs(&real) || fence::starts_programs(Path::new(name))) {
+                h.starts_programs.push(name.into());
+            }
+            h.leads_to.extend(to.map(|to| approvals::Leads { path: name.into(), to }));
+        }
+        h
     }
 
     // what the walls forbid no yes can open; the rest is an admin's to allow
@@ -143,27 +160,33 @@ impl Asker {
     async fn answer(self: &Arc<Self>, call: Ask) -> Answer {
         let (tool, id, me) = (call.tool.clone(), call.tool_use_id.clone(), self.clone());
         // reading settings and following links is disk work
-        let call = match tokio::task::spawn_blocking(move || (me.decide(&call), call)).await {
-            Ok((Verdict::Yes, _)) => return Answer::Allow,
-            Ok((Verdict::No(why), _)) => return Answer::Deny(why),
-            Ok((Verdict::Person, call)) => call,
+        let look = move || match me.decide(&call) {
+            Verdict::Person => Ok((me.hints(&call), call)),
+            Verdict::Yes => Err(Answer::Allow),
+            Verdict::No(why) => Err(Answer::Deny(why)),
+        };
+        let (hints, call) = match tokio::task::spawn_blocking(look).await {
+            Ok(Ok(card)) => card,
+            Ok(Err(decided)) => return decided,
             Err(_) => return Answer::Deny("This call could not be checked.".into()),
         };
         // in a task of its own: an engine that is stopped lets go of its question, and the page still hears the end of it
         let me = self.clone();
-        let asking = self.cards.spawn(async move { me.ask_a_person(tool, id, call.input).await });
+        let asking = self.cards.spawn(async move { me.ask_a_person(tool, id, call.input, hints).await });
         asking.await.unwrap_or_else(|_| Answer::Deny("nobody could answer".into()))
     }
 
-    async fn ask_a_person(&self, tool: String, id: Option<String>, input: Value) -> Answer {
+    async fn ask_a_person(&self, tool: String, id: Option<String>, input: Value, hints: approvals::Hints) -> Answer {
         if let Some(id) = &id {
             self.wait_until_shown(id).await;
         }
         let session = lock(&self.session).clone();
-        let card = approvals::new_card(session, &self.cwd.to_string_lossy(), &tool, input, self.walls.is_some());
+        let mut card = approvals::new_card(session, &self.cwd.to_string_lossy(), &tool, input, self.walls.is_some());
+        card.hints = hints.clone();
         let card_id = card.id.clone();
         let for_admin = card.admin_only.then_some(true);
-        let event = TurnEvent::Approval { id: card.id.clone(), tool: tool.clone(), input: card.input.clone(), tool_use_id: id, for_admin };
+        let event =
+            TurnEvent::Approval { id: card.id.clone(), tool: tool.clone(), input: card.input.clone(), tool_use_id: id, for_admin, hints };
         // the stream names the card only once it can be answered
         let (ready, wait) = tokio::sync::oneshot::channel();
         let (a, ()) = tokio::join!(approvals::ask(&self.app, card, &self.over, |_| _ = ready.send(())), async {

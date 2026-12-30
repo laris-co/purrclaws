@@ -24,14 +24,16 @@ uuid.workspace = true
 # to measure an office document before it is read
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+# what a turn's work may open is the kernel's to keep (src/walls.rs): safe Rust around Landlock
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4.8"
+# thClaws' key store talks to the desktop's secret service over D-Bus on Linux. Built from source here, so neither a
+# build machine nor the image needs libdbus.
+libdbus-sys = { version = "0.2", features = ["vendored"] }
+
 # a stopped shell command is killed with everything it started: the whole process group, without unsafe code
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
-
-# thClaws' key store talks to the desktop's secret service over D-Bus on Linux. Built from source here, so neither a
-# build machine nor the image needs libdbus.
-[target.'cfg(target_os = "linux")'.dependencies]
-libdbus-sys = { version = "0.2", features = ["vendored"] }
 
 [dev-dependencies]
 base64.workspace = true
@@ -41,6 +43,10 @@ tempfile.workspace = true
 # of their own
 [[test]]
 name = "shell"
+harness = false
+
+[[test]]
+name = "attacks"
 harness = false
 
 [lints]

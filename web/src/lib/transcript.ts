@@ -1,5 +1,6 @@
 // Turn SDK blocks (history or live) into the items the chat view draws.
 import type { Block, HistoryMessage } from "./api";
+import type { Hints } from "./call";
 
 export type Item =
   | { kind: "user"; id: string; text: string }
@@ -9,7 +10,7 @@ export type Item =
   | { kind: "image"; id: string; src: string | null; note?: string; mine: boolean }
   | { kind: "meta"; id: string; text: string; tone?: "error" }
   | { kind: "recall"; id: string; ms: number; hits: { where: string; score: number; text: string }[] }
-  | { kind: "approval"; id: string; tool: string; input: unknown; state: "waiting" | "allowed" | "denied"; forAdmin?: boolean };
+  | ({ kind: "approval"; id: string; tool: string; input: unknown; state: "waiting" | "allowed" | "denied"; forAdmin?: boolean } & Hints);
 
 let seq = 0;
 const nid = () => `i${++seq}`;

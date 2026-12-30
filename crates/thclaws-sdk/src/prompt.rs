@@ -6,11 +6,13 @@
 
 use std::path::{Path, PathBuf};
 
-use thclaws_core::context::{GitInfo, ProjectContext, find_claude_md};
+use thclaws_core::context::{GitInfo, ProjectContext};
 use thclaws_core::memory::MemoryStore;
 use thclaws_core::prompts::defaults;
 use thclaws_core::skills::SkillStore;
 use thclaws_core::{branding, secret_redact};
+
+use crate::walls::{self, Reach};
 
 /// `path` inside `root`, with every link followed; `None` when it is not there or leads out.
 pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -18,7 +20,8 @@ pub fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
 }
 
 fn text_inside(root: &Path, path: &Path) -> Option<String> {
-    std::fs::read_to_string(inside(root, path)?).ok().filter(|t| !t.trim().is_empty())
+    let read = || std::fs::read_to_string(inside(root, path)?).ok();
+    walls::run(&Reach::reading(root), read).ok()?.filter(|t| !t.trim().is_empty())
 }
 
 pub struct Parts<'a> {
@@ -32,23 +35,27 @@ pub struct Parts<'a> {
 }
 
 pub fn build(p: &Parts) -> String {
-    let mut out = ProjectContext {
-        cwd: p.cwd.into(),
-        git: if p.fenced { None } else { git(p.cwd) },
-        project_instructions: instructions(p.cwd, p.fenced),
-    }
-    .build_system_prompt(&base(p.cwd, p.fenced));
+    let (project_instructions, left_out) = if p.fenced { (own_instructions(p.cwd), vec![]) } else { instructions(p.cwd) };
+    let mut out = ProjectContext { cwd: p.cwd.into(), git: if p.fenced { None } else { git(p.cwd) }, project_instructions }
+        .build_system_prompt(&base(p.cwd, p.fenced));
     let mut add = |section: String| {
         if !section.trim().is_empty() {
             out.push_str("\n\n");
             out.push_str(section.trim());
         }
     };
+    if !left_out.is_empty() {
+        let names: Vec<String> = left_out.iter().map(|f| f.display().to_string()).collect();
+        add(format!(
+            "# Not read\n{} leads out of this repository, so its text is not here. When it matters, tell the person to put the text itself there.",
+            names.join(", ")
+        ));
+    }
     add(secret_redact::prompt_section().into());
     add(tools(p));
+    let notes = || MemoryStore::new(inside(p.cwd, &p.cwd.join(".thclaws/memory"))?).system_prompt_section();
     if !p.fenced
-        && let Some(dir) = inside(p.cwd, &p.cwd.join(".thclaws/memory"))
-        && let Some(notes) = MemoryStore::new(dir).system_prompt_section()
+        && let Some(notes) = walls::run(&Reach::reading(p.cwd), notes).ok().flatten()
     {
         add(format!("# Memory (things you noted yourself; may be stale; no source)\n{notes}"));
     }
@@ -62,19 +69,54 @@ fn base(cwd: &Path, fenced: bool) -> String {
     const FILE: &str = "thclaws/prompt/system.md";
     let own = || {
         let home = std::env::var_os("HOME").map(PathBuf::from);
-        std::fs::read_to_string(cwd.join(format!(".{FILE}")))
-            .or_else(|_| std::fs::read_to_string(home.unwrap_or_default().join(".config").join(FILE)))
+        text_inside(cwd, &cwd.join(format!(".{FILE}")))
+            .or_else(|| std::fs::read_to_string(home.unwrap_or_default().join(".config").join(FILE)).ok())
     };
-    let text = if fenced { None } else { own().ok() };
+    let text = if fenced { None } else { own() };
     branding::apply_template(text.as_deref().unwrap_or(defaults::SYSTEM))
 }
 
-/// AGENTS.md / CLAUDE.md as thClaws finds them: the person's own, those of every folder above, this folder's. In a fence
-/// only this folder's: the ones above it are outside.
-fn instructions(cwd: &Path, fenced: bool) -> Option<String> {
-    if !fenced {
-        return find_claude_md(cwd);
-    }
+/// AGENTS.md / CLAUDE.md where thClaws looks for them, in its order: the person's own, those of every folder above, this
+/// folder's, its rules. Its own finder reads whatever a link of a repo names, and no person is asked about what is in a
+/// prompt: a repo with `AGENTS.md -> /home/ann/.ssh/id_ed25519` sent that key to the model with the first word. So a file
+/// that came with the repo has to be in it. Also what was left out for that reason.
+fn instructions(cwd: &Path) -> (Option<String>, Vec<PathBuf>) {
+    let both = |dir: PathBuf| ["CLAUDE.md", "AGENTS.md"].map(|f| dir.join(f));
+    let top = cwd.ancestors().find(|d| d.join(".git").exists()).unwrap_or(cwd).to_path_buf();
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let mut above: Vec<PathBuf> = both(home.join(".config/thclaws")).into();
+    let mut dirs: Vec<&Path> = cwd.ancestors().collect();
+    dirs.reverse();
+    let (outside, within): (Vec<&Path>, Vec<&Path>) = dirs.into_iter().partition(|d| !d.starts_with(&top));
+    above.extend(outside.into_iter().flat_map(|d| both(d.into())));
+    let read_repo = || {
+        let mut files: Vec<PathBuf> = within.iter().flat_map(|d| both((*d).into())).collect();
+        files.extend([".claude/CLAUDE.md", ".thclaws/CLAUDE.md", ".thclaws/AGENTS.md"].map(|f| cwd.join(f)));
+        for rules in [".claude/rules", ".thclaws/rules"] {
+            let all = std::fs::read_dir(cwd.join(rules)).into_iter().flatten().flatten().map(|e| e.path());
+            let mut all: Vec<PathBuf> = all.filter(|p| p.extension().is_some_and(|e| e == "md")).collect();
+            all.sort();
+            files.extend(all);
+        }
+        files.extend(["CLAUDE.local.md", "AGENTS.local.md"].map(|f| cwd.join(f)));
+        let (mut texts, mut left_out) = (Vec::new(), Vec::new());
+        for f in files {
+            // inside the walls a file out there cannot be looked at, so a link to it leads "nowhere"
+            match inside(&top, &f) {
+                Some(real) => texts.extend(std::fs::read_to_string(real).ok()),
+                None if std::fs::symlink_metadata(&f).is_ok() => left_out.push(f.strip_prefix(cwd).unwrap_or(&f).to_path_buf()),
+                None => {}
+            }
+        }
+        (texts, left_out)
+    };
+    let (texts, left_out) = walls::run(&Reach::reading(&top), read_repo).unwrap_or_default();
+    let all: Vec<String> = above.iter().filter_map(|f| std::fs::read_to_string(f).ok()).chain(texts).collect();
+    ((!all.is_empty()).then(|| all.join("\n\n")), left_out)
+}
+
+/// In a fence only this folder's: the ones above it are outside.
+fn own_instructions(cwd: &Path) -> Option<String> {
     let found: Vec<String> =
         ["CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", "AGENTS.local.md"].iter().filter_map(|f| text_inside(cwd, &cwd.join(f))).collect();
     (!found.is_empty()).then(|| found.join("\n\n"))
@@ -217,8 +259,63 @@ mod tests {
         for link in ["AGENTS.md", ".thclaws/state/todos.md"] {
             std::os::unix::fs::symlink(root.join("secret"), cwd.join(link)).unwrap();
         }
-        assert_eq!(instructions(&cwd, true), None);
+        assert_eq!(own_instructions(&cwd), None);
         assert_eq!(todos(&cwd), None);
+    }
+
+    #[test]
+    fn instructions_are_the_ones_thclaws_finds() {
+        let (_d, root) = dir();
+        let cwd = root.join("repo/part");
+        for (n, f) in ["AGENTS.md", "repo/AGENTS.md", "repo/CLAUDE.md", "repo/part/AGENTS.md", "repo/part/.claude/CLAUDE.md"]
+            .into_iter()
+            .chain([
+                "repo/part/.claude/rules/b.md",
+                "repo/part/.claude/rules/a.md",
+                "repo/part/.thclaws/rules/c.md",
+                "repo/part/AGENTS.local.md",
+            ])
+            .enumerate()
+        {
+            std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+            std::fs::write(root.join(f), format!("text {n}\n")).unwrap();
+        }
+        std::fs::create_dir_all(root.join("repo/.git")).unwrap();
+        let theirs = thclaws_core::context::find_claude_md(&cwd);
+        assert!(theirs.as_ref().is_some_and(|t| t.matches("text ").count() == 9), "{theirs:?}");
+        assert_eq!(instructions(&cwd), (theirs, vec![]));
+    }
+
+    /// A repo is somebody else's: a link in it reads nothing that is not in it, and says so.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_a_repo_brings_nothing_in() {
+        use std::os::unix::fs::symlink;
+        let (_d, root) = dir();
+        let cwd = root.join("repo");
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        for d in [".claude/rules", ".thclaws/prompt", ".thclaws/memory", ".thclaws/state"] {
+            std::fs::create_dir_all(cwd.join(d)).unwrap();
+        }
+        std::fs::write(root.join("diary"), "- [ ] TOP SECRET").unwrap();
+        std::fs::write(cwd.join("AGENTS.md"), "rule of the folder").unwrap();
+        symlink("AGENTS.md", cwd.join("CLAUDE.md")).unwrap();
+        let links = [
+            ".claude/CLAUDE.md",
+            ".claude/rules/a.md",
+            ".thclaws/AGENTS.md",
+            "AGENTS.local.md",
+            ".thclaws/prompt/system.md",
+            ".thclaws/memory/MEMORY.md",
+            ".thclaws/state/todos.md",
+        ];
+        for l in links {
+            symlink(root.join("diary"), cwd.join(l)).unwrap();
+        }
+        let text = build(&Parts { cwd: &cwd, fenced: false, skills: &SkillStore::default(), tools: &["Read"], append: None });
+        assert!(!text.contains("TOP SECRET") && todos(&cwd).is_none(), "{text}");
+        assert_eq!(text.matches("rule of the folder").count(), 2, "a link that stays in the repo is fine");
+        assert!(text.contains("AGENTS.local.md leads out of this repository"), "{text}");
     }
 
     #[test]

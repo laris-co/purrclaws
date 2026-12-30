@@ -2,6 +2,7 @@
 //! then it is a no). "Always allow" lasts for the session and is kept in memory: a restart forgets it, as the card says.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -18,6 +19,24 @@ use crate::core::debug::now_ms;
 /// How long a card waits for a person.
 pub const PATIENCE: Duration = Duration::from_secs(15 * 60);
 
+/// A name on a card that is not where the file is: a link on the way leads there. `to` is null when it leads to nothing yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Leads {
+    pub path: String,
+    pub to: Option<PathBuf>,
+}
+
+/// What a person cannot see in the call itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hints {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leads_to: Vec<Leads>,
+    /// files that make programs run later (git's hooks, an engine's settings)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub starts_programs: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Card {
     pub id: String,
@@ -27,6 +46,8 @@ pub struct Card {
     pub tool: String,
     pub input: Value,
     pub at: u64,
+    #[serde(flatten)]
+    pub hints: Hints,
     /// a person's turn that asks for something only an admin may allow: their page says so and shows no button
     #[serde(rename = "forAdmin", skip_serializing_if = "std::ops::Not::not")]
     pub admin_only: bool,
@@ -124,7 +145,8 @@ pub fn settle_skipped(app: &App) {
 
 /// A new card for a tool call.
 pub fn new_card(session: Option<String>, cwd: &str, tool: &str, input: Value, admin_only: bool) -> Card {
-    Card { id: purr_engine::new_session_id(), session, cwd: cwd.into(), tool: tool.into(), input, at: now_ms(), admin_only }
+    let (id, hints) = (purr_engine::new_session_id(), Hints::default());
+    Card { id, session, cwd: cwd.into(), tool: tool.into(), input, at: now_ms(), hints, admin_only }
 }
 
 #[cfg(test)]

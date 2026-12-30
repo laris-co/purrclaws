@@ -17,7 +17,10 @@ pub fn install(app: &Arc<App>) {
         .screen_asks(move || at.upgrade().map(|a| model::thclaws_base(&a)).unwrap_or_default())
         .key_hint(super::key_hint(&app.settings))
         // which folders have sessions of thClaws: with it a session is found again by its id after a restart
-        .folders_file(app.settings.open("thclaws-folders"));
+        .folders_file(app.settings.open("thclaws-folders"))
+        // and what still runs of a server that was killed ends now. Both are written by the SDK, on threads without the
+        // den, so they stand in the open folder: what they say is checked when it is read
+        .commands_file(app.settings.open("thclaws-commands"));
     if !app.settings.key_on_stdin() {
         engine = engine.key_file(file);
     }

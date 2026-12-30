@@ -11,12 +11,14 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use purr_engine::{Answer, Approver, Ask, CancellationToken, Image, ToolKind};
 use serde_json::Value;
+use thclaws_core::agent::TOOL_RESULT_CONTEXT_LIMIT;
 use thclaws_core::sandbox::Sandbox;
 use thclaws_core::tools::Tool;
 use thclaws_core::types::ToolResultContent;
 use thclaws_core::{Error, workdir};
 use tokio::sync::Notify;
 
+use crate::walls::{self, Reach};
 use crate::{lock, store};
 
 /// The calls the model made and that have not ended. thClaws does not tell a tool the id of its call, so a tool finds it
@@ -80,7 +82,7 @@ pub struct Gate {
     pub fenced: bool,
 }
 
-/// A tool's answer is kept up to this: thClaws saves what is over 50 KB in a file, for the model to read on.
+/// A tool's answer is kept up to this; what is over 50 KB of it goes into a file, for the model to read on.
 const MOST: usize = 4 << 20;
 
 /// The first `most` bytes of a text, and a word about the others.
@@ -95,11 +97,11 @@ pub fn cut(text: &mut String, most: usize, rest: &str) {
 }
 
 /// Where a tool's work runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Runs {
-    /// it reads and writes files as it goes: on a thread that may wait
-    Blocking,
-    /// it waits properly
+    /// it reads and writes files as it goes: on a thread of its own that can open these and nothing else
+    Files(Reach),
+    /// it opens no file here, and waits properly
     Async,
 }
 
@@ -147,21 +149,56 @@ impl Gated {
     }
 
     async fn work(&self, input: Value) -> thclaws_core::Result<ToolResultContent> {
-        if self.runs == Runs::Async {
-            return self.tool.call_multimodal(input).await;
-        }
-        let (tool, stop, rt) = (self.tool.clone(), self.gate.stop.clone(), tokio::runtime::Handle::current());
-        // `_scoped`: the other thread works in this turn's folder too
-        let work = workdir::spawn_blocking_scoped(move || {
-            rt.block_on(async {
-                tokio::select! {
-                    r = tool.call_multimodal(input) => r,
-                    _ = stop.cancelled() => Err(Error::Tool("the turn was stopped".into())),
-                }
-            })
+        let Runs::Files(reach) = &self.runs else { return self.tool.call_multimodal(input).await };
+        let (tool, stop) = (self.tool.clone(), self.gate.stop.clone());
+        // the other thread works in this turn's folder too
+        let work = workdir::scope_workdir(workdir::current_workdir(), async move {
+            tokio::select! {
+                r = tool.call_multimodal(input) => r,
+                _ = stop.cancelled() => Err(Error::Tool("the turn was stopped".into())),
+            }
         });
-        work.await.unwrap_or_else(|_| Err(Error::Tool(format!("{} broke down on this input", self.tool.name()))))
+        tokio::select! {
+            r = walls::call(reach.clone(), work) => r.unwrap_or_else(|e| Err(Error::Tool(format!("{}: {e}", self.tool.name())))),
+            // a file that never ends does not look at the token: its thread is left alone, and the turn is not
+            _ = self.gate.stop.cancelled() => Err(Error::Tool("the turn was stopped".into())),
+        }
     }
+}
+
+/// A long answer for the model: its beginning, and the rest in a file it can read. thClaws does the same with what is over
+/// its limit, but on its way it follows a link that a command of the turn may have put there.
+async fn short(text: String) -> String {
+    if text.len() <= TOOL_RESULT_CONTEXT_LIMIT {
+        return text;
+    }
+    let cwd = workdir::current_workdir();
+    let saved = tokio::task::spawn_blocking(move || {
+        let kept = store::keep_output(&cwd, &text);
+        (text, kept)
+    });
+    let (mut text, footer) = match saved.await {
+        Ok((text, Ok(at))) => {
+            let of = text.len();
+            (
+                text,
+                format!(
+                    "of {of} bytes are shown. Do NOT conclude that something is absent because it is not in this part: read the rest in {at}, or ask the tool for less"
+                ),
+            )
+        }
+        Ok((text, Err(e))) => {
+            let of = text.len();
+            (text, format!("of {of} bytes are shown; the rest could not be kept: {e}"))
+        }
+        Err(_) => return "the answer was too long to keep".into(),
+    };
+    text.truncate(crate::floor(&text, TOOL_RESULT_CONTEXT_LIMIT - 1000));
+    text.shrink_to_fit();
+    let shown = text.len();
+    text.push_str(&format!("\n\n... [truncated: {shown} {footer}]"));
+    text.truncate(crate::floor(&text, TOOL_RESULT_CONTEXT_LIMIT));
+    text
 }
 
 #[async_trait]
@@ -188,10 +225,18 @@ impl Tool for Gated {
     async fn call_multimodal(&self, input: Value) -> thclaws_core::Result<ToolResultContent> {
         let id = self.gate.calls.as_ref().and_then(|c| c.claim(self.tool.name(), &input));
         self.ask(id.clone(), &input).await.map_err(Error::Tool)?;
-        let mut out = self.work(input).await?;
-        if let ToolResultContent::Text(t) = &mut out {
-            cut(t, MOST, "the rest was dropped");
-        }
+        let out = match self.work(input).await {
+            Ok(ToolResultContent::Text(mut t)) => {
+                cut(&mut t, MOST, "the rest was dropped");
+                ToolResultContent::Text(short(t).await)
+            }
+            Ok(blocks) => blocks,
+            Err(Error::Tool(mut e)) => {
+                cut(&mut e, MOST, "the rest was dropped");
+                return Err(Error::Tool(short(e).await));
+            }
+            Err(e) => return Err(e),
+        };
         if let (Some(calls), Some(id), ToolResultContent::Blocks(_)) = (&self.gate.calls, &id, &out) {
             calls.images(id, store::split(out.clone()).1);
         }
