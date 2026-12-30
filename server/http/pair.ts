@@ -59,12 +59,23 @@ export function viaCloudflare(req: Request) {
   return Boolean(req.headers.get("cf-ray") || req.headers.get("cf-connecting-ip") || /cloudflare/i.test(req.headers.get("cdn-loop") ?? ""));
 }
 
-export function isRemote(req: Request, ip: string | undefined) {
+// a proxy passed this request on (tailscale serve, a Cloudflare tunnel, any other one that says so)
+function proxied(req: Request) {
   if (viaCloudflare(req)) return true;
   if (req.headers.get("x-forwarded-for") || req.headers.get("forwarded")) return true;
   for (const k of req.headers.keys()) if (k.toLowerCase().startsWith("tailscale-")) return true;
-  return !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
+  return false;
 }
+export function isRemote(req: Request, ip: string | undefined) {
+  return proxied(req) || !(ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1");
+}
+
+// A browser that opened http://127.0.0.1:<port> itself, no proxy between: this computer, although through a container's
+// published port the server sees another address (isRemote is true, so it pairs). Safari keeps no Secure cookie that came
+// over plain http, not even from there (Chrome and Firefox do): its pairing link ended at the sign-in page. http.ts
+// leaves the word out for these requests; the cookie never touches a network.
+export const plainLoopback = (req: Request) => !proxied(req) && /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(req.headers.get("host") ?? "");
+export const withoutSecure = (cookie: string) => cookie.replace(/;\s*Secure(?=;|$)/i, "");
 
 function cookie(req: Request, name: string) {
   const m = (req.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));

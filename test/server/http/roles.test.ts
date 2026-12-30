@@ -684,6 +684,19 @@ describe("admins are unchanged", () => {
   test("this computer reads every route it read before", async () => {
     for (const p of ["/api/config", "/api/prefs", "/api/sessions", "/api/audit", "/api/users", "/api/workspaces"]) expect((await s.call("GET", p)).status).toBe(200);
   });
+  // Safari keeps no Secure cookie from http://127.0.0.1, so its pairing link ended at the sign-in page
+  test("a cookie is Secure, but for a browser at http://127.0.0.1 itself", async () => {
+    const tok = (await Bun.file(join(s.dir, "config", "pair-token")).text()).trim();
+    const here = await s.call("GET", `/?pair=${tok}`);
+    expect(here.status).toBe(302);
+    expect(here.headers.get("set-cookie")).toMatch(/^purrbot_pair=.+; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+    const phone = await s.call("GET", `/?pair=${tok}`, undefined, REMOTE);
+    expect(phone.headers.get("set-cookie")).toMatch(/^purrbot_pair=.+; HttpOnly; Secure; SameSite=Lax$/);
+    // a route's own cookie (signing in, signing out), not only the gate's
+    const out = await s.call("POST", "/api/auth/logout");
+    expect(out.headers.get("set-cookie")).toMatch(/^purrbot_user=; .*HttpOnly; SameSite=Lax$/);
+    expect((await s.call("POST", "/api/auth/logout", undefined, REMOTE)).headers.get("set-cookie")).toContain("; Secure");
+  });
   test("the pair token is admin from a phone", async () => {
     const tok = (await Bun.file(join(s.dir, "config", "pair-token")).text()).trim();
     expect((await s.call("GET", "/api/config", undefined, { ...REMOTE, authorization: `Bearer ${tok}` })).status).toBe(200);

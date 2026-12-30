@@ -35,6 +35,17 @@ describe("pairing gate", () => {
     expect(r?.status).toBe(401);
   });
 
+  test("a browser at http://127.0.0.1 itself, against one behind a proxy (which cookies lose Secure)", () => {
+    const at = (host: string, headers: Record<string, string> = {}) => gate.plainLoopback(req("/", { host, ...headers }));
+    for (const host of ["127.0.0.1:4747", "localhost", "LOCALHOST:80", "[::1]:4747"]) expect(at(host)).toBe(true);
+    for (const host of ["box.example.ts.net", "192.0.2.7:4747", "127.0.0.1.example.com", "localhost.example.com"]) expect(at(host)).toBe(false);
+    expect(at("127.0.0.1:4747", { "x-forwarded-for": "198.51.100.5" })).toBe(false);
+    expect(at("127.0.0.1:4747", { "tailscale-user-login": "owner@example.com" })).toBe(false);
+    expect(at("127.0.0.1:4747", { "cf-ray": "x" })).toBe(false);
+    expect(gate.withoutSecure("a=b; Path=/; HttpOnly; Secure; SameSite=Lax")).toBe("a=b; Path=/; HttpOnly; SameSite=Lax");
+    expect(gate.withoutSecure("a=Secure; Path=/; Secure")).toBe("a=Secure; Path=/");
+  });
+
   test("a paired device goes in through the tunnel", () => {
     const token = gate.pairToken();
     expect(run(req("/api/sessions", { ...tunnel, cookie: `purrbot_pair=${encodeURIComponent(token)}` }))).toBeNull();

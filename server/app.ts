@@ -42,7 +42,7 @@ import { cliTurn } from "./engines/cli-claude";
 import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
-import { defaultEngine, pickEngine } from "./engines/registry";
+import { defaultEngine, hasClaude, pickEngine } from "./engines/registry";
 import { GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
@@ -806,6 +806,7 @@ async function turn(req: Request, body: TurnRequest) {
 // sends nothing and saves nothing, asked supportedModels(), then closed). Cached per folder+auth.
 const modelCache = new Map<string, { at: number; list: unknown[] }>();
 async function models(cwd: string, auth: ReturnType<typeof parseAuth>) {
+  if (!hasClaude()) return []; // nobody to ask: thClaws and omp list their own (/api/engines/:id/models, /api/omp/models)
   const key = `${auth}|${auth === "folder" ? cwd : ""}`;
   const hit = modelCache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list;

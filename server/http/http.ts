@@ -10,6 +10,7 @@ import type { Server } from "bun";
 import { audit, bodyOf, isAction, whoIs } from "./audit";
 import { dlog, openSpan, otelIngest } from "../core/debug";
 import { identify } from "./identity";
+import { plainLoopback, withoutSecure } from "./pair";
 import { allowed, ruleFor } from "./roles";
 import type { Who } from "./users";
 
@@ -310,6 +311,16 @@ export function shell(o: ShellOptions) {
             /* a proxied response keeps its headers immutable */
           }
         };
+        // no Secure on a cookie for http://127.0.0.1 (pair.ts plainLoopback says why)
+        if (plainLoopback(req)) {
+          const own = res?.headers.getSetCookie() ?? [];
+          if (own.length) {
+            res!.headers.delete("set-cookie");
+            for (const c of own) res!.headers.append("set-cookie", withoutSecure(c));
+          }
+          const plain = set.headers["set-cookie"];
+          if (plain) set.headers["set-cookie"] = Array.isArray(plain) ? plain.map(withoutSecure) : withoutSecure(plain);
+        }
         if (m.kind === "gate") return res && withCors(res, m.site);
         m.endSpan?.();
         const ms = performance.now() - m.t0;
