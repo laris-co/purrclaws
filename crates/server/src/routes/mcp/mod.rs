@@ -1,6 +1,6 @@
 //! purrclaws as an MCP server (streamable HTTP, `/mcp`), for thClaws, Claude Code and any other MCP client:
 //!
-//!   claude mcp add --transport http purrbot https://<machine>.<tailnet>.ts.net/mcp --header "Authorization: Bearer pbt_..."
+//!   claude mcp add --transport http purrbot https://<your server>/mcp --header "Authorization: Bearer pbt_..."
 //!
 //! The token is a personal API token (Settings > Account > API tokens) or the pairing token: the tools act AS that person
 //! ([`tools`]). Stateless: every request stands alone, no MCP session id. The few messages of the protocol are read here by
