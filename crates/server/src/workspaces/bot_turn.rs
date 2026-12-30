@@ -41,7 +41,7 @@ impl BotTurn for HereOrPeer {
             if let Some(t) = bot.token.as_deref().filter(|t| !t.is_empty()) {
                 body["auth"] = json!(format!("token:{t}"));
             }
-            return ask_peer(self.http.get_or_init(client), base, &body, session).await;
+            return ask_peer(self.http.get_or_init(client), base, machine, &body, session).await;
         }
         let order = TurnRequest {
             prompt: Some(prompt),
@@ -72,31 +72,53 @@ pub fn peer<'a>(peers: &'a [String], machine: &str) -> Option<&'a str> {
     })
 }
 
-async fn ask_peer(http: &reqwest::Client, base: &str, body: &Value, session: Option<String>) -> Result<Said, Fail> {
-    let gone = |e: reqwest::Error| Fail::new(502, format!("the purrbot at {base} did not answer: {}", reason(&e)));
-    let r = http.post(format!("{base}/api/turn")).json(body).send().await.map_err(gone)?;
+/// The longest line of a peer that is read (a tool's result may be big, pictures and all).
+const LINE_MAX: usize = 64 * 1024 * 1024;
+
+// An error names the machine, not the peer's address: it stays in the room, and an address may have a password in it.
+async fn ask_peer(http: &reqwest::Client, base: &str, machine: &str, body: &Value, session: Option<String>) -> Result<Said, Fail> {
+    let gone = |e: reqwest::Error| Fail::new(502, format!("the purrbot on {machine} did not answer: {}", reason(e)));
+    let mut r = http.post(format!("{base}/api/turn")).json(body).send().await.map_err(gone)?;
     let code = r.status();
     if !code.is_success() {
-        let words = r.text().await.unwrap_or_default();
+        let mut words = Vec::new();
+        while words.len() < 4096
+            && let Ok(Some(c)) = r.chunk().await
+        {
+            words.extend_from_slice(&c);
+        }
+        let words = String::from_utf8_lossy(&words);
         return Err(Fail::new(502, format!("turn failed: HTTP {} {}", code.as_u16(), super::rooms::cut(&words, 160)).trim_end()));
     }
     let mut heard = Heard { session, ..Default::default() };
     let mut rest: Vec<u8> = Vec::new();
     let mut stream = r.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        rest.extend_from_slice(&chunk.map_err(gone)?);
-        while let Some(end) = rest.iter().position(|b| *b == b'\n') {
-            heard.line(&rest[..end]);
-            rest.drain(..=end);
+        let chunk = chunk.map_err(gone)?;
+        let mut lines = chunk.split(|b| *b == b'\n');
+        // what comes before the first line end belongs to the line that is still open
+        rest.extend_from_slice(lines.next().unwrap_or_default());
+        for next in lines {
+            heard.line(&rest);
+            rest.clear();
+            rest.extend_from_slice(next);
+        }
+        if rest.len() > LINE_MAX {
+            return Err(Fail::new(502, format!("the purrbot on {machine} sent a line that never ends")));
         }
     }
     heard.line(&rest);
+    // a sign-in page, or a proxy that let go: an answer of no event at all is not "(no answer)" of the bot
+    if !heard.any {
+        return Err(Fail::new(502, format!("the purrbot on {machine} sent no answer that can be read")));
+    }
     heard.said()
 }
 
 // the innermost reason ("connection refused"), not the chain of wrappers around it
-fn reason(e: &reqwest::Error) -> String {
-    let mut e: &dyn std::error::Error = e;
+fn reason(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    let mut e: &dyn std::error::Error = &e;
     while let Some(s) = e.source() {
         e = s;
     }
@@ -111,15 +133,21 @@ struct Heard {
     error: String,
     session: Option<String>,
     failed: bool,
+    /// at least one line was an event
+    any: bool,
+    /// the turn came to its end
+    ended: bool,
 }
 
 impl Heard {
     fn line(&mut self, line: &[u8]) {
         let Ok(e) = serde_json::from_slice::<Value>(line) else { return };
+        self.any |= e["type"].is_string();
         let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(String::from);
         match e["type"].as_str().unwrap_or_default() {
             "init" => self.session = text(&e["sessionId"]).or(self.session.take()),
             "result" => {
+                self.ended = true;
                 self.session = text(&e["sessionId"]).or(self.session.take());
                 self.failed = e["isError"] == true || e["subtype"].as_str().is_some_and(|s| !s.is_empty() && s != "success");
             }
@@ -144,6 +172,9 @@ impl Heard {
         if self.failed || old || (text.is_empty() && !self.error.is_empty()) {
             let why = [text, self.error].into_iter().find(|s| !s.is_empty());
             return Err(Fail::new(502, why.unwrap_or_else(|| "the turn failed".into())));
+        }
+        if text.is_empty() && !self.ended {
+            return Err(Fail::new(502, "the turn was cut off before it said anything"));
         }
         Ok(Said { text, session: self.session })
     }
@@ -179,6 +210,8 @@ mod tests {
     fn a_failed_turn_says_why() {
         let why = |l: &[Value]| heard(l).unwrap_err().message;
         assert_eq!(why(&[json!({ "type": "error", "message": "no key" })]), "no key");
+        assert_eq!(why(&[json!({ "type": "init", "sessionId": "x" })]), "the turn was cut off before it said anything");
+        assert_eq!(heard(&[json!({ "type": "result", "subtype": "success" })]).unwrap().text, "", "a turn may end without a word");
         assert_eq!(why(&[json!({ "type": "result", "subtype": "error_max_turns" })]), "the turn failed");
         assert_eq!(why(&[json!({ "type": "delta", "text": "too long" }), json!({ "type": "result", "isError": true })]), "too long");
         assert_eq!(why(&[json!({ "type": "delta", "text": "Not logged in · run /login" })]), "Not logged in · run /login");
