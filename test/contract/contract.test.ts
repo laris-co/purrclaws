@@ -25,6 +25,10 @@ describe("marks", () => {
     expect(m().text(`?folder=${encodeURIComponent("/tmp/w/home/x")}`)).toBe("?folder=<home%>%2Fx");
     expect(m().text("http://127.0.0.1:4790/x and 4790")).toBe("http://127.0.0.1:<port>/x and 4790");
   });
+  test("a checkout with a short path, as in a container, is not found inside other paths", () => {
+    const x = new Marks({ ...at, app: "/src" });
+    expect(x.text('"/src/plugins", /tmp/w/home/Code/beta-app/src/a.ts, /tmp/w/home/src, ../src, /srcs')).toBe('"<app>/plugins", <home>/Code/beta-app/src/a.ts, <home>/src, ../src, /srcs');
+  });
   test("this run's times are marks, the seed's are not; a week ahead says so", () => {
     const now = Date.now();
     expect(m().json({ at: now, until: now + 7 * 864e5, was: 1796522400000 })).toEqual({ at: "<now>", until: "<now + 7 days>", was: 1796522400000 });

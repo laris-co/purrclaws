@@ -14,7 +14,8 @@ export const shell = new Group("shell", "The page and its files, methods, other 
     const index = await x.get("/");
     const file = /(?:src|href)="(\/assets\/[^"]+\.js)"/.exec(index.text)?.[1];
     if (!file) return { "the page names no /assets/ file": index.text.slice(0, 200) };
-    return x.record(await x.get(file), { pick: () => "a script" });
+    x.keep("built-file", file); // each build of the page gives it another name
+    return x.record(await x.get("{built-file}"), { pick: () => "a script" });
   }, "a file with a hash in its name never changes: kept for a year")
   .get("a-missing-built-file", "/assets/nothing-00000000.js", { note: "a 404, never the page: HTML as a script is a confusing error" })
   .get("a-plain-file", "/favicon.svg", { pick: () => "the picture" })

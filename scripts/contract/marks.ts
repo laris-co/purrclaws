@@ -14,7 +14,8 @@ const isNow = (v: unknown) => typeof v === "string" && v.startsWith("<now");
 /** numbers beside a fresh time that say how long something took */
 const DURATION = /^(ms|.*Ms|.*Sec|seconds)$/;
 
-export type Where = { home: string; dir: string; port: number };
+/** `app`: this repo, as a server names it */
+export type Where = { home: string; dir: string; port: number; app?: string };
 
 export class Marks {
   private readonly names = new Map<string, string>();
@@ -25,11 +26,12 @@ export class Marks {
   constructor(private readonly at: Where) {
     const p = at.home;
     // a whole path, not the beginning of a longer name (/app is not in /approvals)
-    const whole = (s: string) => new RegExp(`${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|\\.\\w)`, "g");
+    const whole = (s: string, before = "") => new RegExp(`${before}${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|\\.\\w)`, "g");
     this.paths = [
       [whole(encodeURIComponent(p)), "<home%>"], [whole(p), "<home>"],
       [whole(p.replace(/[^A-Za-z0-9]/g, "-")), "<home->"], [whole(p.replace(/^\//, "").replaceAll("/", "-")), "<home.>"],
-      [whole(at.dir), "<world>"], [whole(ROOT), "<app>"],
+      // a checkout may live at /src, as in a container: that is not the end of <home>/Code/beta-app/src
+      [whole(at.dir), "<world>"], [whole(at.app ?? ROOT, "(?<![\\w.~>}])"), "<app>"],
     ];
   }
   /** a new case: unknown ids are counted from 1 again */

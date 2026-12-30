@@ -6,7 +6,7 @@
   ],
   "asked": [
     "GET /",
-    "GET /assets/index-St0WDMjv.js"
+    "GET {built-file}"
   ],
   "answer": {
     "status": 200,
