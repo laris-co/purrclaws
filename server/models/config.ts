@@ -148,8 +148,14 @@ export const AuthOptions = t.Object(
       message: t.Optional(t.String()),
     }),
     server: t.Object({ gateway: t.Nullable(t.String()) }),
+    member: t.Optional(
+      t.Object(
+        { workspace: t.String(), bot: t.String(), name: t.String({ examples: ["Alpha"] }), engine: t.Optional(t.String({ examples: ["omp"] })), model: t.Optional(t.String()) },
+        { description: "The team member who lives in this folder and brings its engine to every turn here; none: nobody does." },
+      ),
+    ),
   },
-  { description: "The credentials a folder can use. Names only, never values." },
+  { description: "The credentials a folder can use, and whose home it is. Names only, never values." },
 );
 export type AuthOptions = UnwrapSchema<typeof AuthOptions>;
 

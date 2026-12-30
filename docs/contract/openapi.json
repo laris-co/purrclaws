@@ -2453,7 +2453,7 @@
      "Config"
     ],
     "summary": "List the credentials a folder can use",
-    "description": "Claude token names in pass, Settings' providers, what the folder's .envrc brings and where its turns go. Names only, never values. The composer and Settings call it.",
+    "description": "Claude token names in pass, Settings' providers, what the folder's .envrc brings and where its turns go, and the team member who lives there. Names only, never values. The composer and Settings call it.",
     "parameters": [
      {
       "name": "cwd",
@@ -2470,7 +2470,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The credentials a folder can use. Names only, never values.",
+      "description": "The credentials a folder can use, and whose home it is. Names only, never values.",
       "content": {
        "application/json": {
         "schema": {
@@ -3345,6 +3345,13 @@
              "on": {
               "description": "The machine whose bot wrote it.",
               "type": "string"
+             },
+             "engine": {
+              "description": "The engine the bot answered on.",
+              "examples": [
+               "thclaws"
+              ],
+              "type": "string"
              }
             },
             "required": [
@@ -4211,7 +4218,7 @@
      "Team"
     ],
     "summary": "Import a team",
-    "description": "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept (and a team file's bot folders are made).",
+    "description": "Reads a team file, an OpenBot agent import or a charter repo into a workspace; with save it is kept, and the members' folders are made (a team file's, and the homes a charter gives). The same source again brings its changes in; what somebody changed in the app stays, and `changes` says both. It also says what could not be done, like a home that cannot be written.",
     "requestBody": {
      "content": {},
      "required": true
@@ -4247,7 +4254,7 @@
      "Team"
     ],
     "summary": "Check a team file",
-    "description": "Says what kind of file it is and what is wrong with it, like a compiler: errors stop an import, warnings do not. A zip holding one team file is unpacked next to it.",
+    "description": "Says what kind of file (or charter folder) it is and what is wrong with it, like a compiler: errors stop an import, warnings do not. A zip holding one team file is unpacked next to it.",
     "requestBody": {
      "content": {},
      "required": true
@@ -4413,7 +4420,7 @@
      "Team"
     ],
     "summary": "Change a bot",
-    "description": "Bot settings: name, title, soul, model, token, folder, aliases and its main session. Fields left out stay as they are.",
+    "description": "Bot settings: name, title, soul, engine, model, token, folder, aliases and its main session. Fields left out stay as they are. Its AGENTS.md follows while nobody changed that file.",
     "parameters": [
      {
       "name": "ws",
@@ -6161,7 +6168,7 @@
      "Team"
     ],
     "summary": "Add a member to the charter",
-    "description": "Commits the new member to the charter on a branch of its own (nothing is pushed), and adds it to this workspace when its folder is here.",
+    "description": "Commits the new member to the charter on a branch of its own (nothing is pushed), and adds it to this workspace: in a new home when the team has a rule for homes (bodies: ~/team/{name}), else when its folder is here.",
     "parameters": [
      {
       "name": "ws",
@@ -13171,7 +13178,10 @@
      "charter": {
       "nullable": true,
       "~elyTyp": 7,
-      "description": "PURRBOT_CHARTER",
+      "description": "The team charter in use: PURRBOT_CHARTER, or the copy the first start made of it",
+      "examples": [
+       "/home/you/charter"
+      ],
       "type": [
        "string",
        "null"
@@ -13983,7 +13993,7 @@
     "$id": "#/components/schemas/Prefs"
    },
    "AuthOptions": {
-    "description": "The credentials a folder can use. Names only, never values.",
+    "description": "The credentials a folder can use, and whose home it is. Names only, never values.",
     "type": "object",
     "properties": {
      "tokens": {
@@ -14079,6 +14089,38 @@
       },
       "required": [
        "gateway"
+      ]
+     },
+     "member": {
+      "description": "The team member who lives in this folder and brings its engine to every turn here; none: nobody does.",
+      "type": "object",
+      "properties": {
+       "workspace": {
+        "type": "string"
+       },
+       "bot": {
+        "type": "string"
+       },
+       "name": {
+        "examples": [
+         "Alpha"
+        ],
+        "type": "string"
+       },
+       "engine": {
+        "examples": [
+         "omp"
+        ],
+        "type": "string"
+       },
+       "model": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "workspace",
+       "bot",
+       "name"
       ]
      }
     },
@@ -15040,6 +15082,13 @@
      "on": {
       "description": "The machine whose bot wrote it.",
       "type": "string"
+     },
+     "engine": {
+      "description": "The engine the bot answered on.",
+      "examples": [
+       "thclaws"
+      ],
+      "type": "string"
      }
     },
     "required": [
@@ -15160,6 +15209,13 @@
         },
         "on": {
          "description": "The machine whose bot wrote it.",
+         "type": "string"
+        },
+        "engine": {
+         "description": "The engine the bot answered on.",
+         "examples": [
+          "thclaws"
+         ],
          "type": "string"
         }
        },
@@ -15302,6 +15358,13 @@
        },
        "on": {
         "description": "The machine whose bot wrote it.",
+        "type": "string"
+       },
+       "engine": {
+        "description": "The engine the bot answered on.",
+        "examples": [
+         "thclaws"
+        ],
         "type": "string"
        }
       },
@@ -15486,12 +15549,20 @@
       "type": "boolean"
      },
      "soul": {
-      "description": "Appended to Claude Code's system prompt on every turn (at most 2000 characters).",
+      "description": "Who it is (at most 2000 characters): AGENTS.md in its folder, which thClaws and omp read; Claude Code's system prompt.",
+      "type": "string"
+     },
+     "engine": {
+      "description": "The engine that answers for it (GET /api/engines), from its team file or Bot settings; none: its folder's choice, then Settings'.",
+      "examples": [
+       "thclaws"
+      ],
       "type": "string"
      },
      "model": {
+      "description": "That engine's model: provider/id for thClaws and omp.",
       "examples": [
-       "sonnet"
+       "zai/glm-5.4"
       ],
       "type": "string"
      },
@@ -15499,6 +15570,13 @@
       "description": "The bot's folder on its machine.",
       "examples": [
        "/home/you/Code/demo-app"
+      ],
+      "type": "string"
+     },
+     "member": {
+      "description": "Its name in the charter it came from (oracles/<member>/config.yaml).",
+      "examples": [
+       "alpha"
       ],
       "type": "string"
      },
@@ -15657,12 +15735,20 @@
          "type": "boolean"
         },
         "soul": {
-         "description": "Appended to Claude Code's system prompt on every turn (at most 2000 characters).",
+         "description": "Who it is (at most 2000 characters): AGENTS.md in its folder, which thClaws and omp read; Claude Code's system prompt.",
+         "type": "string"
+        },
+        "engine": {
+         "description": "The engine that answers for it (GET /api/engines), from its team file or Bot settings; none: its folder's choice, then Settings'.",
+         "examples": [
+          "thclaws"
+         ],
          "type": "string"
         },
         "model": {
+         "description": "That engine's model: provider/id for thClaws and omp.",
          "examples": [
-          "sonnet"
+          "zai/glm-5.4"
          ],
          "type": "string"
         },
@@ -15670,6 +15756,13 @@
          "description": "The bot's folder on its machine.",
          "examples": [
           "/home/you/Code/demo-app"
+         ],
+         "type": "string"
+        },
+        "member": {
+         "description": "Its name in the charter it came from (oracles/<member>/config.yaml).",
+         "examples": [
+          "alpha"
          ],
          "type": "string"
         },
@@ -15731,6 +15824,18 @@
         "name",
         "cwd"
        ]
+      }
+     },
+     "changes": {
+      "description": "Only in an import's answer, when the team was here already: what it changed, and what it left as somebody set it in the app.",
+      "examples": [
+       [
+        "Alpha: engine \"omp\" → \"thclaws\""
+       ]
+      ],
+      "type": "array",
+      "items": {
+       "type": "string"
       }
      }
     },
@@ -15822,7 +15927,8 @@
       ],
       "enum": [
        "fleet",
-       "openbot"
+       "openbot",
+       "charter"
       ]
      },
      "path": {
@@ -15890,6 +15996,25 @@
       ],
       "type": "string"
      },
+     "display": {
+      "nullable": true,
+      "~elyTyp": 7,
+      "description": "The name people see (display:); null = its name.",
+      "examples": [
+       "Alpha"
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "aliases": {
+      "description": "Other names it answers to.",
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
      "role": {
       "type": "string"
      },
@@ -15904,6 +16029,10 @@
        "string",
        "null"
       ]
+     },
+     "home": {
+      "description": "purrclaws makes that folder and writes the member's soul there (AGENTS.md).",
+      "type": "boolean"
      },
      "machine": {
       "nullable": true,
@@ -15920,6 +16049,30 @@
      "exists": {
       "description": "Its folder is here.",
       "type": "boolean"
+     },
+     "engine": {
+      "nullable": true,
+      "~elyTyp": 7,
+      "description": "The engine that answers for it: its config's, its line's, else the team's.",
+      "examples": [
+       "omp"
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "model": {
+      "nullable": true,
+      "~elyTyp": 7,
+      "description": "That engine's model.",
+      "examples": [
+       "zai/glm-5.4"
+      ],
+      "type": [
+       "string",
+       "null"
+      ]
      },
      "token": {
       "nullable": true,
@@ -16029,11 +16182,16 @@
     },
     "required": [
      "name",
+     "display",
+     "aliases",
      "lead",
      "body",
+     "home",
      "machine",
      "local",
      "exists",
+     "engine",
+     "model",
      "token",
      "session",
      "tokenRef",
@@ -16075,6 +16233,13 @@
      "session": {
       "type": "string"
      },
+     "bodies": {
+      "description": "Where its members' folders are: repo, wt, a folder, or a rule that gives each a home.",
+      "examples": [
+       "~/team/{name}"
+      ],
+      "type": "string"
+     },
      "members": {
       "type": "array",
       "items": {
@@ -16086,6 +16251,25 @@
           "alpha"
          ],
          "type": "string"
+        },
+        "display": {
+         "nullable": true,
+         "~elyTyp": 7,
+         "description": "The name people see (display:); null = its name.",
+         "examples": [
+          "Alpha"
+         ],
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "aliases": {
+         "description": "Other names it answers to.",
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
         },
         "role": {
          "type": "string"
@@ -16102,6 +16286,10 @@
           "null"
          ]
         },
+        "home": {
+         "description": "purrclaws makes that folder and writes the member's soul there (AGENTS.md).",
+         "type": "boolean"
+        },
         "machine": {
          "nullable": true,
          "~elyTyp": 7,
@@ -16117,6 +16305,30 @@
         "exists": {
          "description": "Its folder is here.",
          "type": "boolean"
+        },
+        "engine": {
+         "nullable": true,
+         "~elyTyp": 7,
+         "description": "The engine that answers for it: its config's, its line's, else the team's.",
+         "examples": [
+          "omp"
+         ],
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "model": {
+         "nullable": true,
+         "~elyTyp": 7,
+         "description": "That engine's model.",
+         "examples": [
+          "zai/glm-5.4"
+         ],
+         "type": [
+          "string",
+          "null"
+         ]
         },
         "token": {
          "nullable": true,
@@ -16226,11 +16438,16 @@
        },
        "required": [
         "name",
+        "display",
+        "aliases",
         "lead",
         "body",
+        "home",
         "machine",
         "local",
         "exists",
+        "engine",
+        "model",
         "token",
         "session",
         "tokenRef",
@@ -16293,6 +16510,13 @@
         "session": {
          "type": "string"
         },
+        "bodies": {
+         "description": "Where its members' folders are: repo, wt, a folder, or a rule that gives each a home.",
+         "examples": [
+          "~/team/{name}"
+         ],
+         "type": "string"
+        },
         "members": {
          "type": "array",
          "items": {
@@ -16304,6 +16528,25 @@
              "alpha"
             ],
             "type": "string"
+           },
+           "display": {
+            "nullable": true,
+            "~elyTyp": 7,
+            "description": "The name people see (display:); null = its name.",
+            "examples": [
+             "Alpha"
+            ],
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "aliases": {
+            "description": "Other names it answers to.",
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
            },
            "role": {
             "type": "string"
@@ -16320,6 +16563,10 @@
              "null"
             ]
            },
+           "home": {
+            "description": "purrclaws makes that folder and writes the member's soul there (AGENTS.md).",
+            "type": "boolean"
+           },
            "machine": {
             "nullable": true,
             "~elyTyp": 7,
@@ -16335,6 +16582,30 @@
            "exists": {
             "description": "Its folder is here.",
             "type": "boolean"
+           },
+           "engine": {
+            "nullable": true,
+            "~elyTyp": 7,
+            "description": "The engine that answers for it: its config's, its line's, else the team's.",
+            "examples": [
+             "omp"
+            ],
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "model": {
+            "nullable": true,
+            "~elyTyp": 7,
+            "description": "That engine's model.",
+            "examples": [
+             "zai/glm-5.4"
+            ],
+            "type": [
+             "string",
+             "null"
+            ]
            },
            "token": {
             "nullable": true,
@@ -16444,11 +16715,16 @@
           },
           "required": [
            "name",
+           "display",
+           "aliases",
            "lead",
            "body",
+           "home",
            "machine",
            "local",
            "exists",
+           "engine",
+           "model",
            "token",
            "session",
            "tokenRef",
@@ -16515,6 +16791,33 @@
        },
        "required": [
         "path"
+       ]
+      }
+     },
+     "check": {
+      "description": "What the team-file checker says about these files now (POST /api/workspaces/check). With an error the team stays as it was at the last import.",
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "level": {
+         "type": "string",
+         "enum": [
+          "error",
+          "warning"
+         ]
+        },
+        "where": {
+         "type": "string"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "level",
+        "where",
+        "text"
        ]
       }
      }
@@ -16627,12 +16930,20 @@
         "type": "boolean"
        },
        "soul": {
-        "description": "Appended to Claude Code's system prompt on every turn (at most 2000 characters).",
+        "description": "Who it is (at most 2000 characters): AGENTS.md in its folder, which thClaws and omp read; Claude Code's system prompt.",
+        "type": "string"
+       },
+       "engine": {
+        "description": "The engine that answers for it (GET /api/engines), from its team file or Bot settings; none: its folder's choice, then Settings'.",
+        "examples": [
+         "thclaws"
+        ],
         "type": "string"
        },
        "model": {
+        "description": "That engine's model: provider/id for thClaws and omp.",
         "examples": [
-         "sonnet"
+         "zai/glm-5.4"
         ],
         "type": "string"
        },
@@ -16640,6 +16951,13 @@
         "description": "The bot's folder on its machine.",
         "examples": [
          "/home/you/Code/demo-app"
+        ],
+        "type": "string"
+       },
+       "member": {
+        "description": "Its name in the charter it came from (oracles/<member>/config.yaml).",
+        "examples": [
+         "alpha"
         ],
         "type": "string"
        },
@@ -18031,7 +18349,7 @@
      "cwd": {
       "nullable": true,
       "~elyTyp": 7,
-      "description": "the folder (\"~\" expanded, default home); not a folder is a 400. A subfolder's new session runs at its repo root",
+      "description": "the folder (\"~\" expanded; none: the named bot's folder, else home); not a folder is a 400. A subfolder's new session runs at its repo root",
       "examples": [
        "/home/you/Code/demo-app"
       ],
@@ -18131,7 +18449,7 @@
      "workspace": {
       "nullable": true,
       "~elyTyp": 7,
-      "description": "with bot: that workspace bot's soul, model, token and hub note",
+      "description": "with bot: that workspace bot's soul, engine, model, token and hub note",
       "examples": [
        "demo-app"
       ],
@@ -18179,9 +18497,9 @@
      "engine": {
       "nullable": true,
       "~elyTyp": 7,
-      "description": "cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli",
+      "description": "cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the team member's, the folder's, Settings', thclaws",
       "examples": [
-       "cli"
+       "thclaws"
       ],
       "type": [
        "string",
@@ -18355,6 +18673,10 @@
         "type": "string"
        },
        "claudeCode": {
+        "type": "string"
+       },
+       "engine": {
+        "description": "the engine that runs this turn (GET /api/engines)",
         "type": "string"
        },
        "trace": {

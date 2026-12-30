@@ -2,7 +2,8 @@
 // writes .purrbot/bot.json, and adds it to the current workspace (or to This computer). Then its page opens,
 // where the icon can be set and the first session started.
 import { useEffect, useMemo, useState } from "react";
-import { type AuthOptions, getAuth, getModels, type ModelOption } from "../lib/api";
+import { type AuthOptions, getAuth, type ModelOption } from "../lib/api";
+import { defaultEngine, engineChoices, engineLabel, modelsOf, useEngines } from "../lib/engines";
 import { useAwakening } from "../lib/awakening";
 import { useIdentities } from "./identity";
 import { go } from "../lib/lib";
@@ -17,7 +18,7 @@ import { SiteNewBot } from "../newbot/SiteNewBot";
 export function NewBotPage() {
   const { ws, id: wsId, reload } = useWorkspace();
   const { refresh } = useIdentities();
-  const [form, setForm] = useState({ name: "", id: "", title: "", soul: "", model: "", token: "", cwd: "" });
+  const [form, setForm] = useState({ name: "", id: "", title: "", soul: "", engine: "", model: "", token: "", cwd: "" });
   const [idTouched, setIdTouched] = useState(false);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [auth, setAuth] = useState<AuthOptions | null>(null);
@@ -26,8 +27,18 @@ export function NewBotPage() {
   const aw = useAwakening();
   const awaken = aw.scene, setAwaken = aw.setScene, log = aw.log, setLog = aw.setLog, awake = aw.awake, progress = aw.progress, ask = aw.ask;
 
+  const engines = useEngines();
+  const runsOn = form.engine || defaultEngine(engines);
   useEffect(() => {
-    getModels("~", "server").then(setModels).catch(() => {});
+    let here = true;
+    modelsOf(engines, runsOn, "~", "server")
+      .then((m) => here && setModels(m))
+      .catch(() => here && setModels([]));
+    return () => {
+      here = false;
+    };
+  }, [runsOn, engines.length]);
+  useEffect(() => {
     getAuth("~").then(setAuth).catch(() => {});
   }, []);
 
@@ -92,8 +103,12 @@ export function NewBotPage() {
     />
     </Suspense>
   );
+  const engineOptions = [
+    { value: "", label: t("Default"), note: t("Whatever Settings → Engine says (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
+    ...engineChoices(engines, form.engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
+  ];
   const modelOptions = [
-    { value: "", label: t("Default"), note: t("Settings, else Claude Code's own default") },
+    { value: "", label: t("Default"), note: t("The engine's own default") },
     ...models.filter((m) => m.value !== "default").map((m) => ({ value: m.value, label: m.value, hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName, note: m.description })),
   ];
   const tokenOptions = [
@@ -121,6 +136,8 @@ export function NewBotPage() {
         modelLabel={modelLabel}
         create={create}
         scene={scene}
+        engineOptions={engineOptions}
+        engineLabel={form.engine ? engineLabel(engines, form.engine) : t("Default engine (@engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) })}
         modelOptions={modelOptions}
         tokenOptions={tokenOptions}
       />

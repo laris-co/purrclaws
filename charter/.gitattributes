@@ -1,0 +1,3 @@
+# Each "Add a member" is a branch of its own that adds lines at the end of the same list. Merging two of them keeps both
+# members, instead of a conflict between them.
+teams/*.yaml merge=union
