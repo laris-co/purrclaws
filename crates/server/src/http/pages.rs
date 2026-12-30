@@ -65,8 +65,14 @@ pub fn sign_in(app: &App) -> String {
         Mode::Owner => format!("<p>This purrclaws is for its owner only (sign-in: {}).</p>", mode.words()),
         _ => String::new(),
     };
+    // in a container no browser is ever "the computer itself": the start prints the link instead
+    let owners_way = if app.settings.container {
+        "The owner of this computer: <code>docker compose logs | grep pair=</code>, in the purrclaws folder, prints the link that opens it."
+    } else {
+        "The computer's owner: open purrclaws there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code."
+    };
     format!(
-        r#"{owner}{form}{ways}{passkey}<hr><small>The computer's owner: open purrclaws there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.</small>
+        r#"{owner}{form}{ways}{passkey}<hr><small>{owners_way}</small>
 <script>{WEBAUTHN}
 const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{{ev.preventDefault();const d=new FormData(ev.target);try{{await post('/api/auth/login',{{login:d.get('login'),password:d.get('password')}});location.reload()}}catch(e){{err(e)}}}};
 const pk=document.getElementById('pk');if(pk){{if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{{try{{await passkey();location.reload()}}catch(e){{err(e)}}}}}};</script>"#

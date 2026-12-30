@@ -142,6 +142,11 @@ impl ThClaws {
     pub fn key_file(self, file: impl Into<PathBuf>) -> Self {
         self.with(|i| i.key_file = Some(file.into()))
     }
+    /// A talk that the `thclaws` program began in `cwd` as `theirs` (`sess-…`) can go on here as `id`. True: it was copied.
+    pub fn adopt(&self, cwd: &Path, theirs: &str, id: &str) -> Result<bool> {
+        self.inner.store.adopt(cwd, theirs, id)
+    }
+
     /// The model of a turn that names none, instead of [`DEFAULT_MODEL`].
     pub fn default_model(self, model: impl Into<String>) -> Self {
         self.with(|i| i.default_model = model.into())

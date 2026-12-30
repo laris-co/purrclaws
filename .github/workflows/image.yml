@@ -1,5 +1,5 @@
 # What a person does to install purrclaws, on a machine that has nothing of it yet, x86-64 and ARM: build, start, open
-# the printed link. The key is made up, so no model is asked and no chat is tried here.
+# the printed link. The key is made up, so no model is asked and no chat is tried here. Nothing is pushed to a registry.
 name: image
 on:
   push:
@@ -12,22 +12,32 @@ on:
       - .github/workflows/image.yml
       - "docker/**"
       - "secrets/**"
+      - Cargo.toml
+      - Cargo.lock
+      - "crates/**"
+      - "!crates/*/tests/**"
+      - "!crates/*/examples/**"
+      - "docs/contract/*.json"
       - package.json
       - bun.lock
       - tsconfig.json
       - vite.config.ts
-      - server.ts
-      - "server/**"
       - "web/**"
-      - "bin/**"
-      - "mcp/**"
       - "plugins/**"
-      - "sdk/**"
       - "charter/**"
       - scripts/prune-assets.ts
-      - scripts/prove-engine.ts
+      # the command line
+      - "bin/**"
+      - "sdk/**"
+  # a pull request only when it changes how the image is made: what is in crates/ and web/ has its own tests in ci.yml
   pull_request:
-    paths: *image
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - .dockerignore
+      - .github/workflows/image.yml
+      - "docker/**"
+      - Cargo.lock
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
@@ -40,17 +50,34 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       APP: http://127.0.0.1:4747
       KEY: made-up-key-for-this-check
     steps:
       - uses: actions/checkout@v5
+      # The Dockerfile keeps what cargo compiled in cache mounts; docker/ci-cache.sh brings them along from the last run, so
+      # only our own crates are compiled
+      - uses: actions/cache/restore@v5
+        id: kept
+        with:
+          path: rust-cache.tar.zst
+          key: image-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+          restore-keys: image-${{ runner.arch }}-
+      - if: steps.kept.outputs.cache-matched-key != ''
+        run: docker/ci-cache.sh put rust-cache.tar.zst && rm rust-cache.tar.zst
       - name: Install as the README says
         run: |
           (umask 077; echo "$KEY" > secrets/glm_key)
-          docker compose up -d --build --wait
+          time docker compose up -d --build --wait
           docker compose images
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: docker/ci-cache.sh take rust-cache.tar.zst
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: rust-cache.tar.zst
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: The printed link opens it, and nothing else does
         run: |
           link=$(docker compose logs | grep pair= | tail -1 | grep -o 'http://.*')
@@ -70,7 +97,7 @@ jobs:
           docker compose exec -T -u purr purrclaws grep -qxF "$KEY" /run/purrclaws/glm_key
       - name: The server has no rights, and thClaws' shell is confined
         run: |
-          docker compose exec -T -u purr purrclaws sh -c 'grep -q "CapBnd:.*0000000000000000" /proc/$(pgrep -f server.ts | head -1)/status'
+          docker compose exec -T -u purr purrclaws sh -c 'grep -q "CapBnd:.*0000000000000000" /proc/$(pgrep -xo purrclaws)/status'
           docker compose exec -T -u purr purrclaws thclaws __confine --selftest
       - name: What was there outlives the container
         run: |
@@ -78,5 +105,7 @@ jobs:
           docker compose down && docker compose up -d --wait
           docker compose exec -T -u purr purrclaws grep -q yes /home/purr/kept/file
           test "$(curl -s -b jar -o /dev/null -w '%{http_code}' $APP/api/info)" = 200
+          box=$(docker compose ps -q); docker compose up -d --wait
+          test "$(docker compose ps -q)" = "$box" # a second time changes nothing
       - if: failure()
         run: docker compose logs | sed -E 's/(pair=.{4}).*/\1…/'

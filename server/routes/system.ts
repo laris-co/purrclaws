@@ -88,7 +88,10 @@ export const systemRoutes = (purr: Purr) =>
     // pairing info for `purrbot pair`: only from this computer itself
     .post("/pair", {
       parse: "lenient",
-      body: t.Object({ renew: t.Optional(t.Boolean({ description: "true = a new token, which unpairs every device" })) }),
+      body: t.Object({
+        renew: t.Optional(t.Boolean({ description: "true = a new token, which unpairs every device" })),
+        base: t.Optional(t.String({ description: "the https address other devices open, for a server in a container (this Bun server leaves it alone)" })),
+      }),
       response: { 200: "SystemPairToken", 403: "ErrorBody" },
       detail: {
         summary: "Get or renew the pairing token",
