@@ -19,6 +19,10 @@ use crate::core::debug::now_ms;
 use crate::core::files;
 
 const SHARD: usize = 64;
+/// Text read into one brain. All of it is in memory while the brain is built (measured: 460 MB at the most), beside the turns.
+const MOST: u64 = 96 << 20;
+/// the folder a build writes into until it is finished
+const UNFINISHED: &str = "new-";
 
 /// What a build is told about the bot and its team.
 #[derive(Debug, Clone, Default)]
@@ -66,6 +70,11 @@ impl Drop for Turnstile {
 pub fn stop(app: &App, folder: &Path) -> bool {
     let key = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
     hold(&app.brains.0.building).get(&key).map(|s| s.store(true, Ordering::Relaxed)).is_some()
+}
+
+/// End every build: the server is going down, and it would wait for them.
+pub fn stop_all(app: &App) {
+    hold(&app.brains.0.building).values().for_each(|s| s.store(true, Ordering::Relaxed));
 }
 
 /// Build on a thread that may take its time. `say` gets every line as it happens.
@@ -118,6 +127,17 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
     let mut found: Vec<Note> = inputs.iter().flat_map(|i| notes::of_input(folder, i, stop)).collect();
     let mut seen = BTreeSet::new();
     found.retain(|n| seen.insert(n.path.clone()));
+    let left_out = notes::newest(&mut found, MOST);
+    if left_out > 0 {
+        let line = format!(
+            "more than {}: the newest {} notes are read, {} older ones are left out",
+            human(MOST),
+            commas(found.len()),
+            commas(left_out)
+        );
+        say(&line);
+        log.push(line);
+    }
     for (i, n) in found.iter().enumerate().filter(|(i, _)| *i < 400 || (i + 1) % 100 == 0) {
         go_on(stop)?;
         say(&format!("scan: {}", if i < 400 { n.place.clone() } else { format!("{} … {}", i + 1, n.place) }));
@@ -129,8 +149,7 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
     let mut all: Vec<(Passage, u64, u32)> = Vec::new();
     for n in &found {
         go_on(stop)?;
-        let Ok(bytes) = std::fs::read(&n.path) else { continue };
-        let text = String::from_utf8_lossy(&bytes);
+        let Some(text) = notes::text_of(n) else { continue };
         let day = notes::day_of(n, &text);
         for p in notes::passages(n, &text) {
             let room = *room_ids.entry(n.room.clone()).or_insert_with(|| {
@@ -201,13 +220,10 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
 
     // everything beside the old files first; then it takes their place while nobody reads
     let home = dir(folder);
-    let new = home.join(format!("new-{}", uuid::Uuid::new_v4().simple()));
+    make_home(&home)?;
+    let new = home.join(format!("{UNFINISHED}{}", uuid::Uuid::new_v4().simple()));
     let sweep = Sweep(&new);
     std::fs::create_dir_all(new.join("p"))?;
-    // the brain is the text of the notes: git leaves all of it alone
-    if !home.join(".gitignore").exists() {
-        files::write(&home.join(".gitignore"), b"# a built brain holds your notes' text: it is not for git\n*\n", false)?;
-    }
     for (s, part) in all.chunks(SHARD).enumerate() {
         go_on(stop)?;
         let rows: Vec<Value> = part.iter().map(|(p, at, _)| json!([at, at, p.place, [[at, p.title, p.text, 0]]])).collect();
@@ -235,7 +251,8 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
     brain.insert("last_build".into(), Value::Object(last));
     go_on(stop)?;
     {
-        let _alone = app.brains.0.files.write().unwrap_or_else(|p| p.into_inner());
+        let one = app.brains.one(folder);
+        let _alone = one.files.write().unwrap_or_else(|p| p.into_inner());
         // what only maw brain writes belongs to the old map
         for old in ["vec.i8", "sep.f32", "sep.json", "topic.u16", "src.u8", "gld.u8", "mon.u16", "t0.u32"] {
             let _ = std::fs::remove_file(home.join(old));
@@ -254,6 +271,26 @@ fn now(app: &App, seed: &Seed, mut say: impl FnMut(&str)) -> anyhow::Result<Buil
     say(&line);
     log.push(line);
     Ok(Built { status: status(folder), log })
+}
+
+/// The brain's own folder: it holds the notes' text, so nobody else reads it and git leaves all of it alone. What a build
+/// left there that was cut off by a kill or a power cut goes: only one build of a folder runs at a time, and it is this one.
+fn make_home(home: &Path) -> anyhow::Result<()> {
+    if !home.exists() {
+        std::fs::create_dir_all(home).map_err(|e| anyhow::anyhow!("cannot make {}: {e}", home.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    for e in std::fs::read_dir(home)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(UNFINISHED)) {
+        let _ = std::fs::remove_dir_all(e.path());
+    }
+    if !home.join(".gitignore").exists() {
+        files::write(&home.join(".gitignore"), b"# a built brain holds your notes' text: it is not for git\n*\n", false)?;
+    }
+    Ok(())
 }
 
 /// Takes the unfinished files away, however the build ends.
@@ -288,6 +325,9 @@ fn write_origin(seed: &Seed, stop: &AtomicBool) -> anyhow::Result<Option<String>
     let notes = [PSI, "."].iter().map(|i| notes::of_input(&seed.folder, i, stop).len()).sum::<usize>();
     if notes > 3 {
         return Ok(None);
+    }
+    if !has_psi {
+        make_home(&dir(&seed.folder))?;
     }
     let Seed { name, title, folder, model, team, mates } = seed;
     let mut l = vec![

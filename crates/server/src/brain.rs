@@ -19,7 +19,7 @@ pub mod words;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -50,13 +50,25 @@ pub struct Hit {
 pub struct Brains(Arc<Inner>);
 #[derive(Default)]
 struct Inner {
-    /// word indexes read before, the newest last
-    loaded: Mutex<Vec<(PathBuf, Arc<Loaded>)>>,
-    /// a finished build puts its files in place while nobody reads them
-    files: RwLock<()>,
+    /// the brains asked lately, the newest last
+    kept: Mutex<Vec<(PathBuf, Arc<One>)>>,
     /// builds that run: set the flag to end one
     building: Mutex<HashMap<PathBuf, Arc<AtomicBool>>>,
     pending: Mutex<HashMap<PathBuf, (Instant, String, Pending)>>,
+}
+
+/// One brain. Its locks are its own: a big one that is being read holds up nobody who asks another.
+#[derive(Default)]
+struct One {
+    /// a finished build puts its files in place while nobody reads them
+    files: RwLock<()>,
+    /// its word index, once it was read
+    loaded: Mutex<Option<Arc<Loaded>>>,
+}
+impl One {
+    fn reading(&self) -> RwLockReadGuard<'_, ()> {
+        self.files.read().unwrap_or_else(|p| p.into_inner())
+    }
 }
 
 struct Loaded {
@@ -227,8 +239,9 @@ pub async fn find(app: &App, cwd: &Path, text: &str, limit: usize) -> anyhow::Re
         // a folder below a brain's asks that brain
         let home = cwd.ancestors().find(|d| dir(d).join("meta.json").is_file());
         let home = home.ok_or_else(|| anyhow::anyhow!("no built brain to search in {}: build it first", cwd.display()))?;
-        let _reading = brains.0.files.read().unwrap_or_else(|p| p.into_inner());
-        let x = brains.index(home)?;
+        let one = brains.one(home);
+        let _reading = one.reading();
+        let x = one.index(home)?;
         let brain = object(&dir(home).join("brain.json"));
         let name = brain.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let mut shelf = Shelf::open(home)?;
@@ -254,16 +267,33 @@ pub async fn find(app: &App, cwd: &Path, text: &str, limit: usize) -> anyhow::Re
 }
 
 impl Brains {
+    fn one(&self, home: &Path) -> Arc<One> {
+        let key = std::fs::canonicalize(home).unwrap_or_else(|_| home.into());
+        let mut kept = hold(&self.0.kept);
+        let one = match kept.iter().position(|(p, _)| *p == key) {
+            Some(i) => kept.remove(i).1,
+            None => Default::default(),
+        };
+        // the oldest go, but never one that somebody holds: its locks would be two then
+        while kept.len() >= KEPT
+            && let Some(i) = kept.iter().position(|(_, o)| Arc::strong_count(o) == 1)
+        {
+            kept.remove(i);
+        }
+        kept.push((key, one.clone()));
+        one
+    }
+}
+
+impl One {
     /// The word index of the brain in `home`: from memory, from its file, or (a brain maw brain built) made from its texts.
     fn index(&self, home: &Path) -> anyhow::Result<Arc<Loaded>> {
         let m = std::fs::metadata(dir(home).join("meta.json"))?;
         let stamp = (m.len(), m.modified().ok());
         // held while reading: a second question waits for the first one's index instead of reading it again
-        let mut kept = hold(&self.0.loaded);
-        if let Some(i) = kept.iter().position(|(p, l)| p == home && l.stamp == stamp) {
-            let hit = kept.remove(i);
-            kept.push(hit.clone());
-            return Ok(hit.1);
+        let mut loaded = hold(&self.loaded);
+        if let Some(l) = loaded.as_ref().filter(|l| l.stamp == stamp) {
+            return Ok(l.clone());
         }
         let built = object(&dir(home).join("meta.json")).get("read_ms").and_then(Value::as_u64);
         let file = built.and_then(|b| Index::from_bytes(&std::fs::read(dir(home).join("words.bin")).ok()?, b).ok());
@@ -272,11 +302,7 @@ impl Brains {
             None => Shelf::open(home)?.reindex()?,
         };
         let l = Arc::new(Loaded { stamp, index });
-        kept.retain(|(p, _)| p != home);
-        if kept.len() >= KEPT {
-            kept.remove(0);
-        }
-        kept.push((home.into(), l.clone()));
+        *loaded = Some(l.clone());
         Ok(l)
     }
 }
@@ -376,7 +402,8 @@ impl Shelf {
 
 /// What the brain holds: counts, days, rooms, topics with their words. Empty when it was never built.
 pub fn overview(app: &App, cwd: &Path) -> Map<String, Value> {
-    let _reading = app.brains.0.files.read().unwrap_or_else(|p| p.into_inner());
+    let one = app.brains.one(cwd);
+    let _reading = one.reading();
     let file = |f: &str| files::read_json::<Value>(&dir(cwd).join(f));
     let (inside, meta, brain) = (file("insight.json"), file("meta.json"), file("brain.json"));
     let o = &inside["overview"];
@@ -419,7 +446,8 @@ pub struct Graph {
 
 /// The brain's shape, for drawing it: an even sample of at most 500 points and the links between them.
 pub fn graph(app: &App, cwd: &Path) -> anyhow::Result<Graph> {
-    let _reading = app.brains.0.files.read().unwrap_or_else(|p| p.into_inner());
+    let one = app.brains.one(cwd);
+    let _reading = one.reading();
     let d = dir(cwd);
     let xyz: Vec<f64> = numbers(&read(&d.join("xyz.f32"))?).into_iter().map(|b| f64::from(f32::from_bits(b))).collect();
     let total = xyz.len() / 3;
@@ -485,7 +513,8 @@ pub struct Node {
 
 /// One passage of the map. `None`: past the end of its shard.
 pub fn node(app: &App, cwd: &Path, i: f64) -> anyhow::Result<Option<Node>> {
-    let _reading = app.brains.0.files.read().unwrap_or_else(|p| p.into_inner());
+    let one = app.brains.one(cwd);
+    let _reading = one.reading();
     let mut s = Shelf::open(cwd)?;
     if i < 0.0 {
         read(&s.dir.join(format!("p/{}.json", (i / s.shard as f64).floor())))?;
@@ -644,6 +673,26 @@ mod tests {
         assert!(!is_on(&app, &f));
     }
 
+    #[test]
+    fn a_slow_brain_holds_up_no_other() {
+        let (app, d) = App::for_test();
+        let run = tokio::runtime::Runtime::new().unwrap();
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        for f in [&a, &b] {
+            write(f, &NOTES);
+            run.block_on(build::build(&app, seed(f), |_| {})).unwrap();
+        }
+        // `a` is being read or put in place, for as long as this lives
+        let one = app.brains.one(&a);
+        let (_files, _index) = (one.files.write().unwrap(), hold(&one.loaded));
+        assert_eq!(run.block_on(search(&app, &b, "sourdough", 5)).unwrap().len(), 1);
+        // more brains than are kept: the one in use stays the same one
+        for i in 0..KEPT * 2 {
+            app.brains.one(&d.path().join(i.to_string()));
+        }
+        assert!(Arc::ptr_eq(&one, &app.brains.one(&a)) && hold(&app.brains.0.kept).len() <= KEPT + 1);
+    }
+
     #[tokio::test]
     async fn a_brain_maw_brain_built_still_answers() {
         let (app, d) = App::for_test();
@@ -686,6 +735,17 @@ mod tests {
         assert!(b.status.points.unwrap().as_u64().unwrap() > 1, "where it comes from is its first memory");
         assert_eq!(pending(&app, &f).unwrap().pending, 0);
         assert!(!search(&app, &f, "what is my folder", 3).await.unwrap().is_empty());
+
+        // what a build left that was killed goes with the next one
+        let left = dir(&f).join("new-0123");
+        std::fs::create_dir_all(left.join("p")).unwrap();
+        build::build(&app, seed(&f), |_| {}).await.unwrap();
+        assert!(!left.exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(dir(&f)).unwrap().permissions().mode() & 0o777, 0o700, "it holds the notes' text");
+        }
 
         // a second build of the same folder is refused while one runs; a stopped one leaves the old brain as it was
         let (a2, f2) = (app.clone(), f.clone());

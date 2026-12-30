@@ -139,8 +139,13 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     workspaces::rooms::settle(&app);
     workspaces::tasks::settle(&app);
     println!("purrclaws {VERSION} on http://{at}");
+    let ending = app.clone();
+    let end = async move {
+        stopped().await;
+        brain::build::stop_all(&ending);
+    };
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    axum::serve(listener, service).with_graceful_shutdown(end).await?;
     for e in app.engines.list() {
         e.close().await;
     }
