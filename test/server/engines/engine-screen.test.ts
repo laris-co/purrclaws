@@ -9,7 +9,7 @@ import { termHandlers, type TermSocketData } from "../../../server/herdr/termina
 import { writePrefs } from "../../../server/workspaces/prefs";
 
 const dir = mkdtempSync(join(tmpdir(), "purr-screen-"));
-const had = { file: process.env.PURRCLAWS_GLM_KEY_FILE, path: process.env.PATH, data: process.env.PURRBOT_DATA_DIR };
+const had = { file: process.env.PURRCLAWS_GLM_KEY_FILE, data: process.env.PURRBOT_DATA_DIR };
 const back = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
 
 beforeAll(() => {
@@ -30,9 +30,10 @@ afterAll(() => {
 });
 
 const args = (cwd: string, model?: string) => engineScreen(cwd, model).argv.slice(1);
-// the line, in the shell a pane would run it in
+// the line, in the shell a pane would run it in; the stand-ins answer also where the real programs are installed (the line
+// names those by their whole path)
 function inPane(line: string, env: Record<string, string> = {}) {
-  const r = Bun.spawnSync(["/bin/sh", "-c", line], { env: { PATH: `${dir}:/usr/bin:/bin`, HERDR_PANE_ID: "w1:p1", ...env }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["/bin/sh", "-c", line.replace(/'[^']*\/(thclaws|omp)(-zai)?'/g, "'$1'")], { env: { PATH: `${dir}:/usr/bin:/bin`, HERDR_PANE_ID: "w1:p1", ...env }, stdout: "pipe", stderr: "pipe" });
   return r.stdout.toString().trim().split("\n");
 }
 

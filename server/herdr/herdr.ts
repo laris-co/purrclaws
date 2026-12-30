@@ -13,8 +13,11 @@ export type HerdrAgent = { sessionId: string; pane: string; hsession: string; st
 
 let cache: { at: number; agents: HerdrAgent[] } = { at: 0, agents: [] };
 
+// on the PATH as it is now, where the calls below look too (Bun.which alone keeps the PATH this process started with)
+const hasHerdr = () => Boolean(Bun.which("herdr", { PATH: process.env.PATH ?? "" }));
+
 export function herdrSessions(): string[] {
-  if (!Bun.which("herdr")) return [];
+  if (!hasHerdr()) return [];
   const r = Bun.spawnSync(["herdr", "session", "list"], { env: herdrEnv(), stdout: "pipe", stderr: "pipe", timeout: 4000 });
   return r.stdout
     .toString()
@@ -141,7 +144,7 @@ export function herdrAgents(fresh = false): HerdrAgent[] {
 
 // the same, without stopping the server: every herdr session asked at once (Bun.spawn), the same cache filled
 export async function herdrAgentsAsync(): Promise<HerdrAgent[]> {
-  if (!Bun.which("herdr")) return []; // no herdr on this machine: no panes, and never a 500 (session status, session states)
+  if (!hasHerdr()) return []; // no herdr on this machine: no panes, and never a 500 (session status, session states)
   if (Date.now() - cache.at < 3000) return cache.agents;
   const run = async (args: string[]) => {
     const p = Bun.spawn(["herdr", ...args], { env: herdrEnv(), stdout: "pipe", stderr: "pipe" });
