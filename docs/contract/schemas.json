@@ -555,6 +555,22 @@
   },
   "parse": "strict400"
  },
+ "POST /api/brain/build/stop": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "description": "the bot's folder; \"~\" is expanded, empty is the home folder",
+     "examples": [
+      "/home/you/Code/demo-app"
+     ],
+     "type": "string"
+    }
+   },
+   "required": []
+  },
+  "parse": "strict400"
+ },
  "GET /api/brain/graph": {
   "query": {
    "type": "object",
