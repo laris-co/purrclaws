@@ -242,7 +242,7 @@ fn model_argument(text: Option<&str>) -> Result<Option<String>, Fail> {
         }
         let (flag, inline) = w.split_once('=').map_or((w.as_str(), None), |(f, v)| (f, Some(v)));
         if OURS.contains(&flag) {
-            return Err(Fail::bad(format!("{flag} is managed by purrclaws")));
+            return Err(Fail::bad(format!("{flag} is managed by purrbot")));
         }
         let value = inline.or_else(|| words.get(n).filter(|v| !v.starts_with('-')).inspect(|_| n += 1).map(String::as_str));
         if flag == "--model" {
@@ -343,6 +343,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
 
     // the engine: the session's own, always; else the turn's, the team member's, the folder's, Settings'
     let (own, before) = engine_of(app, known.as_ref(), session.as_deref()).await;
+    if let Some(s) = session.as_ref().filter(|_| own.is_none()) {
+        // never tried on an engine by guess: its first turn here would tie the session to that one
+        return Err(Fail::not_found(format!("no such session: {s} (no engine that is ready here has it)")));
+    }
     let wanted = given(&order.engine).map(String::from);
     if let (Some(own), Some(w)) = (&own, &wanted)
         && own != w
@@ -798,12 +802,9 @@ impl Ready {
         }
         // thClaws holds the end of its thinking back until the words have begun: it belongs to this message's thinking, and
         // must not cut the words in two
-        if thinking && !w.text.is_empty() {
-            w.thinking.push_str(&t);
-            return;
-        }
+        let late = thinking && !w.text.is_empty();
         let begins = if thinking { w.thinking.is_empty() } else { w.text.is_empty() };
-        if begins {
+        if begins && !late {
             self.out.send(TurnEvent::Phase { phase: if thinking { "thinking" } else { "writing" }, tool: None }).await;
         }
         if thinking {
@@ -814,7 +815,9 @@ impl Ready {
                 w.answer.push_str(&t);
             }
         }
-        self.out.send(if thinking { TurnEvent::ThinkingDelta { text: t } } else { TurnEvent::Delta { text: t } }).await;
+        if !late {
+            self.out.send(if thinking { TurnEvent::ThinkingDelta { text: t } } else { TurnEvent::Delta { text: t } }).await;
+        }
         if w.text.len() + w.thinking.len() > PIECE {
             self.flush(w).await;
         }

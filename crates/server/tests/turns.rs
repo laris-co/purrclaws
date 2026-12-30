@@ -297,6 +297,7 @@ async fn refusals_come_before_the_stream() {
     let r = Rig::start().await;
     r.add(Script::says("asleep"));
     let gone = r.dir.join("gone");
+    let unknown = "11111111-2222-3333-4444-555555555555";
     for (body, status, words) in [
         (json!({ "prompt": "  " }), 400, "empty prompt".to_string()),
         (json!({}), 400, "empty prompt".into()),
@@ -304,7 +305,7 @@ async fn refusals_come_before_the_stream() {
         (json!({ "prompt": "x", "sessionId": "../../x" }), 400, "not a session id: ../../x".into()),
         (json!({ "prompt": "x", "args": "--model 'x" }), 400, "unclosed quote in arguments".into()),
         (json!({ "prompt": "x", "args": "hello" }), 400, "unexpected argument \"hello\" (flags only, e.g. --model zai/glm-5.4)".into()),
-        (json!({ "prompt": "x", "args": "--resume=1" }), 400, "--resume is managed by purrclaws".into()),
+        (json!({ "prompt": "x", "args": "--resume=1" }), 400, "--resume is managed by purrbot".into()),
         (
             json!({ "prompt": "x", "engine": "cli" }),
             409,
@@ -312,12 +313,14 @@ async fn refusals_come_before_the_stream() {
         ),
         (json!({ "prompt": "x", "engine": "asleep" }), 409, "engine asleep is not ready (no key)".into()),
         (json!({ "prompt": 5 }), 422, "body.prompt: must be string".into()),
+        (json!({ "prompt": "x", "sessionId": unknown }), 404, format!("no such session: {unknown} (no engine that is ready here has it)")),
     ] {
         let (s, e) = error(r.open(body.clone()).await).await;
         assert_eq!((s, e.as_str()), (status, words.as_str()), "{body}");
     }
     assert!(r.app().chat.busy().is_empty());
     assert_eq!(r.json("/api/proof").await, json!([]), "a refused turn leaves nothing");
+    assert!(transcripts::find(r.app(), unknown).is_none());
 }
 
 #[tokio::test]
@@ -598,7 +601,7 @@ async fn a_folder_set_to_skip_all_answers_the_card_that_waits() {
 async fn a_program_the_turn_started_asks_the_same_person() {
     let r = Rig::start().await;
     let q = |turn: &str| json!({ "turn": turn, "tool": "Write", "input": { "file_path": "z" } });
-    let no = json!({ "behavior": "deny", "message": "that turn is not running in purrclaws" });
+    let no = json!({ "behavior": "deny", "message": "that turn is not running in purrbot" });
     assert_eq!(r.post("/api/approvals/ask", q("nope")).await.json::<Value>().await.unwrap(), no);
     let resp = r.open(json!({ "prompt": "slow", "turnId": "t1" })).await;
     for allow in [true, false] {

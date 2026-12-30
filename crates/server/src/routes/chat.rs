@@ -74,7 +74,7 @@ struct Question {
 async fn ask(State(app): State<Arc<App>>, B(q): B<Question>) -> Json<Value> {
     let turn = q.turn.as_deref().and_then(|t| app.chat.approver_of(t));
     let (Some(a), Some(tool)) = (turn, q.tool.filter(|t| !t.is_empty())) else {
-        return Json(json!({ "behavior": "deny", "message": "that turn is not running in purrclaws" }));
+        return Json(json!({ "behavior": "deny", "message": "that turn is not running in purrbot" }));
     };
     let input = q.input.unwrap_or_else(|| json!({}));
     let call = Ask { kind: approver::kind_of(&tool), tool, input: input.clone(), tool_use_id: q.tool_use_id };
