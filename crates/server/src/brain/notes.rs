@@ -1,5 +1,7 @@
 //! The notes a brain is made of: which folders, which files, and their text cut into passages.
 
+use std::collections::HashSet;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
@@ -15,6 +17,8 @@ pub const PSI: &str = "ψ";
 /// a passage: at most this many characters; shorter ones than LEAST join the next
 const CAP: usize = 1200;
 const LEAST: usize = 40;
+/// a longer heading is a paragraph somebody put a # before: it goes in front of every piece of its section
+const HEADING: usize = 200;
 const MAX_FILES: usize = 200_000;
 /// a "note" of more than this is a log or data
 const MAX_BYTES: u64 = 2 << 20;
@@ -22,6 +26,8 @@ const MAX_BYTES: u64 = 2 << 20;
 const SKIP: [&str; 9] = [".git", ".brain", "node_modules", ".venv", "dist", "build", "target", "vendor", "wt"];
 // text files that are no notes
 const NO_NOTES: [&str; 4] = ["requirements", "CMakeLists", "robots", "LICENSE"];
+// and those that a turn should not be told by itself
+const PRIVATE: [&str; 6] = ["password", "passwd", "secret", "token", "credential", "apikey"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Note {
@@ -39,7 +45,9 @@ fn is_note(p: &Path) -> bool {
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     let stem = p.file_stem().and_then(|e| e.to_str()).unwrap_or_default();
     matches!(ext.as_str(), "md" | "markdown" | "mdx")
-        || (matches!(ext.as_str(), "txt" | "org" | "rst") && !NO_NOTES.iter().any(|n| stem.starts_with(n)))
+        || (matches!(ext.as_str(), "txt" | "org" | "rst")
+            && !NO_NOTES.iter().any(|n| stem.starts_with(n))
+            && !PRIVATE.iter().any(|n| stem.to_ascii_lowercase().replace(['-', '_', ' '], "").contains(n)))
 }
 
 /// The notes of one input of a brain (`ψ`, `.` = the folder itself, a file, or another repo's folder), sorted by path.
@@ -48,10 +56,11 @@ fn is_note(p: &Path) -> bool {
 pub fn of_input(folder: &Path, input: &str, stop: &AtomicBool) -> Vec<Note> {
     let whole = input == ".";
     let root = if whole { folder.to_path_buf() } else { folder.join(input) };
-    if whole && !is_a_project(folder) {
+    let root = std::fs::canonicalize(&root).unwrap_or(root);
+    // the inputs are in a file of the folder, and a cloned one can name anything there: `/` is not somebody's notes
+    if input != PSI && !is_a_project(&root) {
         return Vec::new();
     }
-    let root = std::fs::canonicalize(&root).unwrap_or(root);
     let mut walk = ignore::WalkBuilder::new(&root);
     walk.standard_filters(false).hidden(true).follow_links(false).max_filesize(Some(MAX_BYTES)).sort_by_file_path(Path::cmp);
     if whole {
@@ -82,6 +91,34 @@ pub fn of_input(folder: &Path, input: &str, stop: &AtomicBool) -> Vec<Note> {
         out.push(Note { path: e.into_path(), place, room, at, bytes: meta.len() });
     }
     out
+}
+
+/// The note's text, never more than a note may have: a file can grow after it was found.
+pub fn text_of(note: &Note) -> Option<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(&note.path).ok()?.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The newest notes that have at most `most` bytes together, in the order they came; and how many were left out.
+pub fn newest(found: &mut Vec<Note>, most: u64) -> usize {
+    let mut by_age: Vec<(u64, usize)> = found.iter().enumerate().map(|(i, n)| (n.at, i)).collect();
+    by_age.sort_unstable_by_key(|(at, i)| (std::cmp::Reverse(*at), *i));
+    let mut sum = 0;
+    let taken: HashSet<PathBuf> = by_age
+        .into_iter()
+        .map(|(_, i)| &found[i])
+        .take_while(|n| {
+            sum += n.bytes;
+            sum <= most
+        })
+        .map(|n| n.path.clone())
+        .collect();
+    let all = found.len();
+    if taken.len() < all {
+        found.retain(|n| taken.contains(&n.path));
+    }
+    all - found.len()
 }
 
 /// A home folder or the top of the disk is not one bot's project: only its ψ is read, never all that is below it.
@@ -168,7 +205,7 @@ pub fn passages(note: &Note, text: &str) -> Vec<Passage> {
         }
         let depth = line.bytes().take_while(|b| *b == b'#').count();
         if !fence && (1..=4).contains(&depth) && line[depth..].starts_with([' ', '\t']) {
-            parts.push((line.trim_matches(['#', ' ', '\t']).to_string(), String::new()));
+            parts.push((line.trim_matches(['#', ' ', '\t']).chars().take(HEADING).collect(), String::new()));
         } else if !l.starts_with("![")
             && let Some((_, body)) = parts.last_mut()
         {
@@ -201,7 +238,8 @@ pub fn passages(note: &Note, text: &str) -> Vec<Passage> {
                     p.text.push('\n');
                     p.text.push_str(rest.trim());
                 }
-                _ => out.push(Passage { place: place(""), title, text: rest.trim().to_string() }),
+                // a changelog can be nothing but small sections: many of them are more than one passage
+                _ => out.extend(pieces(&rest).into_iter().map(|p| Passage { place: place(""), title: title.clone(), text: p.to_string() })),
             }
             continue;
         }
@@ -286,6 +324,25 @@ mod tests {
     }
 
     #[test]
+    fn no_passage_is_longer_than_it_may_be() {
+        // a changelog: hundreds of headings with two words under each
+        let small: String = (0..500).map(|i| format!("## 1.0.{i}\nfixed a bug\n")).collect();
+        let p = passages(&note("changes.md"), &small);
+        assert!(p.len() > 5 && p.iter().all(|p| p.text.chars().count() <= CAP), "{:?}", p.iter().map(|p| p.text.len()).collect::<Vec<_>>());
+        assert_eq!(p.iter().map(|p| p.text.matches("fixed a bug").count()).sum::<usize>(), 500);
+        // a "heading" that is a whole page goes in front of every piece of what is under it
+        let p = passages(&note("a.md"), &format!("# {}\n{}", "long ".repeat(20_000), "word ".repeat(2_000)));
+        assert!(p.iter().all(|p| p.text.chars().count() <= CAP + HEADING + 1 && p.title.chars().count() <= HEADING), "{}", p[0].text.len());
+    }
+
+    #[test]
+    fn of_too_many_notes_the_newest_are_read() {
+        let mut n: Vec<Note> = (0..5).map(|i| Note { at: [3, 9, 1, 7, 5][i], bytes: 10, ..note(&format!("{i}.md")) }).collect();
+        assert_eq!(newest(&mut n, 50), 0);
+        assert_eq!((newest(&mut n, 39), n.iter().map(|n| n.place.as_str()).collect::<Vec<_>>()), (2, vec!["1.md", "3.md", "4.md"]));
+    }
+
+    #[test]
     fn which_files_are_notes() {
         let d = crate::tempdir::Dir::new();
         let f = d.path().join("bot");
@@ -294,6 +351,8 @@ mod tests {
             "notes.txt",
             "requirements.txt",
             "main.rs",
+            "api_token.txt",
+            "My Passwords.txt",
             "out/log.md",
             "node_modules/x/README.md",
             ".hidden/a.md",
@@ -310,6 +369,6 @@ mod tests {
         assert_eq!(names("."), [pair("README.md", "bot"), pair("notes.txt", "bot")]);
         assert_eq!(names("ψ"), [pair("ψ/b.md", "ψ"), pair("ψ/memory/a.md", "memory")], "ψ is read though git ignores it");
         assert_eq!(names("ψ/b.md"), [pair("ψ/b.md", "b.md")]);
-        assert!(names("gone").is_empty());
+        assert!(names("gone").is_empty() && names("/").is_empty() && names(&"../".repeat(30)).is_empty());
     }
 }

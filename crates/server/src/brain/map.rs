@@ -63,10 +63,14 @@ pub fn near(x: &Index, stop: &AtomicBool) -> anyhow::Result<Near> {
                             .map(|d| (d, std::mem::take(&mut sum[d as usize]) / (size[me as usize] * size[d as usize])))
                             .filter(|(d, _)| *d != me)
                             .collect();
-                        best.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                        best.truncate(NEAR);
-                        best.iter_mut().for_each(|b| b.1 = b.1.min(1.0));
-                        found.push(best);
+                        let order = |a: &(u32, f32), b: &(u32, f32)| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));
+                        if best.len() > NEAR {
+                            best.select_nth_unstable_by(NEAR, order);
+                            best.truncate(NEAR);
+                        }
+                        best.sort_unstable_by(order);
+                        // a new list, not `best`: that one keeps the room of the thousands it had, for every passage
+                        found.push(best.iter().map(|(d, like)| (*d, like.min(1.0))).collect());
                     }
                     found
                 })
