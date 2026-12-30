@@ -1,4 +1,8 @@
-# purrbot iOS on TestFlight
+# The iOS app on TestFlight
+
+**Not set up for purrclaws yet.** What follows was made for purrbot (`co.laris.purrbot`), with its own id, profile and record at
+Apple. `testflight.sh` and `asc.ts` name `co.laris.purrclaws` now and stop at their first check until that id and the
+app record are there (the steps are the same). Until then: `apps/ios/install.sh`, docs/mobile.md.
 
 `apps/ios/testflight.sh` archives the app (Release, iOS), signs it for the App Store and uploads it to App Store
 Connect. Then it puts the build in the internal TestFlight group "purrbot", which has Nat as a tester. Nobody has to
