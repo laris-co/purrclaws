@@ -6,7 +6,7 @@ export default async ({ page, open, shot, say, idle, api }) => {
     await say("Read README.md here. Who is Purr? One short sentence.");
     await page.waitForFunction(() => /#\/s\//.test(location.hash), null, { timeout: 60_000 });
     await idle();
-    await page.getByRole("button", { name: "Terminal" }).or(page.getByRole("radio", { name: "Terminal" })).or(page.getByRole("tab", { name: "Terminal" })).first().click();
+    await page.getByText("Terminal", { exact: true }).first().click();
     await page.waitForTimeout(6000);
     await page.locator("canvas").first().click();
     await page.keyboard.type("And what did I ask you before this?");
