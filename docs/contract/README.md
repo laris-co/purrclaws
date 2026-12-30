@@ -50,6 +50,7 @@ The server is started with these variables and **no others** (`environment()` in
 | `PURRBOT_PLUGIN_DIRS`, `PURRBOT_PLUGINS`, `PURRBOT_CHARTER`, `GHQ_ROOT`, `PASSWORD_STORE_DIR` | folders in the home; `hello-maw,ghost` |
 | `PURRCLAWS_ROOT`, `PURRCLAWS_DIST` | this repo, and a stand-in for the built web page |
 | `PURRCLAWS_GLM_KEY_FILE`, `THCLAWS_BIN` | a made-up key, the thClaws stand-in |
+| `TS_SOCKET` | a file that is not there: this machine's own tailscale is never asked |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | an address where nobody listens, so an HTTP client that honours them reaches nothing outside this computer |
 
 The homes are made in `~/.cache/purrclaws-contract` (`CONTRACT_TMP` names another folder) and are gone when the check ends; `--keep`

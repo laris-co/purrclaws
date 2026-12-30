@@ -77,10 +77,13 @@ function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "
   const plain = compare(was, now);
   if (!plain.length) return { state: "ok", differences: [] };
   const wanted = allowed().filter((a) => fits(a.case, id));
-  // what is right now stands in for what was recorded, where the answer has it
-  const right = wanted.filter((a) => "instead" in a && !compare(a.instead, valueAt(now, a.at ?? "")).length).reduce((r, a) => put(r, a.at ?? "", a.instead), was);
   const free = wanted.filter((a) => !("instead" in a));
-  const left = compare(right, now).filter((d) => !free.some((a) => !a.at || d.at === a.at || d.at.startsWith(`${a.at}.`) || d.at.startsWith(`${a.at}[`)));
+  const isFree = (at: string) => free.some((a) => !a.at || at === a.at || at.startsWith(`${a.at}.`) || at.startsWith(`${a.at}[`));
+  const under = (at: string, d: string) => (!at || !d ? at || d : d.startsWith("[") ? at + d : `${at}.${d}`);
+  // what is right now stands in for what was recorded, where the answer has it
+  const has = (a: Allowed) => "instead" in a && compare(a.instead, valueAt(now, a.at ?? "")).every((d) => isFree(under(a.at ?? "", d.at)));
+  const right = wanted.filter(has).reduce((r, a) => put(r, a.at ?? "", a.instead), was);
+  const left = compare(right, now).filter((d) => !isFree(d.at));
   if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(wanted.map((a) => a.why))].join("; ") };
   return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left, now) };
 }

@@ -121,6 +121,11 @@ describe("a result", () => {
     expect(state("shell/origin-null", right)).toBe("allowed");
     expect(state("shell/origin-null", { ...right, status: 200 })).toBe("differs");
   });
+  test("a place without \"instead\" is free, also inside an answer that is given whole", () => {
+    const { instead } = allowed().find((a) => a.case === "system/info-as-user")! as { instead: { body: Record<string, unknown> } };
+    const says = (o: object) => state("system/info-as-user", { ...instead, body: { ...instead.body, ...o } });
+    expect([says({}), says({ claudeVersion: "thClaws 1.0" }), says({ terminals: { open: 0 } }), says({ configFile: "/x" })]).toEqual(["allowed", "allowed", "differs", "differs"]);
+  });
 });
 
 describe("the whole check", () => {
@@ -195,6 +200,15 @@ describe("the files", () => {
   test("every case has its answer, under a name of its own", () => {
     expect(new Set(cases).size).toBe(cases.length);
     expect(cases.filter((id) => !recordedCase(id))).toEqual([]);
+  });
+  test("no 500 of the old backend is recorded without what is right instead", () => {
+    const told = (id: string) => allowed().some((a) => "instead" in a && new RegExp(`^${a.case.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\/]/g, "\\$&")).join(".*")}$`).test(id));
+    const answers = cases.flatMap((id) => {
+      const a = recordedCase(id)!.answer as Record<string, any>;
+      return typeof a.status === "number" ? [[id, a.status] as const] : Object.entries(a).map(([k, v]) => [`${id}#${k}`, v?.status] as const);
+    });
+    expect(answers.filter(([, s]) => s === 500).length).toBeGreaterThan(15);
+    expect(answers.filter(([id, s]) => s === 500 && !told(id) && !told(id.split("#")[0])).map(([id]) => id)).toEqual([]);
   });
   test("every wanted difference is about a case that is there, and says why", () => {
     for (const a of allowed()) {

@@ -43,6 +43,7 @@ export function environment(w: World, port: number, more: Record<string, string>
     PURRCLAWS_DIST: join(w.dir, "page"), // a stand-in for the built page: what is in it is not the server's business
     // nothing outside answers, whatever a server tries: a model's API, Google, another machine
     HTTPS_PROXY: NOWHERE, HTTP_PROXY: NOWHERE, ALL_PROXY: NOWHERE, NO_PROXY: "127.0.0.1,localhost,::1",
+    TS_SOCKET: at(".no-tailscale-here"), // nor does the tailscale of whoever runs this: a server may ask its socket
     PURRCLAWS_GLM_KEY_FILE: at(".config/purrclaws/glm.key"),
     THCLAWS_BIN: join(w.dir, "bin/thclaws"),
     FAKE_THCLAWS_LOG: join(w.dir, "thclaws.log"),

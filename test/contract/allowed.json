@@ -3,7 +3,7 @@
     "Differences from the recorded answers that are wanted. check counts them as \"allowed\".",
     "case: a case (rooms/new), one row of a table (roles/not-signed-in#GET /api/x), or many with a *.",
     "at: the place in the answer, as check prints it (status, body.error, body[0].dest); none: all of it.",
-    "instead: what is right there. Without it anything may stand there, so give it whenever you can.",
+    "instead: what is right there. Without it anything may stand there, so give it whenever you can. A place of it may be free: an entry of its own, without instead.",
     "why: the reason, in one line. A bug of the old backend is fixed here and named here."
   ],
   "allowed": [
@@ -38,7 +38,25 @@
     {"case": "plugins/maw-bad-name", "instead": {"status": 404, "headers": {"content-type": "application/json"}, "body": {"error": "not found"}}, "why": "a name that is none is a 404, as on every other route; the old answer did not fit its own schema and became a 500"},
     {"case": "data/a-team-file-that-is-broken", "at": "the export", "instead": 200, "why": "one broken file must not take the whole export with it"},
     {"case": "system/info", "at": "body.claude", "instead": "thclaws", "why": "there is no Claude Code here: `claude` is the page's old name for what runs a turn, the default engine"},
-    {"case": "system/info", "at": "body.claudeVersion", "why": "there is no Claude Code here: `claudeVersion` is the page's old name for the default engine's own version"},
+    {"case": "system/info*", "at": "body.claudeVersion", "why": "there is no Claude Code here: `claudeVersion` is the page's old name for the default engine's own version"},
+    {"case": "data/map", "at": "body", "instead": [{"what": "Workspaces and bots", "path": "<home>/.config/purrbot/workspaces", "files": 2, "bytes": "<bytes>"}, {"what": "Rooms (group and one-to-one chats)", "path": "<home>/.config/purrbot/rooms", "files": 3, "bytes": "<bytes>"}, {"what": "Tasks", "path": "<home>/.config/purrbot/tasks.json", "files": 1, "bytes": "<bytes>"}, {"what": "Settings (providers, defaults; keys stay in pass)", "path": "<home>/.config/purrbot/config.json", "files": 1, "bytes": "<bytes>"}, {"what": "Every conversation (thClaws and omp transcripts, JSONL)", "path": "<home>/.purrbot/projects", "files": 7, "bytes": "<bytes>"}], "why": "the conversations are in ~/.purrbot/projects, not in Claude Code's folder (#19)"},
+    {"case": "data/export", "at": "body.note", "instead": "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. API keys are not here.", "why": "the conversations are in ~/.purrbot/projects, not in Claude Code's folder (#19)"},
+    {"case": "settings/auth*", "at": "body.tokens", "instead": [], "why": "what a turn can run on is what thClaws or omp can use: Claude logins are gone (#20)"},
+    {"case": "settings/auth*", "at": "body.providers", "instead": [], "why": "what a turn can run on is what thClaws or omp can use: only providers on Z.ai are offered, and the test home has none (#20)"},
+    {"case": "settings/auth*", "at": "body.folder.gateway", "instead": "api.z.ai", "why": "a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)"},
+    {"case": "settings/auth*", "at": "body.server.gateway", "instead": "api.z.ai", "why": "a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)"},
+    {"case": "settings/auth-folder-*", "at": "body.folder.token", "instead": null, "why": "a team file that names a Claude login runs on the folder's own key or the server's (#20)"},
+    {"case": "settings/auth-folder-*", "at": "body.folder.hasClaudeAuth", "instead": false, "why": "a team file that names a Claude login runs on the folder's own key or the server's (#20)"},
+    {"case": "system/info", "at": "body.gateway", "instead": "api.z.ai", "why": "a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)"},
+    {"case": "system/where", "at": "body[\"<home>/Code/github.com/demo-org/alpha-oracle/web\"].worktree", "instead": null, "why": "a subfolder of a repository is no worktree; the old code called it one (#20)"},
+    {"case": "shell/document", "at": "body.title", "instead": "purrclaws API", "why": "the document has our own title (#20)"},
+    {"case": "system/info-as-user", "instead": {"status": 200, "headers": {"content-type": "application/json"}, "body": {"host": "127.0.0.1", "port": "<port>", "machine": "testbox", "version": "<version>", "sites": ["https://site.example"], "claude": "", "claudeVersion": null, "configFile": "", "charter": null, "uploads": null, "gateway": null, "terminals": []}}, "why": "a person with role user gets the name and version, no paths, and an empty list of terminals; the old filter sent {open: 0} there, which did not fit the schema, so every such person got a 500"},
+    {"case": "roles/a-user-meets-admin-routes#POST /api/plugins/ghost", "instead": {"status": 403, "body": {"error": "admins only"}}, "why": "a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500"},
+    {"case": "roles/another-sites-page#POST /api/plugins/ghost", "instead": {"status": 403, "body": {"error": "origin not allowed"}}, "why": "a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500"},
+    {"case": "files/upload-empty", "at": "status", "instead": 400, "why": "an empty upload is the asker's mistake; the old code answered 500"},
+    {"case": "files/upload-too-big", "at": "status", "instead": 413, "why": "a file over the limit is a 413; the old code answered 500"},
+    {"case": "teams/icon-no-such-folder", "at": "status", "instead": 400, "why": "no such folder is a 400, as POST /api/turn answers; the old code answered 500"},
+    {"case": "teams/icon-not-a-picture", "at": "status", "instead": 400, "why": "a file that is no picture is the asker's mistake; the old code answered 500"},
     {"case": "claude-code/*", "why": "purrclaws keeps no Claude Code transcripts. These answers are here to show what a rename, a fork, a file and a 304 look like where the old backend could do them"}
   ]
 }
