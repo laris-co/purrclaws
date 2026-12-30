@@ -267,7 +267,7 @@ async fn the_charter_and_a_new_member() {
     .unwrap();
     assert_eq!(said, ["Cats: 2 members on omp, nothing changed"]);
 
-    assert_eq!(add(json!({ "name": "mee" })).await, no("mee is already a member"));
+    assert_eq!(add(json!({ "name": "mee" })).await, no(&format!("Cats already has a member in {h}/team/mee: mee")));
     assert_eq!(add(json!({ "name": "No Spaces" })).await, no("name: lowercase letters, digits and - only"));
     assert_eq!(add(json!({ "name": "zed", "engine": "gpt" })).await, no("engine \"gpt\" is not one of: thclaws, omp, fake"));
     let (_, r) = add(json!({ "name": "far", "machine": "otherbox" })).await;

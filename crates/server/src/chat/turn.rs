@@ -349,6 +349,9 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         }
         // a person's turn stays in their own folder, never lifted to the repository's root
         None if person => home::Home { cwd: asked.clone(), sub: String::new() },
+        // a member's new chat stays in its own folder too: who it is stands there (AGENTS.md), and a home folder that is a
+        // git repository (dotfiles) is a root above every member's home
+        None if session.is_none() && store::is_home(app, &asked.to_string_lossy()) => home::Home { cwd: asked.clone(), sub: String::new() },
         None => home::turn_home(app, &asked, session.as_deref()),
     };
     let cwd = home.cwd.clone();

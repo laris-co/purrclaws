@@ -4,6 +4,7 @@
 //!
 //! Where a team comes from: a team file (YAML: `teams`, `bots`), a charter (`teams`), an OpenBot agent import, or by hand.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -241,6 +242,11 @@ pub fn member_at(app: &App, cwd: &str) -> Option<Found> {
     member_where(app, cwd, |b| b.engine.is_some() || b.sleep.is_some())
 }
 
+/// Is this folder somebody's own? A member's new chat stays in it: who it is stands there.
+pub fn is_home(app: &App, cwd: &str) -> bool {
+    member_where(app, cwd, |_| true).is_some()
+}
+
 /// The tag of a session a workspace's bot started.
 pub fn session_tag(ws: &str, bot: &str) -> String {
     format!("purrbot:{ws}:{bot}")
@@ -290,6 +296,8 @@ struct Read {
     teams: Vec<TeamName>,
     bots: Vec<WsBot>,
     homes: Homes,
+    /// the one team of a charter that was asked for: its file in teams/
+    file: Option<String>,
 }
 
 // "claude/claude-sonnet-5" (an old team file) is "sonnet": a name our engines do not take, so such a member runs on its
@@ -404,7 +412,10 @@ fn from_charter(app: &App, path: &str, team: Option<&str>) -> Result<Read, Fail>
         return Err(Fail::bad(e));
     }
     let mut out = Read::default();
-    for t in r.teams.iter().filter(|t| team.is_none_or(|n| t.name == n || teams::stem(&t.file) == n)) {
+    for t in r.teams.iter().filter(|t| team.is_none_or(|n| teams::is_team(&t.name, &t.file, n))) {
+        if team.is_some() {
+            out.file.get_or_insert_with(|| t.file.clone());
+        }
         for m in &t.members {
             let Some(body) = &m.body else { continue };
             // the soul is in the charter itself (a home: purrclaws writes it into the folder), or it is what the member's
@@ -418,8 +429,13 @@ fn from_charter(app: &App, path: &str, team: Option<&str>) -> Result<Read, Fail>
             if m.home {
                 out.homes.insert(body.clone(), m.icon.clone());
             }
+            // ids are ASCII: a name without English letters leaves only the team's, and the second one like it gets a number
+            let mut id = slug(&format!("{}-{}", t.name, m.name), "bot");
+            while out.bots.iter().any(|b| b.id == id) {
+                id += "-2";
+            }
             out.bots.push(WsBot {
-                id: slug(&format!("{}-{}", t.name, m.name), "bot"),
+                id,
                 name: m.display.clone().unwrap_or_else(|| m.name.clone()),
                 title: m.role.clone(),
                 aliases: (!m.aliases.is_empty()).then(|| m.aliases.clone()),
@@ -453,25 +469,57 @@ fn is_here(app: &App, b: &WsBot) -> bool {
     b.machine.as_deref().is_none_or(|m| m.is_empty() || m.eq_ignore_ascii_case(&app.settings.machine))
 }
 
+/// What there is to say about a member's home after it was written.
+enum Told {
+    /// it cannot be written, and why. The others got theirs
+    Failed(String),
+    /// it has an AGENTS.md or CLAUDE.md of its own, which stays
+    Own,
+    /// it got another picture
+    Face,
+}
+
 // Every member's AGENTS.md says who else is in the team, so a change in one member reaches the others' homes. `make`: the
-// folders purrclaws makes; any other one is only brought up to date while its text is still purrclaws' own (`homes`)
-fn write_homes(app: &App, ws: &Workspace, make: &Homes) -> Result<(), Fail> {
+// folders purrclaws makes; any other one is only brought up to date while its text is still purrclaws' own (`homes`).
+// Answers by the bot's id
+fn write_homes(app: &App, ws: &Workspace, make: &Homes) -> HashMap<String, Told> {
+    let mut out = HashMap::new();
     for b in ws.bots.iter().filter(|b| is_here(app, b)) {
         let (dir, home) = (Path::new(&b.cwd), make.get(&b.cwd));
-        let here = |e: Fail| Fail::new(e.status.as_u16(), format!("{}: {}", b.cwd, e.message));
-        if home.is_some() {
-            std::fs::create_dir_all(dir).map_err(|e| here(e.into()))?;
-        } else if !dir.exists() {
+        if home.is_none() && !dir.exists() {
             continue;
         }
         let team = ws.teams.iter().find(|t| Some(&t.name) == b.team.as_ref()).map_or(&ws.name, |t| &t.name);
         let others = ws.bots.iter().filter(|x| x.id != b.id && x.team == b.team).collect();
-        let ours = homes::write_soul(dir, &homes::agents_md(b, Some((team, others))), home.is_some()).map_err(here)?;
-        if let Some(icon) = home.filter(|_| ours) {
-            homes::write_face(dir, &b.name, icon.as_deref()).map_err(here)?;
+        let write = || -> Result<Option<Told>, Fail> {
+            if home.is_some() {
+                std::fs::create_dir_all(dir)?;
+            }
+            if !homes::write_soul(dir, &homes::agents_md(b, Some((team, others))), home.is_some())? {
+                return Ok(Some(Told::Own));
+            }
+            let Some(icon) = home else { return Ok(None) };
+            Ok(homes::write_face(dir, &b.name, icon.as_deref())?.then_some(Told::Face))
+        };
+        if let Some(t) = write().unwrap_or_else(|e| Some(Told::Failed(e.message))) {
+            out.insert(b.id.clone(), t);
         }
     }
-    Ok(())
+    out
+}
+fn short(app: &App, p: &str) -> String {
+    let rest = p.strip_prefix(&*app.settings.home.to_string_lossy()).filter(|r| r.starts_with('/'));
+    rest.map_or_else(|| p.into(), |r| format!("~{r}"))
+}
+fn not_written(app: &App, b: &WsBot, why: &str) -> String {
+    format!("{}: its home {} could not be written, so its engine does not know who it is ({why})", b.name, short(app, &b.cwd))
+}
+// for somebody who changed one bot: that is saved, and this is what did not work
+fn home_or_say(app: &App, b: &WsBot, homes: &HashMap<String, Told>) -> Result<(), Fail> {
+    match homes.get(&b.id) {
+        Some(Told::Failed(why)) => Err(Fail::bad(format!("saved, but {}", not_written(app, b, why)))),
+        _ => Ok(()),
+    }
 }
 
 /// The id of a workspace imported under `name`; a name with no English letters takes the file's.
@@ -492,10 +540,14 @@ pub struct Import {
     pub save: bool,
     /// of a charter, only this team
     pub team: Option<String>,
+    /// read it again into this one, which came from the same source, whatever the team is called there now
+    pub workspace: Option<String>,
 }
+#[derive(Debug)]
 pub struct Imported {
     pub ws: Workspace,
-    /// an import into a workspace that came from the same source before: what it changed, and what it left alone
+    /// into a workspace that came from the same source before: what it changed, and what it left alone. And for any import:
+    /// what could not be done
     pub changes: Option<Vec<String>>,
 }
 
@@ -505,70 +557,127 @@ pub fn import(app: &App, req: &Import) -> Result<Imported, Fail> {
     let _one = app.teams.one_writer();
     let path = slash(&teams::tilde(app, &req.path)).to_string();
     let charter = req.kind == "charter";
-    let team = req.team.as_deref().filter(|t| charter && !t.is_empty());
+    let kind = if ["charter", "openbot"].contains(&req.kind.as_str()) { req.kind.as_str() } else { "fleet" };
     if !Path::new(&path).exists() {
         return Err(Fail::bad(format!("not found: {path}")));
     }
+    let into = match req.workspace.as_deref().filter(|w| !w.is_empty()) {
+        Some(w) => Some(get_raw(app, w).ok_or_else(|| Fail::bad("no such workspace"))?),
+        None => None,
+    };
+    let from_here = |w: &Workspace| w.source.kind == kind && slash(&w.source.path) == path;
+    if let Some(w) = into.as_ref().filter(|w| !from_here(w)) {
+        let from = if w.source.path.is_empty() { "nowhere: it was made by hand" } else { &w.source.path };
+        return Err(Fail::bad(format!("{} came from {from}, not from {path}", w.name)));
+    }
+    // read again: the team it was, under the name it has in the charter now
+    let had = into.as_ref().and_then(|w| imports::read(app, &w.id));
+    let had_team = had.as_ref().and_then(|r| r.team.clone());
+    let team = match (charter, &had, &had_team) {
+        (false, ..) => None,
+        (true, Some(r), Some(was)) => {
+            Some(imports::same_team(app, &teams::read(app, &path).teams, r).map_or_else(|| was.clone(), |t| t.name.clone()))
+        }
+        _ => req.team.clone().filter(|t| !t.is_empty()),
+    };
     // a charter with a mistake in it is not read at all: half of it would take a member's soul or engine away
-    if let Some(wrong) = charter.then(|| team_check::check(app, &path, team).errors()).flatten() {
+    let said = charter.then(|| team_check::check(app, &path, team.as_deref()));
+    if let Some(wrong) = said.as_ref().and_then(team_check::Check::errors) {
         return Err(Fail::bad(wrong));
     }
-    let read = match req.kind.as_str() {
-        "charter" => from_charter(app, &path, team)?,
+    let read = match kind {
+        "charter" => from_charter(app, &path, team.as_deref())?,
         "openbot" => from_openbot(app, &path)?,
         _ => from_fleet(app, &path)?,
     };
     if read.bots.is_empty() {
-        return Err(Fail::bad("no bots in that source"));
+        let why = said.and_then(|c| c.words()).map(|w| format!(": {w}")).unwrap_or_default();
+        return Err(Fail::bad(format!("no bots in that source{why}")));
     }
     // an engine this server does not have: that member could never answer, so nothing is imported until it is right
     for b in &read.bots {
         good_engine(app, b.engine.as_deref()).map_err(|e| Fail::bad(format!("{}: {e}", b.name)))?;
     }
-    let first = read.teams.first().map(|t| t.name.clone());
+    let first = read.teams.first().map(|t| t.name.clone()).filter(|n| !n.is_empty());
     let from_source = if charter && team.is_none() { Some(last(&path).to_string()) } else { first.clone() };
-    let name = said(req.name.as_deref()).or(from_source).filter(|n| !n.is_empty()).unwrap_or_else(|| "Imported team".into());
+    let name = match (&into, &first) {
+        // the workspace has its team's name until somebody gave it one of its own at the import
+        (Some(w), Some(now)) if had_team.as_ref() == Some(&w.name) => now.clone(),
+        (Some(w), _) => w.name.clone(),
+        _ => said_name(req, from_source),
+    };
     let next = Workspace {
-        id: id_for(&name, &path),
+        id: into.as_ref().map_or_else(|| id_for(&name, &path), |w| w.id.clone()),
         name,
         kind: "team".into(),
-        source: Source {
-            kind: if ["charter", "openbot"].contains(&req.kind.as_str()) { req.kind.clone() } else { "fleet".into() },
-            path: path.clone(),
-        },
+        source: Source { kind: kind.into(), path: path.clone() },
         imported_at: now_iso(),
         teams: read.teams,
         bots: read.bots,
     };
-    let prev = get_raw(app, &next.id);
-    let same = |p: &&Workspace| {
-        p.source.kind == next.source.kind
-            && slash(&p.source.path) == path
-            && (!charter || p.teams.first().map(|t| &t.name) == first.as_ref())
+    // what the source said the last time
+    let base = had.or_else(|| imports::read(app, &next.id));
+    let again = match into {
+        Some(w) => Some(w),
+        None => get_raw(app, &next.id).filter(|p| {
+            let same_name = || p.teams.first().map(|t| &t.name) == first.as_ref();
+            let same_file = || read.file.is_some() && base.as_ref().is_some_and(|r| r.file == read.file);
+            from_here(p) && (!charter || same_name() || same_file())
+        }),
     };
-    let again = prev.as_ref().filter(same);
-    let merged = again.map(|p| imports::merge(p, next.clone(), &imports::read(app, &next.id).map(|r| r.members).unwrap_or_default()));
-    let (ws, changes, members) = match merged {
-        Some(m) => (m.ws, Some(m.changes), m.members),
-        None => (next.clone(), None, next.bots.iter().map(|b| (b.id.clone(), b.clone())).collect()),
+    let merged = again.as_ref().map(|p| imports::merge(p, next.clone(), base.as_ref().map_or(&imports::Members::new(), |r| &r.members)));
+    let first_time = merged.is_none();
+    let (ws, mut changes, members) = match merged {
+        Some(m) => (m.ws, m.changes, m.members),
+        None => (next.clone(), vec![], next.bots.iter().map(|b| (b.id.clone(), b.clone())).collect()),
     };
     if req.save {
         let there = file(app, &next.id);
-        if changes.is_none() && there.exists() {
+        if first_time && there.exists() {
             // another team under this name, or a file nobody can read: it is set aside, not lost
             let aside = dir(app).join("replaced");
             std::fs::create_dir_all(&aside)?;
             std::fs::rename(there, aside.join(format!("{}-{}.json", next.id, next.imported_at.replace([':', '.'], "-"))))?;
         }
         save(app, &ws)?;
-        let team = team.and(first);
-        imports::write(
-            app,
-            &imports::Record { workspace: ws.id.clone(), team, source: ws.source.clone(), at: ws.imported_at.clone(), members },
-        )?;
-        write_homes(app, &ws, &read.homes)?;
+        let record = imports::Record {
+            workspace: ws.id.clone(),
+            team: team.and(first),
+            file: read.file,
+            source: ws.source.clone(),
+            at: ws.imported_at.clone(),
+            members,
+        };
+        imports::write(app, &record)?;
+        let written = write_homes(app, &ws, &read.homes);
+        for b in &ws.bots {
+            let was = again.as_ref().and_then(|w| w.bots.iter().find(|x| x.id == b.id)).and_then(|x| x.soul.as_ref());
+            changes.push(match written.get(&b.id) {
+                Some(Told::Failed(why)) => not_written(app, b, why),
+                Some(Told::Face) => format!("{}: a new picture", b.name),
+                Some(Told::Own) if b.soul.is_some() && b.soul.as_ref() != was && read.homes.contains_key(&b.cwd) => format!(
+                    "{}: the AGENTS.md (or CLAUDE.md) in {} is somebody's own text and stays, so this soul is not in it",
+                    b.name,
+                    short(app, &b.cwd)
+                ),
+                _ => continue,
+            });
+        }
     }
-    Ok(Imported { ws, changes })
+    Ok(Imported { ws, changes: (!first_time || !changes.is_empty()).then_some(changes) })
+}
+// the name somebody gives it at the import, else what its source is called
+fn said_name(req: &Import, source: Option<String>) -> String {
+    said(req.name.as_deref()).or(source).filter(|n| !n.is_empty()).unwrap_or_else(|| "Imported team".into())
+}
+
+/// The team in its charter that a workspace is of now, also when it got another name there since it was read.
+pub fn charter_team(app: &App, ws: &Workspace) -> Option<teams::Team> {
+    let all = teams::read(app, &ws.source.path).teams;
+    match imports::read(app, &ws.id).filter(|r| r.team.is_some()) {
+        Some(r) => imports::same_team(app, &all, &r).cloned(),
+        None => all.into_iter().find(|t| Some(&t.name) == ws.teams.first().map(|t| &t.name)),
+    }
 }
 
 // ── making and changing ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -694,7 +803,7 @@ pub fn update_bot(app: &App, ws: &str, id: &str, p: &Patch) -> Result<WsBot, Fai
     }
     let done = b.clone();
     save(app, &w)?;
-    write_homes(app, &w, &Homes::new())?;
+    home_or_say(app, &done, &write_homes(app, &w, &Homes::new()))?;
     Ok(done)
 }
 
@@ -768,7 +877,7 @@ pub fn create_bot(app: &App, req: &NewBot) -> Result<Created, Fail> {
     if let Some(w) = &mut ws {
         w.bots.push(bot.clone());
         save(app, w)?;
-        write_homes(app, w, &Homes::from_iter([(cwd.clone(), None)]))?;
+        home_or_say(app, &bot, &write_homes(app, w, &Homes::from_iter([(cwd.clone(), None)])))?;
     } else if bot.soul.is_some() {
         homes::write_soul(dir, &homes::agents_md(&bot, None), true)?;
     }
@@ -853,7 +962,7 @@ pub fn add_folder(app: &App, ws: &str, req: &AddFolder) -> Result<WsBot, Fail> {
     };
     w.bots.push(bot.clone());
     save(app, &w)?;
-    write_homes(app, &w, &Homes::new())?;
+    write_homes(app, &w, &Homes::new());
     Ok(bot)
 }
 // "blue-door-oracle" is "Blue Door Oracle"
@@ -874,12 +983,15 @@ fn place(app: &App, w: &Workspace, team: &teams::Team, m: &NewMember) -> Result<
     }
     let own = said(m.body.as_deref()).map(|b| slash(&teams::expand(app, &b)).to_string());
     let is_own = own.is_some();
+    if let Some(own) = own.as_ref().filter(|o| !o.starts_with('/')) {
+        return Err(Fail::bad(format!("the folder must be an absolute path (/... or ~/...): {own}")));
+    }
     let Some(cwd) = own.or_else(|| teams::home_by_rule(app, team, &m.name)) else { return Ok(None) };
+    if let Some(b) = w.bots.iter().find(|b| slash(&b.cwd) == cwd) {
+        return Err(Fail::bad(format!("{} already has a member in {cwd}: {}", w.name, b.name)));
+    }
     if is_own && !Path::new(&cwd).exists() {
         return Ok(None);
-    }
-    if w.bots.iter().any(|b| slash(&b.cwd) == cwd) {
-        return Err(Fail::bad(format!("{} already has a member in {cwd}", w.name)));
     }
     Ok(Some((cwd, is_own)))
 }
@@ -917,7 +1029,7 @@ pub fn join_member(app: &App, ws: &str, team: &teams::Team, m: &NewMember) -> Re
     save(app, &w)?;
     // a folder of its own keeps its own words, unless a soul was given
     let make = !own || said(m.soul.as_deref()).is_some();
-    write_homes(app, &w, &make.then_some((cwd, None)).into_iter().collect())?;
+    home_or_say(app, &bot, &write_homes(app, &w, &make.then_some((cwd, None)).into_iter().collect()))?;
     Ok(Some(bot))
 }
 

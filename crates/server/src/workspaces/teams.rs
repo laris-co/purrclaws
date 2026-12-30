@@ -143,7 +143,24 @@ pub struct Charter {
     pub error: Option<String>,
 }
 
-// the first of these that is a text with something in it
+/// What a team or a member is called; empty when it has no name. YAML reads `name: 7` as a number: it is the name "7".
+pub fn name_of(v: &Value) -> String {
+    match &v["name"] {
+        n @ (Value::String(_) | Value::Number(_)) => js(n).trim().into(),
+        _ => String::new(),
+    }
+}
+// other names: a list, or one line with commas
+fn names(v: &Value) -> Vec<String> {
+    let all: Vec<String> = match v {
+        Value::Array(a) => a.iter().map(js).collect(),
+        Value::String(s) => s.split(',').map(String::from).collect(),
+        _ => vec![],
+    };
+    all.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).map(String::from).collect()
+}
+// The first of these that is a text with something in it. People write a charter by hand: a number, a list or nothing at
+// all may stand anywhere, and none of it may reach a workspace's file
 fn word<const N: usize>(from: [&Value; N]) -> Option<String> {
     from.into_iter().filter_map(Value::as_str).map(str::trim).find(|s| !s.is_empty()).map(String::from)
 }
@@ -199,6 +216,10 @@ pub fn files(charter: &Path) -> Vec<String> {
 pub fn stem(file: &str) -> &str {
     file.strip_suffix(".yaml").unwrap_or(file)
 }
+/// Is the team of this name and file the one somebody asks for as `asked`: by its name, or its file's?
+pub fn is_team(name: &str, file: &str, asked: &str) -> bool {
+    name == asked || stem(file) == asked
+}
 
 fn load(path: &Path) -> Option<Value> {
     yaml::parse(&String::from_utf8_lossy(&read_small(path, FILE_MAX).ok()?)).ok()
@@ -215,14 +236,14 @@ pub fn read(app: &App, charter: &str) -> Charter {
     for file in files(dir) {
         let Some(t) = load(&dir.join("teams").join(&file)) else { continue };
         let Some(members) = t["members"].as_array() else { continue };
-        let members = members.iter().filter(|m| truthy(&m["name"])).map(|m| member(app, dir, &t, m)).collect();
+        let members = members.iter().filter(|m| !name_of(m).is_empty()).map(|m| member(app, dir, &t, m)).collect();
         out.teams.push(Team {
-            name: if t["name"].is_null() { stem(&file).into() } else { js(&t["name"]) },
-            purpose: text(&t["purpose"]),
-            repo: text(&t["repo"]),
-            lead: text(&t["lead"]),
-            machine: text(&t["machine"]),
-            session: text(&t["session"]),
+            name: Some(name_of(&t)).filter(|n| !n.is_empty()).unwrap_or_else(|| stem(&file).into()),
+            purpose: word([&t["purpose"]]),
+            repo: word([&t["repo"]]),
+            lead: lead_of(&t),
+            machine: word([&t["machine"]]),
+            session: word([&t["session"]]),
             bodies: text(&t["bodies"]),
             file,
             members,
@@ -236,12 +257,17 @@ pub fn read_in_use(app: &App) -> Charter {
     read(app, &dir)
 }
 
+// a member called 7 leads as `lead: 7`
+fn lead_of(t: &Value) -> Option<String> {
+    if t["lead"].is_number() { Some(js(&t["lead"])) } else { word([&t["lead"]]) }
+}
+
 fn member(app: &App, charter: &Path, t: &Value, m: &Value) -> Member {
-    let name = js(&m["name"]).trim().to_string();
+    let name = name_of(m);
     let cfg = config_path(app, charter, t, &name).and_then(|p| load(&p)).unwrap_or_default();
     let body = body_of(app, &name, m, &cfg, t);
-    let machine = [&cfg, m, t].iter().find_map(|v| text(&v["machine"]));
-    let local = machine.as_deref().is_none_or(|x| x.is_empty() || x.eq_ignore_ascii_case(&app.settings.machine));
+    let machine = word([&cfg["machine"], &m["machine"], &t["machine"]]);
+    let local = machine.as_deref().is_none_or(|x| x.eq_ignore_ascii_case(&app.settings.machine));
     let soul = soul_text(&cfg["soul"]).or_else(|| soul_text(&m["soul"]));
     let engine = word([&cfg["engine"], &m["engine"], &t["engine"]]);
     // the team's model is for the team's engine: a member on another one has its own, or that engine's default
@@ -249,14 +275,11 @@ fn member(app: &App, charter: &Path, t: &Value, m: &Value) -> Member {
     let by_rule = word([&m["body"], &t["bodies"]]).is_some_and(|b| b.contains("{name}"));
     let icons = ["png", "jpg", "webp", "gif", "svg"].map(|e| charter.join("oracles").join(&name).join(format!("icon.{e}")));
     let discord = truthy(&cfg["guild"]) && truthy(&cfg["token_ref"]);
-    let mut aliases: Vec<String> =
-        [&cfg, m].iter().find_map(|v| v["aliases"].as_array()).into_iter().flatten().map(|a| js(a).trim().into()).collect();
-    aliases.retain(|a| !a.is_empty());
     Member {
         display: word([&cfg["display"], &m["display"]]),
-        aliases,
+        aliases: names(if cfg["aliases"].is_null() { &m["aliases"] } else { &cfg["aliases"] }),
         role: m["role"].as_str().map(|r| r.trim().into()),
-        lead: t["lead"].as_str() == Some(&name),
+        lead: lead_of(t).as_ref() == Some(&name),
         home: body.is_some() && local && (soul.is_some() || (!truthy(&cfg["body"]) && by_rule)),
         exists: local && body.as_deref().is_some_and(|b| Path::new(b).exists()),
         model: word([&cfg["model"], &m["model"], teams_model]),
