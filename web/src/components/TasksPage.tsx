@@ -105,7 +105,7 @@ function NewTask({ bots, onAdd }: { bots: WsBot[]; onAdd: (b: { title: string; d
 type Call = (path: string, method: string, body?: unknown) => Promise<void>;
 
 // how long ago, the way each design writes it: the Claude look "20 m", "1 h"; Purple "12 min ago", "1 h ago"
-const agoShort = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
+const agoShort = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1\u00a0$2");
 
 // The tasks in the newer looks: heading, composer, then the four columns. Several cards can be open at once; in
 // Purple a failed card starts open, so its error shows, as in the design.
@@ -216,7 +216,7 @@ function SiteTaskCard({ task, b, bots, open, onToggle, call }: { task: Task; b: 
         <span className="flex items-center gap-1.5">
           {b && <BotAvatar of={b.cwd} size={16} />}
           <span className="min-w-0 text-[12px] leading-4 text-faint">
-            {b?.name ?? task.bot} · {t("by @who", { "@who": task.by })} · {doing ? t("started @when", { "@when": agoShort(task.startedAt ?? task.createdAt) }) : agoShort(when)}
+            {b?.name ?? task.bot} · {t("by @who", { "@who": task.by === "you" ? t("you") : task.by })} · {doing ? t("started @when", { "@when": agoShort(task.startedAt ?? task.createdAt) }) : agoShort(when)}
           </span>
         </span>
       </button>

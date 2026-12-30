@@ -13,7 +13,7 @@ export function AwakenAsk({ name, icon, folder, text, choices, onAnswer }: { nam
     onAnswer(a);
   };
   return (
-    <div className="pointer-events-auto absolute top-6 left-6 w-[min(460px,38vw)] animate-[aw-fade_500ms_ease-out_both] rounded-3xl border border-[#ffcf4a]/30 bg-[#120e08]/90 p-5 text-[#fff6dc] shadow-[0_24px_70px_-20px_rgb(255_190_60/0.35)] [transform:translateZ(0)]">
+    <div className="pointer-events-auto absolute top-6 left-6 w-[min(460px,38vw)] max-sm:inset-x-3 max-sm:top-3 max-sm:z-10 max-sm:w-auto animate-[aw-fade_500ms_ease-out_both] rounded-3xl border border-[#ffcf4a]/30 bg-[#120e08]/90 p-5 text-[#fff6dc] shadow-[0_24px_70px_-20px_rgb(255_190_60/0.35)] [transform:translateZ(0)]">
       <div className="flex items-center gap-2.5">
         {icon ? <img src={icon} alt="" className="size-8 rounded-[28%] object-cover" /> : <span className="grid size-8 place-items-center rounded-[28%] text-[15px] font-bold text-[#1c1107]" style={{ background: coatFor(folder) }}>{name.slice(0, 1)}</span>}
         <p className="text-[13px] font-semibold tracking-[0.04em] text-[#ffcf4a]">{name}</p>

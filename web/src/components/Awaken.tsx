@@ -133,7 +133,8 @@ export function AwakenScene({
           onClick={(e) => (e.stopPropagation(), onSkip())}
           className="rounded-full px-3 py-1.5 hover:bg-white/10 hover:text-white"
         >
-          {t("Esc to skip")}
+          <span className="max-sm:hidden">{t("Esc to skip")}</span>
+          <span className="sm:hidden">{t("Skip")}</span>
         </button>
       </div>
     </div>

@@ -31,7 +31,7 @@ export function SigninCard({ st, onSaved, onError }: { st: Signin; onSaved: (s: 
       .then((s) => (onError(null), onSaved(s)))
       .catch((e: Error) => onError(e.message));
   const MODES: { id: SigninMode; name: string; short: string }[] = [
-    { id: "owner", name: t("Owner only"), short: t("No sign-in page: only the owner's ways in, as before roles.") },
+    { id: "owner", name: t("Owner only"), short: t("No sign-in page: only the owner gets in.") },
     { id: "nopassword", name: t("No password"), short: t("Google, passkeys, tailnet logins and API tokens. No passwords, no invite links.") },
     { id: "everything", name: t("Everything"), short: t("Also name and password, and invite links. The default.") },
   ];

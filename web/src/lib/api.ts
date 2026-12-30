@@ -7,7 +7,7 @@ import type { HistoryMessage } from "../../../server/models/sessions";
 import type { TurnRequest, TurnEvent, UploadedFile } from "../../../server/models/chat";
 import type { PluginLibrary as PluginLibrarySchema, PluginField as PluginFieldSchema, PluginActionDef, PluginStatus as PluginStatusSchema } from "../../../server/models/plugins";
 
-export type { Session as SessionInfo, SessionTableRow, SessionTableSnapshot, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
+export type { Session as SessionInfo, SessionTableRow, SessionTableSnapshot, SessionHealth, Block, HistoryMessage, Writer, KeepView } from "../../../server/models/sessions";
 export type { TurnEvent, TurnBlock } from "../../../server/models/chat";
 export type { UploadedFile as Attachment } from "../../../server/models/chat";
 export type { Config, Provider, Prefs, AuthOptions, ModelOption, EngineView } from "../../../server/models/config";
@@ -147,6 +147,8 @@ export const getWaiting = () => getWaitingInfo().then((a) => [...new Set(a.map((
 export const getWorking = () => ok(api.api.working.get());
 export const getHerdr = () => ok(api.api.herdr.get());
 
+// why a session may not answer: the plan, the key, a question in its pane, the talk's length, a stall (chat/healthWords.ts)
+export const getHealth = (id: string) => ok(api.api.sessions({ id }).health.get({ query: {} }));
 export const getWriter = (id: string) => ok(api.api.sessions({ id }).writer.get()).then((x) => x.writer);
 export const sendToLive = (id: string, text: string) => ok(api.api.sessions({ id }).send.post({ text, origin: "human", via: "web" }));
 

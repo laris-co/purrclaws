@@ -17,7 +17,7 @@ import { t } from "../lib/i18n";
 // them in cards under the header. BotPage.tsx builds the same page for a bot on This computer from these parts.
 export const PURPLE = LOOK === "purple";
 // "4 m", "2 d": the designs put a space before the unit
-export const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1 $2");
+export const agoSpaced = (ms: number) => ago(ms).replace(/^(\d+)([mhd])$/, "$1\u00a0$2");
 // the live session's title in the Claude look's serif (Build with Oracle has no serif: its own font, medium)
 export const SERIF = LOOK === "claude" ? "font-['Source_Serif_4_Variable','Sukhumvit_Set',Georgia,serif]" : "font-medium";
 
@@ -138,6 +138,8 @@ export function BotSessions({ title, note, sessions, prefs, onPin, action }: {
   );
 }
 
+// The right panel those blocks stand in. Purple's are cards of their own, so they need room between them
+export const PANEL = `w-[340px] shrink-0 overflow-y-auto border-l border-line sp-px-22 sp-pt-26 pb-8 max-lg:w-auto max-lg:overflow-visible max-lg:border-t max-lg:border-l-0 ${PURPLE ? "space-y-3.5" : ""}`;
 // One block of a bot page: a section of the right panel in the Claude look (a rule between them), a card in Purple
 // (grow: fill the column's height, so both columns end together)
 export function BotBlock({ title, note, action, grow = false, className = "gap-3", children }: {

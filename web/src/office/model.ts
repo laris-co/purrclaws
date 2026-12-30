@@ -11,6 +11,7 @@
 //   off    not live: a transcript, nothing runs
 
 import { t } from "../lib/i18n";
+import { sessionWords } from "../lib/subject";
 
 export type DeskState = "need" | "work" | "idle" | "sleep" | "off";
 export type Filter = "all" | "live" | "work" | "need";
@@ -80,7 +81,7 @@ export const catOf = (id: string) => hash(id) % CAT_COUNT;
 
 // a pane's terminal title starts with Claude Code's spinner glyph; the rest is the topic (herdr/model.ts topicOf)
 const topic = (text = "") => text.replace(/^[^\p{L}\p{N}]+/u, "").trim();
-const titleOf = (s: SessionLike) => s.customTitle || s.summary || s.firstPrompt || t("Untitled session");
+const titleOf = (s: SessionLike) => sessionWords(s) || t("Untitled session");
 // a blocked pane says the most, then a working one, then any other
 const paneRank = (status: string) => (status === "blocked" ? 0 : status === "working" ? 1 : 2);
 // one pane per session (a session can be open in two): the one that says the most

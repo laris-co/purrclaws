@@ -58,7 +58,7 @@ export function GithubLink({ path, inCard, showMissing, className = "" }: { path
   const url = useGithub(path);
   if (url === null && showMissing)
     return (
-      <span title={t("This folder is not a git repository with a GitHub remote, so it exists only on this computer")} className={`inline-flex min-w-0 items-center gap-1.5 text-faint opacity-70 ${className}`}>
+      <span title={t("This folder is not a git repository with a GitHub remote, so it exists only on this computer")} className={`inline-flex min-w-0 items-center gap-1.5 text-faint ${className}`}>
         <GithubMark size={13} />
         <span className="truncate">{t("local only · not on GitHub")}</span>
       </span>
