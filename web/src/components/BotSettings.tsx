@@ -1,7 +1,7 @@
 // Bot settings for a workspace bot, like OpenBot's Agent settings: who it is (name, title, soul) and how it runs
 // (model, folder). Saved into the workspace file; the next session of this bot uses it.
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type WsBot } from "../lib/api";
 import { defaultEngine, engineChoices, engineLabel, engineStatus, ownModel, useEngines, useModelsOf } from "../lib/engines";
 import { useWorkspace } from "./workspace";
@@ -65,6 +65,9 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
   const { ws, reload } = useWorkspace();
   const filled = () => ({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", engine: bot.engine ?? "", model: bot.model ?? "", cwd: bot.cwd });
   const [form, setForm] = useState(filled);
+  // on a narrow page the panel stands under the bot: bring it into sight, or Bot settings seems to do nothing
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => panel.current?.scrollIntoView({ block: "start" }), []);
   const engines = useEngines();
   const runsOn = form.engine || defaultEngine(engines);
   const models = useModelsOf(runsOn) ?? [];
@@ -98,7 +101,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
   };
 
   return (
-    <aside className={S.aside}>
+    <aside ref={panel} className={S.aside}>
       <div className={S.head}>
         <span className={S.title}>{t("Bot settings")}</span>
         <span className={S.where}>{ws?.name}</span>

@@ -115,7 +115,7 @@ export function NotificationBell({ notes, waiting, onChange, compact = false }: 
 export function Toasts({ toasts, onOpen, onClose }: { toasts: Note[]; onOpen: (n: Note) => void; onClose: (id: string) => void }) {
   if (!toasts.length) return null;
   return (
-    <div className="pointer-events-none fixed top-16 right-4 z-[90] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div data-toasts className="pointer-events-none fixed top-16 right-4 z-[90] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map((n) => (
         <div key={n.id} className="pointer-events-auto flex animate-[pop_160ms_ease-out] items-start gap-3 rounded-2xl border border-line bg-bg p-3 shadow-[0_18px_44px_-14px_rgb(0_0_0/0.4)]">
           <button type="button" onClick={() => onOpen(n)} className="flex min-w-0 flex-1 items-start gap-3 text-left">

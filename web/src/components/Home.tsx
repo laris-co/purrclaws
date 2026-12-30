@@ -180,7 +180,8 @@ export function SiteSessionRow({ s, agent, last }: { s: SessionInfo; agent?: Her
     <a {...common} className="flex items-center gap-3 border-t border-line px-1 row-y-11 hover:bg-raise/40">
       <BotAvatar of={s.cwd ?? ""} size={22} />
       <span className="min-w-0 shrink truncate row-text-14.5 leading-[18px]">{titleOf(s)}</span>
-      <span className="min-w-0 shrink-[2] truncate text-[13px] leading-4 text-faint">
+      {/* the folder keeps its room: a long title gives way, not the few letters that say where it ran */}
+      <span title={folder} className="max-w-[38%] shrink-0 truncate text-[13px] leading-4 text-faint max-sm:hidden">
         {folder}
         {branch && ` · ${branch}`}
       </span>

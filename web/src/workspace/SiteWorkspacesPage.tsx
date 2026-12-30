@@ -280,7 +280,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[944px] flex-col sp-gap-22 px-8 pt-9 pb-16">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1.5">
             <h2 className="page-title text-[34px] leading-10">{t("Workspaces")}</h2>
             <p className="text-[14px] leading-[18px] text-mute">{t("Like accounts: pick one and purrclaws shows only its bots and sessions.")}</p>
           </div>

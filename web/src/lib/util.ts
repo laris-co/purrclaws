@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import { remoteSrc } from "./remote";
 export { remoteSrc };
-import { marked } from "marked";
+import { Marked, marked } from "marked";
 import { t } from "./i18n";
 
 export const home = () => "";
@@ -44,8 +44,10 @@ DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   el.replaceWith(a);
 });
 // breaks: a single newline is a line break (what people type in the composer, and pasted reports)
-export function markdown(text: string, opts: { breaks?: boolean } = {}) {
-  return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: Boolean(opts.breaks) }) as string, {
+// typed: a person's own words. A "<name>" in them is what they wrote, not a tag: it stays to be read
+const asTyped = new Marked({ renderer: { html: ({ text }) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") } });
+export function markdown(text: string, opts: { breaks?: boolean; typed?: boolean } = {}) {
+  return DOMPurify.sanitize((opts.typed ? asTyped : marked).parse(text, { async: false, gfm: true, breaks: Boolean(opts.breaks) }) as string, {
     FORBID_ATTR: ["style", "srcset", "poster", "background"],
     FORBID_TAGS: ["video", "audio", "source", "track", "picture", "object", "embed", "iframe", "link", "meta"],
   });

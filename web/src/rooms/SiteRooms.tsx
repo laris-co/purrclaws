@@ -41,11 +41,11 @@ export function SiteRooms({ rooms, roomId, bots, wsId, making, setMaking, load }
   ) : roomId ? (
     <RoomView key={roomId} roomId={roomId} bots={bots} onChange={load} />
   ) : (
-    <div className="grid flex-1 place-items-center text-[14px] text-soft">{t("Pick a room, or make a new one.")}</div>
+    <div className="grid flex-1 place-items-center text-[14px] text-soft max-sm:hidden">{t("Pick a room, or make a new one.")}</div>
   );
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="flex w-[270px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2.5 py-3.5">
+      <div className={`flex w-[270px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line px-2.5 py-3.5 max-sm:w-full max-sm:border-r-0 ${making || roomId ? "max-sm:hidden" : ""}`}>
         <div className="flex items-center pt-1 pr-2 pb-3 pl-2.5">
           <h2 className="page-title text-[22px] leading-7">{t("Rooms")}</h2>
           <span className="grow" />

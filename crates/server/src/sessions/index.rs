@@ -204,7 +204,16 @@ impl Transcript {
 }
 
 fn summary(asked: &str, engine: &str) -> String {
-    if asked.is_empty() { format!("{engine} session") } else { cut(asked, 120).into() }
+    if asked.is_empty() { format!("{engine} session") } else { cut(subject(asked), 120).into() }
+}
+
+/// What a session that a task or a room began is about. Their first words are the brief for the bot
+/// (`workspaces/tasks.rs`, `rooms.rs`): in a list of chats a person wants the task's title and the room's name.
+fn subject(asked: &str) -> &str {
+    let task = || asked.strip_prefix("Task from ")?.split_once(" (purrbot task ")?.1.split_once("): ").map(|(_, t)| t);
+    let room =
+        || asked.strip_prefix("You are ")?.split_once(" in the purrbot room \"")?.1.split_once("\". People in the room").map(|(n, _)| n);
+    task().or_else(room).and_then(|t| t.lines().next()).map(str::trim).filter(|t| !t.is_empty()).unwrap_or(asked)
 }
 
 fn row_of_kept(k: &Kept, engine: &str, name: Option<&names::Name>) -> Row {
@@ -715,6 +724,18 @@ mod tests {
         transcript(&app, &b, "/x/other", "omp", &[user("u", "hi")]);
         assert_eq!(get(&app, &b).await.unwrap().title(), "hi");
         assert_eq!(by_prefix(&app, &a[..36]).unwrap().session_id, a);
+    }
+
+    #[test]
+    fn a_tasks_session_is_called_like_the_task_and_a_rooms_like_the_room() {
+        let task = "Task from you (purrbot task a681ecd8): Add up what one of each costs\n\nFrom prices.txt.\n\nDo the task.";
+        assert_eq!(summary(task, "omp"), "Add up what one of each costs");
+        let room =
+            "You are Siam in the purrbot room \"Moving \"day\"\". People in the room: you (Siam), the human (named \"you\"), @Konja.\n";
+        assert_eq!(summary(room, "omp"), "Moving \"day\"");
+        for plain in ["Task from you: buy tea", "You are in the purrbot room \"x", "Task from you (purrbot task 1): \n\nx"] {
+            assert_eq!(summary(plain, "omp"), plain);
+        }
     }
 
     #[tokio::test]

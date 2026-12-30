@@ -10,6 +10,7 @@
 // its chat in the background, so a click opens it at once (lib/api.ts cachedHistory).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { listSessionTable, prefetchSession, type SessionTableRow, type SessionTableSnapshot } from "../lib/api";
+import { engineLabel, useEngines } from "../lib/engines";
 import { ago } from "../lib/util";
 import { t } from "../lib/i18n";
 
@@ -74,6 +75,7 @@ const HEAD = "border border-line px-3 py-2 text-left text-[12px] leading-4 font-
 const FIELD = "h-9 rounded-[10px] border border-line bg-bg px-3 text-[13px] leading-4 text-ink outline-none focus:border-ginger";
 
 export function SessionsPage() {
+  const engines = useEngines();
   const [snap, setSnap] = useState<SessionTableSnapshot | null>(readCachedTable);
   const rows = snap?.rows ?? null;
   const [error, setError] = useState<string | null>(null);
@@ -225,7 +227,7 @@ export function SessionsPage() {
                           {r.branch ? ` · ${r.branch}` : ""}
                         </span>
                       </td>
-                      <td className={`${CELL} text-mute`}>{r.engine}</td>
+                      <td className={`${CELL} text-mute`}>{engineLabel(engines, r.engine)}</td>
                       <td className={`${CELL} whitespace-nowrap text-mute tabular`} title={dateTime(r.lastModified)}>
                         {ago(r.lastModified)}
                       </td>
@@ -246,7 +248,7 @@ export function SessionsPage() {
                     <a key={r.sessionId} data-sid={r.sessionId} href={`#/s/${r.sessionId}`} onPointerDown={() => prefetchSession(r.sessionId)} className="flex flex-col gap-1 border-b border-line px-3 py-2.5 last:border-b-0 even:bg-code/50">
                       <span className="line-clamp-2 text-[14px] leading-5 text-ink">{r.title || t("(untitled)")}</span>
                       <span className="text-[12px] leading-4 text-mute">
-                        {r.who} · <span className="font-mono">{r.folder}</span> · {r.engine}
+                        {r.who} · <span className="font-mono">{r.folder}</span> · {engineLabel(engines, r.engine)}
                       </span>
                       <span className="text-[12px] leading-4 text-faint tabular">
                         {dateTime(r.createdAt)} · {t("last used @ago", { "@ago": ago(r.lastModified) })}

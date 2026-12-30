@@ -32,7 +32,8 @@ export function MobileChats({ sessions, loose, working, waiting, onSearch }: { s
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-[640px] flex-col gap-3.5 px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-6">
-        <header className="flex items-center justify-between">
+        {/* a wide screen has the title, the search and the theme in its bars already */}
+        <header className="flex items-center justify-between sm:hidden">
           <h1 className="text-[30px] leading-9 font-black tracking-[-0.025em] text-ink">{t("Chats")}</h1>
           <div className="flex items-center gap-2">
             <button type="button" aria-label={t("Search")} onClick={onSearch} className="grid size-10 place-items-center rounded-full border border-line bg-card text-ink">
