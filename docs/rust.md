@@ -23,6 +23,16 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## The debug log and its call tree
+
+`app.log.add("kind", session, json!({…}))` writes a line the page's bug button shows, at once. The kind's first word is its
+filter there (`turn.start`, `herdr.move`). The log masks what looks like a secret (`core/debug.rs`: names of fields, shapes of
+keys, and every value given to `app.log.hide`), but write names and sizes, not values.
+
+Every request is a span. Work worth a line of its own under it: `app.log.traced("listSpaces()", json!({}), work).await`,
+`tried` when it can fail, `traced_now` when it does not wait. What it calls nests by itself; a new task or a blocking thread
+takes its place in the tree along: `let here = debug::here();`, then `here.within(work)` or `here.enter(|| …)`.
+
 ## Programs that embed thClaws
 
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as
