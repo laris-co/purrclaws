@@ -1,0 +1,27 @@
+{
+  "case": "people/passkey-verify-nonsense",
+  "route": "POST /api/me/passkeys/verify",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/passkeys/verify",
+    "body": {
+      "name": "x",
+      "credential": {
+        "id": "x",
+        "response": {
+          "clientDataJSON": "x"
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that passkey could not be added: try again"
+    }
+  }
+}

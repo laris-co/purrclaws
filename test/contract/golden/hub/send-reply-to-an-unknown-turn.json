@@ -1,0 +1,25 @@
+{
+  "case": "hub/send-reply-to-an-unknown-turn",
+  "route": "POST /api/orchestra/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/send",
+    "body": {
+      "ws": "demo-team",
+      "bot": "alpha",
+      "text": "hi",
+      "replyTo": {
+        "turn": "nope"
+      }
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "replyTo turn is not known (has that turn started?)"
+    }
+  }
+}

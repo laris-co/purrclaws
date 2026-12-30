@@ -1,0 +1,18 @@
+{
+  "case": "teams/icon-off-here",
+  "route": "DELETE /api/bots/icon",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/bots/icon?key=oracle:nameless&scope=local"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "source": "local",
+      "name": "No icon"
+    }
+  }
+}

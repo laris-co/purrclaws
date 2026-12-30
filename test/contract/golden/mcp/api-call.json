@@ -1,0 +1,48 @@
+{
+  "case": "mcp/api-call",
+  "route": "* /mcp",
+  "as": "Ada, an admin, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "api_call",
+        "arguments": {
+          "method": "PUT",
+          "path": "/api/tasks/0d0e0f01",
+          "body": {
+            "title": "By MCP"
+          }
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "isError": false,
+      "says": [
+        {
+          "id": "0d0e0f01",
+          "title": "By MCP",
+          "detail": "From the commits since the last tag.",
+          "workspace": "demo-team",
+          "bot": "alpha-oracle",
+          "by": "you",
+          "status": "todo",
+          "createdAt": 1796432400000
+        }
+      ]
+    }
+  }
+}

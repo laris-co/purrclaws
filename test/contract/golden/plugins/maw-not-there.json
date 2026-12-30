@@ -1,0 +1,21 @@
+{
+  "case": "plugins/maw-not-there",
+  "route": "POST /api/plugins/:name",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugins/ghost",
+    "body": {}
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": false,
+      "code": 404,
+      "output": "",
+      "error": "plugin \"ghost\" not found in node_modules or ~/.maw/plugins"
+    }
+  }
+}

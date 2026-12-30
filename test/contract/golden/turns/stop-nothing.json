@@ -1,0 +1,21 @@
+{
+  "case": "turns/stop-nothing",
+  "route": "POST /api/turn/stop",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn/stop",
+    "body": {
+      "turnId": "nope",
+      "sessionId": "e5000000-0000-4000-8000-00000000dead"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "stopped": false
+    }
+  }
+}

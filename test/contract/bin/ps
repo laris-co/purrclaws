@@ -1,0 +1,3 @@
+#!/bin/sh
+# ps of the test home: nothing runs there. (The real one would put this machine's processes into the answers.)
+exit 0

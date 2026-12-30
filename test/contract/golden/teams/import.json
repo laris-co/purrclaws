@@ -1,0 +1,73 @@
+{
+  "case": "teams/import",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "fleet",
+      "path": "{home}/Code/github.com/demo-org/alpha-oracle/team.yaml",
+      "name": "From a file",
+      "save": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "from-a-file",
+      "name": "From a file",
+      "kind": "team",
+      "source": {
+        "type": "fleet",
+        "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+      },
+      "importedAt": "<now, ISO>",
+      "teams": [
+        {
+          "name": "Day shift",
+          "brief": "Keeps the demo shop open"
+        },
+        {
+          "name": "Night shift"
+        }
+      ],
+      "bots": [
+        {
+          "id": "alpha-file",
+          "name": "Alpha",
+          "title": "Keeps the login page",
+          "team": "Day shift",
+          "chief": true,
+          "soul": "You are Alpha. You look after the login page of the demo shop, short and kind.",
+          "model": "sonnet",
+          "cwd": "<home>/bots/alpha-file",
+          "session": "demo",
+          "sleep": "short"
+        },
+        {
+          "id": "beta-file",
+          "name": "เบต้า",
+          "team": "Night shift",
+          "chief": false,
+          "soul": "You count the stock.",
+          "cwd": "<home>/bots/beta-file",
+          "session": "demo",
+          "sleep": "longrun",
+          "quietMin": 240
+        },
+        {
+          "id": "gamma-ray",
+          "name": "Gamma Ray",
+          "team": "Day shift",
+          "chief": false,
+          "cwd": "<home>/.purrbot-bots/gamma-ray",
+          "session": "demo",
+          "sleep": "adhoc"
+        }
+      ]
+    }
+  }
+}

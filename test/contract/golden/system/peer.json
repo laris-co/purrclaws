@@ -1,0 +1,18 @@
+{
+  "case": "system/peer",
+  "route": "GET /api/peer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "local": true,
+      "host": "testbox"
+    }
+  }
+}

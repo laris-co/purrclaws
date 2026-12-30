@@ -1,0 +1,29 @@
+{
+  "case": "debug/handlers",
+  "route": "GET /api/debug/handlers",
+  "request": {
+    "method": "GET",
+    "path": "/api/debug/handlers"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "routes": [
+        "GET /*",
+        "GET /api/debug/routes",
+        "GET /api/info",
+        "GET /api/sessions/:id/meta"
+      ],
+      "each has": [
+        "count",
+        "max",
+        "p50",
+        "p95",
+        "route"
+      ]
+    }
+  }
+}

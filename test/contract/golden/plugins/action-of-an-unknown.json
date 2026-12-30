@@ -1,0 +1,17 @@
+{
+  "case": "plugins/action-of-an-unknown",
+  "route": "POST /api/plugin-library/:id/action/:action",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugin-library/nosuch/action/greet"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no plugin \"nosuch\""
+    }
+  }
+}

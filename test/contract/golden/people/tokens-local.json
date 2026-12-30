@@ -1,0 +1,16 @@
+{
+  "case": "people/tokens-local",
+  "note": "this computer is no person in users.json: nothing to list",
+  "route": "GET /api/me/tokens",
+  "request": {
+    "method": "GET",
+    "path": "/api/me/tokens"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

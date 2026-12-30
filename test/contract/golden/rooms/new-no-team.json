@@ -1,0 +1,22 @@
+{
+  "case": "rooms/new-no-team",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "body": {
+      "members": [
+        "alpha-oracle"
+      ]
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such workspace"
+    }
+  }
+}

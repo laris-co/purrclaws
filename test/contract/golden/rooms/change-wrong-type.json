@@ -1,0 +1,22 @@
+{
+  "case": "rooms/change-wrong-type",
+  "route": "PUT /api/rooms/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/rooms/{room}",
+    "body": {
+      "name": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.name: must be string",
+      "on": "body",
+      "property": "name"
+    }
+  }
+}

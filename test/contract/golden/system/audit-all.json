@@ -1,0 +1,27 @@
+{
+  "case": "system/audit-all",
+  "route": "GET /api/audit",
+  "request": {
+    "method": "GET",
+    "path": "/api/audit"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      "POST /api/pair -> 200, this machine",
+      "pair (refused) -> 401, tailnet (unpaired)",
+      "POST /api/pair -> 422, this machine",
+      "POST /api/pair -> 403, paired device",
+      "POST /api/pair -> 200, this machine",
+      "POST /api/pool/release -> 422, this machine",
+      "POST /api/pool/release -> 200, this machine",
+      "POST /api/pool/release -> 200, this machine",
+      "pair (refused) -> 401, tailnet:noi@example.com",
+      "POST /api/workspaces/new -> 200, user:ada (admin)",
+      "POST /api/workspaces/import -> 200, this machine"
+    ]
+  }
+}

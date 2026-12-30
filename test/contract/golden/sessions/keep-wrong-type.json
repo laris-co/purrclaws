@@ -1,0 +1,22 @@
+{
+  "case": "sessions/keep-wrong-type",
+  "route": "POST /api/sessions/:id/keep",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000002/keep",
+    "body": {
+      "quietMin": "long"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.quietMin: must be number",
+      "on": "body",
+      "property": "quietMin"
+    }
+  }
+}

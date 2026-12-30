@@ -1,0 +1,24 @@
+{
+  "case": "tasks/new-wrong-type",
+  "route": "POST /api/tasks",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks",
+    "body": {
+      "workspace": "night-notes",
+      "bot": "notes",
+      "title": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.title: must be string",
+      "on": "body",
+      "property": "title"
+    }
+  }
+}

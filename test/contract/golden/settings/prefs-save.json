@@ -1,0 +1,69 @@
+{
+  "case": "settings/prefs-save",
+  "note": "a field left out keeps its saved value; a permission or an engine that is none is dropped",
+  "route": "PUT /api/prefs",
+  "request": {
+    "method": "PUT",
+    "path": "/api/prefs",
+    "body": {
+      "pinnedFolders": [
+        "{home}/Code/notes"
+      ],
+      "perm": {
+        "{home}/Code/github.com/demo-org/alpha-oracle": "bypassPermissions",
+        "{home}/Code/notes": "nonsense"
+      },
+      "engine": {
+        "{home}/Code/github.com/demo-org/alpha-oracle": "Not Valid",
+        "{home}/Code/notes": "cli"
+      },
+      "bots": {
+        "oracle:new": {
+          "name": "New",
+          "color": "#fff"
+        }
+      },
+      "archivedSessions": []
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "pinnedSessions": [
+        "a1000000-0000-4000-8000-000000000001"
+      ],
+      "pinnedFolders": [
+        "<home>/Code/notes"
+      ],
+      "auth": {
+        "<home>/Code/github.com/demo-org/beta-app": "folder"
+      },
+      "model": {
+        "<home>/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+        "oracle:alpha-oracle": "zai/glm-5.4"
+      },
+      "args": {
+        "<home>/Code/github.com/demo-org/beta-app": "--demo-flag two"
+      },
+      "bots": {
+        "oracle:new": {
+          "name": "New",
+          "color": "#fff"
+        }
+      },
+      "hiddenSessions": [
+        "a1000000-0000-4000-8000-000000000005"
+      ],
+      "archivedSessions": [],
+      "engine": {
+        "<home>/Code/notes": "cli"
+      },
+      "perm": {
+        "<home>/Code/github.com/demo-org/alpha-oracle": "bypassPermissions"
+      }
+    }
+  }
+}

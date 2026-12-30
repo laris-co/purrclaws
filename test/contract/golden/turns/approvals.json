@@ -1,0 +1,15 @@
+{
+  "case": "turns/approvals",
+  "route": "GET /api/approvals",
+  "request": {
+    "method": "GET",
+    "path": "/api/approvals"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

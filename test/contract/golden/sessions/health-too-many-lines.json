@@ -1,0 +1,19 @@
+{
+  "case": "sessions/health-too-many-lines",
+  "route": "GET /api/sessions/:id/health",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/health?lines=201"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.lines: must be <= 200",
+      "on": "query",
+      "property": "lines"
+    }
+  }
+}

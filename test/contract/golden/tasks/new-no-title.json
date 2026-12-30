@@ -1,0 +1,21 @@
+{
+  "case": "tasks/new-no-title",
+  "route": "POST /api/tasks",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks",
+    "body": {
+      "workspace": "night-notes",
+      "bot": "notes"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "a task needs a title"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "case": "proof/started-in-a-subfolder",
+  "route": "GET /api/proof/started",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof/started?dir={home}/Code/github.com/demo-org/alpha-oracle/web"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "sessions": [
+        "a1000000-0000-4000-8000-000000000002"
+      ]
+    }
+  }
+}

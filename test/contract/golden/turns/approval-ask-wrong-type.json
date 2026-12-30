@@ -1,0 +1,22 @@
+{
+  "case": "turns/approval-ask-wrong-type",
+  "route": "POST /api/approvals/ask",
+  "request": {
+    "method": "POST",
+    "path": "/api/approvals/ask",
+    "body": {
+      "input": "x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.input: must be object",
+      "on": "body",
+      "property": "input"
+    }
+  }
+}

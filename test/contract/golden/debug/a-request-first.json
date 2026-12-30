@@ -1,0 +1,17 @@
+{
+  "case": "debug/a-request-first",
+  "route": "GET /api/sessions/:id/meta",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/meta"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such session"
+    }
+  }
+}

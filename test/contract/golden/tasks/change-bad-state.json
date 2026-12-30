@@ -1,0 +1,22 @@
+{
+  "case": "tasks/change-bad-state",
+  "route": "PUT /api/tasks/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/tasks/{task}",
+    "body": {
+      "status": "later"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.status: must be equal to constant",
+      "on": "body",
+      "property": "status"
+    }
+  }
+}

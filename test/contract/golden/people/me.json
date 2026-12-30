@@ -1,0 +1,154 @@
+{
+  "case": "people/me",
+  "note": "who a request is, by how it came in",
+  "answer": {
+    "[local] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "local",
+        "login": "local",
+        "name": "This computer",
+        "role": "admin",
+        "how": "local",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "[ada] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "u_ada000000001",
+        "login": "ada",
+        "name": "Ada",
+        "role": "admin",
+        "how": "token",
+        "status": "approved",
+        "person": true,
+        "hasPassword": true,
+        "tokens": [
+          {
+            "id": "t_ada00001",
+            "name": "laptop",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          }
+        ],
+        "passkeys": []
+      }
+    },
+    "[mai] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "how": "token",
+        "status": "approved",
+        "person": true,
+        "hasPassword": true,
+        "tokens": [
+          {
+            "id": "t_mai00001",
+            "name": "phone",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          },
+          {
+            "id": "t_mai00002",
+            "name": "old laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": [
+          {
+            "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+            "name": "Mai's phone",
+            "createdAt": 1796083200000
+          }
+        ]
+      }
+    },
+    "[mai-cookie] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "how": "session",
+        "status": "approved",
+        "person": true,
+        "hasPassword": true,
+        "tokens": [
+          {
+            "id": "t_mai00001",
+            "name": "phone",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          },
+          {
+            "id": "t_mai00002",
+            "name": "old laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": [
+          {
+            "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+            "name": "Mai's phone",
+            "createdAt": 1796083200000
+          }
+        ]
+      }
+    },
+    "[owner] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "owner@example.com",
+        "login": "owner@example.com",
+        "name": "owner@example.com",
+        "role": "admin",
+        "how": "tailnet",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "[paired] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "pair",
+        "login": "pair",
+        "name": "Paired device",
+        "role": "admin",
+        "how": "pair",
+        "status": "approved",
+        "person": false,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    },
+    "[noi] GET /api/me": {
+      "status": 200,
+      "body": {
+        "id": "u_noi000000004",
+        "login": "noi@example.com",
+        "name": "noi",
+        "role": "user",
+        "how": "tailnet",
+        "status": "pending",
+        "person": true,
+        "hasPassword": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    }
+  }
+}

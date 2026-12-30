@@ -1,0 +1,15 @@
+{
+  "case": "teams/icon-none",
+  "route": "GET /api/bots/icon",
+  "request": {
+    "method": "GET",
+    "path": "/api/bots/icon?key=oracle:nobody&folder={home}/Code/notes"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "text": "no icon"
+  }
+}

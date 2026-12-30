@@ -1,0 +1,18 @@
+{
+  "case": "settings/pool-after",
+  "route": "GET /api/pool",
+  "request": {
+    "method": "GET",
+    "path": "/api/pool"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "engine": "omp",
+      "warm": []
+    }
+  }
+}

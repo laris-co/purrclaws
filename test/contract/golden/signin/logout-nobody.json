@@ -1,0 +1,21 @@
+{
+  "case": "signin/logout-nobody",
+  "route": "POST /api/auth/logout",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/logout"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "set-cookie": [
+        "purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure"
+      ]
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

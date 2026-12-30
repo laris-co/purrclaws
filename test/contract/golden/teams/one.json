@@ -1,0 +1,84 @@
+{
+  "case": "teams/one",
+  "route": "GET /api/workspaces/:ws",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/demo-team"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "demo-team",
+      "name": "Demo team",
+      "kind": "team",
+      "source": {
+        "type": "fleet",
+        "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+      },
+      "importedAt": "2026-12-01T02:00:00.000Z",
+      "teams": [
+        {
+          "name": "Day shift",
+          "brief": "Keeps the demo shop open"
+        },
+        {
+          "name": "Night shift"
+        }
+      ],
+      "bots": [
+        {
+          "id": "alpha-oracle",
+          "name": "Alpha",
+          "title": "Keeps the login page",
+          "team": "Day shift",
+          "chief": true,
+          "soul": "You are Alpha. You look after the login page of the demo shop, short and kind.",
+          "model": "zai/glm-5.4",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "aliases": [
+            "alfa",
+            "อัลฟ่า"
+          ],
+          "mainSession": "a1000000-0000-4000-8000-000000000001",
+          "session": "demo"
+        },
+        {
+          "id": "beta-app",
+          "name": "Beta",
+          "team": "Day shift",
+          "chief": false,
+          "soul": "You are Beta. You count the stock.",
+          "model": "sonnet",
+          "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "token": "beta",
+          "session": "demo",
+          "sleep": "longrun",
+          "quietMin": 240
+        },
+        {
+          "id": "gamma-oracle",
+          "name": "Gamma",
+          "title": "Has no folder here",
+          "team": "Night shift",
+          "cwd": "<home>/.purrbot-bots/gamma-oracle",
+          "sleep": "short"
+        },
+        {
+          "id": "delta-oracle",
+          "name": "Delta",
+          "title": "Lives elsewhere",
+          "team": "Night shift",
+          "cwd": "/home/someone/Code/delta-oracle",
+          "token": "alpha",
+          "machine": "otherbox",
+          "tokenRef": "discord/delta-token",
+          "stateDir": "/home/someone/.claude/channels/delta",
+          "discord": true
+        }
+      ]
+    }
+  }
+}

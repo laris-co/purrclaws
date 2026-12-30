@@ -1,0 +1,44 @@
+{
+  "case": "charter/charter",
+  "note": "the team file and each member's config as they are, with the commit they are from",
+  "route": "GET /api/workspaces/:ws/charter",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/day/charter"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "repo": "<home>/Code/github.com/demo-org/demo-charter",
+      "head": "4fee6e1 2026-12-01 09:00 The demo charter",
+      "files": [
+        {
+          "path": "teams/day.yaml",
+          "text": "# the day shift\nname: day\npurpose: Keeps the demo shop open\nrepo: demo-org/day-shift\nlead: alpha-oracle\nsession: demo\nsleep: adhoc\nmembers:\n  - name: alpha-oracle\n    role: Keeps the login page\n  - name: beta-app   # counts\n    role: Counts the stock\n    sleep: longrun\n    quiet: 90m\n  - name: delta-oracle\n    machine: otherbox\n"
+        },
+        {
+          "path": "oracles/alpha-oracle/config.yaml",
+          "text": "body: \"{ghq}/github.com/demo-org/alpha-oracle\"\nclaude_token: alpha\nsession: demo-alpha\n"
+        },
+        {
+          "path": "oracles/beta-app/config.yaml",
+          "text": "body: \"{ghq}/github.com/demo-org/beta-app\"\nguild: \"0001\"\ntoken_ref: pass discord/beta-token\nstate_dir: \"{ghq}/state/beta\"\n"
+        },
+        {
+          "path": "oracles/delta-oracle/config.yaml",
+          "text": "body: /home/someone/Code/delta-oracle\nmachine: otherbox\nasleep: true\n"
+        }
+      ],
+      "check": [
+        {
+          "level": "warning",
+          "where": "oracles/beta-app/config.yaml sleep",
+          "text": "longrun keeps Claude Code open in a herdr pane; on thClaws a member wakes for each message"
+        }
+      ]
+    }
+  }
+}

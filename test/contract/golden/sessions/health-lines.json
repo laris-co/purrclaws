@@ -1,0 +1,34 @@
+{
+  "case": "sessions/health-lines",
+  "route": "GET /api/sessions/:id/health",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/health?lines=5"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "level": "ok",
+      "checks": [
+        {
+          "key": "quota",
+          "level": "ok",
+          "text": "no limit hit",
+          "from": "transcript",
+          "proof": "no rate_limit line after the last answer"
+        },
+        {
+          "key": "login",
+          "level": "ok",
+          "text": "logged in",
+          "from": "transcript",
+          "proof": "no authentication_failed line"
+        }
+      ],
+      "at": "<now, ISO>"
+    }
+  }
+}

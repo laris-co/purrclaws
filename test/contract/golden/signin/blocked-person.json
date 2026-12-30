@@ -1,0 +1,22 @@
+{
+  "case": "signin/blocked-person",
+  "route": "POST /api/auth/login",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "body": {
+      "login": "kit",
+      "password": "kit-made-up-password"
+    }
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "wrong name or password"
+    }
+  }
+}
