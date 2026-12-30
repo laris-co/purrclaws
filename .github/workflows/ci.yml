@@ -75,6 +75,8 @@ jobs:
           bun-version: 1.4.5
       - run: cargo build -p purrclaws --bin purrclaws
       - name: omp, the version crates/omp-sdk is written for
-        run: bun add -g "@oh-my-pi/pi-coding-agent@$(sed -nE 's/.*TESTED: &str = "([0-9.]+)".*/\1/p' crates/omp-sdk/src/lib.rs)"
+        # a block: the pattern has a colon and a space, which a plain YAML value cannot hold
+        run: |
+          bun add -g "@oh-my-pi/pi-coding-agent@$(sed -nE 's/.*TESTED: &str = "([0-9.]+)".*/\1/p' crates/omp-sdk/src/lib.rs)"
       - name: "every recorded answer (a difference that is wanted goes into test/contract/allowed.json)"
         run: bun scripts/contract check --brief ./target/debug/purrclaws
