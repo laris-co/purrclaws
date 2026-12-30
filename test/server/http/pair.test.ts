@@ -21,7 +21,18 @@ describe("pairing gate", () => {
   });
 
   test("the tailnet owner through tailscale serve goes in without pairing", () => {
-    expect(run(req("/api/sessions", { "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" }))).toBeNull();
+    const owner = (host: string) => run(req("/api/sessions", { host, "x-forwarded-for": "198.51.100.5", "tailscale-user-login": "owner@example.com" }));
+    expect(owner("box.example.ts.net")).toBeNull();
+    expect(owner("box.example.ts.net:4748")).toBeNull();
+    process.env.PURRBOT_PAIR_BASE = "https://purr.example.org";
+    expect(owner("purr.example.org")).toBeNull();
+    delete process.env.PURRBOT_PAIR_BASE;
+    expect(owner("purr.example.org")?.status).toBe(401);
+  });
+
+  test("the login header under any other name is not tailscale serve's word (DNS rebinding)", () => {
+    for (const host of ["evil.example:4747", "127.0.0.1:4747", "localhost:4747", "box.ts.net.evil.example", "ts.net", ""])
+      expect(run(req("/api/sessions", { ...(host ? { host } : {}), "tailscale-user-login": "owner@example.com" }))?.status).toBe(401);
   });
 
   test("a Cloudflare tunnel visitor is remote, even though cloudflared connects from 127.0.0.1", () => {

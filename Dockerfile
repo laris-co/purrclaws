@@ -47,8 +47,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 
 # ── thClaws ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 # The release is the desktop program: it is linked to GTK and WebKit and does not start without them, even where it
-# never opens a window. Their packages bring Mesa, LLVM, icon themes and a media stack along (about 450 MB). It needs
-# only the libraries it is linked to, so those are picked out here, and only the ones "tools" does not have already.
+# never opens a window. Their packages bring Mesa, LLVM, icon themes and a media stack along: 536 MB. It needs only the
+# libraries it is linked to, so those are picked out here, without the ones "tools" has already: 191 MB.
 FROM tools AS thclaws
 RUN find /usr/lib -name '*.so*' | sort > /had
 RUN --mount=type=cache,sharing=locked,target=/var/lib/apt/lists --mount=type=cache,sharing=locked,target=/var/cache/apt \
@@ -94,7 +94,7 @@ EXPOSE 4747
 ENTRYPOINT ["purrclaws-entrypoint"]
 
 # ── the Bun server ──────────────────────────────────────────────────────────────────────────────────────────────────
-# its packages without the optional ones: those are Claude Code's own program (240 MB), which purrclaws never runs
+# its packages without the optional ones: those are Claude Code's own program (280 MB), which purrclaws never runs
 FROM bun AS bun-packages
 WORKDIR /app
 COPY package.json bun.lock ./

@@ -78,6 +78,12 @@ describe("who gets in", () => {
     expect(r.body).toMatchObject({ role: "admin", how: "tailnet" });
     expect((await s.call("GET", "/api/config", undefined, { ...REMOTE, "tailscale-user-login": "owner@example.com" })).status).toBe(200);
   });
+  test("neither does a page under a name of its own, the owner's door and the plugin's alike", async () => {
+    for (const login of ["owner@example.com", "rebound@example.com"])
+      expect((await s.call("GET", "/api/me", undefined, { host: "evil.example", "tailscale-user-login": login })).status).toBe(401);
+    // and it is not recorded as waiting
+    expect((await s.call("GET", "/api/users")).body.map((u: { login: string }) => u.login)).not.toContain("rebound@example.com");
+  });
   test("a Cloudflare tunnel never trusts Tailscale-User-Login", async () => {
     const cf = { "cf-ray": "8f0-SIN", "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9", "tailscale-user-login": "owner@example.com" };
     expect((await s.call("GET", "/api/me", undefined, cf)).status).toBe(401);

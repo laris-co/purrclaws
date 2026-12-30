@@ -89,6 +89,6 @@ export async function startServer(env: Record<string, string> = {}) {
   };
 }
 
-// a remote visitor through tailscale serve (no tailnet login): what a phone sends
-export const REMOTE = { "x-forwarded-for": "100.64.0.9" };
+// a remote visitor through tailscale serve (no tailnet login): what a phone sends, by the name in PURRBOT_PAIR_BASE
+export const REMOTE = { host: "purrbot.test.example", "x-forwarded-for": "100.64.0.9" };
 export const cookieOf = (h: Headers) => (h.get("set-cookie") ?? "").split(";")[0];

@@ -83,8 +83,8 @@ function cookie(req: Request, name: string) {
 }
 
 // Tailnet login, no pairing (Nat 2026-11-29: "can you pair later? just tailnet link?"). `tailscale serve` adds
-// Tailscale-User-Login for a request from a tailnet user and strips any value a client sends; the server listens on
-// 127.0.0.1 only, so serve is the only way in. Trusted: the login that owns this machine's tailnet node, plus
+// Tailscale-User-Login for a request from a tailnet user and strips any value a client sends (fromServe below: how we
+// know it was serve). Trusted: the login that owns this machine's tailnet node, plus
 // PURRBOT_TAILNET_USERS (comma list). Tagged devices and shared-in users have another login: they still pair.
 let owner: string | null | undefined;
 function tailnetOwner(): string | null {
@@ -98,9 +98,22 @@ function tailnetOwner(): string | null {
   }
   return owner;
 }
+// Whose word is the login header? tailscale serve's, when the request came by this machine's tailnet name (or the name in
+// PURRBOT_PAIR_BASE). Under any other name it is the client's own: a web page whose name was made to point at this
+// computer (DNS rebinding) reaches the port as well, a container's published one too, and may send any header, but the
+// Host it comes with is its own.
+export function fromServe(req: Request): boolean {
+  if (viaCloudflare(req)) return false;
+  const host = (req.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+  let own = "";
+  try {
+    own = new URL(process.env.PURRBOT_PAIR_BASE ?? "").hostname.toLowerCase();
+  } catch {}
+  return host.endsWith(".ts.net") || (own !== "" && host === own);
+}
 export function tailnetTrusted(req: Request): string | null {
   const login = (req.headers.get("tailscale-user-login") ?? "").trim().toLowerCase();
-  if (!login) return null;
+  if (!login || !fromServe(req)) return null;
   const extra = (process.env.PURRBOT_TAILNET_USERS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
   return login === tailnetOwner() || extra.includes(login) ? login : null;
 }
