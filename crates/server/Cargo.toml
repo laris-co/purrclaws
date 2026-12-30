@@ -30,6 +30,7 @@ bytes.workspace = true
 chrono.workspace = true
 chrono-tz = "0.10"
 ciborium = "0.2"
+ed25519-dalek = { version = "3", default-features = false }
 futures.workspace = true
 gethostname = "1"
 # git, without starting it: the charter (a commit on a branch, a repository made from a folder) and what the hub shows of a
@@ -45,11 +46,14 @@ indexmap.workspace = true
 mime_guess = "2"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
+p384 = { version = "0.13", features = ["ecdsa"] }
 portable-pty = "0.9"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
 regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+# checks signatures only (Windows Hello signs with RSA): RUSTSEC-2023-0071 is about private keys, there is none here
+rsa = { version = "0.9", default-features = false, features = ["sha2", "u64_digit"] }
 # stops a program together with everything it started (direnv, pass, a plugin), and says whether the server behind a lock
 # file still runs; safe Rust, already in the tree
 rustix = { version = "1", features = ["process"] }

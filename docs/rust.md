@@ -79,6 +79,33 @@ Claude logins from team files are not in it.
 there, and the tests play every session themselves (`hub/tests.rs`). Lines to one session wait for each other and for a turn
 that runs, at most 15 minutes. `hub/git.rs` reads a checkout with gix: `git::state` gives what `git status --porcelain` counts.
 
+## Who gets in
+
+`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), the pairing
+token (admin), this computer (admin), a tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
+approval), a public sign-in route, else the sign-in page or a 401. What a header is worth is decided in `http/pair.rs`:
+
+- **This computer** is a connection from loopback that was asked by a loopback name (`localhost`, `127.0.0.1`), without any
+  sign of a proxy. A page on another site that points its own name at 127.0.0.1 (DNS rebinding) is a stranger.
+- **`Tailscale-User-Login`** counts only on a request that also came by a tailnet name (`Host` ends in `.ts.net`): `tailscale
+  serve` answers under no other, and a page that points its own name here may send any header but not that Host. A tailnet
+  with a domain of its own (Headscale) pairs or signs in instead.
+- **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
+  our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
+  `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
+  only: Docker Desktop shows every visitor as the gateway. A container on the host's own network (`--network host`, macvlan)
+  has the router of the house as its gateway: set `PURRCLAWS_PROXIES=none` there.
+- **A wrong key is a 401**, from this computer too. It never falls through to the next way in.
+
+People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
+server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
+written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
+too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
+that `User` and look again, so a reset in the meantime wins.
+
+Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+
 ## Programs that embed thClaws
 
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::Routes;
 use crate::App;
 use crate::core::debug::otel_ingest;
-use crate::http::{B, Q};
+use crate::http::{B, Q, Who, users};
 
 /// A comment on a quiet stream, so nothing in between closes it.
 const PING: Duration = Duration::from_secs(15);
@@ -39,7 +39,7 @@ struct Of {
 }
 
 /// Every kept event that matches, then the live ones: `data: <JSON>` each.
-async fn stream(State(app): State<Arc<App>>, Q(of): Q<Of>) -> Response {
+async fn stream(State(app): State<Arc<App>>, who: Who, Q(of): Q<Of>) -> Response {
     let session = of.session.filter(|s| !s.is_empty());
     let body = async_stream::stream! {
         let mut newest = app.log.newest();
@@ -48,6 +48,10 @@ async fn stream(State(app): State<Arc<App>>, Q(of): Q<Of>) -> Response {
         loop {
             // the number first, then the events: what comes in between is read now and not told again
             let upto = *newest.borrow_and_update();
+            // blocked, or no admin any more: nothing further is for them
+            if !users::still_in(&app, &who) {
+                break;
+            }
             let events = app.log.since(seen, session.as_deref());
             seen = events.last().map_or(upto, |e| e.seq.max(upto));
             if !events.is_empty() {

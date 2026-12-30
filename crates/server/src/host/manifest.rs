@@ -8,9 +8,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 
-/// The front proxies this server can check itself. Which header to trust is code here, never data in a plugin.json: a
-/// plugin.json may switch a provider on, not invent one.
-pub const PROXY_PROVIDERS: &[&str] = &["tailnet"];
+use crate::http::signin_proxy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -217,8 +215,9 @@ pub fn read(dir: &Path, o: &Value) -> Result<Manifest, String> {
             _ => return bad("signin.kind is \"redirect\" or \"proxy\""),
         };
         let provider = text(&s["provider"], 40).filter(|p| ID.is_match(p)).unwrap_or_else(|| id.clone());
-        if kind == SigninKind::Proxy && !PROXY_PROVIDERS.contains(&provider.as_str()) {
-            let known = PROXY_PROVIDERS.join(", ");
+        // which header to trust is code (`signin_proxy`), never data: a plugin.json may switch a provider on, not invent one
+        if kind == SigninKind::Proxy && signin_proxy::of(&provider).is_none() {
+            let known = signin_proxy::providers().join(", ");
             return bad(&format!("a proxy sign-in names a provider purrbot checks itself ({known}), not \"{provider}\""));
         }
         signin = Some(Signin { kind, label: text(&s["label"], 60).unwrap_or_else(|| format!("Sign in with {name}")), provider });
