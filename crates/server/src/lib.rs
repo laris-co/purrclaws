@@ -50,6 +50,7 @@ pub struct App {
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
     pub peers: http::peers::Peers,
     /// cancelled when the server stops: what never ends by itself (event streams, watchers) ends then
@@ -77,6 +78,7 @@ impl App {
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
+            brains: Default::default(),
             repos: Default::default(),
             peers: Default::default(),
             closing: Default::default(),
@@ -172,6 +174,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
         ending.closing.cancel();
         // turns end cleanly: their transcripts are closed, and so are the streams somebody reads
         ending.chat.stop_all();
+        brain::build::stop_all(&ending);
     };
     let closing = app.closing.clone();
     let late = async move {

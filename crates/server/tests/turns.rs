@@ -947,6 +947,36 @@ async fn a_team_bot_brings_its_soul_and_its_memory() {
 }
 
 #[tokio::test]
+async fn a_bots_brain_is_asked_before_the_turn() {
+    let r = Rig::start().await;
+    let e = r.add(Script::says("fake"));
+    let cwd = r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let notes = cwd.join("ψ/memory");
+    std::fs::create_dir_all(&notes).unwrap();
+    for (name, text) in [
+        ("bread", "The sourdough starter lives in the blue jar and is fed at seven."),
+        ("shop", "The shop opens at nine and closes at six."),
+        ("cat", "Ginger the cat sleeps on the flour sacks."),
+        ("van", "The delivery van needs new tyres before winter."),
+    ] {
+        std::fs::write(notes.join(format!("{name}.md")), format!("# {name}\n\n{text}\n")).unwrap();
+    }
+    assert_eq!(r.post("/api/brain/build", json!({ "cwd": cwd, "name": "Alpha" })).await.status(), 200);
+    let ask = json!({ "prompt": "Where does the sourdough starter live?", "cwd": cwd, "workspace": "demo", "bot": "alpha" });
+    let ev = r.turn(ask.clone()).await;
+    assert_eq!(ev[0]["type"], "recall", "before anything of the engine");
+    let hit = &ev[0]["hits"][0];
+    assert!(hit["text"].as_str().unwrap().contains("blue jar") && hit["where"].is_string() && hit["score"].is_number(), "{hit}");
+    let s = e.last().append_system.unwrap();
+    assert!(s.contains("## What you remember") && s.contains("blue jar"), "{s}");
+    let kept = purrclaws::brain::load_recall(r.app(), &session(&ev));
+    assert_eq!((kept.len(), kept[0].prompt.as_str()), (1, "Where does the sourdough starter live?"));
+    // a person's chat with the same bot is told nothing of its notes
+    let ev = as_person(r.app(), &person("mai"), ask).await.unwrap();
+    assert!(of(&ev, "recall").is_empty() && !e.last().append_system.unwrap().contains("blue jar"));
+}
+
+#[tokio::test]
 async fn a_persons_turn_stays_in_its_walls() {
     let r = Rig::start().await;
     let app = r.app();

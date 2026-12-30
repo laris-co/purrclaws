@@ -3,7 +3,7 @@
 //! [`start`] checks everything that can refuse a turn, then runs it in a task of its own. Leaving the page only detaches
 //! the reader: the turn goes on to its end and lands in the session's transcript. Only Stop ends it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,6 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
-use crate::core::files;
 use crate::http::{Fail, How, Who, roles};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
@@ -130,8 +129,6 @@ pub type TurnStream = futures::stream::BoxStream<'static, TurnEvent>;
 
 /// Events that wait for a slow reader.
 const WAITING: usize = 256;
-/// How long the brain may look before the turn starts without it.
-const RECALL_PATIENCE: Duration = Duration::from_secs(20);
 /// A block of the answer larger than this goes out, and into the transcript, in pieces: an answer without an end does not
 /// fill the memory.
 const PIECE: usize = 512 * 1024;
@@ -415,7 +412,8 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         slot = Some(app.chat.take_slot(app, &key).ok_or_else(taken)?);
     }
 
-    let recall = recall(app, &cwd, &prompt, session.as_deref()).await;
+    // the bot's notes are not a person's to read
+    let recall = if person { None } else { recall(app, &cwd, &prompt, session.as_deref()).await };
     let speaker = Speaker {
         login: who.login.clone(),
         name: if who.user.is_some() { who.name.clone() } else { "the admin".into() },
@@ -432,7 +430,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         system.push(bot_memory::speaker_line(&speaker));
         system.push(bot_memory::prompt(app, ws, &b.id, &speaker, mode != Mode::SkipAll, person));
     }
-    system.extend(recall.as_ref().map(|(_, h)| recall_note(h)));
+    system.extend(recall.as_ref().map(|(_, h)| brain::recall_prompt(h)));
     if let Some((ws, b)) = named_bot.filter(|_| !person) {
         system.push(hub_note(app, ws, b));
     }
@@ -580,36 +578,22 @@ async fn claim_session(app: &Arc<App>, session: &str) -> Result<Claim, Fail> {
     Ok(claim)
 }
 
-/// What the folder's brain knows about this message. A brain that is broken or slow never holds a turn up.
+/// What the folder's brain knows about this message. It never holds a turn up for long (`brain::search`).
 async fn recall(app: &App, cwd: &Path, prompt: &str, session: Option<&str>) -> Option<(u64, Vec<brain::Hit>)> {
     if !brain::is_on(app, cwd) {
         return None;
     }
     let t = Instant::now();
-    let found = tokio::time::timeout(RECALL_PATIENCE, brain::search(app, cwd, prompt, 5)).await;
-    let ms = t.elapsed().as_millis() as u64;
-    match found.map_err(anyhow::Error::from).and_then(|r| r) {
-        Ok(hits) => {
-            let places: Vec<&str> = hits.iter().map(|h| h.place.as_str()).collect();
-            app.log.add("app.brain.recall", session, json!({ "hits": hits.len(), "ms": ms, "where": places }));
-            Some((ms, hits))
-        }
+    let hits = match brain::search(app, cwd, prompt, 5).await {
+        Ok(hits) => hits,
         Err(e) => {
             app.log.add("app.brain.error", session, json!({ "error": e.to_string() }));
-            None
+            return None;
         }
-    }
-}
-
-fn recall_note(hits: &[brain::Hit]) -> String {
-    if hits.is_empty() {
-        return String::new();
-    }
-    let notes: Vec<String> = hits.iter().map(|h| format!("### {} (score {:.2})\n{}", h.place, h.score, h.text)).collect();
-    format!(
-        "## What you remember\n\nThese notes come from your own brain (your ψ folder, searched by meaning for this message). Use them only where they help; quote numbers exactly.\n\n{}",
-        notes.join("\n\n")
-    )
+    };
+    let (ms, places) = (t.elapsed().as_millis() as u64, hits.iter().map(|h| h.place.as_str()).collect::<Vec<_>>());
+    app.log.add("app.brain.recall", session, json!({ "hits": hits.len(), "ms": ms, "where": places }));
+    Some((ms, hits))
 }
 
 fn hits_for_the_page(hits: &[brain::Hit]) -> Vec<Value> {
@@ -757,7 +741,7 @@ impl Ready {
         let owner = self.owner.clone().filter(|_| new);
         let (ws, bot) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()));
         let (said, before, at) = (std::mem::take(&mut self.said), std::mem::take(&mut self.before), self.at);
-        let recall = self.recall.take().filter(|(_, h)| !h.is_empty()).map(|(ms, h)| (ms, hits_for_the_page(&h)));
+        let recall = self.recall.take();
         let (prompt, key) = (self.turn.prompt.clone(), self.key.clone());
         let init = TurnEvent::Init {
             session_id: id.clone(),
@@ -785,7 +769,7 @@ impl Ready {
                 origin::note_owner(&app, &sid, &login, origin::Where { cwd: cwd.clone(), ws: ws.clone(), bot: bot.clone() });
             }
             if let Some((ms, hits)) = recall {
-                keep_recall(&app, &sid, &prompt, ms, hits);
+                brain::save_recall(&app, &sid, &prompt, ms, &hits);
             }
             let written = Writer::open(&app, engine.id(), &dir, &sid).and_then(|(mut w, is_new)| {
                 if is_new {
@@ -931,13 +915,6 @@ impl Ready {
             .await;
         if stopped { End::Stopped } else { End::Ran }
     }
-}
-
-/// What the bot remembered, kept with the session, so "Remembered N notes" is there when the talk is opened again.
-fn keep_recall(app: &App, session: &str, prompt: &str, ms: u64, hits: Vec<Value>) {
-    let row = json!({ "at": now_ms(), "prompt": prompt.chars().take(200).collect::<String>(), "ms": ms, "hits": hits });
-    let file: PathBuf = app.settings.data("recall").join(format!("{session}.jsonl"));
-    let _ = files::append_line(&file, &row);
 }
 
 /// What a turn said, for callers that wait for the end (rooms, tasks, the hub).
