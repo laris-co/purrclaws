@@ -56,7 +56,14 @@ impl Check {
     }
     /// The errors in one sentence, for a caller that cannot go on.
     pub fn errors(&self) -> Option<String> {
-        let all: Vec<String> = self.lines.iter().filter(|l| l.level == "error").map(|l| format!("{}: {}", l.at, l.text)).collect();
+        self.say(|l| l.level == "error")
+    }
+    /// All of it in one sentence.
+    pub fn words(&self) -> Option<String> {
+        self.say(|_| true)
+    }
+    fn say(&self, which: impl Fn(&Line) -> bool) -> Option<String> {
+        let all: Vec<String> = self.lines.iter().filter(|l| which(l)).map(|l| format!("{}: {}", l.at, l.text)).collect();
         (!all.is_empty()).then(|| all.join("; "))
     }
 }
@@ -213,17 +220,31 @@ enum Doc {
     /// a link to a file this machine does not have is no mistake of the charter
     Missing(&'static str),
 }
+// one file's YAML. A file with nothing in it yet, or with comments only, says nothing: every key of a member is optional
 fn doc(path: PathBuf) -> Doc {
     match files::read_small(&path, MAX) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Doc::Missing("is a link to a file that is not on this machine"),
         Err(e) => Doc::Bad(format!("could not be read: {e}")),
         Ok(b) => match yaml::parse(&String::from_utf8_lossy(&b)) {
             Err(e) => Doc::Bad(format!("YAML does not parse: {e}")),
+            Ok(Value::Null) => Doc::Map(Value::Object(Map::new())),
             Ok(v) if v.is_object() => Doc::Map(v),
             Ok(_) => Doc::Bad("is not a YAML map".into()),
         },
     }
 }
+
+// a list or a number where a text belongs is read as nothing: the member would lose its soul or its model without a word
+fn texts(o: &Value, at: &dyn Fn(&str) -> String, out: &mut Check) {
+    for k in ["soul", "model", "display", "body", "machine"] {
+        if !o[k].is_null() && !o[k].is_string() {
+            out.err(at(k), "must be text");
+        }
+    }
+}
+
+/// Who lives in a folder: a member's name and its team's file.
+type Folders = HashMap<String, (String, String)>;
 
 fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
     let root = Path::new(dir);
@@ -232,11 +253,18 @@ fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
     }
     out.kind = Some("charter");
     let read = teams::read(app, dir).teams;
-    let mut folders: HashMap<String, String> = HashMap::new(); // two members in one folder would share their sessions
+    let mut folders = Folders::new(); // two members in one folder would share their sessions
+    let mut called: HashMap<String, String> = HashMap::new(); // two teams of one name (a copied file) would be read as one
     let mut broken: Vec<(String, String)> = Vec::new();
-    for f in teams::files(root) {
+    let mut nobody: Vec<(String, &str)> = Vec::new(); // a file that is no team, or a team with nobody in it yet
+    let docs: Vec<(String, Doc)> = teams::files(root).into_iter().map(|f| (f.clone(), doc(root.join("teams").join(f)))).collect();
+    let titles: Vec<(String, &str)> =
+        docs.iter().filter_map(|(f, d)| if let Doc::Map(t) = d { Some((teams::title_of(t, f), f.as_str())) } else { None }).collect();
+    let asked = team.map(|n| teams::pick(titles.iter().map(|(name, f)| (name.as_str(), *f)), n));
+    drop(titles);
+    for (f, d) in docs {
         let file = format!("teams/{f}");
-        let t = match doc(root.join(&file)) {
+        let t = match d {
             Doc::Map(t) => t,
             Doc::Missing(why) => {
                 out.warn(file, why);
@@ -247,79 +275,107 @@ fn charter(app: &App, dir: &str, team: Option<&str>, out: &mut Check) {
                 continue;
             }
         };
-        if team.is_some_and(|n| t["name"].as_str() != Some(n) && teams::stem(&f) != n) {
+        if asked.as_ref().is_some_and(|a| !a.contains(&f)) {
             continue;
         }
-        out.teams += 1;
-        words(app, &t, &|k| format!("{file} {k}"), out);
         let Some(list) = t["members"].as_array().filter(|l| !l.is_empty()) else {
             let why = if t.get("members").is_none() { "no members: list" } else { "must be a list with somebody in it" };
-            out.err(format!("{file} members"), why);
+            nobody.push((format!("{file} members"), why));
             continue;
         };
+        out.teams += 1;
+        let title = teams::title_of(&t, &f);
+        match called.get(&title) {
+            Some(first) => out.err(format!("{file} name"), format!("\"{title}\" is the name of {first} too: give one of them another")),
+            None => drop(called.insert(title, file.clone())),
+        }
+        words(app, &t, &|k| format!("{file} {k}"), out);
         let whole = read.iter().find(|x| x.file == f);
         let mut names: HashSet<String> = HashSet::new();
         for (i, m) in list.iter().enumerate() {
-            let name = m["name"].as_str().unwrap_or_default().trim().to_string();
+            let name = teams::name_of(m);
             let line = format!("{file} members[{i}]{}{name}", if name.is_empty() { "" } else { " " });
-            if !m.is_object() {
-                out.err(line, "must be a map (name:, role:, ...)");
-                continue;
-            }
-            if name.is_empty() {
-                out.err(line, "needs a name");
-                continue;
-            }
-            if !names.insert(name.clone()) {
-                out.err(line, "is in the list twice");
-                continue;
-            }
-            out.bots += 1;
-            words(app, m, &|k| format!("{line} {k}"), out);
-            let config =
-                teams::config_path(app, root, &t, &name).and_then(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().into_owned()));
-            let at = config.clone().unwrap_or_else(|| line.clone());
-            if let Some(c) = &config {
-                match doc(root.join(c)) {
-                    Doc::Map(cfg) => words(app, &cfg, &|k| format!("{at} {k}"), out),
-                    Doc::Bad(why) => {
-                        out.err(c, why);
-                        continue;
-                    }
-                    Doc::Missing(why) => {
-                        out.err(c, why);
-                        continue;
-                    }
-                }
-            }
-            // the member with everything that was said about it
-            let Some(w) = whole.and_then(|t| t.members.iter().find(|x| x.name == name)) else { continue };
-            let engine = w.engine.clone().map(Value::String).unwrap_or_default();
-            fit(app, &engine, w.model.as_deref(), w.sleep, &|k| format!("{at} {k}"), out);
-            if let Some(long) = w.soul.as_deref().and_then(too_long) {
-                out.warn(format!("{at} soul"), long);
-            }
-            let Some(body) = &w.body else {
-                out.warn(line, "has no folder, so it is left out: give the team a rule (bodies: ~/team/{name}) or this member a body:");
+            let wrong = if !m.is_object() {
+                "must be a map (name:, role:, ...)"
+            } else if name.is_empty() {
+                "needs a name"
+            } else if names.contains(&name) {
+                "is in the list twice"
+            } else if name.contains(['/', '\\']) || name.chars().all(|c| c == '.') {
+                "a member's name is a folder's name too: no / in it, and not only dots"
+            } else {
+                names.insert(name.clone());
+                out.bots += 1;
+                let found = whole.and_then(|t| t.members.iter().find(|x| x.name == name));
+                member(app, root, &t, m, found, (&name, &file, &line), &mut folders, out);
                 continue;
             };
-            match folders.get(body) {
-                Some(other) => out.err(line, format!("has the same folder as {other}: {body}")),
-                None => drop(folders.insert(body.clone(), name)),
-            }
+            out.err(line, wrong);
         }
         if truthy(&t["lead"]) && !names.contains(&js(&t["lead"])) {
             out.warn(format!("{file} lead"), format!("\"{}\" is not a member", js(&t["lead"])));
         }
     }
-    // a file that cannot be read stops the import of the whole charter, or of a team that is nowhere else in it
-    let found = team.is_some() && out.teams > 0;
-    let none = out.teams == 0 && broken.is_empty();
+    // a file that cannot be read stops the import of the whole charter, or of a team that is nowhere else in it; one that
+    // gives no team is a mistake only when it is the team somebody asked for, or when there is no other
+    let none = out.teams == 0;
+    let empty = none && broken.is_empty() && nobody.is_empty();
     for (file, why) in broken {
-        if found { out.warn(file, why) } else { out.err(file, why) }
+        if team.is_some() && !none { out.warn(file, why) } else { out.err(file, why) }
     }
-    if none {
+    for (at, why) in nobody {
+        if team.is_some() || none { out.err(at, why) } else { out.warn(at, why) }
+    }
+    if empty {
         out.err("teams/", team.map_or_else(|| "no team file (teams/<team>.yaml)".into(), |t| format!("no team \"{t}\" in {dir}")));
+    }
+}
+
+// one member of a team: its line, its own config, and what it ends up with
+#[allow(clippy::too_many_arguments)] // it is a part of `charter`, cut out to be read
+fn member(
+    app: &App,
+    root: &Path,
+    team: &Value,
+    m: &Value,
+    whole: Option<&teams::Member>,
+    (name, file, line): (&str, &str, &str),
+    folders: &mut Folders,
+    out: &mut Check,
+) {
+    words(app, m, &|k| format!("{line} {k}"), out);
+    texts(m, &|k| format!("{line} {k}"), out);
+    let config = teams::config_path(app, root, team, name).and_then(|p| Some(p.strip_prefix(root).ok()?.to_string_lossy().into_owned()));
+    let at = config.as_deref().unwrap_or(line);
+    if let Some(c) = &config {
+        match doc(root.join(c)) {
+            Doc::Map(cfg) => {
+                words(app, &cfg, &|k| format!("{at} {k}"), out);
+                texts(&cfg, &|k| format!("{at} {k}"), out);
+            }
+            Doc::Bad(why) => return out.err(c, why),
+            Doc::Missing(why) => return out.err(c, why),
+        }
+    }
+    let Some(whole) = whole else { return };
+    let engine = whole.engine.clone().map(Value::String).unwrap_or_default();
+    fit(app, &engine, whole.model.as_deref(), whole.sleep, &|k| format!("{at} {k}"), out);
+    if let Some(long) = whole.soul.as_deref().and_then(too_long) {
+        out.warn(format!("{at} soul"), long);
+    }
+    let Some(body) = &whole.body else {
+        return out.warn(line, "has no folder, so it is left out: give the team a rule (bodies: ~/team/{name}) or this member a body:");
+    };
+    if !body.starts_with('/') {
+        return out.err(line, format!("its folder \"{body}\" is not an absolute path (/... or ~/...)"));
+    }
+    match folders.get(body) {
+        None => drop(folders.insert(body.clone(), (name.into(), file.into()))),
+        Some((other, there)) if there == file => out.err(line, format!("has the same folder as {other}: {body}")),
+        Some((other, there)) if other != name => {
+            out.warn(line, format!("has the same folder as {other} in {there}, so they share their chats: {body}"));
+        }
+        Some(_) => {} // the same name: one member of two teams
     }
 }
 
