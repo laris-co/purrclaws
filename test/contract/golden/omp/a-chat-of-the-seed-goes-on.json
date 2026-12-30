@@ -3,13 +3,16 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"One more thing\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"sessionId\":\"b2000000-0000-7000-8000-000000000001\"}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "b2000000-0000-7000-8000-000000000001",
       "model": "omp",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
-      "claudeCode": "omp acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid a-chat-of-the-seed-goes-on.1>"
     },
     {

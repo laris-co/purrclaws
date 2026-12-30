@@ -3,6 +3,10 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"FAIL now\",\"cwd\":\"{home}/Code/notes\"}",
+    "GET /api/timings?limit=1"
+  ],
   "answer": {
     "stream": [
       {
@@ -10,7 +14,7 @@
         "sessionId": "<failed-chat>",
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "thClaws acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid a-turn-that-fails.1>"
       },
       {

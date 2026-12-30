@@ -4,6 +4,11 @@
   "routes": [
     "GET /api/term"
   ],
+  "asked": [
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/writer",
+    "POST /api/turn {\"prompt\":\"me too\",\"sessionId\":\"b2000000-0000-7000-8000-000000000001\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\"}",
+    "GET /api/info"
+  ],
   "answer": {
     "what it says about itself": [
       {

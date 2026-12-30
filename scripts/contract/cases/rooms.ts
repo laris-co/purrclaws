@@ -1,15 +1,10 @@
-import { Group, type Ctx } from "../runner";
+import { Group } from "../runner";
 
 const room = (id = "{room}") => `/api/rooms/${id}`;
 const task = (id = "{task}") => `/api/tasks/${id}`;
-const again = async <T>(x: Ctx, path: string, ready: (v: T) => boolean): Promise<T> => {
-  for (let i = 0; ; i++) {
-    const v = (await x.get(path)).json as T;
-    if (ready(v) || i > 400) return v;
-    await Bun.sleep(25);
-  }
-};
-type Room = { busy: string | null; messages: { from: string }[] };
+type Room = { busy: string | null; messages: { from: string }[]; sessions: Record<string, string> };
+type Task = { status: string; result?: string };
+const done = (t: Task) => t.status !== "doing";
 
 export const rooms = new Group("rooms", "Rooms: chats with one or more bots", [10])
   .get("list", "/api/rooms", { note: "newest activity first, no messages; whoever was answering when the server stopped is not busy any more" })
@@ -33,11 +28,11 @@ export const rooms = new Group("rooms", "Rooms: chats with one or more bots", [1
   .post("say-to-nobody", `${room("ffffffff")}/messages`, { text: "hi" })
   .post("say-wrong-type", `${room()}/messages`, { text: 1 })
   .script("say-and-be-answered", ["POST /api/rooms/:id/messages", "GET /api/rooms/:id"], async (x) => {
-    const said = x.brief(await x.post(`${room("{quiet}")}/messages`, { text: " Water the plants? " }));
-    const r = await again<Room>(x, room("{quiet}"), (v) => v.messages.length >= 2 && !v.busy);
-    x.keep("quiet-chat", Object.values((r as unknown as { sessions: Record<string, string> }).sessions)[0] ?? "none");
-    const second = x.brief(await x.post(`${room("{quiet}")}/messages`, { text: "And the cat?" }));
-    await again<Room>(x, room("{quiet}"), (v) => v.messages.length >= 4 && !v.busy);
+    const said = x.brief(x.must(await x.post(`${room("{quiet}")}/messages`, { text: " Water the plants? " })));
+    const r = await x.wait<Room>(room("{quiet}"), (v) => v.messages.length >= 2 && !v.busy);
+    x.keep("quiet-chat", Object.values(r.sessions)[0] ?? "none");
+    const second = x.brief(x.must(await x.post(`${room("{quiet}")}/messages`, { text: "And the cat?" })));
+    await x.wait<Room>(room("{quiet}"), (v) => v.messages.length >= 4 && !v.busy);
     return { said, "the first answer (the engine says back what it was sent)": x.marks.json(r.messages.at(-1)), second, "the room after both": x.brief(await x.get(room("{quiet}"))) };
   }, "a bot's first turn in a room is told who is there; later ones only what is new")
   .script("a-bot-says-something", ["POST /api/rooms/:id/messages"], async (x) => ({
@@ -66,28 +61,30 @@ export const tasks = new Group("tasks", "Tasks: a job for one bot", [10])
   .get("list-after", "/api/tasks", { query: { workspace: "night-notes" } })
   .post("run-unknown", `${task("ffffffff")}/run`)
   .script("run", ["POST /api/tasks/:id/run", "GET /api/tasks/:id"], async (x) => {
-    const run = x.brief(await x.post(`${task()}/run`));
-    await again<{ status: string }>(x, task(), (t) => t.status !== "doing");
+    const run = x.brief(x.must(await x.post(`${task()}/run`)));
+    await x.wait<Task>(task(), done);
     return { run, "when it is done": x.brief(await x.get(task())) };
   }, "one turn in a new session; the engine here says back what it was sent, so the result shows the words a bot gets")
   .script("run-and-stop", ["POST /api/tasks/:id/run", "PUT /api/tasks/:id", "POST /api/turn/stop"], async (x) => {
-    const { id } = (await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "SLOW work" })).json as { id: string };
-    await x.post(`${task(id)}/run`);
-    const during = { "run it once more": x.brief(await x.post(`${task(id)}/run`)), "change it": x.brief(await x.put(task(id), { title: "x" })), stats: (await x.get("/api/tasks/stats", { query: { workspace: "night-notes" } })).json };
-    const [session] = await again<string[]>(x, "/api/working", (w) => w.length > 0);
+    const { id } = x.must(await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "SLOW work" })).json as { id: string };
+    x.keep("slow", id);
+    x.must(await x.post(`${task("{slow}")}/run`));
+    const during = { "run it once more": x.brief(await x.post(`${task("{slow}")}/run`)), "change it": x.brief(await x.put(task("{slow}"), { title: "x" })), stats: (await x.get("/api/tasks/stats", { query: { workspace: "night-notes" } })).json };
+    const [session] = await x.wait<string[]>("/api/working", (w) => w.length > 0);
     const stop = x.brief(await x.post("/api/turn/stop", { sessionId: session }));
-    const t = await again<{ status: string; result?: string }>(x, task(id), (v) => v.status !== "doing");
+    const t = await x.wait<Task>(task("{slow}"), done);
     return { "while it runs": during, stop, "stopped, it has failed": x.marks.json({ ...t, result: /^([\d ]+|the turn failed)$/.test(t.result ?? "") ? "<what it had said by then, or: the turn failed>" : t.result }) };
   })
   .script("new-and-run", ["POST /api/tasks"], async (x) => {
-    const made = await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Do it now", run: "yes" });
-    const path = task((made.json as { id: string }).id);
-    await again<{ status: string }>(x, path, (t) => t.status !== "doing");
-    return { made: x.brief(made), "when it is done": x.brief(await x.get(path)) };
+    const made = x.must(await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Do it now", run: "yes" }));
+    x.keep("quick", (made.json as { id: string }).id);
+    await x.wait<Task>(task("{quick}"), done);
+    return { made: x.brief(made), "when it is done": x.brief(await x.get(task("{quick}"))) };
   })
   .script("run-where-the-folder-is-gone", ["POST /api/tasks/:id/run", "GET /api/tasks/:id"], async (x) => {
-    const { id } = (await x.post("/api/tasks", { workspace: "demo-team", bot: "gamma-oracle", title: "Nowhere to work" })).json as { id: string };
-    await x.post(`${task(id)}/run`);
-    return x.marks.json(await again<{ status: string }>(x, task(id), (t) => t.status !== "doing"));
+    const { id } = x.must(await x.post("/api/tasks", { workspace: "demo-team", bot: "gamma-oracle", title: "Nowhere to work" })).json as { id: string };
+    x.keep("nowhere", id);
+    x.must(await x.post(`${task("{nowhere}")}/run`));
+    return x.marks.json(await x.wait<Task>(task("{nowhere}"), done));
   })
   .get("stats-after", "/api/tasks/stats");

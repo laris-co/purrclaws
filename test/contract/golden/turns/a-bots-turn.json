@@ -4,6 +4,10 @@
     "POST /api/turn",
     "GET /api/bot-memory"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"What do you do?\",\"workspace\":\"demo-team\",\"bot\":\"alpha-oracle\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"origin\":\"human\"}",
+    "GET /api/bot-memory?ws=demo-team&bot=alpha-oracle&limit=1"
+  ],
   "answer": {
     "stream": [
       {
@@ -11,7 +15,7 @@
         "sessionId": "<bot-chat>",
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
-        "claudeCode": "thClaws acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid a-bots-turn.1>"
       },
       {

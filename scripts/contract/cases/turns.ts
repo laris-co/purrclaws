@@ -35,11 +35,7 @@ const leaving = (engine: string) => async (x: Ctx) => {
   const t = await x.stream("POST", "/api/turn", { prompt: "I will not wait for you", cwd: NOTES, engine, trace: "t-contract-left" });
   x.keep("left-chat", (await t.until((e) => e.type === "init"))!.sessionId);
   t.close();
-  for (let i = 0; i < 200; i++) {
-    if (((await x.get("/api/timings", { query: { limit: 1 } })).json as Event[])[0]?.trace === "t-contract-left") break;
-    await Bun.sleep(25);
-  }
-  const [end] = x.marks.json((await x.get("/api/timings", { query: { limit: 1 } })).json) as Event[];
+  const [end] = await x.wait<Event[]>("/api/timings", ([t]) => t?.trace === "t-contract-left", { query: { limit: 1 } });
   return { "it ended": { trace: end.trace, ok: end.ok, error: end.error }, "all of it is kept": x.brief(await x.get(s("{left-chat}"))) };
 };
 
@@ -183,9 +179,9 @@ export const events = new Group("events", "The stream a page listens to (Server-
       out[name] = heard(x, e, from);
     };
     const audited = (d: Event) => d.type === "audit.changed";
-    await act("a read", audited, async () => (await x.get("/api/rooms"), await x.post("/api/turn/stop", {})));
-    await act("a new room", audited, () => x.post("/api/rooms", { workspace: "night-notes", members: ["notes"], name: "Heard" }));
-    await act("a new task", audited, () => x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Heard" }));
+    await act("a read", audited, async () => (await x.get("/api/rooms"), x.must(await x.post("/api/turn/stop", {}))));
+    await act("a new room", audited, async () => x.must(await x.post("/api/rooms", { workspace: "night-notes", members: ["notes"], name: "Heard" })));
+    await act("a new task", audited, async () => x.must(await x.post("/api/tasks", { workspace: "night-notes", bot: "notes", title: "Heard" })));
     await act("a turn", (d) => d.type === "working.changed" && !d.ids.length, () => turn(x, { prompt: "Hello", cwd: NOTES, engine: "omp" }, "heard-chat"));
     await act("a turn that asks", (d) => d.type === "working.changed" && !d.ids.length, async () => {
       const t = await x.stream("POST", "/api/turn", { prompt: "write heard.txt please", cwd: NOTES, engine: "omp", permissionMode: "default" });

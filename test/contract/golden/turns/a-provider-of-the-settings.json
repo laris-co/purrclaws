@@ -4,6 +4,10 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"Hello\",\"cwd\":\"{home}/Code/notes\",\"auth\":\"provider:demo\"}",
+    "GET /api/proof?limit=1"
+  ],
   "answer": {
     "stream": [
       {
@@ -11,7 +15,7 @@
         "sessionId": "<uuid a-provider-of-the-settings.1>",
         "model": "zai/demo-large",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "thClaws acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid a-provider-of-the-settings.2>"
       },
       {
@@ -84,7 +88,7 @@
         {
           "at": "<now>",
           "engine": "thclaws",
-          "engineName": "thClaws · engine plugin (ACP)",
+          "engineName": "<the engine, in its own words>",
           "process": null,
           "viaP": false,
           "sdkStdio": null,
@@ -93,7 +97,7 @@
             "ANTHROPIC_AUTH_TOKEN"
           ],
           "model": "zai/demo-large",
-          "claudeCode": "thClaws acp",
+          "claudeCode": "<the engine, in its own words>",
           "provider": "demo",
           "keyRef": "providers/demo",
           "session": "<uuid a-provider-of-the-settings.1>",

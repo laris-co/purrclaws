@@ -4,6 +4,9 @@
   "routes": [
     "GET /api/sessions/:id"
   ],
+  "asked": [
+    "GET /api/sessions/d4000000-0000-4000-8000-000000000001"
+  ],
   "answer": {
     "with the version it has": {
       "status": 304,

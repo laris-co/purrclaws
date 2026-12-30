@@ -35,39 +35,52 @@ let list: Allowed[] | null = null;
 export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? (JSON.parse(readFileSync(ALLOWED, "utf8")) as { allowed: Allowed[] }).allowed : []);
 const fits = (pattern: string, id: string) => new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}(#.*)?$`).test(id);
 
-/** the value at a path ("body.error", "stream[0].model"), replaced */
+/** a path as check prints it, step by step: body.error, body[0].dest, ["the export"], rows[id=x].n */
+const stepsOf = (at: string): string[] => [...at.matchAll(/\["((?:[^"\\]|\\.)*)"\]|\[([^\]]+)\]|([^.[\]]+)/g)].map(([, quoted, inside, name]) => (quoted !== undefined ? (JSON.parse(`"${quoted}"`) as string) : (inside ?? name)));
+const stepInto = (o: any, k: string): any => {
+  const [, key, value] = /^(\w+)=(.*)$/s.exec(k) ?? [];
+  return Array.isArray(o) && key ? o.find((r) => r?.[key] === value) : o?.[k];
+};
+/** the value at a path ("status", "body.error", "body[0].dest"), and the same thing with that value replaced */
+const valueAt = (v: any, at: string): any => stepsOf(at).reduce(stepInto, v);
 function put(v: any, at: string, x: unknown): any {
   if (!at) return x;
-  const keys = at.replace(/\[(\d+)\]/g, ".$1").split(".").filter(Boolean);
-  const out = structuredClone(v);
-  let o = out;
-  for (const k of keys.slice(0, -1)) o = o?.[k];
-  if (o && typeof o === "object") o[keys.at(-1)!] = x;
+  const steps = stepsOf(at), out = structuredClone(v);
+  const holder = steps.slice(0, -1).reduce(stepInto, out);
+  if (holder && typeof holder === "object") holder[steps.at(-1)!] = x;
   return out;
 }
 
 const notFound = (a: any) => a?.status === 501 || (a?.status === 404 && (a.body === undefined || a.body?.error === "not found") && !a.events);
 /** the route is not there (yet): 501, or the 404 of an unknown path where something else was recorded */
 const isMissing = (was: any, now: any): boolean => {
-  if (now?.status !== undefined) return notFound(now) && !notFound(was);
+  if (now?.status !== undefined) return now.status === 501 || (notFound(now) && !notFound(was));
   if (!now || typeof now !== "object" || !was || typeof was !== "object") return false;
   return Object.keys(now).some((k) => isMissing(was[k], now[k]));
 };
 
+/** where the status is another one, the rest of that answer is too: the status and what came with it say enough */
+function shorter(ds: Difference[], now: unknown): Difference[] {
+  const other = ds.filter((d) => /(^|\.)status$/.test(d.at) && typeof d.was === "number" && typeof d.now === "number").map((d) => d.at.replace(/\.?status$/, ""));
+  const inside = (at: string, whole: string) => at !== (whole ? `${whole}.status` : "status") && (!whole || at.startsWith(`${whole}.`));
+  return ds.filter((d) => !other.some((o) => inside(d.at, o))).map((d) => {
+    const whole = other.find((o) => d.at === (o ? `${o}.status` : "status"));
+    if (whole === undefined) return d;
+    const { status, headers, ...rest } = (whole ? (valueAt(now, whole) ?? {}) : now) as Record<string, unknown>;
+    return { at: whole, say: `status ${d.was} was recorded, ${status} came${Object.keys(rest).length ? ` with ${JSON.stringify(Object.values(rest)[0]).slice(0, 160)}` : ""}` };
+  });
+}
+
 function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "differences" | "why"> {
-  let differences = compare(was, now);
-  if (!differences.length) return { state: "ok", differences };
+  const plain = compare(was, now);
+  if (!plain.length) return { state: "ok", differences: [] };
   const wanted = allowed().filter((a) => fits(a.case, id));
-  for (const a of wanted) {
-    if ("instead" in a) {
-      // the answer that is right now, in place of the recorded one
-      const right = put(was, a.at ?? "", a.instead);
-      if (!compare(right, now).length) return { state: "allowed", differences, why: a.why };
-      differences = compare(right, now);
-    } else differences = a.at ? differences.filter((d) => !(d.at === a.at || d.at.startsWith(`${a.at}.`) || d.at.startsWith(`${a.at}[`))) : [];
-    if (!differences.length) return { state: "allowed", differences: compare(was, now), why: a.why };
-  }
-  return { state: isMissing(was, now) ? "missing" : "differs", differences };
+  // what is right now stands in for what was recorded, where the answer has it
+  const right = wanted.filter((a) => "instead" in a && !compare(a.instead, valueAt(now, a.at ?? "")).length).reduce((r, a) => put(r, a.at ?? "", a.instead), was);
+  const free = wanted.filter((a) => !("instead" in a));
+  const left = compare(right, now).filter((d) => !free.some((a) => !a.at || d.at === a.at || d.at.startsWith(`${a.at}.`) || d.at.startsWith(`${a.at}[`)));
+  if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(wanted.map((a) => a.why))].join("; ") };
+  return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left, now) };
 }
 
 /** what a case that just ran is, against its recorded answer: one result, or one for each row of a table */
@@ -75,6 +88,7 @@ export function results(r: Ran): Result[] {
   const golden = recordedCase(r.recorded.case);
   const base = { leaks: r.leaks, ms: r.ms };
   const [first = "?", ...also] = r.route;
+  if (golden && r.failed) return [{ id: r.recorded.case, route: first, also, state: r.hole ? "missing" : "differs", differences: [{ at: "", say: `not to its end: ${r.failed}` }], ...base }];
   if (!golden) return [{ id: r.recorded.case, route: first, also, state: "new", differences: [], ...base }];
   if (r.case.kind !== "table") return [{ id: r.recorded.case, route: first, also: also.filter((x) => x !== first), ...judge(r.recorded.case, golden.answer, r.recorded.answer), ...base }];
   const was = golden.answer as Record<string, unknown>, now = r.recorded.answer as Record<string, unknown>;

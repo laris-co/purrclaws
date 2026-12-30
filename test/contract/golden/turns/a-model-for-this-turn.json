@@ -3,13 +3,16 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"Which one are you?\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"sessionId\":\"{chat}\",\"model\":\"zai/glm-5.4-air\"}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "<chat>",
       "model": "zai/glm-5.4-air",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
-      "claudeCode": "thClaws acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid a-model-for-this-turn.1>"
     },
     {

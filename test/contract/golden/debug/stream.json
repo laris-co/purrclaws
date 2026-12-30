@@ -3,6 +3,10 @@
   "routes": [
     "GET /api/debug"
   ],
+  "asked": [
+    "GET /api/debug",
+    "POST /api/debug/client {\"kind\":\"contract.probe!\",\"data\":{\"a\":1}}"
+  ],
   "answer": {
     "status": 200,
     "headers": {

@@ -4,6 +4,9 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"Hello there\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle/web\",\"origin\":\"human\",\"via\":\"web\",\"from\":\"iss\",\"trace\":\"t-contract-1\",\"queuedAt\":\"<now>\"}"
+  ],
   "answer": {
     "status": 200,
     "headers": {
@@ -16,7 +19,7 @@
         "sessionId": "<chat>",
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
-        "claudeCode": "thClaws acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-contract-1"
       },
       {

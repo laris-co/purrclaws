@@ -4,8 +4,13 @@
     "POST /api/tasks/:id/run",
     "GET /api/tasks/:id"
   ],
+  "asked": [
+    "POST /api/tasks {\"workspace\":\"demo-team\",\"bot\":\"gamma-oracle\",\"title\":\"Nowhere to work\"}",
+    "POST /api/tasks/{nowhere}/run",
+    "GET /api/tasks/{nowhere}"
+  ],
   "answer": {
-    "id": "<id run-where-the-folder-is-gone.1>",
+    "id": "<nowhere>",
     "title": "Nowhere to work",
     "detail": "",
     "workspace": "demo-team",

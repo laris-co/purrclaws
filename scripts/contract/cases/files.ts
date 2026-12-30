@@ -30,6 +30,7 @@ export const proof = new Group("proof", "What each turn ran on and how long it t
   .get("started-in-a-subfolder", "/api/proof/started", { query: { dir: `${ALPHA}/web` } })
   .get("started-at-the-root", "/api/proof/started", { query: { dir: ALPHA } })
   .get("started-nowhere", "/api/proof/started")
+  .post("run-wrong-type", "/api/proof/run", { token: 1 }, { note: "the good case would start real engines: not asked" })
   .get("timings", "/api/timings", { note: "wait = started - queued, wake = first word - started, work = ended - first word" })
   .get("timings-limit", "/api/timings", { query: { limit: 1 } })
   .get("timings-since", "/api/timings", { query: { since: Date.parse("2026-12-07T00:00:00Z") } })

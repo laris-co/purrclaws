@@ -3,13 +3,16 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"And again\",\"cwd\":\"{home}/Code/github.com/demo-org/beta-app\",\"sessionId\":\"{omp-chat}\"}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "<omp-chat>",
       "model": "omp",
       "cwd": "<home>/Code/github.com/demo-org/beta-app",
-      "claudeCode": "omp acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid next-message.1>"
     },
     {

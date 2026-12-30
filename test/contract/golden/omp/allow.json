@@ -4,6 +4,14 @@
     "POST /api/approvals/:id",
     "GET /api/approvals"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write allowed.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "GET /api/approvals",
+    "[mai] GET /api/approvals",
+    "GET /api/session-states",
+    "[mai] POST /api/approvals/{card} {\"allow\":true}",
+    "POST /api/approvals/{card} {\"allow\":true}"
+  ],
   "answer": {
     "stream": [
       {
@@ -11,7 +19,7 @@
         "sessionId": "<uuid allow.1>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid allow.2>"
       },
       {

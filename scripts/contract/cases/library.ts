@@ -5,13 +5,7 @@ import { ALPHA, NOTES } from "./seed";
 
 type Plugin = { id: string; on: boolean; status: { state: string } };
 /** the library once every plugin that is on has said how it is */
-async function settled(x: Ctx): Promise<Plugin[]> {
-  for (let i = 0; ; i++) {
-    const { plugins } = (await x.get("/api/plugin-library")).json as { plugins: Plugin[] };
-    if (i > 200 || !plugins.some((p) => p.on && p.status.state === "starting")) return plugins;
-    await Bun.sleep(25);
-  }
-}
+const settled = async (x: Ctx) => (await x.wait<{ plugins: Plugin[] }>("/api/plugin-library", ({ plugins }) => !plugins.some((p) => p.on && p.status.state === "starting"))).plugins;
 /** a plugin without the long texts of its plugin.json (the case on-and-ready has one with them) */
 const short = ({ description, warning, fields, actions, ...p }: any) => ({ ...p, fields: fields.map((f: { key: string; type: string }) => `${f.key}: ${f.type}`), actions: actions.map((a: { id: string }) => a.id), "has a description": Boolean(description), "has a warning": Boolean(warning) });
 const lib = (id: string, what = "") => `/api/plugin-library/${id}${what}`;
@@ -133,10 +127,11 @@ export const data = new Group("data", "Your data: where it is, taking it out, br
   .get("map", "/api/data", { mask: { "[].bytes": "bytes" } })
   .get("export", "/api/data/export", { pick: (d) => ({ ...d, workspaces: d.workspaces.map((w: { id: string; bots: unknown[] }) => ({ id: w.id, bots: w.bots.length })).sort(byName), rooms: d.rooms.map((r: { id: string; messages: unknown[] }) => ({ id: r.id, messages: r.messages.length })), tasks: d.tasks.map((t: { id: string; status: string }) => ({ id: t.id, status: t.status })) }), note: "a download; conversations and keys are not in it" })
   .script("import", ["POST /api/data/import", "GET /api/data/export"], async (x) => {
-    const all = (await x.get("/api/data/export")).json as any;
+    const all = x.must(await x.get("/api/data/export")).json as any;
+    all.workspaces.sort(byName);
     const release = all.rooms.find((r: { id: string }) => r.id === "0a0b0c01");
     const more = {
-      workspaces: [...all.workspaces, { ...all.workspaces[0], id: "from-elsewhere", name: "From elsewhere" }, { id: "../bad", bots: [] }, { id: "no-bots" }],
+      workspaces: [...all.workspaces, { ...all.workspaces.find((w: { id: string }) => w.id === "demo-team"), id: "from-elsewhere", name: "From elsewhere" }, { id: "../bad", bots: [] }, { id: "no-bots" }],
       rooms: [
         { ...release, messages: [...release.messages, { id: "00000009", at: Date.parse("2026-12-03T03:00:30Z"), from: "you", name: "you", text: "said on the other machine", on: "otherbox" }] },
         all.rooms.find((r: { id: string }) => r.id === "0a0b0c02"),

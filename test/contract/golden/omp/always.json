@@ -4,6 +4,11 @@
   "routes": [
     "POST /api/approvals/:id"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write first.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "POST /api/approvals/{always-card} {\"allow\":true,\"always\":true}",
+    "POST /api/turn {\"prompt\":\"write second.txt please\",\"cwd\":\"{home}/Code/notes\",\"sessionId\":\"{always-chat}\",\"permissionMode\":\"default\"}"
+  ],
   "answer": {
     "the first turn asks": [
       {
@@ -11,7 +16,7 @@
         "sessionId": "<always-chat>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid always.1>"
       },
       {
@@ -100,7 +105,7 @@
         "sessionId": "<always-chat>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid always.3>"
       },
       {

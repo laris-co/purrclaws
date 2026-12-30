@@ -5,6 +5,7 @@ import { availableParallelism } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { groups as all } from "./cases/index";
+import { writeTables } from "./docs";
 import { dropOthers, results, writeCase, type Result } from "./golden";
 import { ROOT, ROUTES } from "./paths";
 import { bad, groupText, json, markdown, paint, summary, type GroupResult } from "./report";
@@ -12,7 +13,7 @@ import { fromServer, routeOf, routes } from "./routes";
 import { runGroup, type Group, type Ran } from "./runner";
 import { sweep } from "./seed";
 import { byAddress, serve } from "./serve";
-import { BUN, BUN_SERVER, bunBinary, start } from "./server";
+import { BUN, BUN_SERVER, bunBinary, start, stopOnSignals } from "./server";
 
 const HELP = `The contract: what the Bun backend answers, and a check of another server against it.
 
@@ -158,6 +159,7 @@ async function record(a: Args): Promise<number> {
   }, (g, _ms, failed) => void (failed && wrong.push(`${g.name}: ${failed}`)));
   const gone = a.only ? [] : groups.flatMap((g) => dropOthers(g.name, g.cases.map((c) => c.name)));
   for (const x of gone) console.log(`${paint.dim("gone   ")}  ${x}`);
+  writeTables();
   for (const w of wrong) console.log(`${paint.red("failed ")}  ${w}`);
   console.log(`${count.new} new, ${count.changed} changed, ${count.same} as they were${gone.length ? `, ${gone.length} gone` : ""}`);
   return wrong.length ? 1 : 0;
@@ -177,9 +179,10 @@ const [what, ...rest] = process.argv.slice(2);
 const args = read(rest);
 sweep();
 const commands: Record<string, () => Promise<number> | number> = {
-  check: () => check(args), record: () => record(args), list: () => show(args),
+  check: () => check(args), record: () => record(args), list: () => show(args), docs: () => (writeTables(), 0),
   serve: async () => (await serve(args.command.length ? args.command : fail("serve what? bun, or a command:\n  bun scripts/contract serve bun"), { env: args.env, keep: args.keep }), 0),
 };
+if (what !== "serve") stopOnSignals(); // serve ends by itself
 if (!what || !commands[what]) {
   console.log(HELP);
   process.exit(what && what !== "help" && what !== "--help" ? 2 : 0);

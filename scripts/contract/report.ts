@@ -52,9 +52,11 @@ export function groupText(g: GroupResult, o: Print): string {
   for (const [route, rs] of routes) {
     const w = rs.some((r) => r.leaks.length) ? "differs" : worst(rs);
     if (w === "ok" || (o.brief && w === "allowed")) continue;
-    const those = rs.filter((r) => r.state !== "ok" || r.leaks.length);
+    const those = rs.filter((r) => r.state !== "ok" || r.leaks.length), gone = those.filter((r) => r.state === "missing" && !r.leaks.length);
     out.push(`  ${PAINT[w](w.padEnd(7))}  ${paint.bold(route)}  ${paint.dim(rs.length === 1 ? "" : `${those.length} of ${rs.length} cases`)}`.trimEnd());
-    for (const r of those) {
+    // a route that is not there needs one line, not one for every question
+    if (gone.length && !o.full) out.push(`             ${paint.dim(gone.length === those.length ? "" : `missing in ${wrap(gone.map((r) => r.id), 24)}: `)}${gone[0].differences.map((d) => d.say ?? "").filter(Boolean)[0] ?? "404 or 501"}`);
+    for (const r of o.full ? those : those.filter((r) => !gone.includes(r))) {
       if (r.state === "allowed" && !r.leaks.length) out.push(`             ${r.id}  ${paint.dim(r.why ?? "")}`);
       else if (r.state === "new") out.push(`             ${r.id}  ${paint.dim("nothing recorded yet: bun scripts/contract record")}`);
       else out.push(...details(r, o));
@@ -87,7 +89,7 @@ export function summary(groups: GroupResult[], target: string, ms: number): stri
   const t = totals(all), broken = groups.filter((g) => g.failed).length;
   const said = [routesBy(all, "ok") && `${n(routesBy(all, "ok"), "route")} ok`, routesBy(all, "allowed") && `${routesBy(all, "allowed")} differ as wanted`, routesBy(all, "differs") && `${routesBy(all, "differs")} differ`, routesBy(all, "missing") && `${routesBy(all, "missing")} missing`, t.leaks && `${n(t.leaks, "secret")} in answers`, broken && `${n(broken, "group")} did not run`].filter(Boolean).join(", ");
   const good = !all.some(bad) && !broken;
-  out.push(`${good ? paint.green("the same") : paint.red("not the same")}: ${said || "nothing was asked"} ${paint.dim(`· ${t.cases} cases in ${secs(ms)} · ${target}`)}`);
+  out.push(`${good ? paint.green("the same") : paint.red("not the same")}: ${said || "nothing was asked"} ${paint.dim(`· ${n(t.cases, "case")} in ${secs(ms)} · ${target}`)}`);
   return out.join("\n");
 }
 

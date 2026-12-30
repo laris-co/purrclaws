@@ -4,6 +4,9 @@
   "routes": [
     "POST /api/brain/build"
   ],
+  "asked": [
+    "POST /api/brain/build?stream=1 {\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"name\":\"alpha\"}"
+  ],
   "answer": {
     "status": 200,
     "headers": {

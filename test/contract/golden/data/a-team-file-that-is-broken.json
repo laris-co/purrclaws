@@ -5,6 +5,10 @@
     "GET /api/workspaces",
     "GET /api/data/export"
   ],
+  "asked": [
+    "GET /api/workspaces",
+    "GET /api/data/export"
+  ],
   "answer": {
     "the list leaves it out": {
       "status": 200,

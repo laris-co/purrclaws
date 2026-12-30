@@ -7,6 +7,17 @@
     "DELETE /api/me/passkeys/:id",
     "POST /api/auth/passkey/verify"
   ],
+  "asked": [
+    "[mai] POST /api/me/passkeys/options",
+    "[mai] POST /api/me/passkeys/verify {\"name\":\" Tablet \",\"credential\":{\"id\":\"<a-new-passkey>\",\"rawId\":\"<a-new-passkey>\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"attestationObject\":\"…\",\"transports\":[\"internal\"]}}}",
+    "[mai] POST /api/me/passkeys/verify {\"credential\":{\"id\":\"<a-new-passkey>\",\"rawId\":\"<a-new-passkey>\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"attestationObject\":\"…\",\"transports\":[\"internal\"]}}}",
+    "[mai] GET /api/me/passkeys",
+    "POST /api/auth/passkey/options",
+    "POST /api/auth/passkey/verify {\"id\":\"<a-new-passkey>\",\"rawId\":\"<a-new-passkey>\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"authenticatorData\":\"…\",\"signature\":\"…\"}}",
+    "[mai] DELETE /api/me/passkeys/{a-new-passkey}",
+    "POST /api/auth/passkey/options",
+    "POST /api/auth/passkey/verify {\"id\":\"<a-new-passkey>\",\"rawId\":\"<a-new-passkey>\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"authenticatorData\":\"…\",\"signature\":\"…\"}}"
+  ],
   "answer": {
     "added": {
       "status": 200,

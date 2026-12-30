@@ -4,6 +4,9 @@
   "routes": [
     "POST /api/upload"
   ],
+  "asked": [
+    "POST /api/upload <20971521 bytes>"
+  ],
   "answer": {
     "status": 500,
     "headers": {

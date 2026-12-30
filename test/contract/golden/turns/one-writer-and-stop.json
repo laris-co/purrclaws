@@ -7,6 +7,19 @@
     "GET /api/working",
     "GET /api/session-states"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"SLOW please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\",\"turnId\":\"turn-slow\"}",
+    "GET /api/sessions/{slow-chat}/writer",
+    "GET /api/working",
+    "GET /api/session-states",
+    "POST /api/turn {\"prompt\":\"me too\",\"cwd\":\"{home}/Code/notes\",\"sessionId\":\"{slow-chat}\"}",
+    "POST /api/sessions/{slow-chat}/rename {\"title\":\"now\"}",
+    "POST /api/turn/stop {\"turnId\":\"turn-slow\"}",
+    "GET /api/sessions/{slow-chat}/writer",
+    "GET /api/working",
+    "GET /api/session-states",
+    "POST /api/turn/stop {\"turnId\":\"turn-slow\"}"
+  ],
   "answer": {
     "stream": [
       {
@@ -14,7 +27,7 @@
         "sessionId": "<slow-chat>",
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "thClaws acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid one-writer-and-stop.1>"
       },
       {

@@ -3,6 +3,11 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"I will not wait for you\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\",\"trace\":\"t-contract-left\"}",
+    "GET /api/timings?limit=1",
+    "GET /api/sessions/{left-chat}"
+  ],
   "answer": {
     "it ended": {
       "trace": "t-contract-left",

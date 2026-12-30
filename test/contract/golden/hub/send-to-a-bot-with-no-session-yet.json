@@ -4,6 +4,13 @@
   "routes": [
     "POST /api/orchestra/send"
   ],
+  "asked": [
+    "GET /api/timings",
+    "POST /api/orchestra/send {\"ws\":\"night-notes\",\"bot\":\"notes\",\"text\":\"Water the plants.\",\"from\":\"Alpha\"}",
+    "GET /api/timings",
+    "GET /api/sessions?dir={home}/Code/notes&limit=1",
+    "GET /api/sessions/<uuid ….1>"
+  ],
   "answer": {
     "sent": {
       "status": 200,
@@ -22,7 +29,7 @@
       "body": [
         {
           "role": "user",
-          "uuid": "<uuid send-to-a-bot-with-no-session-yet.1>",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.2>",
           "blocks": [
             {
               "type": "text",
@@ -32,7 +39,7 @@
         },
         {
           "role": "assistant",
-          "uuid": "<uuid send-to-a-bot-with-no-session-yet.2>",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.3>",
           "blocks": [
             {
               "type": "tool_use",
@@ -46,7 +53,7 @@
         },
         {
           "role": "user",
-          "uuid": "<uuid send-to-a-bot-with-no-session-yet.3>",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.4>",
           "blocks": [
             {
               "type": "tool_result",
@@ -59,7 +66,7 @@
         },
         {
           "role": "assistant",
-          "uuid": "<uuid send-to-a-bot-with-no-session-yet.4>",
+          "uuid": "<uuid send-to-a-bot-with-no-session-yet.5>",
           "model": "zai/glm-5.4",
           "blocks": [
             {

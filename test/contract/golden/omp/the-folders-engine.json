@@ -4,6 +4,11 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"Hello omp\",\"cwd\":\"{home}/Code/github.com/demo-org/beta-app\"}",
+    "GET /api/proof?limit=1",
+    "GET /api/timings?limit=1"
+  ],
   "answer": {
     "stream": [
       {
@@ -11,7 +16,7 @@
         "sessionId": "<omp-chat>",
         "model": "omp",
         "cwd": "<home>/Code/github.com/demo-org/beta-app",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid the-folders-engine.1>"
       },
       {
@@ -54,14 +59,14 @@
         {
           "at": "<now>",
           "engine": "omp",
-          "engineName": "omp",
+          "engineName": "<the engine, in its own words>",
           "process": null,
           "viaP": false,
           "sdkStdio": null,
           "dest": "api.anthropic.com (Claude, default)",
           "creds": [],
           "model": "omp",
-          "claudeCode": "omp acp",
+          "claudeCode": "<the engine, in its own words>",
           "provider": null,
           "keyRef": null,
           "session": "<omp-chat>",

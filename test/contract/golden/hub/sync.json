@@ -6,6 +6,11 @@
     "GET /api/orchestra/sync/:id",
     "POST /api/orchestra/sync/:id/report"
   ],
+  "asked": [
+    "POST /api/orchestra/sync {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"ask\":\"What is left?\",\"minutes\":1}",
+    "POST /api/orchestra/sync/{sync}/report {\"session\":\"a1000000-0000-4000-8000-000000000009\",\"text\":\"x\"}",
+    "GET /api/orchestra/sync/{sync}"
+  ],
   "answer": {
     "started": {
       "status": 200,

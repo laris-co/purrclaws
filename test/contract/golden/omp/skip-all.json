@@ -4,13 +4,17 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"run anything\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"bypassPermissions\"}",
+    "POST /api/approvals/<uuid skip-all.1> {\"allow\":true}"
+  ],
   "answer": {
     "it asked": true,
     "how it ended": {
       "type": "result",
       "subtype": "success",
       "isError": false,
-      "sessionId": "<uuid skip-all.1>",
+      "sessionId": "<uuid skip-all.2>",
       "ms": "<ms>",
       "turns": 1,
       "costUsd": 0,

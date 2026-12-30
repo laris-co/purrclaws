@@ -5,6 +5,10 @@
     "POST /api/tasks/:id/run",
     "GET /api/tasks/:id"
   ],
+  "asked": [
+    "POST /api/tasks/{task}/run",
+    "GET /api/tasks/{task}"
+  ],
   "answer": {
     "run": {
       "status": 200,

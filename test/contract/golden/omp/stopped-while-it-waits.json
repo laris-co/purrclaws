@@ -4,6 +4,11 @@
   "routes": [
     "POST /api/turn/stop"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write stopped.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\",\"turnId\":\"turn-waits\"}",
+    "POST /api/turn/stop {\"turnId\":\"turn-waits\"}",
+    "GET /api/approvals"
+  ],
   "answer": {
     "stop": {
       "status": 200,
@@ -17,7 +22,7 @@
         "sessionId": "<uuid stopped-while-it-waits.1>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid stopped-while-it-waits.2>"
       },
       {

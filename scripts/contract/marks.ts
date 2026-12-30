@@ -18,16 +18,18 @@ export type Where = { home: string; dir: string; port: number };
 
 export class Marks {
   private readonly names = new Map<string, string>();
-  private readonly paths: [string, string][];
+  private readonly paths: [RegExp, string][];
   private case = "";
   private seen = 0;
 
   constructor(private readonly at: Where) {
     const p = at.home;
+    // a whole path, not the beginning of a longer name (/app is not in /approvals)
+    const whole = (s: string) => new RegExp(`${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|\\.\\w)`, "g");
     this.paths = [
-      [encodeURIComponent(p), "<home%>"], [p, "<home>"],
-      [p.replace(/[^A-Za-z0-9]/g, "-"), "<home->"], [p.replace(/^\//, "").replaceAll("/", "-"), "<home.>"],
-      [at.dir, "<world>"], [ROOT, "<app>"],
+      [whole(encodeURIComponent(p)), "<home%>"], [whole(p), "<home>"],
+      [whole(p.replace(/[^A-Za-z0-9]/g, "-")), "<home->"], [whole(p.replace(/^\//, "").replaceAll("/", "-")), "<home.>"],
+      [whole(at.dir), "<world>"], [whole(ROOT), "<app>"],
     ];
   }
   /** a new case: unknown ids are counted from 1 again */
@@ -56,7 +58,7 @@ export class Marks {
   text(s: string): string {
     if (!s) return s;
     for (const [value, mark] of this.names) if (s.includes(value)) s = s.replaceAll(value, mark);
-    for (const [path, mark] of this.paths) if (s.includes(path)) s = s.replaceAll(path, mark);
+    for (const [path, mark] of this.paths) s = s.replace(path, mark);
     const today = [new Date().toISOString().slice(0, 10), new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)];
     return s
       .replace(new RegExp(`(127\\.0\\.0\\.1|localhost):${this.at.port}\\b`, "g"), "$1:<port>")
@@ -93,6 +95,8 @@ export class Marks {
     // how long something of this run took, or a stream's result line
     const fresh = Object.entries(out).some(([k, x]) => isNow(x) && !/^(queued|created)/.test(k)) || (out.type === "result" && "subtype" in out);
     if (fresh) for (const [k, x] of Object.entries(out)) if (typeof x === "number" && DURATION.test(k)) out[k] = "<ms>";
+    // how an engine calls itself in a turn of this run is its own business
+    if (fresh || out.type === "init") for (const k of ["claudeCode", "engineName"]) if (typeof out[k] === "string") out[k] = "<the engine, in its own words>";
     return out;
   }
 

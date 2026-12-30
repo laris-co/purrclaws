@@ -4,6 +4,16 @@
   "routes": [
     "GET /api/events"
   ],
+  "asked": [
+    "GET /api/events",
+    "GET /api/rooms",
+    "POST /api/turn/stop {}",
+    "POST /api/rooms {\"workspace\":\"night-notes\",\"members\":[\"notes\"],\"name\":\"Heard\"}",
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"Heard\"}",
+    "POST /api/turn {\"prompt\":\"Hello\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\"}",
+    "POST /api/turn {\"prompt\":\"write heard.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "POST /api/approvals/{heard-card} {\"allow\":true}"
+  ],
   "answer": {
     "a read": {
       "audit.changed": 1

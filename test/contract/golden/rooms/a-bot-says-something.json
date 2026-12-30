@@ -4,6 +4,11 @@
   "routes": [
     "POST /api/rooms/:id/messages"
   ],
+  "asked": [
+    "POST /api/rooms/{room}/messages {\"text\":\"I am done.\",\"from\":\"alpha-oracle\"}",
+    "GET /api/rooms/{room}",
+    "POST /api/rooms/{room}/messages {\"text\":\"Me too.\",\"from\":\"Beta\"}"
+  ],
   "answer": {
     "by its id": {
       "status": 200,

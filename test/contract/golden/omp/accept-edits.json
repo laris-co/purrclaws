@@ -3,6 +3,11 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write edited.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"acceptEdits\"}",
+    "POST /api/turn {\"prompt\":\"run something\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"acceptEdits\"}",
+    "POST /api/approvals/{run-card} {\"allow\":false}"
+  ],
   "answer": {
     "an edit passes": [
       {
@@ -10,7 +15,7 @@
         "sessionId": "<uuid accept-edits.1>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid accept-edits.2>"
       },
       {
@@ -84,7 +89,7 @@
         "sessionId": "<uuid accept-edits.4>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid accept-edits.5>"
       },
       {

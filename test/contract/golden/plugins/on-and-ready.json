@@ -4,6 +4,9 @@
   "routes": [
     "GET /api/plugin-library"
   ],
+  "asked": [
+    "GET /api/plugin-library"
+  ],
   "answer": {
     "id": "hello",
     "name": "Hello",

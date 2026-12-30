@@ -46,6 +46,21 @@ export function environment(w: World, port: number, more: Record<string, string>
   };
 }
 
+/** the servers of this run: whoever stops the run stops them too, and takes their homes away */
+const alive = new Map<ReturnType<typeof Bun.spawn>, { world: World; keep?: boolean }>();
+function stopAll() {
+  for (const [proc, { world, keep }] of alive) {
+    proc.kill("SIGKILL");
+    if (!keep) removeWorld(world);
+  }
+  alive.clear();
+}
+process.on("exit", stopAll);
+/** Ctrl-C, or a shell that has had enough */
+export const stopOnSignals = () => {
+  for (const [s, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.on(s, () => process.exit(code));
+};
+
 const freePort = () =>
   new Promise<number>((res, rej) => {
     const s = createServer();
@@ -92,21 +107,24 @@ async function tryStart(command: string[], o: StartOptions): Promise<Running> {
   } finally {
     closeSync(fd);
   }
+  alive.set(proc, { world, keep: o.keep });
   const log = () => readFileSync(logFile, "utf8");
   const stop = async () => {
     proc.kill("SIGTERM");
     const hard = setTimeout(() => proc.kill("SIGKILL"), 3000);
     await proc.exited;
     clearTimeout(hard);
+    alive.delete(proc);
     if (!o.keep) removeWorld(world);
   };
   const base = `http://127.0.0.1:${port}`;
   const until = Date.now() + 30_000;
-  // the page's own path: an /api call would already count in GET /api/debug/routes
-  while (!(await get(`${base}/favicon.svg`))) {
+  // the page's own path: an /api call would already count in GET /api/debug/routes. A 503 says not yet, for a while
+  const soon = Date.now() + 5000;
+  for (let r = await get(`${base}/favicon.svg`); !r || (r.status === 503 && Date.now() < soon); r = await get(`${base}/favicon.svg`)) {
     if (proc.exitCode !== null) {
       const said = log().trim();
-      removeWorld(world);
+      await stop();
       throw new Error(`${argv.join(" ")} ended with ${proc.exitCode} before it answered${said ? `:\n${said.split("\n").slice(-15).join("\n")}` : ""}`);
     }
     if (Date.now() > until) {

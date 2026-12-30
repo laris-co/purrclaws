@@ -4,6 +4,10 @@
   "routes": [
     "* /*"
   ],
+  "asked": [
+    "GET /",
+    "GET /assets/index-St0WDMjv.js"
+  ],
   "answer": {
     "status": 200,
     "headers": {

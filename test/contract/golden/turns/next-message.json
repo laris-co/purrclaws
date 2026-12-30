@@ -4,13 +4,16 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"And again\",\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"sessionId\":\"{chat}\"}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "<chat>",
       "model": "zai/glm-5.4",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
-      "claudeCode": "thClaws acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid next-message.1>"
     },
     {

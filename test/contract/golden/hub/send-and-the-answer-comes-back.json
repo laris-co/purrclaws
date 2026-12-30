@@ -3,6 +3,13 @@
   "routes": [
     "POST /api/orchestra/send"
   ],
+  "asked": [
+    "GET /api/timings",
+    "POST /api/orchestra/send {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"to\":\"a1000000-0000-4000-8000-000000000004\",\"text\":\"Is it done?\",\"replyTo\":{\"session\":\"a1000000-0000-4000-8000-000000000001\"},\"from\":\"Beta\"}",
+    "GET /api/timings",
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000004",
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001"
+  ],
   "answer": {
     "sent": {
       "status": 200,

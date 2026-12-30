@@ -4,6 +4,15 @@
     "POST /api/auth/passkey/verify",
     "POST /api/auth/passkey/options"
   ],
+  "asked": [
+    "POST /api/auth/passkey/options",
+    "POST /api/auth/passkey/verify {\"id\":\"…\",\"rawId\":\"…\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"authenticatorData\":\"…\",\"signature\":\"…\"}}",
+    "GET /api/me",
+    "POST /api/auth/passkey/options",
+    "POST /api/auth/passkey/verify {\"id\":\"…\",\"rawId\":\"…\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"authenticatorData\":\"…\",\"signature\":\"…\"}}",
+    "POST /api/auth/passkey/options",
+    "POST /api/auth/passkey/verify {\"id\":\"…\",\"rawId\":\"…\",\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":\"platform\",\"response\":{\"clientDataJSON\":\"…\",\"authenticatorData\":\"…\",\"signature\":\"…\"}}"
+  ],
   "answer": {
     "signed in": {
       "status": 200,

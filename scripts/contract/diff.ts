@@ -61,7 +61,7 @@ function around(a: string, b: string, max: number): [string, string] {
 /** a difference as lines of text; `paint` colours the minus and the plus line */
 export function lines(d: Difference, paint: { was: (s: string) => string; now: (s: string) => string; at: (s: string) => string }, max = 150): string[] {
   const where = paint.at(d.at || "the answer");
-  if (d.say) return [`${where}: ${d.say}`, ...(d.was !== undefined ? [paint.was(`- ${one(d.was, max)}`)] : [])];
+  if (d.say) return [d.at ? `${where}: ${d.say}` : d.say, ...(d.was !== undefined ? [paint.was(`- ${one(d.was, max)}`)] : [])];
   if (!("now" in d)) return [`${where} is missing`, paint.was(`- ${one(d.was, max)}`)];
   if (!("was" in d)) return [`${where} is new`, paint.now(`+ ${one(d.now, max)}`)];
   const [was, now] = typeof d.was === "string" && typeof d.now === "string" ? around(d.was, d.now, max) : [d.was, d.now];

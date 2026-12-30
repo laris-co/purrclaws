@@ -3,6 +3,9 @@
   "routes": [
     "GET /api/events"
   ],
+  "asked": [
+    "GET /api/events"
+  ],
   "answer": {
     "status": 200,
     "headers": {

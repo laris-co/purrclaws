@@ -146,11 +146,7 @@ export const signin = new Group("signin", "Signing in and out: password, invite,
   .put("google-needs-settings", "/api/plugin-library/signin-google", { on: true }, { pick: (b) => ({ on: b.on, settings: b.settings }) })
   .script("google-start", ["GET /api/auth/signin/:id", "GET /api/auth/signin/:id/callback"], async (x) => {
     await x.put("/api/plugin-library/signin-google", { on: true, settings: { clientId: "1234-demo.apps.example.com", clientSecret: "google/demo-client-secret" } });
-    for (let i = 0; i < 100; i++) {
-      const { plugins } = (await x.get("/api/users/signin")).json as { plugins: { id: string; ready: boolean }[] };
-      if (plugins.find((p) => p.id === "signin-google")?.ready) break;
-      await Bun.sleep(50);
-    }
+    await x.wait<{ plugins: { id: string; ready: boolean }[] }>("/api/users/signin", ({ plugins }) => Boolean(plugins.find((p) => p.id === "signin-google")?.ready));
     const start = await x.get("/api/auth/signin/signin-google", { headers: google });
     const to = new URL(start.headers.get("location") ?? "https://nowhere.example");
     const random = new Set(["state", "nonce", "code_challenge"]);

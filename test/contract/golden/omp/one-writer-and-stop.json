@@ -7,6 +7,19 @@
     "GET /api/working",
     "GET /api/session-states"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"slow please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"turnId\":\"turn-slow\"}",
+    "GET /api/sessions/{slow-chat}/writer",
+    "GET /api/working",
+    "GET /api/session-states",
+    "POST /api/turn {\"prompt\":\"me too\",\"cwd\":\"{home}/Code/notes\",\"sessionId\":\"{slow-chat}\"}",
+    "POST /api/sessions/{slow-chat}/rename {\"title\":\"now\"}",
+    "POST /api/turn/stop {\"turnId\":\"turn-slow\"}",
+    "GET /api/sessions/{slow-chat}/writer",
+    "GET /api/working",
+    "GET /api/session-states",
+    "POST /api/turn/stop {\"turnId\":\"turn-slow\"}"
+  ],
   "answer": {
     "stream": [
       {
@@ -14,7 +27,7 @@
         "sessionId": "<slow-chat>",
         "model": "omp",
         "cwd": "<home>/Code/notes",
-        "claudeCode": "omp acp",
+        "claudeCode": "<the engine, in its own words>",
         "trace": "t-<uuid one-writer-and-stop.1>"
       },
       {

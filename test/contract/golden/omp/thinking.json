@@ -3,13 +3,16 @@
   "routes": [
     "POST /api/turn"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"think about it\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\"}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "<uuid thinking.1>",
       "model": "omp",
       "cwd": "<home>/Code/notes",
-      "claudeCode": "omp acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid thinking.2>"
     },
     {

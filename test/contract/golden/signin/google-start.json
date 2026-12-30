@@ -5,6 +5,15 @@
     "GET /api/auth/signin/:id",
     "GET /api/auth/signin/:id/callback"
   ],
+  "asked": [
+    "PUT /api/plugin-library/signin-google {\"on\":true,\"settings\":{\"clientId\":\"1234-demo.apps.example.com\",\"clientSecret\":\"google/demo-client-secret\"}}",
+    "GET /api/users/signin",
+    "GET /api/auth/signin/signin-google",
+    "GET /",
+    "GET /api/auth/signin/signin-google/callback?code=x&state=not-the-same",
+    "GET /api/auth/signin/signin-google/callback?error=access_denied&state=…",
+    "GET /api/auth/signin/signin-google"
+  ],
   "answer": {
     "status": 302,
     "goes to": "https://accounts.google.com/o/oauth2/v2/auth",

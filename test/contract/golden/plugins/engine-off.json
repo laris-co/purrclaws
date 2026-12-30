@@ -6,6 +6,17 @@
     "GET /api/engines",
     "POST /api/turn"
   ],
+  "asked": [
+    "PUT /api/plugin-library/thclaws {\"on\":false}",
+    "GET /api/engines",
+    "POST /api/turn {\"prompt\":\"hi\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\"}",
+    "POST /api/turn {\"prompt\":\"hi\",\"cwd\":\"{home}/Code/notes\"}",
+    "GET /api/engines/thclaws/models",
+    "PUT /api/plugin-library/thclaws {\"on\":true,\"settings\":{\"bin\":\"{home}/no-such-thclaws\"}}",
+    "GET /api/plugin-library",
+    "GET /api/engines",
+    "POST /api/turn {\"prompt\":\"hi\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\"}"
+  ],
   "answer": {
     "engines": {
       "status": 200,

@@ -5,6 +5,15 @@
     "PUT /api/tasks/:id",
     "POST /api/turn/stop"
   ],
+  "asked": [
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"SLOW work\"}",
+    "POST /api/tasks/{slow}/run",
+    "PUT /api/tasks/{slow} {\"title\":\"x\"}",
+    "GET /api/tasks/stats?workspace=night-notes",
+    "GET /api/working",
+    "POST /api/turn/stop {\"sessionId\":\"<uuid run-and-stop.1>\"}",
+    "GET /api/tasks/{slow}"
+  ],
   "answer": {
     "while it runs": {
       "run it once more": {
@@ -33,7 +42,7 @@
       }
     },
     "stopped, it has failed": {
-      "id": "<id run-and-stop.1>",
+      "id": "<slow>",
       "title": "SLOW work",
       "detail": "",
       "workspace": "night-notes",

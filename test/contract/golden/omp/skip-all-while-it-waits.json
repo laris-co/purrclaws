@@ -5,13 +5,18 @@
     "PUT /api/prefs",
     "GET /api/approvals"
   ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write meanwhile.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "PUT /api/prefs {\"perm\":{\"{home}/Code/notes\":\"bypassPermissions\"}}",
+    "PUT /api/prefs {\"perm\":{}}"
+  ],
   "answer": [
     {
       "type": "init",
       "sessionId": "<uuid skip-all-while-it-waits.1>",
       "model": "omp",
       "cwd": "<home>/Code/notes",
-      "claudeCode": "omp acp",
+      "claudeCode": "<the engine, in its own words>",
       "trace": "t-<uuid skip-all-while-it-waits.2>"
     },
     {

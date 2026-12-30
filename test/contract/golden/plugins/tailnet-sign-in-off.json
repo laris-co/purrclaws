@@ -3,6 +3,14 @@
   "routes": [
     "PUT /api/plugin-library/:id"
   ],
+  "asked": [
+    "PUT /api/users/u_noi000000004 {\"status\":\"approved\",\"role\":\"admin\"}",
+    "[noi] PUT /api/plugin-library/signin-tailnet {\"on\":false}",
+    "PUT /api/plugin-library/signin-tailnet {\"on\":false}",
+    "[noi] GET /api/me",
+    "[owner] GET /api/me",
+    "GET /api/users/signin"
+  ],
   "answer": {
     "by an admin who came in that way": {
       "status": 409,

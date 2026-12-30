@@ -5,6 +5,12 @@
     "POST /api/rooms/:id/messages",
     "GET /api/rooms/:id"
   ],
+  "asked": [
+    "POST /api/rooms/{quiet}/messages {\"text\":\" Water the plants? \"}",
+    "GET /api/rooms/{quiet}",
+    "POST /api/rooms/{quiet}/messages {\"text\":\"And the cat?\"}",
+    "GET /api/rooms/{quiet}"
+  ],
   "answer": {
     "said": {
       "status": 200,

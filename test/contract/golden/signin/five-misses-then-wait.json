@@ -4,6 +4,15 @@
   "routes": [
     "POST /api/auth/login"
   ],
+  "asked": [
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 0\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 1\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 2\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 3\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 4\"}",
+    "POST /api/auth/login {\"login\":\"zed\",\"password\":\"no 5\"}",
+    "POST /api/auth/login {\"login\":\"ada\",\"password\":\"ada-made-up-password\"}"
+  ],
   "answer": {
     "tries": [
       {

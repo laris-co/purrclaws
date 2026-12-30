@@ -3,11 +3,15 @@
   "routes": [
     "POST /api/tasks"
   ],
+  "asked": [
+    "POST /api/tasks {\"workspace\":\"night-notes\",\"bot\":\"notes\",\"title\":\"Do it now\",\"run\":\"yes\"}",
+    "GET /api/tasks/{quick}"
+  ],
   "answer": {
     "made": {
       "status": 200,
       "body": {
-        "id": "<id new-and-run.1>",
+        "id": "<quick>",
         "title": "Do it now",
         "detail": "",
         "workspace": "night-notes",
@@ -21,7 +25,7 @@
     "when it is done": {
       "status": 200,
       "body": {
-        "id": "<id new-and-run.1>",
+        "id": "<quick>",
         "title": "Do it now",
         "detail": "",
         "workspace": "night-notes",
@@ -31,8 +35,8 @@
         "createdAt": "<now>",
         "startedAt": "<now>",
         "finishedAt": "<now>",
-        "result": "สวัสดี first: Task from you (purrbot task <id new-and-run.1>): Do it now\n\n(no more detail)\n\nDo the task. When done, end with a short report: what you did, what came out (files, links, numbers), and anything left open.",
-        "sessionId": "<uuid new-and-run.2>"
+        "result": "สวัสดี first: Task from you (purrbot task <quick>): Do it now\n\n(no more detail)\n\nDo the task. When done, end with a short report: what you did, what came out (files, links, numbers), and anything left open.",
+        "sessionId": "<uuid new-and-run.1>"
       }
     }
   }
