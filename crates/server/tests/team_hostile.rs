@@ -12,7 +12,7 @@ use common::Server;
 use purrclaws::App;
 use purrclaws::workspaces::charter_write::{NewMember, add_member_text, member_config};
 use purrclaws::workspaces::store::{self, Import, NewBot};
-use purrclaws::workspaces::{charter_start, icons, imports, team_check, teams, yaml};
+use purrclaws::workspaces::{charter_start, icons, imports, prefs, team_check, teams, yaml};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -199,14 +199,22 @@ async fn many_at_once_lose_nothing() {
     let (_, w) = send(&s, Method::GET, "/api/workspaces/cats", json!({})).await;
     assert_eq!(w["bots"].as_array().unwrap().len(), 14);
     // faces kept on this computer: twelve at once, twelve kept
+    let mut pins = tokio::task::JoinSet::new();
     let mut jobs = tokio::task::JoinSet::new();
     for i in 0..12 {
         let app = s.app.clone();
         jobs.spawn_blocking(move || icons::set(&app, &format!("k{i}"), "", true, "image/png", b"png").unwrap());
+        // while the page saves something else in the same file
+        let app = s.app.clone();
+        pins.spawn_blocking(move || prefs::write(&app, &json!({ "model": { "/x": format!("m{i}") } })).unwrap());
     }
     while let Some(r) = jobs.join_next().await {
         assert!(r.unwrap().icon_url.is_some());
     }
+    while let Some(r) = pins.join_next().await {
+        r.unwrap();
+    }
+    assert!(prefs::read(&s.app).model["/x"].starts_with('m'));
     for i in 0..12 {
         assert!(icons::path(&s.app, &format!("k{i}"), "").is_some(), "k{i} lost its face");
     }

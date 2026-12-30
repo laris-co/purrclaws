@@ -29,11 +29,16 @@ pub struct Teams {
     ghq: OnceLock<String>,
     // a workspace file is read, changed and written: one at a time
     writing: Mutex<()>,
+    // so is prefs.json, by the page and by the faces of bots
+    prefs: Mutex<()>,
 }
 
 impl Teams {
     pub(super) fn one_writer(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    pub(super) fn one_prefs_writer(&self) -> MutexGuard<'_, ()> {
+        self.prefs.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 

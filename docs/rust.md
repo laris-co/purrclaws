@@ -36,6 +36,11 @@ A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, 
 the charter's checkout is never touched, no hook runs, no commit is signed and nothing is pushed. Folder trust: neither thClaws nor omp asks "trust
 this folder?" in a terminal, so the button never types into a pane.
 
+The first start copies a charter that is no repository to `~/charter`. The copy is made in `.purrclaws-part` inside that folder
+and moves up when it is whole, so a server stopped half way finishes on its next start. Whatever somebody else wrote (a team
+file, a `bot.json`) is read with `files::read_small`: a plain file of a sane size, never a pipe. Every change of a workspace
+holds `Teams::one_writer`.
+
 ## Working on it
 
 ```bash

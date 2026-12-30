@@ -151,9 +151,12 @@ pub fn clear(app: &App, key: &str, folder: &str, local: bool) -> Result<Identity
 }
 
 fn change_local(app: &App, key: &str, f: impl FnOnce(&mut BotLook)) -> Result<(), Fail> {
-    let mut bots = prefs::read(app).bots.unwrap_or_default();
-    f(bots.entry(key.into()).or_default());
-    prefs::write(app, &json!({ "bots": bots })).map(drop)
+    let next = |now: &prefs::Prefs| {
+        let mut bots = now.bots.clone().unwrap_or_default();
+        f(bots.entry(key.into()).or_default());
+        json!({ "bots": bots })
+    };
+    prefs::change(app, next).map(drop)
 }
 
 #[cfg(test)]

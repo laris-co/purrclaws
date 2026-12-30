@@ -160,10 +160,12 @@ fn get_raw(app: &App, id: &str) -> Option<Workspace> {
     load(&file(app, id))
 }
 fn load(path: &Path) -> Option<Workspace> {
-    let data = std::fs::read(path).ok()?;
-    let w: Workspace =
-        serde_json::from_slice(&data).ok().or_else(|| serde_json::from_value(mended(serde_json::from_slice(&data).ok()?)).ok())?;
+    let w = from_json(serde_json::from_slice(&std::fs::read(path).ok()?).ok()?).ok()?;
     (!w.id.is_empty()).then_some(w)
+}
+/// A workspace as this server or the Bun one saved it.
+pub fn from_json(v: Value) -> serde_json::Result<Workspace> {
+    serde_json::from_value(v.clone()).or_else(|_| serde_json::from_value(mended(v)))
 }
 // The Bun server saved what the team file said as it was (`title: 5` as a number). One such word must not cost a person the
 // whole team, so it is read as an import reads it today
