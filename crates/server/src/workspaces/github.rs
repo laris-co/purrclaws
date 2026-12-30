@@ -67,7 +67,11 @@ fn look(path: &str) -> Option<String> {
     let top = home::git_root(if file { real.parent()? } else { &real })?;
     let (own, common) = git_dirs(&top)?;
     let repo = to_github(&origin(&std::fs::read_to_string(common.join("config")).ok()?)?)?;
-    let rel = real.strip_prefix(&top).ok()?.to_string_lossy().into_owned();
+    let rel = real.strip_prefix(&top).ok()?;
+    if rel.starts_with(".git") {
+        return None; // git's own files are not on GitHub
+    }
+    let rel = rel.to_string_lossy();
     if rel.is_empty() {
         return Some(repo);
     }
@@ -133,5 +137,8 @@ mod tests {
         assert_eq!(u("r/web/a.ts").as_deref(), Some("https://github.com/o/r/blob/fix/login/web/a.ts"));
         assert_eq!(u("r/wt/x/b.ts").as_deref(), Some("https://github.com/o/r/blob/HEAD/b.ts"));
         assert_eq!((u(""), u("r/none")), (None, None));
+        w("r/.github/a.yml", "");
+        assert_eq!((u("r/.git"), u("r/.git/HEAD")), (None, None));
+        assert_eq!(u("r/.github").as_deref(), Some("https://github.com/o/r/tree/fix/login/.github"));
     }
 }
