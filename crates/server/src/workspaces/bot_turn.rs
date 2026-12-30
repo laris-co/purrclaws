@@ -13,6 +13,7 @@ use super::store::WsBot;
 use crate::App;
 use crate::chat::turn::{self, Said, TurnRequest};
 use crate::http::{Fail, Who};
+use crate::sessions::{answer, index};
 
 /// How a bot takes one turn.
 #[async_trait]
@@ -54,7 +55,16 @@ impl BotTurn for HereOrPeer {
             bot: Some(bot.id.clone()),
             ..Default::default()
         };
-        turn::ask(app, order, &Who::local()).await
+        let (id, words) = (order.session_id.clone(), order.prompt.clone().unwrap_or_default());
+        match (turn::ask(app, order, &Who::local()).await, id) {
+            // its talk is open in a pane or a terminal: asked there, not beside it
+            (Err(f), Some(id)) if ["herdr", "terminal"].iter().any(|by| f.more.get("writer").is_some_and(|w| w["by"] == *by)) => {
+                let text = answer::ask(app, &id, &words).await?;
+                let engine = index::get(app, &id).await.map(|row| row.engine.clone());
+                Ok(Said { text, session: Some(id), engine })
+            }
+            (r, _) => r,
+        }
     }
 }
 

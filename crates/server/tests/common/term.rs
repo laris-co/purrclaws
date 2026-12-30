@@ -50,6 +50,9 @@ impl Engine for Shell {
         ];
         Some(TerminalCommand { argv, env: env.into() })
     }
+    async fn terminal_on_new(&self, cwd: &Path, session: &str, model: Option<&str>) -> purr_engine::Result<TerminalCommand> {
+        self.terminal(cwd, Some(session), model).ok_or(purr_engine::EngineError::Unsupported("thClaws"))
+    }
     async fn history(&self, s: &str) -> Option<Vec<Msg>> {
         if s == UNKNOWN {
             return None;

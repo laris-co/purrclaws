@@ -8,6 +8,7 @@
 pub mod cli;
 pub mod git;
 mod hands;
+mod post;
 mod send;
 mod sync;
 #[cfg(test)]
@@ -24,7 +25,7 @@ use serde::Serialize;
 use crate::App;
 use crate::chat::fence;
 use crate::core::debug::now_ms;
-use crate::http::Fail;
+use crate::http::{Fail, How, Who};
 use crate::sessions::home;
 use crate::sessions::writer::Writer;
 use crate::workspaces::store::{self, Workspace, WsBot};
@@ -33,9 +34,11 @@ pub use hands::{Hands, Row};
 pub use send::{ReplyTo, Sent};
 pub use sync::{Ack, Delivered, Report, Sync, Via, Where};
 
-/// What the hub remembers: the syncs, and the queue in front of each session. In memory only.
+/// What the hub remembers: the syncs, what is on its way ([`post`]: both also on the disk), and the queue in front of each
+/// session.
 #[derive(Default)]
 pub struct State {
+    post: post::Post,
     syncs: Mutex<IndexMap<String, sync::Running>>,
     queues: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// a session that was asked in its terminal or pane, and who asked: it brings its answer there itself
@@ -52,6 +55,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Hub {
     app: Arc<App>,
     hands: Arc<dyn Hands>,
+    /// the person all of it is for, as the agents read it
+    person: String,
+}
+
+/// Nobody is signed in: a request of this computer or of a paired device, as every agent's `purrbot` is.
+const SOMEBODY: &str = "the person who runs this";
+
+/// A name inside a line of ours: it cannot close the brackets around it, or begin a line of its own.
+fn name_in_a_line(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !"[]".contains(*c) && !c.is_control()).collect();
+    cut(name.trim(), 40).to_string()
 }
 
 /// One checkout of the bot's repository with its sessions.
@@ -247,7 +261,14 @@ fn checkouts(w: &Workspace, bot: &WsBot, rows: Vec<Row>) -> Checkouts {
 
 impl Hub {
     pub fn of(app: &Arc<App>) -> Self {
-        Self { app: app.clone(), hands: Arc::new(hands::Real(app.clone())) }
+        Self { app: app.clone(), hands: Arc::new(hands::Real(app.clone())), person: SOMEBODY.into() }
+    }
+    /// The hub for whoever asks: the agents are told who that is.
+    pub fn of_person(app: &Arc<App>, who: &Who) -> Self {
+        // an agent's pass is no person's name
+        let known = who.pass.is_none() && (who.user.is_some() || !matches!(who.how, How::Local | How::Pair));
+        let name = if known { name_in_a_line(&who.name) } else { String::new() };
+        Self { person: if name.is_empty() { SOMEBODY.into() } else { name }, ..Self::of(app) }
     }
 
     /// Was this session asked something by that one, in its terminal or pane?
@@ -299,8 +320,18 @@ impl Hub {
     }
 }
 
-/// The state of the worktrees as one message for main.
-pub fn report(tree: &Tree) -> String {
+/// Bring what the last server left on its way. After the port is ours: a second server that could not start brings nothing.
+pub fn start(app: &Arc<App>) {
+    tokio::spawn(Hub::of(app).resume());
+}
+
+impl Hub {
+    /// The state of the worktrees as one message for main.
+    pub fn report_of(&self, tree: &Tree) -> String {
+        report(tree, &self.person)
+    }
+}
+fn report(tree: &Tree, person: &str) -> String {
     let n = tree.worktrees().count();
     let when = chrono::Utc::now().with_timezone(&chrono_tz::Asia::Bangkok).format("%Y-%m-%d %H:%M");
     let mut lines = vec![format!("[purrbot sync → {} main] {when} · {n} worktree{}", tree.bot.name, plural(n)), String::new()];
@@ -327,6 +358,6 @@ pub fn report(tree: &Tree) -> String {
     if n == 0 {
         lines.extend(["No worktree sessions right now.".into(), String::new()]);
     }
-    lines.push("You are main for this bot. Read this as the state of your worktrees: say in a few lines what each one is doing, which are stuck, done or need Nat, and what you would send each one next. Do not change files for this.".into());
+    lines.push(format!("You are main for this bot. Read this as the state of your worktrees: say in a few lines what each one is doing, which are stuck, done or need {person}, and what you would send each one next. Do not change files for this."));
     lines.join("\n")
 }

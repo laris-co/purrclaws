@@ -618,6 +618,9 @@ async fn sessions_history_and_fork() {
     let t = b.omp.terminal(Path::new("/x"), Some(&id), Some("zai/glm-5.4")).unwrap();
     assert_eq!(t.argv, ["omp", "--resume", &id, "--model", "zai/glm-5.4"]);
     assert!(t.env.is_empty());
+    let new = new_session_id();
+    let t = b.omp.terminal_on_new(Path::new("/x"), &new, None).await.unwrap();
+    assert_eq!(t.argv, ["omp", "--session-id", &new, "--model", "zai/glm-5.4"], "a new talk on the model of a chat turn");
 }
 
 #[tokio::test]

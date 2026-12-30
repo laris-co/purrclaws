@@ -5,7 +5,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use serde::Serialize;
@@ -43,6 +44,26 @@ pub fn all() -> Vec<Proc> {
             Proc { pid: p.pid().as_u32(), parent: p.parent().map(|p| p.as_u32()).unwrap_or(0), kb: p.memory() / 1024, argv }
         })
         .collect()
+}
+
+/// One look at every process, good for two seconds. With very many of them a look takes seconds, and the pages that only
+/// show what runs ask again and again. Whoever is about to start or end something looks for itself ([`all`], [`engines_in`]).
+#[derive(Default)]
+pub struct Recent(Mutex<Option<(Instant, Arc<Vec<Proc>>)>>);
+
+impl Recent {
+    /// [`all`], or what it said a moment ago. Who asks while somebody looks waits for that look.
+    pub fn all(&self) -> Arc<Vec<Proc>> {
+        let mut kept = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((at, procs)) = kept.as_ref()
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return procs.clone();
+        }
+        let procs = Arc::new(all());
+        *kept = Some((Instant::now(), procs.clone()));
+        procs
+    }
 }
 
 /// The memory of this machine in MB.
@@ -88,6 +109,14 @@ pub struct Running {
     pub session: Option<String>,
     /// empty: another user's, or gone
     pub cwd: String,
+}
+
+/// When these processes started, in ms since 1970 (known in whole seconds).
+pub fn started(pids: &[u32]) -> HashMap<u32, u64> {
+    let pids: Vec<_> = pids.iter().copied().map(Pid::from_u32).collect();
+    let mut s = System::new();
+    s.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, ProcessRefreshKind::nothing().without_tasks());
+    pids.iter().filter_map(|p| Some((p.as_u32(), s.process(*p)?.start_time() * 1000))).collect()
 }
 
 /// The folders these processes are in.
@@ -337,6 +366,12 @@ mod tests {
         };
         assert_eq!(brief(&[]), [(20, "thclaws", "sess-1".into()), (30, "omp", "abc".to_string())]);
         assert_eq!(brief(&[10, 20, 21]), [(30, "omp", "abc".to_string())]);
+    }
+
+    #[test]
+    fn a_look_is_good_for_a_moment() {
+        let kept = Recent::default();
+        assert!(Arc::ptr_eq(&kept.all(), &kept.all()));
     }
 
     #[test]
