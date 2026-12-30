@@ -4,7 +4,7 @@
 //! argument of a tool can change who asks.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use axum::Router;
@@ -71,12 +71,13 @@ pub struct Caller {
     app: Arc<App>,
     auth: HeaderValue,
     pub admin: bool,
-    api: Router,
+    /// made at the first call (a ping needs none)
+    api: OnceLock<Router>,
 }
 
 impl Caller {
     pub fn new(app: Arc<App>, auth: HeaderValue, admin: bool) -> Self {
-        Self { api: crate::router(app.clone()), app, auth, admin }
+        Self { api: OnceLock::new(), app, auth, admin }
     }
 
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Response {
@@ -95,7 +96,9 @@ impl Caller {
         }
         let body = body.map(|b| Body::from(b.to_string())).unwrap_or_default();
         match req.body(body) {
-            Ok(r) => self.api.clone().oneshot(r).await.unwrap_or_else(|never| match never {}),
+            Ok(r) => {
+                self.api.get_or_init(|| crate::router(self.app.clone())).clone().oneshot(r).await.unwrap_or_else(|never| match never {})
+            }
             Err(e) => axum::response::IntoResponse::into_response(crate::http::Fail::bad(e.to_string())),
         }
     }
@@ -453,6 +456,59 @@ mod tests {
         assert_eq!(h.event(&json!({ "type": "error", "message": "no" })).as_deref(), Some("no"));
         h.words.clear();
         assert_eq!(h.answer(), "done");
+    }
+
+    /// A caller whose API is only a turn that says these lines, then waits as long.
+    fn hears(status: u16, lines: Vec<Value>, then: Duration) -> (Caller, crate::tempdir::Dir) {
+        let (app, dir) = App::for_test();
+        let turn = move |axum::Json(order): axum::Json<Value>| async move {
+            assert_eq!((order["origin"].as_str(), order["via"].as_str(), &order["bot"]), (Some("human"), Some("mcp"), &json!("alpha")));
+            let body = async_stream::stream! {
+                for l in lines {
+                    // in two pieces: a line is not a chunk
+                    let l = format!("{l}\n");
+                    let (a, b) = l.split_at(5);
+                    yield Ok::<_, std::io::Error>(a.to_string());
+                    yield Ok(b.to_string());
+                }
+                tokio::time::sleep(then).await;
+            };
+            Response::builder().status(status).body(Body::from_stream(body)).unwrap()
+        };
+        let c = Caller::new(app, HeaderValue::from_static("Bearer x"), false);
+        let _ = c.api.set(Router::new().route("/api/turn", axum::routing::post(turn)));
+        (c, dir)
+    }
+    fn args() -> Map<String, Value> {
+        json!({ "text": "hi", "workspace": "w", "bot": "alpha" }).as_object().unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn a_message_waits_for_the_answer_and_no_longer_than_asked() {
+        let say = |t: &str| json!({ "type": "delta", "text": t });
+        let start = json!({ "type": "init", "sessionId": "s1" });
+        let read = |v: Value| serde_json::from_str::<Value>(v["content"][0]["text"].as_str().unwrap()).unwrap();
+        let (c, _d) = hears(200, vec![start.clone(), say("hel"), say("lo ")], Duration::ZERO);
+        assert_eq!(read(c.call("send_message", args()).await), json!({ "session_id": "s1", "answer": "hello" }));
+        let card = json!({ "type": "approval", "id": "a", "tool": "Write", "input": {} });
+        let (c, _d) = hears(200, vec![start, say("wait"), card], Duration::from_secs(60));
+        let v = c.send(&args(), Duration::from_millis(100)).await;
+        assert_eq!(
+            read(v),
+            json!({ "session_id": "s1", "still_running": true, "so_far": "wait", "waiting_for_permission": [{ "id": "a", "tool": "Write", "input": {} }] })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_fails_says_why() {
+        for (status, line, want) in [
+            (200, json!({ "type": "error", "message": "no key" }), "the turn failed: no key"),
+            (200, json!({ "type": "result", "isError": true }), "the turn failed"),
+            (403, json!({ "error": "not your session" }), "HTTP 403: {\"error\":\"not your session\"}\n"),
+        ] {
+            let (c, _d) = hears(status, vec![line], Duration::ZERO);
+            assert_eq!(c.call("send_message", args()).await, failed(want));
+        }
     }
 
     #[test]
