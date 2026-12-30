@@ -45,9 +45,9 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
     const current = w.id === id;
     const local = w.kind === "local";
     const sub = local
-      ? t("every Claude Code session on this computer")
+      ? t("every session on this computer")
       : w.source?.type === "manual"
-        ? t("@n bots · made in purrbot", { "@n": w.bots ?? "" })
+        ? t("@n bots · made in purrclaws", { "@n": w.bots ?? "" })
         : t("@n bots · @kind", {
             "@n": w.bots ?? "",
             "@kind": w.source?.type === "charter" ? t("team charter") : w.source?.type === "openbot" ? t("OpenBot import") : t("team file"),
@@ -282,7 +282,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h2 className="page-title text-[34px] leading-10">{t("Workspaces")}</h2>
-            <p className="text-[14px] leading-[18px] text-mute">{t("Like accounts: pick one and purrbot shows only its bots and sessions.")}</p>
+            <p className="text-[14px] leading-[18px] text-mute">{t("Like accounts: pick one and purrclaws shows only its bots and sessions.")}</p>
           </div>
           <NewWorkspaceButton />
         </div>

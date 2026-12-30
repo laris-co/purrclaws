@@ -433,6 +433,12 @@ async function turn(req: Request, body: TurnRequest) {
   // thClaws and omp answer on GLM: the key goes into this turn's engine process only (core/glm.ts)
   if (ownModel) env = withGlm(env);
   let model = body.model || args.model || wsBot?.model;
+  // Settings > Engines keeps a model per engine ("thclaws:*" in prefs.model), and the composer one per bot
+  // ("thclaws:<bot>"): a turn that names none (a room, the hub, the CLI) runs on the same one as the page's
+  if (ownModel && !model?.includes("/")) {
+    const kept = readPrefs().model ?? {};
+    model = kept[`${engine}:${prefKeyOf(cwd)}`] || kept[`${engine}:*`] || model;
+  }
   // omp would pick its own first Z.ai model; name the one purrclaws runs on, unless the turn or the bot chose one
   if (engine === "omp" && !model?.includes("/") && env.ZAI_API_KEY) model = GLM_MODEL;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on

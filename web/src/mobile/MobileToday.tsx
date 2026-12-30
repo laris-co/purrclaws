@@ -5,8 +5,8 @@ import { CalendarCheck, Plus, Search, SquareTerminal } from "lucide-react";
 import type { SessionInfo } from "../lib/api";
 import { apiUrl } from "../lib/host";
 import { groupByBot } from "../lib/bots";
-import blue from "../assets/cats/blue.jpg";
 import seal from "../assets/cats/seal.jpg";
+import { BRAND } from "../lib/look";
 import { LookButton } from "../app/ThemeMenu";
 import { SessionRow } from "./SessionRow";
 import { isMine, openedHere } from "../lib/mine";
@@ -48,10 +48,10 @@ export function MobileToday({ sessions, working, waiting, machine, onSearch, onL
       <div className="mx-auto flex max-w-[560px] flex-col gap-5 px-4 pt-[calc(env(safe-area-inset-top)+14px)] pb-6">
         <header className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <img src={blue} alt="" className="size-[34px] rounded-[11px] object-cover" />
+            <img src={BRAND} alt="" className="size-[34px] shrink-0 rounded-[8px]" />
             <span className="brand-name text-[23px] leading-7 font-bold tracking-[-0.01em]">
               <span className="brand-purr">purr</span>
-              <span className="brand-bot text-ginger">bot</span>
+              <span className="brand-claws text-ginger">claws</span>
             </span>
           </div>
           <div className="flex items-center gap-2">

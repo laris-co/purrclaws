@@ -5,7 +5,8 @@
 import { providerById } from "../workspaces/config";
 import { emit } from "../core/bus";
 const ENGINE_NAME: Record<string, string> = { pool: "Claude Agent SDK · query() (warm pool)", oneshot: "Claude Agent SDK · query() (one-shot)", cli: "claude -p" };
-const CREDS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+const CREDS = ["ZAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+const ON_CLAUDE = new Set(["pool", "oneshot", "cli"]);
 // A credential value this long or longer is looked for in a proof record and never written (turnProof). A shorter one
 // is a placeholder (a local gateway takes any text: "test", "dummy"), not a key, and would be found inside model names,
 // pass entry names and hosts.
@@ -58,7 +59,13 @@ export function turnProof(o: { engine: string; engineName?: string; env: Record<
   try {
     if (base) dest = new URL(base).host + (/z\.ai/.test(base) ? " (Z.ai)" : "");
   } catch {}
-  const argv = childArgv(o.session, o.turn);
+  // thClaws, omp and engine plugins name their model provider/id and call that provider themselves: the row said
+  // "api.anthropic.com (Claude, default)" of every one of their turns
+  if (!ON_CLAUDE.has(o.engine)) {
+    const provider = o.model?.includes("/") ? o.model.split("/")[0] : o.env.ZAI_API_KEY ? "zai" : null;
+    dest = provider === "zai" ? "api.z.ai (Z.ai)" : (provider ?? "?");
+  }
+  const argv = ON_CLAUDE.has(o.engine) ? childArgv(o.session, o.turn) : null;
   const p = {
     engine: o.engine,
     engineName: o.engineName ?? ENGINE_NAME[o.engine] ?? o.engine,
@@ -126,9 +133,9 @@ export function readProofs(limit = 200): ProofRow[] {
   const rows = lines.slice(-limit * 2).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && typeof r === "object");
   return foldEnds(rows).slice(-limit).reverse();
 }
-// the 4-way check (scripts/prove-engine.ts) run against this server: two engines x server env / one maw token
-export async function runProof(port: number, token?: string) {
-  const args = ["bun", join(import.meta.dir, "..", "..", "scripts", "prove-engine.ts"), "--url", `http://127.0.0.1:${port}`, ...(token ? ["--token", token] : [])];
+// one tiny turn on each engine that is ready (scripts/prove-engine.ts), run against this server
+export async function runProof(port: number) {
+  const args = ["bun", join(import.meta.dir, "..", "..", "scripts", "prove-engine.ts"), "--url", `http://127.0.0.1:${port}`];
   const p = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { ok: (await p.exited) === 0, output: (out + (err ? `\n${err}` : "")).trim() };

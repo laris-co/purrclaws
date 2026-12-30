@@ -44,21 +44,19 @@ export function CRow({ label, note, dot = false, wide = false, children }: { lab
 export const CCard = ({ children }: { children: React.ReactNode }) => <div className="@container flex flex-col rounded-[14px] border border-raise px-5">{children}</div>;
 
 // the Claude look's sections, in the list on the left
-export type Sec = "claude" | "providers" | "plugins" | "people" | "account" | "import" | "browser" | "kept" | "hidden";
+export type Sec = "engines" | "plugins" | "people" | "account" | "import" | "browser" | "kept" | "hidden";
 export const SECTIONS: { id: Sec; label: string; note: string }[] = [
-  { id: "claude", label: t("Claude Code"), note: t("Used by every chat and terminal on this computer.") },
-  { id: "providers", label: t("Providers"), note: t("Model services Claude Code can talk to instead of Claude.") },
-  { id: "plugins", label: t("Plugins"), note: t("Extra pieces purrbot runs beside itself, each on its own, on and off at once.") },
-  { id: "people", label: t("People"), note: t("Who may use this purrbot: admins see and change everything, users talk with the team's bots in their own chats.") },
+  { id: "engines", label: t("Engines"), note: t("The programs that answer: thClaws first, omp second, both on GLM.") },
+  { id: "plugins", label: t("Plugins"), note: t("Extra pieces purrclaws runs beside itself, each on its own. A switch counts at once.") },
+  { id: "people", label: t("People"), note: t("Who may use this purrclaws: admins see and change everything, users talk with the team's bots in their own chats.") },
   { id: "account", label: t("Account"), note: t("Your password, API tokens and passkeys.") },
   { id: "import", label: t("Import defaults"), note: t("Where Import a team and Import from a team charter look first.") },
   { id: "browser", label: t("This browser"), note: t("Kept in this browser and used at once: nothing to save.") },
   { id: "kept", label: t("Where things are kept"), note: t("Plain files on this computer.") },
-  { id: "hidden", label: t("Hidden sessions"), note: t("Sessions you hid from purrbot. They stay in Claude Code.") },
+  { id: "hidden", label: t("Hidden sessions"), note: t("Sessions you hid from the lists here. Nothing of them is deleted.") },
 ];
 // which settings each section holds (its row in the list gets a dot while one of them is not saved)
 export const KEYS: Partial<Record<Sec, (keyof Config)[]>> = {
-  claude: ["claudePath", "engine", "defaultModel", "defaultAuth", "defaultArgs", "orphanSeconds"],
-  providers: ["providers"],
+  engines: ["engine", "defaultAuth", "orphanSeconds"],
   import: ["teamFilePath", "charterPath"],
 };

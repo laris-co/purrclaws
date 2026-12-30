@@ -29,9 +29,12 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
         Some(e) => json!(e.status().await.text),
         None => Value::Null,
     };
+    // is there a model key, and which file it is read from (Settings > Engines shows it): never the key
+    let key = tokio::fs::read_to_string(&s.glm_key_file).await.is_ok_and(|k| k.lines().next().is_some_and(|l| !l.trim().is_empty()));
+    let glm = json!({ "from": key.then_some("file"), "file": s.glm_key_file });
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
-        "configFile": s.data("config.json"), "charter": std::env::var("PURRBOT_CHARTER").ok(), "uploads": s.uploads, "gateway": null, "terminals": app.terminals.view(),
+        "configFile": s.data("config.json"), "charter": std::env::var("PURRBOT_CHARTER").ok(), "uploads": s.uploads, "gateway": null, "glm": glm, "terminals": app.terminals.view(),
     }))
 }
 

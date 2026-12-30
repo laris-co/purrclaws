@@ -51,16 +51,16 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const P = LOOK === "purple";
   const tint = useTint(b.cwd) ?? coatFor(keyOf(b.cwd));
   const awake = Boolean(l?.awake);
-  // claude started in its pane but has no session yet: it may wait at a first-run prompt (trust this folder?). A fresh
-  // claude that got past it is idle with no session either (no transcript before its first message): herdr's "idle"
+  // the engine started in its pane but has no session yet: it may wait at a first-run prompt (trust this folder?). A fresh
+  // one that got past it is idle with no session either (no transcript before its first message): herdr's "idle"
   // says it is at the prompt, not at a question (nsmbox, 2026-12-11: 7 idle members all showed "needs you").
   const waiting = awake && !l?.session && Boolean(l?.pane) && l?.status !== "idle";
   const tone: Tone = !awake ? "rest" : waiting || l?.status === "needs you" || l?.status === "blocked" ? "need" : l?.status === "working" ? "work" : "idle";
   const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
   const remote = l?.local === false;
-  const via = remote ? ` · ${t("goes to the purrbot on @machine", { "@machine": l?.machine ?? "" })}` : "";
+  const via = remote ? ` · ${t("goes to the purrclaws on @machine", { "@machine": l?.machine ?? "" })}` : "";
   const pane = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : `${t("pane")} `}${l.pane}`.trim() : b.session ? `${t("session")} ${b.session}` : "";
-  const where = `${l?.machine ?? b.machine ?? t("this machine")}${pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
+  const where = `${l?.machine ?? b.machine ?? t("this machine")}${pane ? ` · ${pane}` : ""}`;
   const trust = () => void act(b.id, `bots/${b.id}/trust`);
   const wake = () => void act(b.id, `bots/${b.id}/wake`);
   const sleep = () => void act(b.id, `bots/${b.id}/sleep`);
@@ -77,7 +77,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
           trust();
         }
       }}
-      title={waiting ? t("Click: answer Claude Code's 'trust this folder?' with Yes") : undefined}
+      title={waiting ? t("Click: answer 'trust this folder?' with Yes") : undefined}
       className={
         P
           ? `absolute top-2.5 right-2.5 flex items-center sp-gap-5 rounded-full bg-card px-2 py-0.5 text-[11.5px] leading-[15px] font-semibold ${P_WORD[tone]} ${waiting ? "cursor-pointer hover:bg-[#fbf3ea] dark:hover:bg-raise" : ""}`
@@ -96,10 +96,10 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const tips = {
     chat: t("Talk to it now, one turn at a time (works asleep too)"),
     watch: t("Watch its herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": l?.pane ?? "" }),
-    trust: t("Answer Claude Code's 'trust this folder?' with Yes (only if that is the question on screen)"),
+    trust: t("Answer 'trust this folder?' with Yes (only if that is the question on screen)"),
     open: t("Open it in its herdr session and keep it running") + via,
     close: t("Close its herdr pane (transcript kept, wake card written)") + via,
-    waiting: t("claude started but has no session yet: it is waiting at a first-run prompt (trust this folder?)"),
+    waiting: t("It started but has no session yet: it is waiting at a first-run prompt (trust this folder?)"),
   };
 
 
@@ -126,7 +126,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
               </span>
             )}
             {remote && (
-              <span className={`${chip} text-soft dark:text-[#d6d6d6]`} title={t("Open / Close go to the purrbot on that machine")}>
+              <span className={`${chip} text-soft dark:text-[#d6d6d6]`} title={t("Open / Close go to the purrclaws on that machine")}>
                 {t("via")} {l?.machine}
               </span>
             )}
@@ -145,7 +145,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
             <p className="min-h-[17px] truncate text-[13px] leading-[17px] text-mute">{b.title}</p>
           )}
         </div>
-        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={t("machine · herdr session · Claude token")}>
+        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint" title={t("machine · herdr session")}>
           {where}
         </p>
         {driftLine}

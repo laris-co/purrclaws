@@ -16,6 +16,9 @@ export function glmKey(): string | null {
   }
 }
 
+/** is there a key, and where it comes from (Settings > Engines shows it): never the key itself */
+export const glmState = (): { from: "env" | "file" | null; file: string } => ({ from: process.env.ZAI_API_KEY ? "env" : glmKey() ? "file" : null, file: glmKeyFile() });
+
 /** a turn's environment with the GLM key in it, for an engine that picks its own model (thClaws, omp) */
 export function withGlm(env: Record<string, string>): Record<string, string> {
   if (env.ZAI_API_KEY) return env;

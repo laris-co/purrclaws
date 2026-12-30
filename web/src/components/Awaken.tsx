@@ -42,7 +42,7 @@ export function AwakenScene({
   onFinish: () => void;
   onSkip: () => void;
   at?: number; // freeze the scene at this second (for screenshots of a frame)
-  log?: AwakenLine[]; // the real Claude Code run, when there is one
+  log?: AwakenLine[]; // the real run, when there is one
   awake?: boolean; // that run has finished
   progress?: number; // 0..1 of the real run; when given, the assembly follows it and the burst waits for awake
   ask?: { text: string; choices?: string[]; onAnswer: (answer: string | null) => void }; // the bot's questions to its human (choices = quick select)
@@ -119,7 +119,7 @@ export function AwakenScene({
         {ready ? (
           <span className="animate-[aw-fade_500ms_ease-out_both] rounded-full border border-white/20 px-4 py-1.5 text-white/85">{t("Click or press Enter to meet @name", { "@name": name })}</span>
         ) : stage === "ready" ? (
-          <span>{awake ? t("Writing the bot's folder…") : t("Claude Code is still setting the bot up…")}</span>
+          <span>{awake ? t("Writing the bot's folder…") : t("The bot is still setting itself up…")}</span>
         ) : null}
         {stage === "run" && at === undefined && progress !== undefined && (
           <span className="flex items-center rounded-full border border-white/15" onClick={(e) => e.stopPropagation()} title={t("The waiting music's key: move it if several bots are awakening at once")}>

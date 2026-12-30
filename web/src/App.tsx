@@ -51,7 +51,7 @@ export function App() {
   const {
     view, setView, sessions, listError, items, setItems, loading, setLoading, busy, setBusy, queue, setQueue, model, setModel,
     newCwd, setNewCwd, info, dark, setDark, narrow, sideOpen, setSideOpen, inject, setInject, prefs, setPrefs, herdr, setHerdr,
-    authOpts, setAuthOpts, models, setModels, writer, setWriter, phase, setPhase, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug,
+    authOpts, setAuthOpts, models, setModels, writer, setWriter, phase, setPhase, debugOpen, setDebugOpen,
     abort, turn, busyRef, sendRef, hadWriter, clearInject, refreshList, refreshInfo,
   } = useAppState(setRoute);
   const { working, waiting, notes, setNotes, toasts, setToasts } = useLiveStatus({ sessions, setHerdr });
@@ -77,9 +77,9 @@ export function App() {
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
   const { liveWriter, forkHere, remoteTurn, remoteSince, live } = useSessionLive({ sessionId, view, busy, setWriter, hadWriter, setItems, setModel, writer, refreshList, queue, setQueue, sendRef, herdr });
-  const { auth, setAuth, modelChoice, args, permission, engineChoice, setEngine, setPermission, setModelChoice, setArgs } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
+  const { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName, engineChoice, setEngine, setPermission, setModelChoice } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
   useRouteHistory({ setLoading, setItems, setModel, abort, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo });
-  const send = useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, args, claudeDebug, wsBot, wsId, permission, refreshList });
+  const send = useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice: modelChoice || modelDefault, engineName, wsBot, wsId, permission, refreshList });
   sendRef.current = send;
 
   const actions = sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPick, ws, reloadWs, togglePin, sessions, savePrefs, menu });
@@ -195,7 +195,9 @@ export function App() {
           live={live}
           auth={auth}
           modelChoice={modelChoice}
-          args={args}
+          modelDefault={modelDefault}
+          engineNow={engineNow}
+          savePrefs={savePrefs}
           setNewCwd={setNewCwd}
           model={model}
           info={info}
@@ -216,7 +218,6 @@ export function App() {
           setAuth={setAuth}
           models={models}
           setModelChoice={setModelChoice}
-          setArgs={setArgs}
           queue={queue}
           setQueue={setQueue}
           permission={permission}
@@ -229,7 +230,7 @@ export function App() {
         )}
       </main>
       {debugOpen && (
-        <DebugPanel sessionId={sessionId} claudeDebug={claudeDebug} onClaudeDebug={setClaudeDebug} onClose={() => setDebugOpen(false)} />
+        <DebugPanel sessionId={sessionId} onClose={() => setDebugOpen(false)} />
       )}
     </div>
       <Lightbox />

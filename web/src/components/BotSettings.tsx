@@ -1,8 +1,9 @@
 // Bot settings for a workspace bot, like OpenBot's Agent settings: who it is (name, title, soul) and how it runs
-// (model, credentials, folder). Saved into the workspace file; the next session of this bot uses it.
+// (model, folder). Saved into the workspace file; the next session of this bot uses it.
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type AuthOptions, getAuth, getModels, type ModelOption, type WsBot } from "../lib/api";
+import { getConfig, type WsBot } from "../lib/api";
+import { defaultEngine, engineLabel, useEngines, useModelsOf } from "../lib/engines";
 import { useWorkspace } from "./workspace";
 import { LOOK, NEW_FRAME } from "../lib/look";
 import { t } from "../lib/i18n";
@@ -62,27 +63,29 @@ const S = !NEW_FRAME
 
 export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void }) {
   const { ws, reload } = useWorkspace();
-  const [form, setForm] = useState({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
-  const [models, setModels] = useState<ModelOption[]>([]);
-  const [auth, setAuth] = useState<AuthOptions | null>(null);
+  const [form, setForm] = useState({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", cwd: bot.cwd });
+  // the engine its turns run on: its folder's own (the composer's choice) would win there; Settings' is what a new chat gets
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const engines = useEngines();
+  const engine = defaultEngine(engines, chosen);
+  const models = useModelsOf(engine) ?? [];
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    setForm({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", token: bot.token ?? "", cwd: bot.cwd });
+    setForm({ name: bot.name, aliases: (bot.aliases ?? []).join(", "), title: bot.title ?? "", soul: bot.soul ?? "", model: bot.model ?? "", cwd: bot.cwd });
   }, [bot]);
   useEffect(() => {
-    getModels(bot.cwd, bot.token ? `token:${bot.token}` : "server").then(setModels).catch(() => {});
-    getAuth(bot.cwd).then(setAuth).catch(() => {});
-  }, [bot.cwd, bot.token]);
+    getConfig().then((c) => setChosen(c.engine)).catch(() => {});
+  }, []);
   const dirty =
-    form.name !== bot.name || form.aliases !== (bot.aliases ?? []).join(", ") || form.title !== (bot.title ?? "") || form.soul !== (bot.soul ?? "") || form.model !== (bot.model ?? "") || form.token !== (bot.token ?? "") || form.cwd !== bot.cwd;
+    form.name !== bot.name || form.aliases !== (bot.aliases ?? []).join(", ") || form.title !== (bot.title ?? "") || form.soul !== (bot.soul ?? "") || form.model !== (bot.model ?? "") || form.cwd !== bot.cwd;
 
   const save = async () => {
     if (!ws) return;
     setSaving(true);
     setError(null);
     try {
-      const r = await fetch(`/api/workspaces/${ws.id}/bots/${bot.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
+      const r = await fetch(`/api/workspaces/${ws.id}/bots/${bot.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...form, token: bot.token ?? "" }) });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
       reload();
@@ -117,7 +120,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
               placeholder={t("e.g. Pixel, พิกเซล, the front-desk bot")}
               onChange={(e) => setForm({ ...form, aliases: e.target.value })}
             />
-            <span className="mt-1 block text-[12px] text-faint">{t("Other names, separated by commas: a nickname, a Thai name, its old name. Search and the CLI find it by any of them.")}</span>
+            <span className="mt-1 block text-[12px] text-faint">{t("Other names, separated by commas: a nickname, a Thai name, its old name. Search finds it by any of them.")}</span>
           </label>
           <label className="block">
             {t("Title")}
@@ -128,7 +131,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
               {t("Soul")} <span className={`tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>{form.soul.length} / {SOUL_MAX}</span>
             </span>
             <textarea className={S.soul} value={form.soul} onChange={(e) => setForm({ ...form, soul: e.target.value })} />
-            <span className="mt-1 block text-[12px] text-faint">{t("Added to Claude Code's system prompt for every turn of this bot.")}</span>
+            <span className="mt-1 block text-[12px] text-faint">{t("Goes into the system prompt on every turn of this bot.")}</span>
           </label>
         </section>
         <section className="space-y-3">
@@ -136,25 +139,13 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
           <label className="block">
             {t("Model")}
             <select className={S.input} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
-              <option value="">{t("Default (Settings, else Claude Code's)")}</option>
-              {models.filter((m) => m.value !== "default").map((m) => (
+              <option value="">{t("The model of @engine in Settings", { "@engine": engineLabel(engines, engine) })}</option>
+              {models.map((m) => (
                 <option key={m.value} value={m.value}>
-                  {m.displayName.toLowerCase() === m.value ? m.displayName : `${m.value} · ${m.displayName}`}
+                  {m.displayName === m.value ? m.value : `${m.displayName} · ${m.value}`}
                 </option>
               ))}
               {form.model && !models.some((m) => m.value === form.model) && <option value={form.model}>{form.model}</option>}
-            </select>
-          </label>
-          <label className="block">
-            {t("Credentials")}
-            <select className={S.input} value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })}>
-              <option value="">{t("Default (the folder, else Settings)")}</option>
-              {(auth?.tokens ?? []).map((tok) => (
-                <option key={tok} value={tok}>
-                  {t("maw token @token", { "@token": tok })}
-                </option>
-              ))}
-              {form.token && !(auth?.tokens ?? []).includes(form.token) && <option value={form.token}>{t("maw token @token (not in pass)", { "@token": form.token })}</option>}
             </select>
           </label>
           <label className="block">

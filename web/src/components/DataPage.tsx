@@ -68,7 +68,7 @@ export function DataPage() {
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <a href="#/settings" className="hit w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
             <h2 className="page-title text-[34px] leading-10">{t("Your data")}</h2>
-            <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrbot keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
+            <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrclaws keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
           </div>
           {machine && (
             <span className="flex h-[30px] shrink-0 items-center gap-2 rounded-full bg-code px-3 text-[13px] leading-4">
@@ -119,7 +119,7 @@ export function DataPage() {
               <p className="rounded-[10px] border border-danger/30 bg-danger/10 px-3.5 sp-py-11 text-[13px] leading-[18px] text-danger">{note.error}</p>
             ))}
           <p className="text-[12.5px] leading-[19px] text-faint">
-            {t("API keys are never in these files. They stay in your password store. Import only adds what is missing: new rooms, new messages in a room you already have, new tasks. Nothing here is overwritten or deleted. Conversations are Claude Code's own JSONL files, readable by any tool.")}
+            {t("The model key is never in these files. Import only adds what is missing: new rooms, new messages in a room you already have, new tasks. Nothing here is overwritten or deleted. Conversations are plain JSONL files, readable by any tool.")}
           </p>
         </div>
       </div>

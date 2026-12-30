@@ -37,9 +37,9 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   const seen = new Set<string>();
   live.sort((x, y) => Number(x.status === "unknown") - Number(y.status === "unknown"));
   live.splice(0, live.length, ...live.filter((a) => !seen.has(a.sessionId) && seen.add(a.sessionId)));
-  const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}${bot.token ? `&auth=${encodeURIComponent(`token:${bot.token}`)}` : ""}`;
+  const newHref = `#/new?cwd=${encodeURIComponent(bot.cwd)}&bot=${bot.id}`;
   const others = mine.filter((s) => !live.some((a) => a.sessionId === s.sessionId));
-  const mono = [shortPath(bot.cwd), bot.model ?? t("default model"), bot.token && t("token @token", { "@token": bot.token }), bot.machine].filter(Boolean).join(" · ");
+  const mono = [shortPath(bot.cwd), bot.model ?? t("default model"), bot.machine].filter(Boolean).join(" · ");
   const lead = bot.chief && <LeadBadge />;
   const settingsButton = (
     <button type="button" onClick={() => showSettings(!settings)} aria-pressed={settings} className={siteBtn(settings)}>
@@ -63,7 +63,7 @@ export function WsBotPage({ bot, sessions, prefs, herdr, onPin }: {
   const brain = <BrainCard cwd={bot.cwd} name={bot.name} title={bot.title} model={bot.model} workspace={ws?.id} />;
   const awaken = (
     <AwakenBlock
-      bot={{ name: bot.name, title: bot.title, soul: bot.soul, folder: bot.cwd, workspace: ws?.id, botId: bot.id, model: bot.model, token: bot.token }}
+      bot={{ name: bot.name, title: bot.title, soul: bot.soul, folder: bot.cwd, workspace: ws?.id, botId: bot.id, model: bot.model }}
       folderName={bot.cwd.split("/").pop() ?? bot.id}
       fallback={`/wbot/${bot.id}`}
     />

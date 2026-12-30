@@ -10,6 +10,7 @@ import { existsSync, openSync, readFileSync, readSync, closeSync, statSync } fro
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { dlog } from "../core/debug";
+import { withGlm } from "../core/glm";
 
 const ROOT = join(homedir(), ".omp", "agent", "sessions");
 export const ompBin = () => Bun.which("omp-zai") ?? Bun.which("omp") ?? "omp"; // omp-zai: omp on Z.ai GLM, key from pass
@@ -217,7 +218,8 @@ let modelsCache: { at: number; list: { value: string; displayName: string; descr
 export async function ompModels() {
   if (modelsCache && Date.now() - modelsCache.at < 600_000) return modelsCache.list;
   const run = async (args: string[]) => {
-    const p = Bun.spawn([Bun.which("omp") ?? "omp", ...args], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    // omp lists only the models it has a key for: without the GLM key the picker was empty
+    const p = Bun.spawn([Bun.which("omp") ?? "omp", ...args], { stdout: "pipe", stderr: "ignore", stdin: "ignore", env: withGlm(process.env as Record<string, string>) });
     const out = await new Response(p.stdout).text();
     await p.exited;
     return out;

@@ -149,7 +149,8 @@ export function parseAuth(v: unknown): Auth {
 export function authOptions(cwd: string | null) {
   const d = cwd ? direnvFor(cwd) : { status: "none" as const, vars: {} as Record<string, string | null> };
   const folderToken = typeof d.vars.CLAUDE_TOKEN_NAME === "string" ? d.vars.CLAUDE_TOKEN_NAME : null;
-  const folderHasClaude = "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
+  // the field keeps purrbot's name (hasClaudeAuth); here it says the folder brings a model key of its own, GLM's included
+  const folderHasClaude = "ZAI_API_KEY" in d.vars || "CLAUDE_CODE_OAUTH_TOKEN" in d.vars || "ANTHROPIC_API_KEY" in d.vars || "ANTHROPIC_AUTH_TOKEN" in d.vars;
   return {
     tokens: tokenNames(),
     // providers from Settings: id, name and the door's host only (the key stays in pass)

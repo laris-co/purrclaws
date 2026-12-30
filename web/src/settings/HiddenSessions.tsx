@@ -16,7 +16,7 @@ export function HiddenSessions() {
     load();
   };
   return (
-      <CRow label={t("Hidden from purrbot")} note={t("Right-click a session, Hide from purrbot. The session itself stays in Claude Code.")}>
+      <CRow label={t("Hidden from purrclaws")} note={t("Right-click a session, then Hide from purrclaws. The session itself stays where it is.")}>
         <span className="flex items-center gap-3">
           <span className="text-[14px] leading-[18px] tabular">{t("@n hidden", { "@n": n ?? "…" })}</span>
           <button type="button" onClick={unhide} disabled={!n} className="flex h-8 items-center rounded-lg border border-select px-3 text-[13px] leading-4 hover:bg-raise disabled:opacity-40">

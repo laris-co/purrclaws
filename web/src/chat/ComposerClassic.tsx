@@ -1,25 +1,21 @@
 // The Composer in the Classic look.
-import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, SlidersHorizontal, Square, Workflow, X } from "lucide-react";
+import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, Square, Workflow, X } from "lucide-react";
 import { type ModelOption, type Permission } from "../lib/api";
-import { defaultEngine, engineChoices, engineLabel, useEngines } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { shortPath } from "../lib/util";
 import { Picker } from "../components/ui";
-import { AuthPicker } from "./AuthPicker";
+import { EnvPicker } from "./EnvPicker";
 import { modelName } from "./statusFacts";
 import { type ComposerView } from "./composerTypes";
 
+// a model as people call it: the engine's name for it, else its id read as a name ("zai/glm-5.4" is GLM-5.4)
 const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
   const m = (models ?? []).find((x) => x.value === v);
-  return m && m.displayName.toLowerCase() !== v.toLowerCase() ? `${v} · ${m.displayName}` : v;
+  return m && m.displayName !== v ? m.displayName : (modelName(v) ?? v);
 };
 
-const ENGINE_LABEL: Record<string, string> = { "": t("Engine: default"), pool: t("SDK pool"), oneshot: t("SDK one-shot"), cli: t("claude -p"), omp: t("omp") };
-// the engines that run Claude Code: with no picker (a pane holds the session) they show nothing; any other engine
-// (omp, an engine plugin) is named, since the session continues on it
-const CLAUDE_ENGINES = new Set(["", "pool", "oneshot", "cli"]);
-
-export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, modelDefault, onModel, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
   const engines = useEngines();
   return (
     <div className="@container shrink-0 px-6 pb-5">
@@ -61,18 +57,6 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
                 )}
               </div>
             ))}
-          </div>
-        )}
-        {onArgs && showArgs && (
-          <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px] text-soft">
-            <span className="shrink-0">{t("Arguments")}</span>
-            <input
-              value={args ?? ""}
-              onChange={(e) => onArgs(e.target.value)}
-              placeholder={t("e.g. --effort high --permission-mode plan")}
-              aria-label={t("Claude Code arguments")}
-              className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:text-faint"
-            />
           </div>
         )}
         {(files.length > 0 || uploading > 0 || uploadError) && (
@@ -151,7 +135,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
             <Picker
               ariaLabel={t("Permissions")}
               labelClass="@max-md:hidden"
-              title={t("What Claude Code may do without asking")}
+              title={t("What the engine may do without asking")}
               icon={permission === "bypassPermissions" ? <ShieldOff size={13} className="text-danger" /> : <Lock size={13} />}
               width={300}
               value={permission ?? "default"}
@@ -168,30 +152,29 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
               <Lock size={13} /> <span className="@max-2xl:hidden">{t("Default permissions")}</span>
             </span>
           )}
-          {authOptions && onAuth && <AuthPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} labelClass="@max-md:hidden" />}
+          {authOptions && onAuth && <EnvPicker value={auth ?? "server"} options={authOptions} onChange={onAuth} labelClass="@max-md:hidden" />}
           {engine !== undefined &&
             (onEngine ? (
               <Picker
                 ariaLabel={t("Engine")}
-              labelClass="@max-md:hidden"
                 title={t("How this folder's turns run")}
                 icon={<Workflow size={13} />}
                 width={330}
                 value={engine}
                 onChange={onEngine}
-                label={engine ? (ENGINE_LABEL[engine] ?? engineLabel(engines, engine)) : engineLabel(engines, defaultEngine(engines))}
+                label={engineLabel(engines, engine || defaultEngine(engines))}
                 options={[
-                  { value: "", label: t("Settings default"), note: t("Whatever Settings → Engine says (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
+                  { value: "", label: t("Settings default"), note: t("The one in Settings → Engines (now @engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) }) },
                   // what the server can run, in its order (thClaws first), and the folder's own choice even when it is off
-                  ...engineChoices(engines, engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? (e.note ?? t("An engine plugin")) : t("Not ready (@status): see Settings → Plugins", { "@status": e.status ?? t("off") }) })),
+                  ...engineChoices(engines, engine).map((e) => ({ value: e.id, label: e.label, note: e.ready ? engineNote(e) : t("Not ready: @status. See Settings → Engines", { "@status": engineStatus(e) }) })),
                 ]}
               />
-            ) : !CLAUDE_ENGINES.has(engine) ? (
+            ) : engine ? (
               <span
                 className="flex items-center gap-1.5 pl-1 text-faint"
-                title={engine === "omp" ? t("This session belongs to omp, so it continues with omp") : t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
+                title={t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
               >
-                <Workflow size={13} /> {engine === "omp" ? t("omp") : engineLabel(engines, engine)}
+                <Workflow size={13} /> {engineLabel(engines, engine)}
               </span>
             ) : null)}
           {onModel ? (
@@ -199,40 +182,29 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
               className="ml-auto"
               ariaLabel={t("Model")}
               labelClass="@max-md:hidden"
-              title={model ? t("Last answer: @model", { "@model": model }) : t("Model")}
+              title={model && model !== engine ? t("Last answer: @model", { "@model": modelName(model) ?? model }) : t("Model")}
               icon={<Cpu size={13} />}
               width={320}
               value={modelChoice ?? ""}
               onChange={onModel}
-              label={modelChoice ? modelLabel(modelChoice, models) : t("Default model")}
+              label={modelChoice || modelDefault ? modelLabel(modelChoice || modelDefault!, models) : t("Default model")}
               options={[
-                { value: "", label: t("Default"), note: model ? t("Whatever these credentials, this bot or Settings pick (the last answer here came from @model)", { "@model": model }) : t("Whatever these credentials, this bot or Settings pick") },
+                { value: "", label: modelDefault ? t("Default · @model", { "@model": modelLabel(modelDefault, models) }) : t("Default"), note: modelDefault ? t("What this bot or Settings → Engines names") : t("The engine's own choice") },
                 ...(models ?? [])
                   .filter((m) => m.value !== "default")
                   .map((m) => ({
                     value: m.value,
-                    label: m.value,
-                    hint: m.displayName.toLowerCase() === m.value.toLowerCase() ? undefined : m.displayName,
+                    label: modelLabel(m.value, models),
+                    hint: modelLabel(m.value, models) === m.value ? undefined : m.value,
                     note: m.description,
                   })),
-                ...(modelChoice && !(models ?? []).some((m) => m.value === modelChoice) ? [{ value: modelChoice, label: modelChoice, note: t("Not in this account's list") }] : []),
+                ...(modelChoice && !(models ?? []).some((m) => m.value === modelChoice) ? [{ value: modelChoice, label: modelLabel(modelChoice, models), note: t("Not in this engine's list") }] : []),
               ]}
             />
           ) : (
             // no model picker: a pane holds the session (the status line under the box names its model), or nothing
-            // is known yet; "Claude Code default model" here read as a fact while the pane ran Opus 5.5 (2026-12-07)
+            // is known yet: a default named here would read as a fact
             <span className="ml-auto truncate tabular">{modelName(model) ?? ""}</span>
-          )}
-          {onArgs && (
-            <button
-              type="button"
-              onClick={() => setShowArgs(!showArgs)}
-              aria-pressed={showArgs}
-              title={t("Claude Code arguments")}
-              className={`grid size-8 shrink-0 place-items-center rounded-md hover:bg-side ${args ? "text-ginger" : ""}`}
-            >
-              <SlidersHorizontal size={14} />
-            </button>
           )}
           {busy && (text.trim() || files.length) ? (
             <button

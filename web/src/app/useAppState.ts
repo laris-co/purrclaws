@@ -52,13 +52,9 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
   const [writer, setWriter] = useState<Writer>(null);
   const [phase, setPhase] = useState<{ label: string; since: number } | null>(null);
   const [debugOpen, setDebugOpen] = useState(() => location.search.includes("debug") || localStorage.getItem("purrbot-debug") === "1");
-  const [claudeDebug, setClaudeDebug] = useState(() => localStorage.getItem("purrbot-claude-debug") === "1");
   useEffect(() => {
     localStorage.setItem("purrbot-debug", debugOpen ? "1" : "0");
   }, [debugOpen]);
-  useEffect(() => {
-    localStorage.setItem("purrbot-claude-debug", claudeDebug ? "1" : "0");
-  }, [claudeDebug]);
   const abort = useRef<AbortController | null>(null);
   const turn = useRef<{ id: string; sessionId: string | null } | null>(null); // the turn this page started, for Stop
   const busyRef = useRef(false);
@@ -109,7 +105,7 @@ export function useAppState(setRoute: Dispatch<SetStateAction<Route>>) {
   return {
     view, setView, sessions, listError, items, setItems, loading, setLoading, busy, setBusy, queue, setQueue, model, setModel,
     newCwd, setNewCwd, info, dark, setDark, narrow, sideOpen, setSideOpen, inject, setInject, prefs, setPrefs, herdr, setHerdr,
-    authOpts, setAuthOpts, models, setModels, writer, setWriter, phase, setPhase, debugOpen, setDebugOpen, claudeDebug, setClaudeDebug,
+    authOpts, setAuthOpts, models, setModels, writer, setWriter, phase, setPhase, debugOpen, setDebugOpen,
     abort, turn, busyRef, sendRef, hadWriter, clearInject, refreshList, refreshInfo,
   };
 }

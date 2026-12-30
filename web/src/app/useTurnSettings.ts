@@ -1,10 +1,15 @@
-// The settings a turn runs with, remembered per folder or bot: credentials, model, arguments, permissions, engine.
+// The settings a turn runs with, remembered per folder or bot: environment, model, permissions, engine.
 import { useEffect, useState } from "react";
-import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getEngineModels, getModels, getOmpModels } from "../lib/api";
+import { type Config, type Permission, type Prefs, type SessionInfo, type WsBot, getAuth, getModels } from "../lib/api";
 import { botKeyOf } from "../lib/bots";
-import { defaultEngine, ownModel, useEngines } from "../lib/engines";
+import { defaultEngine, engineLabel, engineModelKey, modelsOf, ownModel, useEngines } from "../lib/engines";
 import { type Route } from "../lib/lib";
 import { type AppState } from "./useAppState";
+
+// Where a turn's environment comes from: the server's own, or the folder's .envrc. A config or a team file made for
+// purrbot may still name a Claude login ("token:<name>") or a gateway ("provider:<id>"): neither engine here uses one,
+// so it counts as no choice.
+const envChoice = (v: string | undefined) => (v === "server" || v === "folder" ? v : undefined);
 
 type Deps = Pick<AppState, "authOpts" | "setAuthOpts" | "setModels"> & {
   cwd: string;
@@ -17,7 +22,7 @@ type Deps = Pick<AppState, "authOpts" | "setAuthOpts" | "setModels"> & {
 };
 
 export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels }: Deps) {
-  // credentials: remembered per folder; default = the folder's .envrc when it carries Claude auth, else the server env
+  // environment: remembered per folder; default = the folder's .envrc when it brings a model key of its own, else the server's
   useEffect(() => {
     if (!cwd) return setAuthOpts(null);
     let stop = false;
@@ -29,26 +34,24 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
     };
   }, [cwd]);
   const auth =
-    prefs.auth[cwd] ??
-    (route.page === "new" ? route.auth : undefined) ?? // Team charter: the member's own token
-    // an existing session of a charter member keeps the member's token (claude_token): after "Close pane · chat here"
-    // the claude -p turns go on the same key the pane used (Viral team on t2, 2026-11-29)
-    (wsBot?.token ? `token:${wsBot.token}` : undefined) ??
-    config.defaultAuth ??
+    envChoice(prefs.auth[cwd]) ??
+    envChoice(route.page === "new" ? route.auth : undefined) ??
+    envChoice(config.defaultAuth) ??
     (authOpts?.folder.status === "allowed" && authOpts.folder.hasClaudeAuth ? "folder" : "server");
   const setAuth = (a: string) => savePrefs({ ...prefs, auth: { ...prefs.auth, [cwd]: a } });
 
-  // model and Claude Code arguments, remembered per bot (Heeler: kind + Arguments field)
+  // the model, remembered per bot
   const botKey = cwd ? botKeyOf(cwd).key : "";
   // the engine this folder's turns run on: the session's own (omp, an engine plugin), else the folder's, else Settings'
   const engines = useEngines();
   const engineNow = current?.engine || (cwd && prefs.engine?.[cwd]) || defaultEngine(engines, config.engine);
-  // an engine that picks its own models (omp, thClaws) lists them (provider/id), kept apart from the Claude choice
-  // under "<engine>:<bot>" ("omp:<bot>" as before)
+  // an engine that picks its own models (thClaws, omp) lists them (provider/id), kept under "<engine>:<bot>"
   const ownEngine = ownModel(engines, engineNow) ? engineNow : "";
-  const modelKey = ownEngine ? `${ownEngine}:${botKey}` : botKey;
-  const modelChoice = prefs.model[modelKey] ?? (ownEngine ? "" : (wsBot?.model ?? config.defaultModel ?? "")); // chosen here > the bot's own > Settings default
-  const args = prefs.args[botKey] ?? config.defaultArgs ?? "";
+  const modelKey = ownEngine ? engineModelKey(ownEngine, botKey) : botKey;
+  const modelChoice = prefs.model[modelKey] ?? ""; // what was chosen here; "" = the default below
+  // the bot's own model (only a provider/id fits these engines), else the engine's in Settings; "" = the engine's own
+  const botModel = !ownEngine || wsBot?.model?.includes("/") ? wsBot?.model : undefined;
+  const modelDefault = botModel || (ownEngine ? prefs.model[engineModelKey(ownEngine)] : config.defaultModel) || "";
   // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
   // use the same choice; an older choice kept only in this browser still counts until it is saved there
   const [permTick, setPermTick] = useState(0);
@@ -58,7 +61,7 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
     const local = cwd ? localStorage.getItem(`purrbot-perm:${cwd}`) : null;
     if (cwd && local && !prefs.perm?.[cwd] && prefs.pinnedSessions) savePrefs({ ...prefs, perm: { ...(prefs.perm ?? {}), [cwd]: local } });
   }, [cwd, prefs.perm?.[cwd ?? ""]]);
-  // engine per folder (prefs.engine): "" = Settings' engine. An omp session is fixed to omp.
+  // engine per folder (prefs.engine): "" = Settings' engine. A session stays on the engine it began on.
   const engineChoice = cwd ? (prefs.engine?.[cwd] ?? "") : "";
   const setEngine = (e: string) => {
     if (!cwd) return;
@@ -75,16 +78,15 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
   };
 
   const setModelChoice = (m: string) => savePrefs({ ...prefs, model: { ...prefs.model, [modelKey]: m } });
-  const setArgs = (a: string) => savePrefs({ ...prefs, args: { ...prefs.args, [botKey]: a } });
   useEffect(() => {
     if (!cwd) return setModels(null);
     let stop = false;
-    (ownEngine === "omp" ? getOmpModels() : ownEngine ? getEngineModels(ownEngine) : getModels(cwd, auth))
+    (ownEngine ? modelsOf(ownEngine) : getModels(cwd, auth))
       .then((m) => !stop && setModels(m))
       .catch(() => !stop && setModels(null));
     return () => {
       stop = true;
     };
   }, [cwd, auth, ownEngine]);
-  return { auth, setAuth, modelChoice, args, permission, engineChoice, setEngine, setPermission, setModelChoice, setArgs };
+  return { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName: engineLabel(engines, engineNow), engineChoice, setEngine, setPermission, setModelChoice };
 }

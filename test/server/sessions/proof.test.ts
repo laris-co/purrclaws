@@ -150,3 +150,14 @@ test("a placeholder is not a key: an empty or short credential variable drops no
   const p = turnProof({ engine: "cli", env, session: S1, turn: null, model: "glm-test", auth: "provider:zai" });
   expect(p).toMatchObject({ model: "glm-test", provider: "zai", keyRef: REF_1, creds: ["ANTHROPIC_AUTH_TOKEN"] });
 });
+
+test("thClaws and omp: where the model's provider is and the GLM key's name, never the key or api.anthropic.com", () => {
+  const env = { ZAI_API_KEY: KEY_1 };
+  const p = turnProof({ engine: "thclaws", engineName: "thClaws", env, session: S1, turn: null, model: "zai/glm-5.4" });
+  expect(p).toMatchObject({ engine: "thclaws", dest: "api.z.ai (Z.ai)", creds: ["ZAI_API_KEY"], model: "zai/glm-5.4", process: null, viaP: false });
+  // omp names no model when it opens: with a GLM key the turn runs on Z.ai
+  expect(turnProof({ engine: "omp", env, session: S1, turn: null, model: "omp" })).toMatchObject({ dest: "api.z.ai (Z.ai)" });
+  expect(turnProof({ engine: "omp", env, session: S1, turn: null, model: "openai/gpt-x" })).toMatchObject({ dest: "openai" });
+  expect(turnProof({ engine: "omp", env: {}, session: S1, turn: null, model: "omp" })).toMatchObject({ dest: "?", creds: [] });
+  expect(JSON.stringify(p)).not.toContain(KEY_1);
+});

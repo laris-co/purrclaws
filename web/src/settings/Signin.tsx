@@ -50,7 +50,7 @@ export function SigninCard({ st, onSaved, onError }: { st: Signin; onSaved: (s: 
               </span>
             </label>
           ))}
-          {fixed && <p className="text-[12.5px] leading-4 text-faint">{t("Set by PURRBOT_SIGNIN where purrbot starts: change it there.")}</p>}
+          {fixed && <p className="text-[12.5px] leading-4 text-faint">{t("Set by PURRBOT_SIGNIN where purrclaws starts: change it there.")}</p>}
         </div>
       </CRow>
       <CRow label={t("Admins by e-mail")} note={t("These come in as admins the first time they sign in with Google. Anyone else waits for approval above.")}>

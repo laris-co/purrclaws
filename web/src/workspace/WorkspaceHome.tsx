@@ -40,7 +40,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
       {t("@n bots", { "@n": ws.bots.length })} · {teams.length === 1 ? t("@n team", { "@n": teams.length }) : t("@n teams", { "@n": teams.length })} ·{" "}
       {t("@n sessions started here", { "@n": (sessions ?? []).length })} ·{" "}
       {ws.source.type === "manual" ? (
-        t("made in purrbot")
+        t("made in purrclaws")
       ) : (
         <>
           {t("imported from")}{" "}
@@ -111,7 +111,7 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
 }
 
 // A team bot as a Bots-page card (Home.tsx SiteBotCard): face, name, state, where it lives (its GitHub repo when it has
-// one), sessions. Its title, folder, model and token are in the tooltip, as in the sidebar; it opens the bot's page.
+// one), sessions. Its title, folder and model are in the tooltip, as in the sidebar; it opens the bot's page.
 function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: string; sessions: SessionInfo[]; onMenu: (e: React.MouseEvent) => void }) {
   const gh = useGithub(bot.cwd);
   const last = sessions.reduce((m, s) => Math.max(m, s.lastModified), 0);
@@ -121,7 +121,7 @@ function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: stri
   const common = {
     href: `#/wbot/${bot.id}`,
     onContextMenu: onMenu,
-    title: [bot.title, bot.cwd, bot.model, bot.token ? t("token @token", { "@token": bot.token }) : null].filter(Boolean).join("\n"),
+    title: [bot.title, bot.cwd, bot.model].filter(Boolean).join("\n"),
   };
   return (
     <a {...common} className="group flex min-w-0 flex-col gap-3.5 rounded-[14px] border border-line bg-card p-4 hover:bg-raise/50">

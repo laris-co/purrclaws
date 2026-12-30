@@ -1,9 +1,12 @@
-// The engines a turn can run on (GET /api/engines), in the server's order: thClaws, omp, engine plugins, and Claude Code's
-// own three where the machine has one. Fetched once a page load and shared by the composer, Settings and the model
-// picker; Settings → Plugins asks again after a switch. The page names no engine by itself, except the one it falls back
+// The engines a turn can run on (GET /api/engines), in the server's order: thClaws, omp, engine plugins. The Bun server
+// also names Claude Code's three where the machine has one; this app runs without it, so they are not offered. Fetched
+// once a page load and shared by the composer, Settings and the model picker; Settings → Plugins asks again after a switch. The page names no engine by itself, except the one it falls back
 // to until the server answers (or for a person who may not ask: the list is for admins).
 import { useEffect, useState } from "react";
-import { type EngineView, getEngines } from "./api";
+import { t } from "./i18n";
+import { type EngineView, type ModelOption, getEngineModels, getEngines, getOmpModels } from "./api";
+
+const CLAUDE = new Set(["cli", "pool", "oneshot"]);
 
 let known: EngineView[] | null = null;
 let asking: Promise<EngineView[]> | null = null;
@@ -13,7 +16,8 @@ export function loadEngines(again = false): Promise<EngineView[]> {
   if (known && !again) return Promise.resolve(known);
   if (asking && !again) return asking;
   asking = getEngines()
-    .then((v) => {
+    .then((all) => {
+      const v = all.filter((e) => !CLAUDE.has(e.id));
       known = v;
       for (const f of seen) f(v);
       return v;
@@ -42,6 +46,42 @@ export const enginePlugins = (v: EngineView[]) => v.filter((e) => e.kind === "pl
 export const defaultEngine = (v: EngineView[], chosen?: string) => chosen || v.find((e) => e.default)?.id || "thclaws";
 /** what a picker offers: every engine that is on, and the folder's own choice even when it is off */
 export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) => e.kind === "builtin" || e.on || e.id === chosen);
-/** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from Claude's */
+/** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from the others' */
 export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id && e.kind === "plugin")?.ownModel);
-export const engineLabel = (v: EngineView[], id: string) => v.find((e) => e.id === id)?.label ?? id;
+const NAME: Record<string, string> = { thclaws: "thClaws" }; // before the server's list is here, or for a person who may not ask
+export const engineLabel = (v: EngineView[], id: string) => v.find((e) => e.id === id)?.label ?? NAME[id] ?? id;
+
+/** the models an engine offers, provider/id */
+export const modelsOf = (id: string): Promise<ModelOption[]> => (id === "omp" ? getOmpModels() : getEngineModels(id));
+/** its models for a picker: null while they load, and when the engine does not say */
+export function useModelsOf(id: string): ModelOption[] | null {
+  const [v, setV] = useState<ModelOption[] | null>(null);
+  useEffect(() => {
+    let stop = false;
+    setV(null);
+    modelsOf(id).then((m) => !stop && setV(m), () => {});
+    return () => {
+      stop = true;
+    };
+  }, [id]);
+  return v;
+}
+
+// The model of each engine lives in prefs.model: "<engine>:<bot>" is what a bot's chats chose in the composer,
+// "<engine>:*" what Settings > Engines chose for the rest. No entry (or "") is the engine's own default.
+export const engineModelKey = (engine: string, bot = "*") => `${engine}:${bot}`;
+/** the program that opens a session of this engine in a terminal, or null when only its plugin knows */
+export const engineProgram = (engine: string | undefined): string | null => (!engine ? "claude" : engine === "thclaws" || engine === "omp" ? engine : null);
+
+/** an engine's state in words: "ready", or what it lacks (the engine's own sentence, as the server gives it) */
+export const engineStatus = (e: EngineView): string => {
+  const own = e.status && !/^(on|off|running|starting|stopped|ready)$/i.test(e.status) ? e.status : "";
+  if (e.ready) return own || t("ready");
+  return own || (e.status === "starting" ? t("starting…") : e.on === false || e.status === "off" ? t("off: turn it on in Settings → Plugins") : t("not ready"));
+};
+// what each of the two is, for the pickers; an engine plugin brings its own line
+const NOTE: Record<string, string> = {
+  thclaws: t("The first engine. Answers on GLM"),
+  omp: t("oh-my-pi, the second engine. Answers on GLM"),
+};
+export const engineNote = (e: EngineView): string => NOTE[e.id] ?? e.note ?? t("An engine plugin");

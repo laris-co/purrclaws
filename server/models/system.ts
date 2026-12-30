@@ -28,6 +28,15 @@ export const Info = t.Object(
     charter: t.Nullable(t.String({ description: "PURRBOT_CHARTER" })),
     uploads: t.Nullable(t.String({ description: "PURRBOT_UPLOADS" })),
     gateway: t.Nullable(t.String({ description: "host of the server's own ANTHROPIC_BASE_URL" })),
+    glm: t.Optional(
+      t.Object(
+        {
+          from: t.Nullable(t.String({ description: "file | env; null = there is no key", examples: ["file"] })),
+          file: t.String({ description: "the file the key is read from", examples: ["/run/secrets/glm_key"] }),
+        },
+        { description: "Is there a GLM key for thClaws and omp, and where it comes from. Never the key." },
+      ),
+    ),
     terminals: t.Array(SystemTerminal),
   },
   { description: "This purrbot: where it listens, its versions, its config file and its terminals." },

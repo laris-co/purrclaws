@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Copy, MessagesSquare, Star, TerminalSquare } from "lucide-react";
 import { type HerdrAgent, type SessionInfo } from "../lib/api";
 import { Cat } from "./cat";
+import { engineProgram } from "../lib/engines";
 import { copyText, resumeCommand, shortPath } from "../lib/util";
 import { type Route, type View, titleOf } from "../lib/lib";
 import { HerdrBadge } from "./ui";
@@ -54,6 +55,7 @@ export function SessionHeading({
       </div>
     );
   const id = route.page === "session" ? route.id : "";
+  const program = session && engineProgram(session.engine); // the program that opens this session in a terminal
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <BotAvatar of={cwd} size={30} className="shrink-0" />
@@ -70,10 +72,14 @@ export function SessionHeading({
             {copied === "id" ? t("copied") : id.slice(0, 8)}
           </button>
           <span>·</span>
-          <button type="button" onClick={() => copy("cmd", resumeCommand(cwd, id))} title={t("Copy: @command", { "@command": resumeCommand(cwd, id) })} className="flex items-center gap-1 hover:text-ink">
-            {copied === "cmd" ? t("copied") : t("resume")} <Copy size={10} />
-          </button>
-          <span>·</span>
+          {program && (
+            <>
+              <button type="button" onClick={() => copy("cmd", resumeCommand(cwd, id, program))} title={t("Copy: @command", { "@command": resumeCommand(cwd, id, program) })} className="flex items-center gap-1 hover:text-ink">
+                {copied === "cmd" ? t("copied") : t("resume")} <Copy size={10} />
+              </button>
+              <span>·</span>
+            </>
+          )}
           <span className="truncate font-mono" title={cwd}>{cwd.split("/").filter(Boolean).pop()}</span>
         </div>
       </div>

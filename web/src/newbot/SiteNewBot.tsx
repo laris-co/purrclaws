@@ -1,6 +1,6 @@
 // New bot, the same form in every look (Nat 2026-12-08): one column of fields. NewBotPage owns the form, its state and
 // the calls, and hands them in.
-import { Cpu, KeyRound } from "lucide-react";
+import { Cpu } from "lucide-react";
 import { FolderInput } from "../chat/FolderInput";
 import type { Workspace } from "../lib/api";
 import { Cat } from "../components/cat";
@@ -9,7 +9,7 @@ import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 import { type BotForm, SOUL_MAX, starterSoul } from "./newBotText";
 
-export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, modelOptions, tokenOptions }: {
+export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, modelOptions }: {
   form: BotForm;
   setForm: (f: BotForm) => void;
   idTouched: boolean;
@@ -28,14 +28,13 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   create: (ceremony?: boolean) => Promise<void>;
   scene: React.ReactNode;
   modelOptions: PickOption[];
-  tokenOptions: PickOption[];
 }) {
   const P = LOOK === "purple";
   const idShown = idTouched ? form.id : id;
   const idExample = t("fah-fun"); // what an ID looks like: the empty box's placeholder, and what gives it a width
   const setId = (v: string) => (setIdTouched(true), setForm({ ...form, id: v }));
   const starter = () => setForm({ ...form, soul: starterSoul(fullName, form.title.trim()) });
-  const soulNote = ws ? t("Added to Claude Code's system prompt on every turn of this bot.") : t("Written to the bot folder's CLAUDE.md, which Claude Code reads there.");
+  const soulNote = ws ? t("Goes into the system prompt on every turn of this bot.") : t("Written to the CLAUDE.md in the bot's folder: thClaws and omp both read it there.");
   const count = (
     <span className={`text-[12.5px] leading-4 tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>
       {form.soul.length} / {SOUL_MAX}
@@ -65,20 +64,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
       onChange={(v) => setForm({ ...form, model: v })}
       label={modelLabel}
       options={modelOptions}
-      className="w-full"
-      buttonClass={pickerButton}
-    />
-  );
-  const tokenPicker = (
-    <Picker
-      up={false}
-      ariaLabel={t("Credentials")}
-      icon={P ? <KeyRound size={14} className="text-soft" /> : undefined}
-      width={280}
-      value={form.token}
-      onChange={(v) => setForm({ ...form, token: v })}
-      label={form.token ? t("maw token @token", { "@token": form.token }) : t("Default credentials")}
-      options={tokenOptions}
       className="w-full"
       buttonClass={pickerButton}
     />
@@ -155,10 +140,6 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
             <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Model")}</span>
               {modelPicker}
-            </div>
-            <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
-              <span className={label}>{t("Credentials")}</span>
-              {tokenPicker}
             </div>
           </div>
           <label className="flex flex-col sp-gap-7">
