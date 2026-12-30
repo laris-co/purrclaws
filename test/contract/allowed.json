@@ -126,6 +126,7 @@
     {"case": "hub/send-to-a-bot-with-no-session-yet", "at": "[\"the session it started\"].body[*].blocks[0].text", "instead": ".thclaws/\ntodo.md", "why": "what the folder holds, as thClaws' own Ls lists it; the recorded stand-in listed nothing"},
     {"case": "hub/send-to-a-bot-with-no-session-yet", "at": "*body[*].model", "instead": "zai/glm-5.4", "why": "a message that is only a tool call says its model too"},
     {"case": "sessions/summon", "at": "body.error", "instead": "no herdr session is running, and the default one did not start", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"},
-    {"case": "sessions/keep-long-run", "at": "body.error", "instead": "no herdr session is running, and the default one did not start", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"}
+    {"case": "sessions/keep-long-run", "at": "body.error", "instead": "no herdr session is running, and the default one did not start", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"},
+    {"case": "term/refused#GET /api/term?session=a1000000-0000-4000-8000-000000000001", "instead": {"status": 409, "body": {"error": "thClaws has nothing of this session yet: write to it here first"}}, "why": "a thClaws session opens in a terminal here; this one is only a transcript, and thClaws would start another, empty talk under its name (#57)"}
   ]
 }
