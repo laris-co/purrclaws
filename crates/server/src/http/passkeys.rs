@@ -284,7 +284,7 @@ impl Key {
         match (int(1), int(3), int(-1)) {
             (_, None, _) => Err("Credential public key was missing numeric alg".into()),
             (Some(2), Some(-7), Some(1)) => p256::ecdsa::VerifyingKey::from_sec1_bytes(&point(32)?).map(Self::Es256).map_err(off),
-            (Some(2), Some(-35), Some(2)) => p384::ecdsa::VerifyingKey::from_sec1_bytes(&point(48)?).map(Self::Es384).map_err(|e| off(e)),
+            (Some(2), Some(-35), Some(2)) => p384::ecdsa::VerifyingKey::from_sec1_bytes(&point(48)?).map(Self::Es384).map_err(off),
             (Some(1), Some(-8), Some(6)) => {
                 let x: [u8; 32] = bytes(-2)?.try_into().map_err(|_| "the public key is not on its curve")?;
                 ed25519_dalek::VerifyingKey::from_bytes(&x).map(Self::EdDsa).map_err(|_| "the public key is not on its curve".into())
