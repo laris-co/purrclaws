@@ -41,7 +41,7 @@ export function SoulBlock({ soul, onEdit }: { soul: string; onEdit: () => void }
       >
         {soul}
       </p>
-      <p className="text-[12.5px] leading-4 text-faint">{t("In the system prompt on every turn")}</p>
+      <p className="text-[12.5px] leading-4 text-faint">{t("In its folder as AGENTS.md, read when a chat starts")}</p>
     </BotBlock>
   );
 }

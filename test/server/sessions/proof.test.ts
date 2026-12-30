@@ -151,13 +151,13 @@ test("a placeholder is not a key: an empty or short credential variable drops no
   expect(p).toMatchObject({ model: "glm-test", provider: "zai", keyRef: REF_1, creds: ["ANTHROPIC_AUTH_TOKEN"] });
 });
 
-test("thClaws and omp: where the model's provider is and the GLM key's name, never the key or api.anthropic.com", () => {
-  const env = { ZAI_API_KEY: KEY_1 };
-  const p = turnProof({ engine: "thclaws", engineName: "thClaws", env, session: S1, turn: null, model: "zai/glm-5.4" });
-  expect(p).toMatchObject({ engine: "thclaws", dest: "api.z.ai (Z.ai)", creds: ["ZAI_API_KEY"], model: "zai/glm-5.4", process: null, viaP: false });
-  // omp names no model when it opens: with a GLM key the turn runs on Z.ai
-  expect(turnProof({ engine: "omp", env, session: S1, turn: null, model: "omp" })).toMatchObject({ dest: "api.z.ai (Z.ai)" });
-  expect(turnProof({ engine: "omp", env, session: S1, turn: null, model: "openai/gpt-x" })).toMatchObject({ dest: "openai" });
-  expect(turnProof({ engine: "omp", env: {}, session: S1, turn: null, model: "omp" })).toMatchObject({ dest: "?", creds: [] });
-  expect(JSON.stringify(p)).not.toContain(KEY_1);
+// thClaws and omp read no ANTHROPIC_* variable: their record names the GLM door and that key's name, never Claude's
+test("thClaws' and omp's calls go where their model is, with the one key they use", () => {
+  const env = { ZAI_API_KEY: KEY_1, CLAUDE_CODE_OAUTH_TOKEN: "sk-fake-not-used-by-them" };
+  const of = (engine: string, model: string | undefined, e: Record<string, string> = env) => turnProof({ engine, env: e, session: S1, turn: null, model });
+  expect(of("thclaws", "zai/glm-test")).toMatchObject({ dest: "api.z.ai (Z.ai)", creds: ["ZAI_API_KEY"], process: null, viaP: false });
+  expect(of("omp", "omp")).toMatchObject({ dest: "api.z.ai (Z.ai)", creds: ["ZAI_API_KEY"] });
+  expect(of("omp", "groq/x", {})).toMatchObject({ dest: "groq", creds: [] });
+  expect(of("omp", "omp", {}).dest).toBe("the engine's own provider");
+  expect(JSON.stringify(of("thclaws", `zai/${KEY_1}`))).not.toContain(KEY_1);
 });

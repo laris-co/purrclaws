@@ -1,6 +1,6 @@
 // New bot, the same form in every look (Nat 2026-12-08): one column of fields. NewBotPage owns the form, its state and
 // the calls, and hands them in.
-import { Cpu } from "lucide-react";
+import { Cpu, Workflow } from "lucide-react";
 import { FolderInput } from "../chat/FolderInput";
 import type { Workspace } from "../lib/api";
 import { Cat } from "../components/cat";
@@ -9,7 +9,7 @@ import { LOOK } from "../lib/look";
 import { t } from "../lib/i18n";
 import { type BotForm, SOUL_MAX, starterSoul } from "./newBotText";
 
-export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, modelOptions }: {
+export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, taken, where, fullName, folderName, defaultFolder, ready, saving, error, modelLabel, create, scene, engineOptions, engineLabel, modelOptions }: {
   form: BotForm;
   setForm: (f: BotForm) => void;
   idTouched: boolean;
@@ -27,6 +27,8 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   modelLabel: string;
   create: (ceremony?: boolean) => Promise<void>;
   scene: React.ReactNode;
+  engineOptions: PickOption[];
+  engineLabel: string;
   modelOptions: PickOption[];
 }) {
   const P = LOOK === "purple";
@@ -34,7 +36,7 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   const idExample = t("fah-fun"); // what an ID looks like: the empty box's placeholder, and what gives it a width
   const setId = (v: string) => (setIdTouched(true), setForm({ ...form, id: v }));
   const starter = () => setForm({ ...form, soul: starterSoul(fullName, form.title.trim()) });
-  const soulNote = ws ? t("Goes into the system prompt on every turn of this bot.") : t("Written to the CLAUDE.md in the bot's folder: thClaws and omp both read it there.");
+  const soulNote = t("Written to the bot folder's AGENTS.md, which its engine reads when a chat starts.");
   const count = (
     <span className={`text-[12.5px] leading-4 tabular ${form.soul.length > SOUL_MAX ? "text-danger" : "text-faint"}`}>
       {form.soul.length} / {SOUL_MAX}
@@ -54,6 +56,20 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
   const pickerButton = P
     ? "flex w-full items-center sp-gap-7 rounded-xl border border-[#dcddeb] px-3 py-2 text-left text-[13px] leading-4 font-medium hover:bg-select aria-expanded:bg-select dark:border-line [&>span:last-of-type]:flex-1"
     : "flex h-[42px] w-full items-center gap-2.5 rounded-[10px] border border-select bg-field sp-px-13 text-left text-[14.5px] leading-[18px] text-ink hover:border-faint/50 aria-expanded:border-faint/50 [&>span:last-of-type]:flex-1";
+  const enginePicker = (
+    <Picker
+      up={false}
+      ariaLabel={t("Engine")}
+      icon={P ? <Workflow size={14} className="text-soft" /> : undefined}
+      width={320}
+      value={form.engine}
+      onChange={(v) => setForm({ ...form, engine: v, model: "" })}
+      label={engineLabel}
+      options={engineOptions}
+      className="w-full"
+      buttonClass={pickerButton}
+    />
+  );
   const modelPicker = (
     <Picker
       up={false}
@@ -137,6 +153,10 @@ export function SiteNewBot({ form, setForm, idTouched, setIdTouched, id, ws, tak
         <section className="flex flex-col gap-3.5">
           <h3 className={group}>{t("How it runs")}</h3>
           <div className="flex flex-wrap gap-3.5">
+            <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
+              <span className={label}>{t("Engine")}</span>
+              {enginePicker}
+            </div>
             <div className="flex min-w-[200px] flex-1 basis-0 flex-col sp-gap-7">
               <span className={label}>{t("Model")}</span>
               {modelPicker}

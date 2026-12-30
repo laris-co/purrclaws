@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { ChevronUp, ShieldOff } from "lucide-react";
+import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { DOT, TONE } from "../lib/lib";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
@@ -53,7 +54,7 @@ function ClassicStatus({ st, id }: { st: SessionStatusData; id: string }) {
   // the server names the credential a turn carried, never its value; none named: say nothing about a key
   const creds = st.kind === "turn" ? (st.creds.includes("ZAI_API_KEY") ? t("GLM key") : st.creds.length ? t("API key") : null) : null;
   const engine = st.kind === "turn" ? shortEngine(st.engine) : null;
-  const dest = st.kind === "turn" && st.dest && st.dest !== "?" ? st.dest.replace(/\s*\(.*\)$/, "") : null;
+  const dest = st.kind === "turn" ? goesTo(st.dest) : null;
   const raw =
     st.kind === "pane"
       ? st.lines.map((l) => l.replace(/\\~/g, "~"))

@@ -7,6 +7,7 @@ import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { BotAvatar } from "./identity";
 import { modelName } from "../chat/statusFacts";
+import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 
 type P = { at: number; session: string; cwd: string; engine: string; engineName: string; process: string | null; viaP: boolean; sdkStdio: boolean | null; dest: string; creds: string[]; model: string | null; claudeCode: string | null };
@@ -18,8 +19,6 @@ const engineLabel = (p: P) => p.engineName.split(" · ")[0];
 const modelLabel = (p: P) => (p.model && p.model !== p.engine ? (modelName(p.model) ?? p.model) : isGlm(p) ? "GLM" : t("model not named"));
 // the process line with session UUIDs cut to 8 characters (the full line stays in the tooltip)
 const procShort = (s: string) => s.replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "$1");
-// "api.z.ai (Z.ai)": the host is the fact; the note in brackets repeats the model chip
-const destLabel = (p: P) => p.dest.replace(/\s*\(.*\)$/, "");
 const agoLong = (at: number) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   if (s < 60) return t("just now");
@@ -147,9 +146,9 @@ export function ProofPage() {
                       <Chip tone={isGlm(p) ? "glm" : "plain"} title={p.model ?? undefined}>
                         {modelLabel(p)}
                       </Chip>
-                      {p.dest !== "?" && (
+                      {goesTo(p.dest) && (
                         <Chip tone="plain" title={p.dest}>
-                          → {destLabel(p)}
+                          → {goesTo(p.dest)}
                         </Chip>
                       )}
                       {p.creds.length > 0 && (

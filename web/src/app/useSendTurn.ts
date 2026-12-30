@@ -15,10 +15,10 @@ type Deps = Pick<AppState, "setInject" | "busyRef" | "setQueue" | "setItems" | "
   cwd: string;
   auth: string;
   modelChoice: string;
-  engineName: string;
   wsBot: { id: string } | undefined;
   wsId: string;
   permission: Permission;
+  engineName: string; // what the turn starts on, for the line over the answer
 };
 
 export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice, engineName, wsBot, wsId, permission, refreshList }: Deps) {
@@ -101,6 +101,7 @@ export function useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liv
           ]);
           if (route.page === "new") setRoute({ page: "session", id: e.sessionId });
         } else if (e.type === "error") {
+          if (turn.current) turn.current.failed = e.message;
           setItems((it) => [...it, { kind: "meta", id: `e${Date.now()}`, text: e.message, tone: "error" }]);
         }
       };

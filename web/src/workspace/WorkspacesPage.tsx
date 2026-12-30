@@ -1,6 +1,6 @@
 // The Workspaces page: switch, import a team (team file or team charter), delete, reset. Its state lives here.
 import { useEffect, useRef, useState } from "react";
-import { checkTeam, upload, importWorkspace, type TeamCheck, type Workspace } from "../lib/api";
+import { checkTeam, getConfig, upload, importWorkspace, type TeamCheck, type Workspace } from "../lib/api";
 import { CheckReport } from "./CheckReport";
 import { useWorkspace } from "./context";
 import { SiteWorkspacesPage, type TeamChoice } from "./SiteWorkspacesPage";
@@ -32,14 +32,14 @@ export function WorkspacesPage() {
       checked.current = false;
       return;
     }
-    fetch("/api/config")
-      .then((r) => r.json())
-      .then((c) =>
+    // a charter: Settings' own, else the one this server started with
+    Promise.all([getConfig(), type === "charter" ? fetch("/api/info").then((r) => r.json()) : null])
+      .then(([c, info]) =>
         setPath(
           type === "fleet"
             ? (c.teamFilePath ?? "")
             : type === "charter"
-              ? (c.charterPath ?? "")
+              ? (c.charterPath ?? info?.charter ?? "")
               : "~/Downloads/openbot-export-2026-11-27.zip",
         ),
       )
@@ -47,7 +47,7 @@ export function WorkspacesPage() {
     setPreview(null);
   }, [type]);
   // `as`: the kind and file a check just found (state is not set yet in the same tick); `start`: Start team after it
-  const run = async (save: boolean, as?: { type: "fleet" | "openbot"; path: string }, start = false) => {
+  const run = async (save: boolean, as?: { type: "fleet" | "openbot" | "charter"; path: string }, start = false) => {
     setBusy(true);
     setError(null);
     const t = as?.type ?? type;

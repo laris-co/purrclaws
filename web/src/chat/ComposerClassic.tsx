@@ -15,7 +15,7 @@ const modelLabel = (v: string, models: ModelOption[] | null | undefined) => {
   return m && m.displayName !== v ? m.displayName : (modelName(v) ?? v);
 };
 
-export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, modelDefault, onModel, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, modelDefault, onModel, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, engineNote: fixed, head, headNote, aside, machine, terminal, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
   const engines = useEngines();
   return (
     <div className="@container shrink-0 px-6 pb-5">
@@ -172,7 +172,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
             ) : engine ? (
               <span
                 className="flex items-center gap-1.5 pl-1 text-faint"
-                title={t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
+                title={fixed ?? t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
               >
                 <Workflow size={13} /> {engineLabel(engines, engine)}
               </span>

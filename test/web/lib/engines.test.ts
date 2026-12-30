@@ -1,6 +1,6 @@
 // What the page says of an engine (web/src/lib/engines.ts): its name, its state in words, the program behind "resume".
 import { expect, test } from "bun:test";
-import { defaultEngine, engineChoices, engineLabel, engineModelKey, engineProgram, engineStatus } from "../../../web/src/lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineModelKey, engineProgram, engineStatus, goesTo } from "../../../web/src/lib/engines";
 import type { EngineView } from "../../../web/src/lib/api";
 
 const e = (over: Partial<EngineView>): EngineView => ({ id: "x", label: "X", kind: "builtin", ready: true, ownModel: true, ...over });
@@ -32,4 +32,10 @@ test("a picker keeps the folder's own choice when that plugin is off", () => {
 test("where a model is kept, and what resumes a session", () => {
   expect([engineModelKey("thclaws"), engineModelKey("omp", "oracle:neo-oracle")]).toEqual(["thclaws:*", "omp:oracle:neo-oracle"]);
   expect(["thclaws", "omp", "gem"].map(engineProgram)).toEqual(["thclaws", "omp", null]);
+});
+
+test("where a turn went: a host, or nothing when the server could not tell", () => {
+  expect(goesTo("api.z.ai (Z.ai)")).toBe("api.z.ai");
+  expect(goesTo("groq (the engine's own provider)")).toBe("groq");
+  expect([goesTo("?"), goesTo("the engine's own provider"), goesTo(null)]).toEqual([null, null, null]);
 });

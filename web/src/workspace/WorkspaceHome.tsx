@@ -3,7 +3,9 @@ import { useActions, useMenu } from "../components/ContextMenu";
 import { Plus, Search } from "lucide-react";
 import { useState } from "react";
 import { type SessionInfo, type Workspace, type WsBot } from "../lib/api";
+import { EngineChip } from "../components/EngineChip";
 import { BotAvatar } from "../components/identity";
+import { Job } from "../team/shared";
 import { titleOf } from "../lib/lib";
 import { ago, shortPath } from "../lib/util";
 import { GithubLink, useGithub } from "../components/github";
@@ -110,14 +112,15 @@ function SiteWorkspaceHome({ ws, sessions }: { ws: Workspace; sessions: SessionI
   );
 }
 
-// A team bot as a Bots-page card (Home.tsx SiteBotCard): face, name, state, where it lives (its GitHub repo when it has
-// one), sessions. Its title, folder and model are in the tooltip, as in the sidebar; it opens the bot's page.
+// A team bot as a Bots-page card (Home.tsx SiteBotCard): face, name, state, what it does (else where it lives: its GitHub
+// repo when it has one), sessions, its engine. Folder and model are in the tooltip, as in the sidebar; it opens
+// the bot's page.
 function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: string; sessions: SessionInfo[]; onMenu: (e: React.MouseEvent) => void }) {
   const gh = useGithub(bot.cwd);
   const last = sessions.reduce((m, s) => Math.max(m, s.lastModified), 0);
   const state = bot.chief ? `${t("Lead")} · ${team}` : last ? t("last @ago", { "@ago": ago(last) }) : t("no sessions yet");
-  const where = gh ? <GithubLink path={bot.cwd} inCard className="max-w-full align-top" /> : shortPath(bot.cwd);
-  const stats = [sessions.length === 1 ? t("@n session", { "@n": 1 }) : t("@n sessions", { "@n": sessions.length }), bot.model, bot.machine].filter(Boolean).join(" · ");
+  const where = gh ? <GithubLink path={bot.cwd} inCard className="max-w-full align-top" /> : bot.title ? null : shortPath(bot.cwd);
+  const stats = [sessions.length === 1 ? t("@n session", { "@n": 1 }) : t("@n sessions", { "@n": sessions.length }), bot.engine ? null : bot.model, bot.machine].filter(Boolean).join(" · ");
   const common = {
     href: `#/wbot/${bot.id}`,
     onContextMenu: onMenu,
@@ -132,9 +135,13 @@ function WsSiteBotCard({ bot, team, sessions, onMenu }: { bot: WsBot; team: stri
           <p className="truncate text-[13px] leading-4 text-faint">{state}</p>
         </div>
       </div>
-      <div className="flex flex-col sp-gap-5">
-        <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint">{where}</p>
-        <p className="truncate text-[13px] leading-4 text-mute tabular">{stats}</p>
+      <div className="flex flex-1 flex-col sp-gap-5">
+        <Job title={bot.title} />
+        {where && <p className="truncate font-mono text-[11.5px] leading-[15px] text-faint">{where}</p>}
+        <div className="mt-auto flex items-center gap-2 pt-1">
+          <p className="min-w-0 flex-1 truncate text-[13px] leading-4 text-mute tabular">{stats}</p>
+          <EngineChip engine={bot.engine} model={bot.model} />
+        </div>
       </div>
     </a>
   );

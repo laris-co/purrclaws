@@ -77,8 +77,8 @@ export function App() {
   const cwd = route.page === "session" ? (current?.cwd ?? "") : route.page === "new" ? newCwd : "";
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
   const { liveWriter, forkHere, remoteTurn, remoteSince, live } = useSessionLive({ sessionId, view, busy, setWriter, hadWriter, setItems, setModel, writer, refreshList, queue, setQueue, sendRef, herdr });
-  const { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName, engineChoice, setEngine, setPermission, setModelChoice } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
-  useRouteHistory({ setLoading, setItems, setModel, abort, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo });
+  const { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName, engineChoice, engineOwner, setEngine, setPermission, setModelChoice } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
+  useRouteHistory({ setLoading, setItems, setModel, abort, turn, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo });
   const send = useSendTurn({ view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice: modelChoice || modelDefault, engineName, wsBot, wsId, permission, refreshList });
   sendRef.current = send;
 
@@ -223,6 +223,7 @@ export function App() {
           permission={permission}
           setPermission={setPermission}
           engineChoice={engineChoice}
+          engineOwner={engineOwner}
           setEngine={setEngine}
           turn={turn}
           abort={abort}

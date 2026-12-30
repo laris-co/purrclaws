@@ -5,6 +5,7 @@ import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
 import { Crown, GitCommitHorizontal, MessagesSquare, Moon, Power, SquareTerminal, UserPlus } from "lucide-react";
 import { BotAvatar, useTint } from "../components/identity";
+import { defaultEngine, engineChoices, engineLabel, useEngines } from "../lib/engines";
 import { WhereLine } from "../components/ui";
 import { GithubLink } from "../components/github";
 import { type WsBot } from "../lib/api";
@@ -16,10 +17,11 @@ import { t } from "../lib/i18n";
 // The new member is committed to the charter on a branch of its own (nothing pushed); push / PR it to make it everyone's.
 
 export function useMemberForm(wsId: string, prefill: Prefill | null | undefined, onDone: (s: string) => void) {
-  const [f, setF] = useState({ name: prefill?.name ?? "", role: "", body: prefill?.body ?? "", machine: prefill?.machine ?? "" });
+  const empty = { name: "", role: "", body: "", machine: "", engine: "", soul: "" };
+  const [f, setF] = useState({ ...empty, name: prefill?.name ?? "", body: prefill?.body ?? "", machine: prefill?.machine ?? "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   // true when the member is committed
   const submit = async () => {
     setBusy(true);
@@ -39,7 +41,7 @@ export function useMemberForm(wsId: string, prefill: Prefill | null | undefined,
           "@branch": d.branch ?? "",
         }) + (d.inWorkspace ? ` · ${t("in this team now")}` : ""),
       );
-      setF({ name: "", role: "", body: "", machine: "" });
+      setF(empty);
       return true;
     } finally {
       setBusy(false);
@@ -48,55 +50,19 @@ export function useMemberForm(wsId: string, prefill: Prefill | null | undefined,
   return { f, set, busy, err, submit };
 }
 
-export function AddMember({ wsId, onDone, prefill }: { wsId: string; onDone: (s: string) => void; prefill?: Prefill | null }) {
-  const [open, setOpen] = useState(Boolean(prefill));
-  const { f, set, busy, err, submit } = useMemberForm(wsId, prefill, onDone);
-  if (!open)
-    return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-4 flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-semibold text-soft hover:text-ink">
-        <UserPlus size={15} /> {t("Add a member to the charter")}
-      </button>
-    );
-  const field = (k: keyof typeof f, label: string, ph: string) => (
-    <label className="flex flex-col gap-1 text-[12.5px] text-soft">
-      {label}
-      <input value={f[k]} onChange={set(k)} placeholder={ph} className="rounded-lg border border-line bg-bg px-3 py-2 font-mono text-[13px] text-ink" />
-    </label>
-  );
-  return (
-    <div className="mt-4 rounded-2xl border border-line p-5">
-      <p className="text-[15px] font-semibold">{t("Add a member to the charter")}</p>
-      <p className="mt-1 text-[12.5px] text-faint">{t("Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.")}</p>
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {field("name", t("Name"), "demo-shop-oracle")}
-        {field("role", t("Role"), t("answers the shop chat"))}
-        {field("body", t("Folder (body)"), "~/Code/github.com/org/demo-shop-oracle")}
-        {field("machine", t("Machine"), "studio")}
-      </div>
-      {err && <p className="mt-3 text-[13px] text-[#c4600e]">{err}</p>}
-      <div className="mt-4 flex gap-2">
-        <button type="button" disabled={busy || !f.name.trim()} onClick={() => void submit().then((ok) => ok && setOpen(false))} className="flex items-center gap-2 rounded-full bg-ginger-fill px-4 py-2 text-[14px] font-semibold text-ginger-ink disabled:opacity-50">
-          <GitCommitHorizontal size={15} /> {busy ? t("Committing…") : t("Commit to charter")}
-        </button>
-        <button type="button" onClick={() => setOpen(false)} className="rounded-full border border-line px-4 py-2 text-[14px] text-soft hover:text-ink">
-          {t("Cancel")}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Add a member in the newer looks: the same commit as Classic's form, in the look's fields and buttons. The Claude
-// look shows it as a card under the grid, Purple inside the Charter panel.
+// Add a member, in the look's fields and buttons: a card under the grid. Its engine is one this server has; its soul goes
+// into its config.yaml; with no folder it gets a home by the team's rule (bodies: ~/team/{name}).
 export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; prefill: Prefill | null; onDone: (s: string) => void; onCancel: () => void }) {
   const P = LOOK === "purple";
   const { f, set, busy, err, submit } = useMemberForm(wsId, prefill, onDone);
+  const engines = useEngines();
   const input = P
     ? "rounded-xl border border-[#dcddeb] bg-field px-3 py-2 font-mono text-[13px] text-ink outline-none focus:border-ginger dark:border-line"
     : "h-9 rounded-[9px] border border-select bg-field px-3 font-mono text-[13px] text-ink outline-none focus:border-faint";
-  const field = (k: keyof typeof f, label: string, ph: string) => (
-    <label className={`flex flex-col gap-1 text-[12.5px] leading-4 ${P ? "font-medium text-soft" : "text-mute"}`}>
-      {label}
+  const label = `flex flex-col gap-1 text-[12.5px] leading-4 ${P ? "font-medium text-soft" : "text-mute"}`;
+  const field = (k: keyof typeof f, words: string, ph: string) => (
+    <label className={label}>
+      {words}
       <input value={f[k]} onChange={set(k)} placeholder={ph} className={input} />
     </label>
   );
@@ -105,10 +71,24 @@ export function MemberForm({ wsId, prefill, onDone, onCancel }: { wsId: string; 
       <p className={`text-[15px] leading-5 ${P ? "font-semibold" : "font-medium"}`}>{t("Add a member to the charter")}</p>
       <p className="mt-1 text-[12.5px] leading-[18px] text-faint">{t("Written as a git commit on a new branch of the charter repo. Nothing is pushed: push it or open a PR to share it.")}</p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {field("name", t("Name"), "demo-shop-oracle")}
+        {field("name", t("Name"), t("small letters, like mee"))}
         {field("role", t("Role"), t("answers the shop chat"))}
-        {field("body", t("Folder (body)"), "~/Code/github.com/org/demo-shop-oracle")}
-        {field("machine", t("Machine"), "studio")}
+        <label className={label}>
+          {t("Engine")}
+          <select value={f.engine} onChange={set("engine")} className={input}>
+            <option value="">{t("the team's, else the default (@engine)", { "@engine": engineLabel(engines, defaultEngine(engines)) })}</option>
+            {engineChoices(engines).map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {field("body", t("Folder"), t("empty: a home by the team's rule, or a folder that is here"))}
+        <label className={`${label} sm:col-span-2`}>
+          {t("Soul")}
+          <textarea value={f.soul} onChange={set("soul")} rows={3} maxLength={2000} placeholder={t("Who it is, what it does, how it answers, what it must never do.")} className={`${input} h-auto! resize-y py-2 font-sans! leading-[19px] field-sizing-content`} />
+        </label>
       </div>
       {err && <p className="mt-3 text-[13px] text-danger">{err}</p>}
       <div className="mt-4 flex gap-2">

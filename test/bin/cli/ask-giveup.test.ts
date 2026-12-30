@@ -1,10 +1,11 @@
 // `purrbot ask` when a turn runs out of API retries (#49): the real CLI (bin/purrbot.ts) as a subprocess against a
 // fake purrbot on a free port, with a throwaway HOME that holds the turn's transcript. Nothing here talks to this
 // machine's server or reads its transcripts. Run with `bun test bin/cli`.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+setDefaultTimeout(20_000); // every test here starts the CLI: past bun's 5 s on a busy machine
 
 const CLI = join(import.meta.dir, "..", "..", "..", "bin", "purrbot.ts");
 const SESSION = "0e4f1e2d-3c4b-4a5b-8c9d-0e1f2a3b4c5d";

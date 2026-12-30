@@ -58,7 +58,7 @@ const OfficePage = lazy(() =>
 
 type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInject" | "setNewCwd" | "model" | "info" | "loading" | "items" | "busy" | "phase" | "authOpts" | "models" | "queue" | "setQueue" | "turn" | "abort" | "herdr" | "prefs" | "listError"> &
   Pick<ReturnType<typeof useSessionLive>, "live" | "liveWriter" | "remoteTurn" | "remoteSince" | "forkHere"> &
-  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "modelDefault" | "permission" | "engineNow" | "engineChoice" | "setEngine" | "setPermission" | "setModelChoice"> & {
+  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "modelDefault" | "permission" | "engineNow" | "engineChoice" | "engineOwner" | "setEngine" | "setPermission" | "setModelChoice"> & {
     route: Route;
     ws: ReturnType<typeof useWorkspace>["ws"];
     wsId: string;
@@ -80,7 +80,7 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
 
 export function AppRoutes(p: Props) {
   const { route, ws, wsId, wsBot, wsSessions, visible, listError, prefs, herdr, togglePin, dark, setDark, view, sessionId, cwd, inject, clearInject, live, auth, modelChoice, modelDefault, savePrefs, setNewCwd, model, info, send } = p;
-  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, queue, setQueue, permission, setPermission, engineNow, engineChoice, setEngine, turn, abort } = p;
+  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, queue, setQueue, permission, setPermission, engineNow, engineChoice, engineOwner, setEngine, turn, abort } = p;
   const siteLook = NEW_FRAME;
   const engines = useEngines();
   const footBtn =
@@ -325,9 +325,11 @@ export function AppRoutes(p: Props) {
             onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
             permission={permission}
             onPermission={setPermission}
-            // a session belongs to the engine it began on and continues there: shown, not picked
-            engine={current?.engine || engineChoice}
-            onEngine={current?.engine || liveWriter ? undefined : setEngine}
+            // a session belongs to the engine it began on and continues there, and a team member answers on its own: shown,
+            // not picked
+            engine={current?.engine || engineOwner?.engine || engineChoice}
+            engineNote={engineOwner ? t("@name answers on this engine: its Bot settings or its team file change it", { "@name": engineOwner.name }) : undefined}
+            onEngine={current?.engine || engineOwner || liveWriter ? undefined : setEngine}
             onStop={() => {
               const cur = turn.current;
               if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});

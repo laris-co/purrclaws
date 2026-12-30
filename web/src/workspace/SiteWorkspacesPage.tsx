@@ -34,7 +34,7 @@ export function SiteWorkspacesPage({ id, list, switchTo, reload, type, setType, 
   teams: TeamChoice[];
   team: string;
   setTeam: (t: string) => void;
-  run: (save: boolean, as?: { type: "fleet" | "openbot"; path: string }, start?: boolean) => Promise<void>;
+  run: (save: boolean, as?: { type: "fleet" | "openbot" | "charter"; path: string }, start?: boolean) => Promise<void>;
 }) {
   const onReset = () => {
     reload();

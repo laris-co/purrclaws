@@ -42,15 +42,20 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
 
   // the model, remembered per bot
   const botKey = cwd ? botKeyOf(cwd).key : "";
-  // the engine this folder's turns run on: the session's own (omp, an engine plugin), else the folder's, else Settings'
+  // the engine this folder's turns run on, in the server's order (engines/registry.ts engineOf): the session's own (omp,
+  // an engine plugin), the team member's (the one this page is for, else the one who lives in the folder), the folder's,
+  // Settings'
   const engines = useEngines();
-  const engineNow = current?.engine || (cwd && prefs.engine?.[cwd]) || defaultEngine(engines, config.engine);
+  const member = wsBot?.engine ? wsBot : authOpts?.member;
+  const engineNow = current?.engine || member?.engine || (cwd && prefs.engine?.[cwd]) || defaultEngine(engines, config.engine);
   // an engine that picks its own models (thClaws, omp) lists them (provider/id), kept under "<engine>:<bot>"
   const ownEngine = ownModel(engines, engineNow) ? engineNow : "";
   const modelKey = ownEngine ? engineModelKey(ownEngine, botKey) : botKey;
   const modelChoice = prefs.model[modelKey] ?? ""; // what was chosen here; "" = the default below
-  // the bot's own model (only a provider/id fits these engines), else the engine's in Settings; "" = the engine's own
-  const botModel = !ownEngine || wsBot?.model?.includes("/") ? wsBot?.model : undefined;
+  // the bot's own model (only a provider/id fits these engines, and only on the bot's own engine), else the engine's in
+  // Settings; "" = the engine's own
+  const named = wsBot?.model ?? authOpts?.member?.model;
+  const botModel = !ownEngine || (named?.includes("/") && (member?.engine ?? ownEngine) === ownEngine) ? named : undefined;
   const modelDefault = botModel || (ownEngine ? prefs.model[engineModelKey(ownEngine)] : config.defaultModel) || "";
   // permissions, remembered per folder on the server (prefs.perm), so turns started by ⌘J, sync or another bot
   // use the same choice; an older choice kept only in this browser still counts until it is saved there
@@ -88,5 +93,7 @@ export function useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOp
       stop = true;
     };
   }, [cwd, auth, ownEngine]);
-  return { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName: engineLabel(engines, engineNow), engineChoice, setEngine, setPermission, setModelChoice };
+  // a member with an engine of its own: the composer names it, and Bot settings (or the team file) is where it changes
+  const engineOwner = !current?.engine && member?.engine ? { engine: member.engine, name: member.name } : null;
+  return { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName: engineLabel(engines, engineNow), engineChoice, engineOwner, setEngine, setPermission, setModelChoice };
 }

@@ -8,7 +8,7 @@
 // One query() per turn: start = no resume, continue = resume: sessionId. No background sessions.
 import { withGone } from "./sessions/folder-gone";
 import { logProof, turnProof } from "./sessions/proof";
-import { noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
+import { fileUnder, noteOrigin, noteOwner, originFields, originOf } from "./sessions/origin";
 import { registerSessionIndex, SessionIndex } from "./sessions/index";
 import { watchSessions } from "./sessions/watch";
 import { emit } from "./core/bus";
@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, c
 import { tmpdir } from "node:os";
 import { homedir, userInfo } from "node:os";
 import { basename, join } from "node:path";
-import { listSessions, query, tagSession, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { listSessions, query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { listWithoutProbes } from "./engines/probe-sessions";
 import { fillCwd } from "./sessions/session-cwd";
 import { claudeFile, recordSession, subNote, turnHome } from "./sessions/session-home";
@@ -42,8 +42,8 @@ import { cliTurn } from "./engines/cli-claude";
 import { blocks } from "./engines/turn-blocks";
 import { acpTurn, ompAcpTurn } from "./engines/acp";
 import { engineHistory, engineSessionOf, engineTranscript, listEngineSessions, recorded } from "./engines/engine-sessions";
-import { defaultEngine, pickEngine } from "./engines/registry";
-import { GLM_MODEL, withGlm } from "./core/glm";
+import { defaultEngine, engineOf, memberEngine, memberModel, pickEngine } from "./engines/registry";
+import { failure, GLM_MODEL, withGlm } from "./core/glm";
 import { listOmpSessions, ompBin, ompHistory, ompSessionFile, ompTurn } from "./engines/omp";
 import { settleTasks, type BotTurn } from "./workspaces/rooms";
 import { ensureHerdrSession, herdrAgents, invalidateHerdrCache, herdrAgentsAsync, herdrWaiting, herdrArgs, herdrSessions, PANE, runInHerdr, runInPane, showInWezterm, spaceLabel } from "./herdr/herdr";
@@ -71,7 +71,7 @@ import { signinRoutes } from "./routes/signin";
 import { mcpRoutes } from "./routes/mcp";
 import { docs } from "./http/openapi";
 import { autoHead } from "elysia/auto-head";
-import { engineFor, engineOfSleep, herdrGeneration, keepOf, memberKey, startKeeper, type Sleep } from "./sessions/keep";
+import { engineFor, herdrGeneration, keepOf, memberKey, startKeeper, type Sleep } from "./sessions/keep";
 const HOST_NAME = (process.env.PURRBOT_MACHINE || (await import("os")).hostname().split(".")[0]).toLowerCase();
 
 // where a folder stands in git: its branch (null = not a git repo, "detached" = no branch) and its worktree (null = the
@@ -80,15 +80,16 @@ const whereCache = new Map<string, { at: number; v: { git: boolean; branch: stri
 function gitWhere(cwd: string) {
   const c = whereCache.get(cwd);
   if (c && Date.now() - c.at < 30_000) return c.v;
-  const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", "--git-dir", "--git-common-dir", "--show-toplevel"], { stdout: "pipe", stderr: "pipe", timeout: 3000 });
-  const [head, gitDir, common, top] = r.stdout.toString().trim().split("\n");
-  const v = r.exitCode !== 0 || !top
+  const r = Bun.which("git") ? Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD", "--git-dir", "--git-common-dir", "--show-toplevel"], { stdout: "pipe", stderr: "pipe", timeout: 3000 }) : null;
+  const [head, gitDir, common, top] = (r?.stdout.toString() ?? "").trim().split("\n");
+  const v = r?.exitCode !== 0 || !top
     ? { git: false, branch: null, worktree: null }
     : { git: true, branch: head === "HEAD" ? "detached" : head, worktree: gitDir !== common ? top.split("/").pop() ?? null : null };
   whereCache.set(cwd, { at: Date.now(), v });
   return v;
 }
-import { botForPath, getWorkspace, longRunMembers, memberIn, sessionTag } from "./workspaces/workspaces";
+import { botForPath, getWorkspace, isHome, longRunMembers, memberAt, memberIn, sessionTag } from "./workspaces/workspaces";
+import { startCharter } from "./workspaces/charter-start";
 import { readPrefs } from "./workspaces/prefs";
 import { lastLine } from "./sessions/last-line";
 import { sessionMessages } from "./sessions/transcript-tail";
@@ -360,6 +361,9 @@ const turns = new Map<string, AbortController>();
 type CanUseFn = (tool: string, input: Record<string, unknown>, opts: { signal: AbortSignal; toolUseID?: string }) => Promise<{ behavior: string; updatedInput?: unknown; message?: string }>;
 const turnAsk = new Map<string, { canUse: CanUseFn; signal: AbortSignal }>();
 
+// how many chat turns run in a folder now: the Team page's "working" for a member that has no herdr pane
+const answering = new Map<string, number>();
+
 // one id per turn, fixed before the turn starts (so it can go into the turn's env)
 const turnIds = new WeakMap<object, string>();
 function turnIdOf(body: { turnId?: string | null }) {
@@ -377,7 +381,9 @@ async function turn(req: Request, body: TurnRequest) {
   // who runs this turn (identity.ts): a person with role user runs fenced in (user-sandbox.ts), every turn
   const person = whoOf(req);
   if (!prompt) return status(400, { error: "empty prompt" });
-  const asked = expandDir(body.cwd);
+  // the team member this turn is for: it brings its soul, engine, model and token, and its folder when the caller names none
+  const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
+  const asked = expandDir(body.cwd || wsBot?.cwd);
   if (!existsSync(asked) || !statSync(asked).isDirectory()) return status(400, { error: `no such folder: ${asked}` });
   // fenced: a person with role user, and ANY turn in a person's own folder, an admin's too (review 4 #1: files they left
   // there steered or ran an admin turn). Everything below that limits a user's turn keys on this.
@@ -386,16 +392,15 @@ async function turn(req: Request, body: TurnRequest) {
   const fence = userTurn ? userSandbox() : null;
   // a new session asked for a folder inside a repo starts at the repo's root, so its transcript sits with the repo's
   // other sessions in ~/.claude/projects (session-home.ts); the model is told the folder it was asked for
-  // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root
-  const home = userTurn ? { cwd: asked, sub: "" } : turnHome(asked, body.sessionId ?? undefined);
+  // a user's turn stays in their own scratch folder (roles.ts put it there): never lifted to the repo root. A member's new
+  // chat stays in its own folder too: who it is stands there (AGENTS.md), and a home folder that is a git repository
+  // (dotfiles) is a root above every member's home
+  const home = userTurn || (!body.sessionId && isHome(asked)) ? { cwd: asked, sub: "" } : turnHome(asked, body.sessionId ?? undefined);
   const cwd = home.cwd;
   if (home.sub) dlog("turn.home", body.sessionId ?? null, { asked, cwd });
 
   // no credentials chosen: a charter member brings its own token (claude_token), as its herdr pane does
-  if (!body.auth && body.workspace && body.bot) {
-    const t = getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot)?.token;
-    if (t) body.auth = `token:${t}`;
-  }
+  if (!body.auth && wsBot?.token) body.auth = `token:${wsBot.token}`;
   // still none (the CLI, a hub call): Settings' default credentials, as the web composer does. Without it a purrbot with
   // its own HOME answered "Not logged in · Please run /login" to `purrbot ask` (demo, 2026-11-29)
   if (!body.auth && readConfig().defaultAuth) body.auth = readConfig().defaultAuth;
@@ -407,22 +412,20 @@ async function turn(req: Request, body: TurnRequest) {
   } catch (e) {
     return status(400, { error: (e as Error).message });
   }
-  // a workspace bot brings its soul (appended to the system prompt) and its default model
-  const wsBot = body.workspace && body.bot ? getWorkspace(body.workspace)?.bots.find((b) => b.id === body.bot) : undefined;
   // engine: "cli" (default, Nat 2026-11-29) runs plain `claude -p` (cli-claude.ts), one process per turn, approvals by
   // permission mode only; "pool" keeps this session's process warm for 5 min after the turn; "oneshot" = one SDK process
   // per turn. A debug turn always runs one-shot (its debug file belongs to one process).
-  // which engine: the turn's own (tests, hub) > an omp session stays omp, an engine plugin's stays on that plugin >
-  // the session's Sleep choice > the folder's (prefs.engine) > Settings. Picked before the model: omp and engine
-  // plugins choose their own model. An engine plugin (registry.ts) runs its ACP agent the way omp's runs.
-  const cfgEngine =
-    body.engine ??
-    (body.sessionId && ompSessionFile(body.sessionId) ? "omp" : undefined) ??
-    (body.sessionId ? engineSessionOf(body.sessionId)?.engine : undefined) ??
-    engineFor(body.sessionId) ?? // the session's Sleep choice (keep.ts): ad hoc = claude -p, short = the warm pool
-    engineOfSleep((wsBot ?? memberIn(cwd)?.bot)?.sleep) ?? // else its team file's sleep: for the member in this folder
-    readPrefs().engine?.[cwd] ??
-    defaultEngine(); // Settings' engine, else thClaws (registry.ts)
+  // which engine (registry.ts engineOf): the turn's own (tests, hub) > the session's (an omp session stays omp, an engine
+  // plugin's stays on that plugin, else its Sleep choice) > the team member's > the folder's (prefs.engine) > Settings.
+  // Picked before the model: omp and engine plugins choose their own model. An engine plugin runs its ACP agent the way
+  // omp's runs. The member is the one the turn names, else the one who lives in this folder.
+  const member = wsBot ?? (memberAt(asked) ?? memberAt(cwd))?.bot;
+  const cfgEngine = engineOf({
+    turn: body.engine,
+    session: body.sessionId ? ((ompSessionFile(body.sessionId) ? "omp" : undefined) ?? engineSessionOf(body.sessionId)?.engine ?? engineFor(body.sessionId)) : undefined,
+    member: memberEngine(member),
+    folder: readPrefs().engine?.[cwd],
+  });
   // a user's turn is always `claude -p` (the one engine that takes the sandbox settings)
   const picked = userTurn ? { id: "cli" } : pickEngine(cfgEngine, Boolean(body.debug));
   if ("error" in picked) return status(409, { error: picked.error });
@@ -432,15 +435,14 @@ async function turn(req: Request, body: TurnRequest) {
   dlog("turn.engine", body.sessionId ?? null, { engine });
   // thClaws and omp answer on GLM: the key goes into this turn's engine process only (core/glm.ts)
   if (ownModel) env = withGlm(env);
-  let model = body.model || args.model || wsBot?.model;
+  let model = body.model || args.model;
   // Settings > Engines keeps a model per engine ("thclaws:*" in prefs.model), and the composer one per bot
   // ("thclaws:<bot>"): a turn that names none (a room, the hub, the CLI) runs on the same one as the page's, which is the
-  // composer's, else the bot's own, else the engine's (web/src/app/useTurnSettings.ts)
-  if (ownModel && !(body.model || args.model)?.includes("/")) {
+  // composer's, else the member's own, else the engine's (web/src/app/useTurnSettings.ts)
+  if (ownModel && !model?.includes("/")) {
     const kept = readPrefs().model ?? {};
-    const bots = wsBot?.model?.includes("/") ? wsBot.model : undefined;
-    model = kept[`${engine}:${prefKeyOf(cwd)}`] || bots || kept[`${engine}:*`] || model;
-  }
+    model = kept[`${engine}:${prefKeyOf(cwd)}`] || memberModel(member, engine) || kept[`${engine}:*`] || model;
+  } else model ||= memberModel(member, engine);
   // omp would pick its own first Z.ai model; name the one purrclaws runs on, unless the turn or the bot chose one
   if (engine === "omp" && !model?.includes("/") && env.ZAI_API_KEY) model = GLM_MODEL;
   // with no model chosen, Claude Code resumes a session on the model its last answer used. A session that answered on
@@ -677,6 +679,7 @@ async function turn(req: Request, body: TurnRequest) {
     );
 
   let id = body.sessionId ?? null;
+  answering.set(cwd, (answering.get(cwd) ?? 0) + 1);
   if (id) {
     chatBusy.add(id);
     emit({ type: "turn.started", id });
@@ -720,7 +723,7 @@ async function turn(req: Request, body: TurnRequest) {
             turns.set(m.session_id, abort);
             turnSession.set(turnId, m.session_id);
             if (turnSession.size > 500) turnSession.delete(turnSession.keys().next().value!);
-            send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version, trace: clock.trace });
+            send({ type: "init", sessionId: m.session_id, model: m.model, cwd: m.cwd, claudeCode: m.claude_code_version, engine, trace: clock.trace });
             {
               const pr = turnProof({ engine, ...(enginePlugin ? { engineName: `${enginePlugin.label} · engine plugin (ACP)` } : {}), env, session: m.session_id, turn: turnId, model: m.model, claude: m.claude_code_version, auth: parseAuth(body.auth) });
               dlog("turn.proof", m.session_id, pr);
@@ -757,6 +760,10 @@ async function turn(req: Request, body: TurnRequest) {
               dlog("turn.purrbot-home.error", m.session_id, { message: (e as Error).message });
             }
             const usage = tokensOf((m as { usage?: unknown }).usage);
+            // thClaws and omp say why a turn failed (no key, no network, a model nobody has) in the result alone: without
+            // this line the page, a room and the CLI had a failed turn and not a word about it. Stop needs no reason.
+            const why = (engine === "omp" || enginePlugin) && (m as { is_error?: boolean }).is_error && !abort.signal.aborted ? (m as { result?: unknown }).result : null;
+            if (typeof why === "string" && why) send({ type: "error", message: failure(why, env) });
             send({
               type: "result",
               subtype: m.subtype,
@@ -785,8 +792,10 @@ async function turn(req: Request, body: TurnRequest) {
         clock.end({ stopped: abort.signal.aborted, failed: turnFailed });
         // a new session started for a workspace bot is tagged, so that workspace lists it (after the turn: one writer)
         if (wsBot && id && !body.sessionId)
-          await tagSession(id, sessionTag(body.workspace!, wsBot.id)).catch((e) => dlog("turn.tag-failed", id, String(e)));
+          await fileUnder(id, sessionTag(body.workspace!, wsBot.id), engine === "omp" || Boolean(enginePlugin)).catch((e) => dlog("turn.tag-failed", id, String(e)));
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
+        if ((answering.get(cwd) ?? 1) > 1) answering.set(cwd, answering.get(cwd)! - 1);
+        else answering.delete(cwd);
         if (id) {
           chatBusy.delete(id);
           emit({ type: "turn.ended", id });
@@ -1123,7 +1132,7 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
   const body = { prompt, cwd: bot.cwd, ...(sessionId ? { sessionId } : {}), permissionMode, ...(auth ? { auth } : {}), ...(remote ? {} : { workspace: ws, bot: bot.id }) };
   const r = await fetch(`${base}/api/turn`, { timeout: false, method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok || !r.body) throw new Error(`turn failed: HTTP ${r.status} ${(await r.text()).slice(0, 160)}`);
-  let words = "", whole = "", rest = "", err = "", sid = sessionId, failed = false;
+  let words = "", whole = "", rest = "", err = "", sid = sessionId, failed = false, engine: string | undefined;
   const dec = new TextDecoder();
   for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
     rest += dec.decode(chunk, { stream: true });
@@ -1132,12 +1141,13 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
     for (const l of lines) {
       try {
         const e = JSON.parse(l);
-        if (e.type === "init" && e.sessionId) sid = e.sessionId;
+        if (e.type === "init" && e.sessionId) ((sid = e.sessionId), (engine = e.engine));
         else if (e.type === "result") ((sid = e.sessionId ?? sid), (failed = Boolean(e.isError) || (e.subtype && e.subtype !== "success")));
         else if (e.type === "delta") words += e.text;
         else if (e.type === "user") words = ""; // only the words after the last tool call
-        else if (e.type === "assistant" && !words) for (const b of e.blocks ?? []) if (b.type === "text" && b.text) whole = b.text;
+        // (above "assistant": an else behind that line belongs to its inner if, and so no reason ever reached a room)
         else if (e.type === "error") err = e.message;
+        else if (e.type === "assistant" && !words) for (const b of e.blocks ?? []) if (b.type === "text" && b.text) whole = b.text;
       } catch {}
     }
   }
@@ -1145,9 +1155,11 @@ const botTurn: BotTurn = async (ws, bot, prompt, sessionId) => {
   if (!text && err) throw new Error(err);
   // a peer on older code sends no isError: Claude Code's own fixed error lines still mark a failure
   if (failed || /^(Not logged in|Invalid API key|API Error|Credit balance is too low)/.test(text)) throw new Error(text || err || "the turn failed");
-  return { text, sessionId: sid };
+  return { text, sessionId: sid, ...(engine ? { engine } : {}) };
 };
 settleTasks();
+// the team that comes with the app: PURRBOT_CHARTER, read at every start (charter-start.ts)
+for (const line of startCharter()) console.log(`team charter: ${line}`);
 
 refreshClaude();
 poolLog((kind, session, data) => dlog(kind, session, data));
@@ -1188,6 +1200,7 @@ const purr = {
   claudeVersion: () => CLAUDE_VERSION,
   working: () => [...new Set([...chatBusy, ...readdirSync(locks()).filter((f) => /^[0-9a-f-]{36}$/.test(f) && chatBusy.has(f))])],
   sessionStates,
+  answeringIn: (cwd: string) => answering.has(cwd),
   gitWhere,
   models,
   configChanged: () => (modelCache.clear(), refreshClaude()),

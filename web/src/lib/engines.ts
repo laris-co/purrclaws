@@ -98,3 +98,7 @@ export const isGlmProvider = (p: { baseUrl: string }): boolean => {
     return false;
   }
 };
+/** where a turn's calls went, for a row that has room for a host: "api.z.ai (Z.ai)" is api.z.ai; null when the server could not tell */
+export const goesTo = (dest: string | null | undefined): string | null => (!dest || dest === "?" || dest === "the engine's own provider" ? null : dest.replace(/\s*\(.*\)$/, ""));
+/** "zai/glm-5.4:high" -> "glm-5.4": a model as a card has room for it (its whole name is in the tooltip) */
+export const shortModel = (m: string) => m.replace(/^.*\//, "").replace(/:.*$/, "");

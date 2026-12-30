@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { glmState, withGlm } from "../../../server/core/glm";
+import { failure, glmState, withGlm } from "../../../server/core/glm";
 
 const was = { file: process.env.PURRCLAWS_GLM_KEY_FILE, key: process.env.ZAI_API_KEY };
 const put = (k: string, v: string | undefined) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
@@ -41,4 +41,12 @@ test("only the first line is the key, an empty file is none, and nobody's enviro
   writeFileSync(file, "\n");
   expect(glmState()).toEqual({ from: null, file });
   expect(withGlm(env)).toEqual({ PATH: "/bin" });
+});
+
+test("a turn that failed for want of a key says which one, whatever the engine asks for", () => {
+  writeFileSync(file, "");
+  expect(failure("error: no API key found for provider 'anthropic' — set ANTHROPIC_API_KEY\n", {})).toBe(`error: no API key found for provider 'anthropic' — set ANTHROPIC_API_KEY\npurrclaws has no GLM key: ${file} is missing or empty. With the key in that file the next message works.`);
+  expect(failure("No model selected.\n\nUse /login", {})).toContain("purrclaws has no GLM key");
+  expect(failure("connection refused", {})).toBe("connection refused");
+  expect(failure("no API key", { ZAI_API_KEY: "made-up-key" })).toBe("no API key");
 });
