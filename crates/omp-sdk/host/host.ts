@@ -11,7 +11,7 @@ import { mkdirSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, running } from "./tools";
+import { bash, fenced, killGroup, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -180,7 +180,7 @@ async function instructions(m: Run, cwd: string, fence?: string) {
   if (fence) {
     // omp's own system prompt looks around: at folders above, at git, at files an AGENTS.md names with @. A person inside a
     // fence may write that AGENTS.md. So here is a prompt of ours, with the text of that one file as it is
-    const file = await inside(fence, cwd, "AGENTS.md").then((f) => readFile(f, "utf8")).catch(() => "");
+    const file = await inside(fence, cwd, "AGENTS.md").then((f) => textOf(f, 1_000_000)).catch(() => "");
     const own = file.trim() && `The instructions of this folder (AGENTS.md):\n\n${file.slice(0, 40_000)}`;
     const base = `You help a person in a chat. You work in the folder ${cwd} and know nothing of what is outside it: your file tools take paths in there; there is no shell and no web. Use the tools for what the folder holds, and say plainly when something cannot be done from here. Answer in the person's language, and briefly.`;
     return { systemPrompt: [base, own, m.append].filter(Boolean) as string[], contextFiles: [], noContextFiles: true, skills: [] };
@@ -222,7 +222,7 @@ async function run(m: Run, live: Live): Promise<void> {
     await other.closed;
   }
   open.set(m.session, mine);
-  let session: any;
+  let session: any, store: any;
   try {
     const { model, level } = modelOf(m.model);
     if (!keys[model.provider] && !(await registry.getApiKey(model))) return end({ stop: "failed", error: `there is no key for ${model.provider}` });
@@ -232,7 +232,6 @@ async function run(m: Run, live: Live): Promise<void> {
     const fence = m.fence ? await realpath(m.fence) : undefined;
     if (fence && cwd !== fence && !cwd.startsWith(fence + path.sep)) return end({ stop: "failed", error: "the folder of this turn is outside the person's own folder" });
 
-    let store: any;
     if (m.resume) {
       const file = await fileOf(m.session);
       if (!file) return end({ stop: "failed", error: `omp has no session ${m.session}` });
@@ -322,6 +321,7 @@ async function run(m: Run, live: Live): Promise<void> {
           break;
         case "tool_execution_end":
           say({ e: "result", id: e.toolCallId, ok: !e.isError, ...resultOf(e.result) });
+          live.started.delete(e.toolCallId); // some models count their calls from 0 again in every answer
           break;
         case "auto_retry_start":
           say({ e: "note", text: clean(`trying again (${e.attempt} of ${e.maxAttempts}): ${e.errorMessage ?? ""}`) });
@@ -347,7 +347,7 @@ async function run(m: Run, live: Live): Promise<void> {
   } catch (e) {
     end(live.stop.signal.aborted ? { stop: "cancelled" } : { stop: "failed", error: words(e) });
   } finally {
-    await session?.dispose?.().catch?.(aside);
+    await (session ? session.dispose() : store?.close())?.catch?.(aside); // a session closes its file itself
     open.delete(m.session);
     close();
     send({ t: "closed", turn: m.turn });

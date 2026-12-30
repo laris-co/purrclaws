@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlink
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Answer, classify, gate, inside, needsPerson, TOOLS, withoutMentions } from "./gate";
+import { type Answer, classify, gate, inside, nameOf, needsPerson, TOOLS, withoutMentions } from "./gate";
 import { bash, commandEnv, fenced, running } from "./tools";
 
 let top = "", root = "";
@@ -48,8 +48,12 @@ describe("what asks a person", () => {
     expect(["read", "search", "think"].some((k) => needsPerson(k as never))).toBe(false);
     expect(["edit", "execute", "fetch", "other"].every((k) => needsPerson(k as never))).toBe(true);
   });
+  test("always for a web page is not always for another machine", () => {
+    expect([nameOf("read", "fetch"), nameOf("read", "execute"), nameOf("grep", "other")]).toEqual(["read (fetch)", "read (execute)", "grep (other)"]);
+    expect([nameOf("bash", "execute"), nameOf("write", "edit"), nameOf("web_search", "fetch"), nameOf("new", "other")]).toEqual(["bash", "write", "web_search", "new"]);
+  });
   test("nothing reads the kernel's files: this process and its channel are in there", async () => {
-    for (const p of ["/proc/self/environ", "/proc/self/fd/0", "/dev/stdin", "/tmp/../proc/1/environ", "../proc/self/mem", "/proc/self/environ:1-5", "a.ts;/proc/self/environ", "/sys/kernel"]) {
+    for (const p of ["/proc/self/environ", "/proc/self/fd/0", "/dev/stdin", "/tmp/../proc/1/environ", "../proc/self/mem", "/proc/self/environ:1-5", "a.ts;/proc/self/environ", "/sys/kernel", "/run/secrets/glm_key", "/run/secrets"]) {
       for (const t of ["read", "grep", "glob", "write"]) expect((await classify(t, { path: p }, cwd)).no).toContain("not readable");
     }
     expect((await classify("read", { path: "processes.md" }, cwd)).no).toBeUndefined();

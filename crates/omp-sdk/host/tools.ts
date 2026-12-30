@@ -119,6 +119,8 @@ async function bytesOf(file: string, max: number) {
     await f.close();
   }
 }
+/** A plain text file of a fenced folder, up to `max` bytes. */
+export const textOf = async (file: string, max: number) => (await bytesOf(file, max)).toString("utf8");
 async function save(file: string, content: string) {
   await mkdir(path.dirname(file), { recursive: true });
   const f = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o666);

@@ -5,7 +5,7 @@ import path from "node:path";
 
 export type Kind = "read" | "search" | "edit" | "execute" | "fetch" | "think" | "other";
 export type Answer = { ok: boolean; why: string };
-export type Ask = (call: { tool: string; kind: Kind; input: unknown; call: string }, signal?: AbortSignal) => Promise<Answer>;
+export type Ask = (call: { tool: string; name?: string; kind: Kind; input: unknown; call: string }, signal?: AbortSignal) => Promise<Answer>;
 
 /** Tools of a turn that may do everything a person allows; of one that only reads; of one inside a fence. */
 export const TOOLS = {
@@ -18,6 +18,9 @@ export const TOOLS = {
 const KINDS: Record<string, Kind> = { read: "read", grep: "search", glob: "search", edit: "edit", write: "edit", bash: "execute", todo: "think", web_search: "fetch" };
 const QUIET = new Set<Kind>(["read", "search", "think"]);
 export const needsPerson = (k: Kind) => !QUIET.has(k);
+/** What a question calls a tool that does more than its name says: "always" for `read (fetch)`, a web page, is remembered
+ *  under that name and does not open `ssh://` or another session. */
+export const nameOf = (tool: string, kind: Kind) => (KINDS[tool] && KINDS[tool] !== kind ? `${tool} (${kind})` : tool);
 
 // omp's own addresses (`skill://…`): the ones that only read this session's own things pass, the ones that go to a forge
 // are a fetch, ssh runs on another machine, everything else (other sessions, settings, processes) asks as "other"
@@ -33,8 +36,9 @@ function pathsOf(input: unknown): string[] {
   return all.flatMap((p) => [p, ...p.split(/[;,\s]+/)]).filter(Boolean);
 }
 
-// the kernel's view of processes: this host's own memory, files and channel are in there
-const KERNEL = /^\/(proc|dev|sys)(\/|$)/;
+// the kernel's view of processes: this host's own memory, files and channel are in there. And where a container has its
+// secrets: reading a file asks nobody
+const KERNEL = /^\/(proc|dev|sys|run\/secrets)(\/|$)/;
 async function inKernel(p: string, cwd: string): Promise<boolean> {
   const abs = path.resolve(cwd, p.replace(/:[^/]*$/, ""));
   if (KERNEL.test(abs) || KERNEL.test(path.resolve(cwd, p))) return true;
@@ -50,7 +54,7 @@ export async function classify(tool: string, input: unknown, cwd: string): Promi
     const scheme = /^["'`(<]*([a-z][a-z0-9+.-]*):\/\//i.exec(p)?.[1]?.toLowerCase();
     if (scheme) kinds.push(SCHEMES[scheme] ?? "other");
     else if (/^["'`(<]*www\./i.test(p)) kinds.push("fetch");
-    else if (await inKernel(p, cwd)) return { kind, no: "files of the kernel and of other processes (/proc, /dev, /sys) are not readable here" };
+    else if (await inKernel(p, cwd)) return { kind, no: "files of the kernel and of other processes (/proc, /dev, /sys) and secrets (/run/secrets) are not readable here" };
   }
   return { kind: LOUD.find((k) => kinds.includes(k)) ?? kind };
 }
@@ -102,7 +106,8 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
         const no = c.no ?? (await refused(e.toolName, e.input));
         if (no) return say({ ok: false, why: no });
         // omp thinks a person is needed: then one is, whatever the name says
-        say(await t.ask({ tool: e.toolName, kind: needsPerson(c.kind) ? c.kind : "other", input: e.input, call: e.toolCallId }, e.signal));
+        const kind = needsPerson(c.kind) ? c.kind : "other";
+        say(await t.ask({ tool: e.toolName, name: nameOf(e.toolName, kind), kind, input: e.input, call: e.toolCallId }, e.signal));
       })().catch((err) => say({ ok: false, why: `the question could not be asked: ${err?.message ?? err}` }));
     });
     // 2. the last check, with the input that really runs: what omp calls harmless and we do not (web pages, web search)
@@ -112,7 +117,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
       const no = c.no ?? (await refused(e.toolName, e.input));
       if (no) return { block: true, reason: no };
       if (!needsPerson(c.kind) || allowed.delete(key(e.toolCallId, e.input))) return undefined;
-      const a = await t.ask({ tool: e.toolName, kind: c.kind, input: e.input, call: e.toolCallId }, ctx?.signal);
+      const a = await t.ask({ tool: e.toolName, name: nameOf(e.toolName, c.kind), kind: c.kind, input: e.input, call: e.toolCallId }, ctx?.signal);
       return a.ok ? undefined : { block: true, reason: `Tool call denied: ${e.toolName}\nReason: ${a.why}` };
     });
     // 3. a key that a command printed never reaches the model, the session file or the page

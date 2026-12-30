@@ -195,6 +195,16 @@ async fn it_asks_and_the_answer_counts() {
 }
 
 #[tokio::test]
+async fn a_tool_that_does_more_than_its_name_says_asks_under_another_name() {
+    let b = bed();
+    let a = Arc::new(Scripted::default());
+    *a.answers.lock().unwrap() = vec![Answer::AllowAlways];
+    let ev = told(b.omp.run(b.turn("ask read fetch read (fetch)"), a.clone(), CancellationToken::new()).collect().await);
+    assert!(matches!(&ev[1], Event::ToolStart { name, .. } if name == "read"), "the call keeps the tool's name: {ev:?}");
+    assert_eq!(a.asked.lock().unwrap()[0].tool, "read (fetch)", "always is remembered by this name");
+}
+
+#[tokio::test]
 async fn nobody_there_is_a_no() {
     let b = bed();
     let ev = told(b.omp.run(b.turn("ask bash execute"), Arc::new(Broken), CancellationToken::new()).collect().await);
@@ -276,6 +286,35 @@ async fn a_host_that_keeps_dying_is_not_started_for_ever() {
 }
 
 #[tokio::test]
+async fn stop_while_omp_loads_does_not_stop_the_load() {
+    let b = bed_with("slow", Patience { starts: 1, ..Default::default() });
+    for _ in 0..5 {
+        let stop = CancellationToken::new();
+        let turn = b.omp.run(b.turn("hello"), Arc::new(AllowAll), stop.clone()).collect::<Vec<_>>();
+        let (ev, ()) = tokio::join!(turn, async {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            stop.cancel();
+        });
+        assert_eq!(end(&told(ev)).stop, Stop::Cancelled);
+    }
+    assert_eq!(b.text("hello").await, "Hello there", "one start was enough for all of them");
+    // the server goes down while omp loads: nobody waits for that
+    let b = bed_with("slow", Patience::default());
+    let turn = tokio::spawn(b.start("hello").collect::<Vec<_>>());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let t = Instant::now();
+    b.omp.close().await;
+    assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
+    assert!(end_error(&told(turn.await.unwrap())).contains("going down"));
+}
+
+#[tokio::test]
+async fn a_host_that_says_a_lot_while_it_loads_still_loads() {
+    let b = bed_with("chatty", Patience { start: Duration::from_secs(10), ..Default::default() });
+    assert_eq!(b.text("hello").await, "Hello there");
+}
+
+#[tokio::test]
 async fn a_host_that_does_not_load_says_why() {
     for (mode, says) in [("never", "no SDK here"), ("broken", "bad key <key>")] {
         let b = bed_with(mode, Patience::default());
@@ -294,9 +333,15 @@ async fn a_turn_that_floods_ends_and_the_others_do_not_notice() {
     let mut flood = b.start("flood");
     // its reader looks once and goes to sleep
     while !matches!(flood.next().await, Some(Event::Text(_))) {}
+    // however long 64 MB take on a busy machine: the host hears that this turn is stopped
     let t = Instant::now();
-    while t.elapsed() < Duration::from_millis(700) {
+    loop {
         assert_eq!(b.text("hello").await, "Hello there");
+        let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+        if v["cancelled"].as_array().unwrap().len() == 1 {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "the flood was not stopped");
     }
     let mut got = 0;
     let end = loop {
@@ -342,6 +387,37 @@ async fn stop_ends_a_turn_that_does_not_listen() {
     let rest: Vec<_> = s.collect().await;
     assert_eq!(end(&rest).stop, Stop::Cancelled);
     assert!(t.elapsed() < Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn a_turn_that_never_ends_does_not_keep_the_host_for_ever() {
+    let pid = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap()["pid"].as_u64().unwrap();
+    let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
+    let first = pid(b.text("told").await);
+    let beside = tokio::spawn(b.start("hang").collect::<Vec<_>>());
+    // its reader goes away, and it does not listen to the stop
+    let mut deaf = b.start("deaf");
+    while !matches!(deaf.next().await, Some(Event::Text(_))) {}
+    drop(deaf);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(pid(b.text("told").await), first, "not while another turn runs in there");
+    assert_eq!(b.omp.warm().await[0].sessions.len(), 1);
+    beside.abort();
+    let _ = beside.await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_ne!(pid(b.text("told").await), first, "alone with it: a new host, and its session is free again");
+}
+
+#[tokio::test]
+async fn what_it_holds() {
+    let b = bed();
+    assert!(b.omp.warm().await.is_empty(), "nothing runs before the first turn");
+    let mut s = b.start("hang");
+    let Some(Event::Session { id, .. }) = s.next().await else { panic!() };
+    while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
+    assert_eq!(b.omp.warm().await, [Warm { key: "omp 0.0.1".into(), busy: true, sessions: vec![id] }]);
+    drop(s);
+    assert_eq!(b.omp.warm().await, [Warm { key: "omp 0.0.1".into(), busy: false, sessions: vec![] }]);
 }
 
 #[tokio::test]
@@ -419,6 +495,41 @@ async fn sessions_history_and_fork() {
     let t = b.omp.terminal(Path::new("/x"), Some(&id), Some("zai/glm-5.4")).unwrap();
     assert_eq!(t.argv, ["omp", "--resume", &id, "--model", "zai/glm-5.4"]);
     assert!(t.env.is_empty());
+}
+
+#[tokio::test]
+async fn a_session_goes_on_as_it_was() {
+    let b = bed();
+    let order = |t: Turn| async {
+        let ev = told(b.omp.run(t, Arc::new(AllowAll), CancellationToken::new()).collect().await);
+        serde_json::from_str::<serde_json::Value>(&text(&ev)).unwrap()
+    };
+    // stopped before omp had a file for it: the next message starts it under the same id
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let ev: Vec<_> = b.omp.run(b.turn("hello"), Arc::new(AllowAll), stop).collect().await;
+    let Event::Session { id, .. } = &ev[0] else { panic!() };
+    let o = order(Turn { resume: Some(id.clone()), ..b.turn("order") }).await;
+    assert_eq!((o["session"].as_str(), o["resume"].as_bool()), (Some(id.as_str()), Some(false)));
+    // one that was never ours is not made up
+    assert_eq!(order(Turn { resume: Some(new_session_id()), ..b.turn("order") }).await["resume"], true);
+
+    // no model chosen: the session's own, when there is a key for it
+    let dir = b.dir.path().join("home/.omp/agent/sessions/-x");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (provider, runs_on) in [("zai", "zai/glm-4.6"), ("elsewhere", "zai/glm-5.4")] {
+        let id = new_session_id();
+        let lines = format!(
+            r#"{{"type":"session","version":3,"id":"{id}","cwd":"/x"}}
+{{"type":"model_change","id":"a","parentId":null,"model":"zai/glm-4.5"}}
+{{"type":"message","id":"b","parentId":"a","message":{{"role":"assistant","provider":"{provider}","model":"glm-4.6","content":[]}}}}
+"#
+        );
+        std::fs::write(dir.join(format!("2026_{id}.jsonl")), lines).unwrap();
+        assert_eq!(order(Turn { resume: Some(id.clone()), ..b.turn("order") }).await["model"], runs_on);
+        let chosen = Turn { resume: Some(id), model: Some("zai/glm-4.5-air".into()), ..b.turn("order") };
+        assert_eq!(order(chosen).await["model"], "zai/glm-4.5-air");
+    }
 }
 
 #[tokio::test]

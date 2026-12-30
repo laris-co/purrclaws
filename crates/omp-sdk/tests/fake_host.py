@@ -25,13 +25,13 @@ def done(turn, stop="end", **more):
     say({"t": "closed", "turn": turn})
 
 
-def ask(turn, tool, kind, given, call):
+def ask(turn, tool, kind, given, call, name=None):
     with out_lock:
         state["seq"] += 1
         n = state["seq"]
     e = threading.Event()
     state["asks"][n] = [e, None]
-    say({"t": "ask", "turn": turn, "ask": n, "tool": tool, "kind": kind, "input": given, "call": call})
+    say({"t": "ask", "turn": turn, "ask": n, "tool": tool, "name": name, "kind": kind, "input": given, "call": call})
     e.wait()
     return state["asks"][n][1]
 
@@ -52,8 +52,8 @@ def play(o):
         ev(t, "text", text="\n".join(f"{k}={v}" for k, v in os.environ.items()) + "\n" + " ".join(sys.argv))
         done(t)
     elif word == "ask":  # ask <tool> <kind>
-        _, tool, kind = p.split()
-        a = ask(t, tool, kind, {"path": "x"}, "call-1")
+        _, tool, kind, *name = p.split(maxsplit=3)
+        a = ask(t, tool, kind, {"path": "x"}, "call-1", *name)
         ev(t, "result", id="call-1", ok=a["ok"], output="it ran" if a["ok"] else f"denied: {a.get('why')}", images=[{"mediaType": "image/png", "data": "AAAA"}] if a["ok"] else [])
         done(t)
     elif word == "hang":
@@ -116,6 +116,11 @@ mode = sys.argv[1] if len(sys.argv) > 1 else ""
 if mode == "never":
     print("no SDK here", file=sys.stderr, flush=True)
     sys.exit(4)
+if mode == "chatty":  # more than a pipe holds, and a line without an end, before it is ready
+    for n in range(4000):
+        print(f"loading part {n} of something with a long name", file=sys.stderr)
+    sys.stderr.write("x" * 3_000_000)
+    sys.stderr.flush()
 for line in sys.stdin:
     o = json.loads(line)
     t = o["t"]
@@ -124,6 +129,8 @@ for line in sys.stdin:
         if mode == "broken":
             say({"t": "broken", "error": f"omp's SDK did not load: bad key {o['keys']['zai']}"})
             sys.exit(3)
+        if mode == "slow":
+            time.sleep(1)
         say({"t": "ready", "version": "0.0.1", "ms": 1})
     elif t == "keys":
         state["keys"] = o["keys"]

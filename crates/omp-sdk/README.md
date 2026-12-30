@@ -58,7 +58,8 @@ the whole turn without the time spent on model calls, so it is the part this cra
 | second | 1.2, 1.5, 2.6 and 3.1 s | 24 to 36 ms |
 | third to sixth | 1.1 to 5.5 s | 11 to 19 ms |
 
-The host takes about 310 MB of memory and stays up. `Omp::warm()` loads it before the first turn; nothing calls that yet.
+The host takes about 310 MB of memory and stays up. `Omp::load()` loads it before the first turn; the server
+does not call it, so nobody pays for a host before somebody uses omp.
 
 ## Rules it keeps
 

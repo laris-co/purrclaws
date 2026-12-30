@@ -6,10 +6,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use purr_engine::without_secrets;
+use purr_engine::{CancellationToken, without_secrets};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -58,6 +58,8 @@ pub struct Program {
     pub bun: PathBuf,
     /// the folder of @oh-my-pi/pi-coding-agent
     pub package: PathBuf,
+    /// `omp 19.9.0`
+    pub version: String,
 }
 
 /// How to start a host.
@@ -79,6 +81,8 @@ pub enum Heard {
     Ask {
         ask: u64,
         tool: String,
+        /// what the question calls it, when that is not just the tool
+        name: Option<String>,
         kind: purr_engine::ToolKind,
         input: Value,
         call: String,
@@ -92,6 +96,7 @@ struct Line {
     tx: mpsc::UnboundedSender<(usize, Heard)>,
     /// bytes that wait for the reader
     waiting: Arc<AtomicUsize>,
+    session: String,
 }
 
 /// A turn's ear on the host. Dropping it stops the turn there.
@@ -118,13 +123,11 @@ impl Ear {
     pub fn cancel(&self) {
         self.host.send(&Order::Cancel { turn: self.turn });
     }
-}
-impl Ear {
-    /// The turn does not stop in the host. It would keep its session busy: when it is alone there, the host goes.
-    pub fn give_up(&mut self) {
-        self.ended = true;
+    /// The turn does not stop in the host. When it is alone there, the host goes now; else as soon as it is alone
+    /// ([`Host::holds_a_dead_turn`]).
+    pub fn give_up(&self) {
         let mut turns = lock(&self.host.turns);
-        turns.remove(&self.turn);
+        self.host.let_go(&mut turns, self.turn);
         if turns.is_empty() {
             drop(turns);
             self.host.kill("omp's host did not stop a turn and was stopped itself");
@@ -133,7 +136,7 @@ impl Ear {
 }
 impl Drop for Ear {
     fn drop(&mut self) {
-        lock(&self.host.turns).remove(&self.turn);
+        self.host.let_go(&mut lock(&self.host.turns), self.turn);
         if !self.ended {
             self.cancel();
         }
@@ -143,9 +146,11 @@ impl Drop for Ear {
 /// A running host.
 pub struct Host {
     /// omp's version, as it says itself
-    pub version: String,
+    version: OnceLock<String>,
     orders: mpsc::UnboundedSender<Vec<u8>>,
     turns: Mutex<HashMap<u64, Line>>,
+    /// turns nobody listens to any more, whose session the host has not closed yet, and since when
+    leaving: Mutex<HashMap<u64, Instant>>,
     replies: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
     /// process groups of commands that run now
     commands: Mutex<HashSet<i32>>,
@@ -165,6 +170,25 @@ pub struct Host {
 impl Host {
     pub fn alive(&self) -> bool {
         !self.dead.load(Ordering::Acquire)
+    }
+    /// Alive, and not about to be stopped.
+    fn usable(&self) -> bool {
+        self.alive() && self.stop.borrow().is_none()
+    }
+    /// omp's version, and the sessions that run now.
+    pub fn holds(&self) -> (String, Vec<String>) {
+        let sessions = lock(&self.turns).values().map(|l| l.session.clone()).collect();
+        (self.version.get().cloned().unwrap_or_default(), sessions)
+    }
+    fn let_go(&self, turns: &mut HashMap<u64, Line>, turn: u64) {
+        // one the host has closed is not in there any more
+        if turns.remove(&turn).is_some() && self.alive() {
+            lock(&self.leaving).insert(turn, Instant::now());
+        }
+    }
+    /// A stopped turn still sits in the host and keeps its session busy, and no other turn runs: a new host is better.
+    fn holds_a_dead_turn(&self, patience: Duration) -> bool {
+        lock(&self.turns).is_empty() && lock(&self.leaving).values().any(|since| since.elapsed() > patience)
     }
     pub fn why(&self) -> String {
         let r = lock(&self.reason).clone();
@@ -192,11 +216,11 @@ impl Host {
         }
     }
     /// A new turn's number and its ear. Give the order with [`Ear::tell`].
-    pub fn listen(self: &Arc<Self>) -> Ear {
+    pub fn listen(self: &Arc<Self>, session: &str) -> Ear {
         let turn = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::unbounded_channel();
         let waiting = Arc::new(AtomicUsize::new(0));
-        lock(&self.turns).insert(turn, Line { tx, waiting: waiting.clone() });
+        lock(&self.turns).insert(turn, Line { tx, waiting: waiting.clone(), session: session.into() });
         if !self.alive() {
             lock(&self.turns).remove(&turn); // it died in between: hear() says why
         }
@@ -235,7 +259,7 @@ impl Host {
         *lock(&self.heard) = Instant::now();
         let (turn, heard) = match n {
             News::Ev { turn, what } => (turn, Heard::What(what)),
-            News::Ask { turn, ask, tool, kind, input, call } => (turn, Heard::Ask { ask, tool, kind, input, call }),
+            News::Ask { turn, ask, tool, name, kind, input, call } => (turn, Heard::Ask { ask, tool, name, kind, input, call }),
             News::Done(e) => (e.turn, Heard::Done(e)),
             News::Cmd { pid, on } => {
                 let mut c = lock(&self.commands);
@@ -252,7 +276,13 @@ impl Host {
                 }
                 return;
             }
-            News::Ready { .. } | News::Broken { .. } | News::Closed { .. } => return,
+            News::Closed { turn } => {
+                let mut turns = lock(&self.turns); // first, as in let_go
+                turns.remove(&turn);
+                lock(&self.leaving).remove(&turn);
+                return;
+            }
+            News::Ready { .. } | News::Broken { .. } => return,
         };
         let mut turns = lock(&self.turns);
         let Some(line) = turns.get(&turn) else {
@@ -265,7 +295,7 @@ impl Host {
         if line.waiting.fetch_add(size, Ordering::Relaxed) + size > BACKLOG {
             // one turn that floods must not fill the memory of all: it ends here
             let _ = line.tx.send((0, Heard::Lost("this turn said more than could be shown, so it was stopped".into())));
-            turns.remove(&turn);
+            self.let_go(&mut turns, turn);
             self.send(&Order::Cancel { turn });
             return;
         }
@@ -364,7 +394,7 @@ async fn next_line(r: &mut (impl AsyncBufRead + Unpin), max: usize) -> std::io::
         line.pop();
         Ok(Some(line))
     } else if line.len() > max {
-        Err(std::io::Error::other("a line without an end"))
+        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "a line without an end"))
     } else {
         Ok(None) // it died in the middle of a word
     }
@@ -405,7 +435,9 @@ impl Launch {
 
     async fn start(&self, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
         // a process, on purpose: omp is TypeScript and cannot be linked; this one serves every turn
-        let mut child = self.command(omp).and_then(|mut c| c.spawn()).map_err(|e| {
+        let (how, with) = (self.clone(), omp.clone());
+        let command = tokio::task::spawn_blocking(move || how.command(&with)).await.unwrap_or_else(|e| Err(e.into()));
+        let mut child = command.and_then(|mut c| c.spawn()).map_err(|e| {
             format!("omp's host did not start ({}): {e}", self.instead.as_ref().map_or(omp.bun.as_path(), |c| Path::new(&c[0])).display())
         })?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
@@ -413,10 +445,11 @@ impl Launch {
         };
         let (orders, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
         let (stop, stopped) = watch::channel(None);
-        let mut host = Host {
-            version: String::new(),
+        let host = Arc::new(Host {
+            version: OnceLock::new(),
             orders,
             turns: Mutex::default(),
+            leaving: Mutex::default(),
             replies: Mutex::default(),
             commands: Mutex::default(),
             keys: Mutex::new(keys.clone()),
@@ -426,7 +459,7 @@ impl Launch {
             last_words: Mutex::default(),
             stop,
             heard: Mutex::new(Instant::now()),
-        };
+        });
         host.send(&Order::Init { sessions: self.sessions.clone(), keys: keys.clone() });
         tokio::spawn(async move {
             while let Some(line) = queue.recv().await {
@@ -437,7 +470,8 @@ impl Launch {
             // the queue closes when the last Host is dropped: stdin closes, the host sees it and goes
         });
         let mut out = BufReader::with_capacity(1 << 16, stdout);
-        let mut err = BufReader::new(stderr);
+        // read from the start: omp may say more while it loads than the pipe holds, and would stand still
+        let noting = tokio::spawn(note(Arc::downgrade(&host), BufReader::new(stderr)));
         let hello = async {
             loop {
                 match next_line(&mut out, LINE).await {
@@ -451,10 +485,10 @@ impl Launch {
                 }
             }
         };
-        let version = match tokio::time::timeout(self.patience.start, hello).await {
+        match tokio::time::timeout(self.patience.start, hello).await {
             Ok(Ok((version, ms))) => {
                 tracing::debug!("omp {version} loaded in {ms} ms");
-                version
+                let _ = host.version.set(version);
             }
             bad => {
                 let why = match bad {
@@ -462,18 +496,12 @@ impl Launch {
                     _ => format!("omp did not load in {} s", self.patience.start.as_secs()),
                 };
                 let _ = child.kill().await;
-                let mut said = Vec::new();
-                let _ = tokio::time::timeout(Duration::from_millis(500), (&mut err).take(4000).read_to_end(&mut said)).await;
-                let said = String::from_utf8_lossy(&said);
-                let last = said.lines().rfind(|l| !l.trim().is_empty()).unwrap_or_default();
-                let all = if last.is_empty() { why } else { format!("{why} ({})", last.trim()) };
-                return Err(host.clean(&format!("omp's host did not start: {all}")));
+                let _ = tokio::time::timeout(Duration::from_millis(500), noting).await;
+                let last = lock(&host.last_words).back().map(|l| format!(" ({})", l.trim())).unwrap_or_default();
+                return Err(host.clean(&format!("omp's host did not start: {why}{last}")));
             }
-        };
-        host.version = version;
-        let host = Arc::new(host);
+        }
         tokio::spawn(listen(Arc::downgrade(&host), out));
-        tokio::spawn(note(Arc::downgrade(&host), err));
         tokio::spawn(watch_over(Arc::downgrade(&host), child, stopped, self.patience.answer));
         Ok(host)
     }
@@ -498,7 +526,13 @@ async fn listen(host: Weak, mut out: impl AsyncBufRead + Unpin) {
 }
 
 async fn note(host: Weak, mut err: impl AsyncBufRead + Unpin) {
-    while let Ok(Some(l)) = next_line(&mut err, 1 << 20).await {
+    loop {
+        let l = match next_line(&mut err, 1 << 20).await {
+            Ok(Some(l)) => l,
+            // too long to keep; but somebody has to go on reading, or the host stands still
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
+            _ => return,
+        };
         let Some(h) = host.upgrade() else { return };
         let line: String = h.clean(&String::from_utf8_lossy(&l)).chars().take(500).collect();
         if line.trim().is_empty() {
@@ -568,28 +602,41 @@ async fn watch_over(host: Weak, mut child: Child, mut stopped: watch::Receiver<O
 }
 
 /// The one host there is, started when needed.
+#[derive(Default)]
 pub struct Keeper {
     now: tokio::sync::Mutex<Option<Arc<Host>>>,
     starts: Mutex<VecDeque<Instant>>,
-    closed: AtomicBool,
-}
-impl Default for Keeper {
-    fn default() -> Self {
-        Self { now: Default::default(), starts: Default::default(), closed: AtomicBool::new(false) }
-    }
+    closing: CancellationToken,
 }
 
 impl Keeper {
     /// The running host, or a new one.
-    pub async fn host(&self, how: &Launch, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
+    pub async fn host(self: &Arc<Self>, how: &Launch, omp: Program, keys: Keys) -> Result<Arc<Host>, String> {
+        let (me, how) = (self.clone(), how.clone());
+        // in a task of its own: a turn that is stopped while omp loads must not take the start with it. The next turn
+        // waits for the same start, and it counts once
+        let start = tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = me.closing.cancelled() => Err("the server is going down".into()),
+                h = me.get(&how, &omp, &keys) => h,
+            }
+        });
+        start.await.unwrap_or_else(|e| Err(format!("omp's host did not start: {e}")))
+    }
+    async fn get(&self, how: &Launch, omp: &Program, keys: &Keys) -> Result<Arc<Host>, String> {
         let mut now = self.now.lock().await;
-        if self.closed.load(Ordering::Acquire) {
-            return Err("the server is going down".into());
-        }
-        if let Some(h) = now.as_ref() {
-            if h.alive() {
+        if let Some(h) = now.clone() {
+            if h.holds_a_dead_turn(how.patience.stop) {
+                h.kill("omp's host did not stop a turn and was stopped itself");
+            }
+            // one that is about to go is no host for a new turn, and two must not write one session
+            while h.alive() && !h.usable() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if h.usable() {
                 h.set_keys(keys);
-                return Ok(h.clone());
+                return Ok(h);
             }
             *now = None;
         }
@@ -608,9 +655,13 @@ impl Keeper {
         *now = Some(h.clone());
         Ok(h)
     }
+    /// The host that runs now, if one does.
+    pub fn running(&self) -> Option<Arc<Host>> {
+        self.now.try_lock().ok()?.clone().filter(|h| h.usable())
+    }
     /// No more hosts; the one that runs ends its turns and goes.
     pub async fn close(&self) {
-        self.closed.store(true, Ordering::Release);
+        self.closing.cancel();
         if let Some(h) = self.now.lock().await.take() {
             for turn in lock(&h.turns).keys() {
                 h.send(&Order::Cancel { turn: *turn });

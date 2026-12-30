@@ -9,30 +9,49 @@ use purr_engine::{Answer, Approver, Ask, CancellationToken, Event, Events, Mode,
 use tokio::task::JoinSet;
 
 use crate::Inner;
-use crate::host::Heard;
+use crate::host::{Heard, lock};
 use crate::wire::{How, Order, Run, What};
 
 pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
     async_stream::stream! {
         // the id is made here, so the session is known before anything can go wrong; omp files the session under it
-        let (session, resume) = match turn.resume.clone() {
+        let (session, mut resume) = match turn.resume.clone() {
             Some(id) => (id, true),
             None => (uuid::Uuid::now_v7().to_string(), false),
         };
-        let model = turn.model.clone().filter(|m| m.contains('/')).unwrap_or_else(|| omp.default_model.clone());
-        yield Event::Session { id: session.clone(), model: Some(without_level(&model).into()), version: omp.version_text() };
+        let here = omp.here().await;
+        let mut model = turn.model.clone().filter(|m| m.contains('/'));
+        if resume {
+            let (store, id) = (omp.store.clone(), session.clone());
+            match tokio::task::spawn_blocking(move || store.last_model(&id)).await.unwrap_or_default() {
+                // nobody chose one now: it goes on with its own, when that runs on a key we have
+                Some(last) => model = model.or(last.filter(|m| m.split_once('/').is_some_and(|(p, _)| here.keys.0.contains_key(p)))),
+                // its first turn was stopped, or failed, before omp made the file
+                None => resume = !lock(&omp.unborn).contains(&session),
+            }
+        } else {
+            let mut unborn = lock(&omp.unborn);
+            if unborn.len() >= 4096 {
+                unborn.clear();
+            }
+            unborn.insert(session.clone());
+        }
+        let model = model.unwrap_or_else(|| omp.default_model.clone());
+        let version = here.omp.as_ref().map_or("omp".into(), |p| p.version.clone());
+        yield Event::Session { id: session.clone(), model: Some(without_level(&model).into()), version };
 
         if resume && !purr_engine::is_session_id(&session) {
             yield Event::Done(Outcome::failed(format!("not a session id: {session}")));
             return;
         }
+        let keys = here.keys.clone();
         let host = tokio::select! {
             biased;
             _ = cancel.cancelled() => {
                 yield Event::Done(Outcome::cancelled());
                 return;
             }
-            h = omp.host() => h,
+            h = omp.host(here) => h,
         };
         let host = match host {
             Ok(h) => h,
@@ -41,14 +60,13 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                 return;
             }
         };
-        let keys = omp.keys();
         let secrets: Vec<&str> = keys.0.values().map(String::as_str).collect();
         let clean = |s: String| without_secrets(&s, &secrets);
 
-        let mut ear = host.listen();
+        let mut ear = host.listen(&session);
         ear.tell(&Order::Run(Run {
             turn: ear.turn,
-            session,
+            session: session.clone(),
             resume,
             cwd: turn.cwd,
             prompt: turn.prompt,
@@ -114,7 +132,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                             yield Event::ToolEnd { id, ok, output: clean(output), images };
                         }
                     }
-                    Heard::Ask { ask, tool, kind, input, call } => {
+                    Heard::Ask { ask, tool, name, kind, input, call } => {
                         if stopping {
                             ear.tell(&Order::Answer { ask, ok: false, why: Some("the turn was stopped".into()) });
                         } else {
@@ -123,12 +141,15 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                                 yield Event::ToolStart { id: call.clone(), name: tool.clone(), input: input.clone() };
                             }
                             let approver = approver.clone();
-                            let h = asks.spawn(async move { approver.ask(Ask { tool, kind, input, tool_use_id: Some(call) }).await });
+                            let h = asks.spawn(async move { approver.ask(Ask { tool: name.unwrap_or(tool), kind, input, tool_use_id: Some(call) }).await });
                             waiting.insert(h.id(), ask);
                         }
                     }
                     Heard::Done(e) => {
                         ear.ended = true;
+                        if matches!(e.stop, How::End | How::Limit) {
+                            lock(&omp.unborn).remove(&session);
+                        }
                         let stop = match e.stop {
                             _ if stopping => Stop::Cancelled,
                             How::End => Stop::End,

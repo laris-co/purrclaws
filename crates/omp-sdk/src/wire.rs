@@ -96,6 +96,9 @@ pub enum News {
         turn: u64,
         ask: u64,
         tool: String,
+        /// what to call it in the question: `read (fetch)`, so that "always" for web pages is not "always" for `ssh://`
+        #[serde(default)]
+        name: Option<String>,
         kind: ToolKind,
         #[serde(default)]
         input: Value,
@@ -109,7 +112,6 @@ pub enum News {
     Done(End),
     /// the session file is closed
     Closed {
-        #[allow(dead_code)]
         turn: u64,
     },
     Reply {

@@ -25,6 +25,8 @@ pub struct Store {
     sessions: PathBuf,
     seen: Mutex<Seen>,
 }
+/// Where the last word about a session's model is.
+const TAIL: u64 = 1 << 20;
 /// What is known of a file, as long as it has the same time and size.
 type Seen = HashMap<PathBuf, (u64, u64, Option<Kept>)>;
 
@@ -65,6 +67,8 @@ impl Store {
 
     /// The sessions of one folder, or all, newest first.
     pub fn list(&self, dir: Option<&Path>, limit: usize) -> Vec<Kept> {
+        // omp writes down the real place of a folder; people also come to it over a link
+        let real = dir.and_then(|d| d.canonicalize().ok());
         let mut seen = lock(&self.seen);
         let mut old = std::mem::take(&mut *seen);
         let mut all = Vec::new();
@@ -76,7 +80,7 @@ impl Store {
                 _ => about(&f, at),
             };
             if let Some(k) = &kept
-                && dir.is_none_or(|d| k.cwd == d)
+                && dir.is_none_or(|d| k.cwd == d || Some(&k.cwd) == real.as_ref())
             {
                 all.push(k.clone());
             }
@@ -95,8 +99,20 @@ impl Store {
         self.files().into_iter().find(|f| f.file_name().is_some_and(|n| n.to_string_lossy().ends_with(&end)))
     }
 
+    /// The model a session ran on last, `provider/id`. The outer `None`: there is no such session.
+    pub fn last_model(&self, id: &str) -> Option<Option<String>> {
+        let tail = read(&self.find(id)?, TAIL).unwrap_or_default();
+        Some(tail.iter().rev().find_map(|e| match e["type"].as_str()? {
+            "model_change" if matches!(e["role"].as_str(), None | Some("default")) => e["model"].as_str().map(Into::into),
+            "message" if e["message"]["role"] == "assistant" => {
+                Some(format!("{}/{}", e["message"]["provider"].as_str()?, e["message"]["model"].as_str()?))
+            }
+            _ => None,
+        }))
+    }
+
     pub fn history(&self, id: &str) -> Option<Vec<Message>> {
-        let entries = read(&self.find(id)?).ok()?;
+        let entries = read(&self.find(id)?, MOST).ok()?;
         let pictures = self.sessions.parent().map(|p| p.join("blobs")).unwrap_or_default();
         Some(branch(&entries).into_iter().filter_map(|e| message(e, &pictures)).collect())
     }
@@ -137,13 +153,14 @@ fn about(file: &Path, modified_at: u64) -> Option<Kept> {
     Some(k)
 }
 
-fn read(file: &Path) -> std::io::Result<Vec<Value>> {
+/// The entries in the last `most` bytes of a file.
+fn read(file: &Path, most: u64) -> std::io::Result<Vec<Value>> {
     let mut f = std::fs::File::open(file)?;
     let size = f.metadata()?.len();
-    let from = size.saturating_sub(MOST);
+    let from = size.saturating_sub(most);
     f.seek(SeekFrom::Start(from))?;
     let mut b = Vec::with_capacity((size - from) as usize);
-    f.take(MOST).read_to_end(&mut b)?;
+    f.take(most).read_to_end(&mut b)?;
     let text = String::from_utf8_lossy(&b);
     // read from the middle: the first line is only the rest of one
     Ok(text.lines().skip(usize::from(from > 0)).filter_map(|l| serde_json::from_str(l).ok()).collect())
@@ -310,6 +327,18 @@ mod tests {
         assert!(s.list(Some(Path::new("/home/ann")), 10).is_empty() && s.list(None, 0).is_empty());
         std::fs::write(d.path().join("sessions/-a/other.jsonl"), "not json\n").unwrap();
         assert_eq!(s.list(None, 10).len(), 1, "a file that is no session is not listed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_reached_over_a_link_has_its_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let real = home.path().canonicalize().unwrap().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = home.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (_d, s) = store(&[json!({ "type": "session", "id": ID, "cwd": real })]);
+        assert_eq!((s.list(Some(&real), 10).len(), s.list(Some(&link), 10).len(), s.list(Some(home.path()), 10).len()), (1, 1, 0));
     }
 
     #[test]

@@ -25,14 +25,16 @@ mod store;
 mod turn;
 mod wire;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
+use purr_engine::{
+    Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn, Warm,
+};
 
 pub use host::Patience;
 use host::{Host, Keeper, Launch, Program, lock};
@@ -59,11 +61,11 @@ struct Inner {
     key_hint: String,
     default_model: String,
     launch: Launch,
-    /// where bun and omp are, once they were found
-    program: OnceLock<Program>,
-    keeper: Keeper,
+    keeper: Arc<Keeper>,
     store: Arc<store::Store>,
     models: Mutex<Option<(Instant, Keys, Vec<Model>)>>,
+    /// sessions whose first turn ended before omp may have made their file: the next turn on one makes it
+    unborn: Mutex<HashSet<String>>,
 }
 
 /// A program on PATH, else in one of `also`.
@@ -100,10 +102,10 @@ impl Omp {
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 default_model: DEFAULT_MODEL.into(),
                 launch: Launch { data: data.into(), sessions: sessions.clone(), instead: None, patience: Patience::default() },
-                program: OnceLock::new(),
-                keeper: Keeper::default(),
+                keeper: Default::default(),
                 store: Arc::new(store::Store::new(sessions)),
                 models: Mutex::default(),
+                unborn: Mutex::default(),
             }),
         }
     }
@@ -115,10 +117,10 @@ impl Omp {
             key_hint: shared.key_hint.clone(),
             default_model: shared.default_model.clone(),
             launch: shared.launch.clone(),
-            program: shared.program.clone(),
-            keeper: Keeper::default(),
+            keeper: Default::default(),
             store: shared.store.clone(),
             models: Mutex::default(),
+            unborn: Mutex::default(),
         });
         change(&mut inner);
         Self { inner: Arc::new(inner) }
@@ -148,41 +150,46 @@ impl Omp {
         self.with(|i| i.launch.instead = Some(command).filter(|c| !c.is_empty()))
     }
     /// Load the host now, so the first turn does not wait for it.
-    pub async fn warm(&self) -> Result<()> {
-        self.inner.host().await.map(|_| ()).map_err(EngineError::Failed)
+    pub async fn load(&self) -> Result<()> {
+        self.inner.host(self.inner.here().await).await.map(|_| ()).map_err(EngineError::Failed)
     }
 }
 
+/// What a turn needs from this computer, as it is now.
+struct Here {
+    /// where bun and omp are, or what is missing with the command that puts it there
+    omp: std::result::Result<Program, String>,
+    keys: Keys,
+}
+
+fn find_omp() -> std::result::Result<Program, String> {
+    let home = home();
+    let bun = program("bun", &["/usr/local/bin/bun".into(), home.join(".bun/bin/bun")])
+        .ok_or("bun is missing: curl -fsSL https://bun.sh/install | bash")?;
+    let package = package(&home).ok_or_else(|| format!("omp is missing: bun add -g {PACKAGE}@{TESTED}"))?;
+    let version = version_in(&package).map_or("omp".into(), |v| format!("omp {v}"));
+    Ok(Program { bun, package, version })
+}
+
 impl Inner {
-    fn keys(&self) -> Keys {
-        let key = (self.key)().map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-        Keys(key.map(|k| BTreeMap::from([("zai".to_string(), k)])).unwrap_or_default())
+    /// Looked up each time (omp and the key may come, go and change), and off the async threads: these are files.
+    async fn here(&self) -> Here {
+        let (key, scripted) = (self.key.clone(), self.launch.instead.is_some());
+        let look = move || {
+            let omp = if scripted { Ok(Program { bun: "bun".into(), package: PathBuf::new(), version: "omp".into() }) } else { find_omp() };
+            let key = key().map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+            Here { omp, keys: Keys(key.map(|k| BTreeMap::from([("zai".to_string(), k)])).unwrap_or_default()) }
+        };
+        tokio::task::spawn_blocking(look)
+            .await
+            .unwrap_or_else(|e| Here { omp: Err(format!("omp could not be looked for: {e}")), keys: Keys::default() })
     }
-    async fn host(&self) -> std::result::Result<Arc<Host>, String> {
-        let omp = self.program()?;
-        let keys = self.keys();
-        if keys.0.is_empty() {
+    async fn host(&self, here: Here) -> std::result::Result<Arc<Host>, String> {
+        let omp = here.omp?;
+        if here.keys.0.is_empty() {
             return Err(format!("no GLM key: {}", self.key_hint));
         }
-        self.keeper.host(&self.launch, &omp, &keys).await
-    }
-    /// Where bun and omp are; what is missing, with the command that puts it there. It is looked for again until it is there.
-    fn program(&self) -> std::result::Result<Program, String> {
-        if let Some(p) = self.program.get() {
-            return Ok(p.clone());
-        }
-        let home = home();
-        if self.launch.instead.is_some() {
-            return Ok(Program { bun: "bun".into(), package: PathBuf::new() });
-        }
-        let bun = program("bun", &["/usr/local/bin/bun".into(), home.join(".bun/bin/bun")])
-            .ok_or("bun is missing: curl -fsSL https://bun.sh/install | bash")?;
-        let package = package(&home).ok_or_else(|| format!("omp is missing: bun add -g {PACKAGE}@{TESTED}"))?;
-        Ok(self.program.get_or_init(|| Program { bun, package }).clone())
-    }
-    fn version_text(&self) -> String {
-        let v = self.program().ok().and_then(|p| version_in(&p.package));
-        v.map_or("omp".into(), |v| format!("omp {v}"))
+        self.keeper.host(&self.launch, omp, here.keys).await
     }
 }
 
@@ -199,31 +206,36 @@ impl Engine for Omp {
     }
 
     async fn status(&self) -> Status {
-        let text = if let Err(missing) = self.inner.program() {
-            missing
-        } else if self.inner.keys().0.is_empty() {
-            format!("no GLM key: {}", self.inner.key_hint)
-        } else {
-            return Status { ready: true, text: self.inner.version_text() };
-        };
-        Status { ready: false, text }
+        let here = self.inner.here().await;
+        match here.omp {
+            Err(missing) => Status { ready: false, text: missing },
+            Ok(_) if here.keys.0.is_empty() => Status { ready: false, text: format!("no GLM key: {}", self.inner.key_hint) },
+            Ok(omp) => Status { ready: true, text: omp.version },
+        }
     }
 
     async fn models(&self) -> Result<Vec<Model>> {
-        let keys = self.inner.keys();
+        let here = self.inner.here().await;
+        let keys = here.keys.clone();
         if let Some((at, k, m)) = &*lock(&self.inner.models)
             && at.elapsed() < MODELS_FOR
             && *k == keys
         {
             return Ok(m.clone());
         }
-        let host = self.inner.host().await.map_err(EngineError::Failed)?;
+        let host = self.inner.host(here).await.map_err(EngineError::Failed)?;
         let list = host.ask(|id| Order::Models { id }, Duration::from_secs(60)).await.map_err(EngineError::Failed)?;
         let mut list: Vec<Model> = serde_json::from_value(list).map_err(|e| EngineError::Failed(format!("omp's list of models: {e}")))?;
         // the one a turn gets by itself first, then Z.ai's, then the rest, each in omp's own order
         list.sort_by_key(|m| (m.value != self.inner.default_model, !m.value.starts_with("zai/")));
         *lock(&self.inner.models) = Some((Instant::now(), keys, list.clone()));
         Ok(list)
+    }
+
+    /// The host, when it runs, and the sessions with a turn in it. Between turns it holds none.
+    async fn warm(&self) -> Vec<Warm> {
+        let host = self.inner.keeper.running().map(|h| h.holds());
+        host.map(|(version, sessions)| Warm { key: format!("omp {version}"), busy: !sessions.is_empty(), sessions }).into_iter().collect()
     }
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
@@ -244,7 +256,7 @@ impl Engine for Omp {
         if tokio::task::spawn_blocking(move || store.find(&id)).await.ok().flatten().is_none() {
             return Err(EngineError::NoSession(session.into()));
         }
-        let host = self.inner.host().await.map_err(EngineError::Failed)?;
+        let host = self.inner.host(self.inner.here().await).await.map_err(EngineError::Failed)?;
         let to = uuid::Uuid::now_v7().to_string();
         host.ask(|id| Order::Fork { id, session: session.into(), to: to.clone() }, Duration::from_secs(60))
             .await
