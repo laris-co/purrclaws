@@ -29,7 +29,6 @@
     {"case": "sessions/summon-omp", "at": "body.error", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there"},
     {"case": "sessions/keep-long-run-omp", "at": "body.error", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there"},
     {"case": "sessions/fork-herdr", "at": "body.error", "instead": "no herdr session is running", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"},
-    {"case": "omp/skip-all", "at": "it asked", "instead": false, "why": "Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it"},
     {"case": "turns/a-turn-that-fails", "at": "stream[1].message", "why": "the words of a failure are the engine's own; that the turn says some is what counts"},
     {"case": "settings/engines*", "at": "body[id=thclaws].kind", "instead": "builtin", "why": "thClaws is part of the server, not a plugin with a process of its own"},
     {"case": "settings/engines*", "at": "body[id=thclaws].note", "why": "thClaws is part of the server, not a plugin with a process of its own"},
@@ -127,6 +126,22 @@
     {"case": "hub/send-to-a-bot-with-no-session-yet", "at": "*body[*].model", "instead": "zai/glm-5.4", "why": "a message that is only a tool call says its model too"},
     {"case": "sessions/summon", "at": "body.error", "instead": "no herdr session is running, and the default one did not start", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"},
     {"case": "sessions/keep-long-run", "at": "body.error", "instead": "no herdr session is running, and the default one did not start", "why": "thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)"},
-    {"case": "term/refused#GET /api/term?session=a1000000-0000-4000-8000-000000000001", "instead": {"status": 409, "body": {"error": "thClaws has nothing of this session yet: write to it here first"}}, "why": "a thClaws session opens in a terminal here; this one is only a transcript, and thClaws would start another, empty talk under its name (#57)"}
+    {"case": "omp/*", "at": "*.apiMs", "instead": "<ms>", "why": "the engine says how long the model took; the old server did not know"},
+    {"case": "omp/*", "at": "*.costUsd", "why": "what the tokens cost at the list price; the recorded stand-in cost nothing"},
+    {"case": "omp/*", "at": "*.turns", "why": "omp counts every call of the model (two when it uses a tool); the recorded stand-in counted one per message"},
+    {"case": "omp/*", "at": "*[0].model", "instead": "zai/glm-5.4", "why": "the model that answers, and not the engine's name"},
+    {"case": "omp/*", "at": "*body[trace=*].model", "instead": "zai/glm-5.4", "why": "the model that answers, and not the engine's name"},
+    {"case": "omp/*", "at": "*.creds[0]", "instead": "glm_key", "why": "the key comes from the server's file, and its name is the file's; the old server handed it over in ZAI_API_KEY"},
+    {"case": "omp/*", "at": "*].blocks[0].text", "why": "the words of the real omp's own tool; the stand-in had others"},
+    {"case": "omp/*", "at": "*.denied[0]", "why": "the tool the person said no to is named, as for every engine; the old server left it out for omp"},
+    {"case": "omp/leaving-is-no-stop", "at": "*.model", "instead": "zai/glm-5.4", "why": "a model has its provider's name in front, as the picker and a new turn write it"},
+    {"case": "omp/a-turn-that-fails", "at": "[1].message", "why": "the words of a failure are the engine's own; that the turn says some is what counts"},
+    {"case": "omp/one-writer-and-stop", "at": "stream[4].tokens.out", "instead": 0, "why": "a turn that is stopped has no count of its words: the model says it at the end"},
+    {"case": "omp/stopped-while-it-waits", "at": "stream[6].tokens", "why": "only the call that ended is counted"},
+    {"case": "omp/warm", "at": "body", "instead": [{"key": "<which process>", "busy": false, "sessions": []}], "why": "one host runs every omp session and holds none between turns; the old server kept a process per folder (#38)"},
+    {"case": "omp/skip-all", "at": "it asked", "instead": false, "why": "Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it"},
+    {"case": "omp/skip-all", "at": "[\"how it ended\"].sessionId", "instead": "<uuid skip-all.1>", "why": "Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it"},
+    {"case": "term/refused#GET /api/term?session=a1000000-0000-4000-8000-000000000001", "instead": {"status": 400, "body": {"error": "upgrade failed"}}, "why": "a thClaws session opens in thClaws' own terminal; well asked, but not by a WebSocket (#57)"},
+    {"case": "term/a-session-in-a-terminal", "at": "[\"what it says about itself\"][0].command", "instead": "omp --resume b2000000-0000-7000-8000-000000000001 --approval-mode always-ask", "why": "without the flag omp runs every command unasked in a terminal (#51)"}
   ]
 }

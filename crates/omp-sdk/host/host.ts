@@ -8,10 +8,10 @@
 // A turn opens its session from omp's file, runs, and closes it again. Nothing is kept between turns but the loaded SDK
 // (that is what takes a second), so a terminal `omp --resume <id>` and this host can take turns on one session.
 import { mkdirSync } from "node:fs";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, running, textOf } from "./tools";
+import { bash, fenced, killGroup, refusal, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -343,7 +343,11 @@ async function run(m: Run, live: Live): Promise<void> {
     await store.ensureOnDisk();
     await session.prompt(prompt, { ...(images.length ? { images } : {}), expandPromptTemplates: false, runCommands: false, throwOnDrop: true });
     if (live.stop.signal.aborted) end({ stop: "cancelled" });
-    else if (last?.stopReason === "error" || last?.stopReason === "aborted") end({ stop: "failed", error: clean(last.errorMessage || "the model stopped without an answer") });
+    else if (last?.stopReason === "error" || last?.stopReason === "aborted") {
+      const { text, dump } = refusal(last.errorMessage || "the model stopped without an answer");
+      if (dump && path.basename(path.dirname(dump)) === "http-400-requests") await rm(dump, { force: true }).catch(aside);
+      end({ stop: "failed", error: clean(text) });
+    }
     else if (last?.stopReason === "length") end({ stop: "limit" });
     else if (!last) end({ stop: "failed", error: "the model gave no answer" });
     else end({ stop: "end" });

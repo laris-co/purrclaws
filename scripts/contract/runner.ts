@@ -52,7 +52,7 @@ export class Group {
 }
 
 /** ms: for an answer to end (the tests of this tool wait less); for something to happen that a case waits for */
-const ANSWER = Number(process.env.CONTRACT_ANSWER_MS) || 20_000, WAIT = 8000;
+const ANSWER = Number(process.env.CONTRACT_ANSWER_MS) || 60_000, WAIT = 30_000; // (the first turn on omp loads its SDK: 2 s, on a busy machine 15)
 
 /** the server is gone or hangs: the rest of the group is not asked */
 export class Gone extends Error {}

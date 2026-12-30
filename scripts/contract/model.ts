@@ -59,7 +59,8 @@ function answer(b: Body): Say | Refusal {
   if (at < 0) return { status: 400, message: "the script got no prompt" };
   const step = b.messages.slice(at + 1).filter((m) => m.role === "assistant").length;
   const asker = b.tools?.some((t) => (t.name ?? t.function?.name) === "Ls") ? thclaws : omp;
-  return asker(b, words(b.messages[at].content), step, b.messages.slice(0, at));
+  // (omp tells the day and the folder in front of the person's words)
+  return asker(b, words(b.messages[at].content).replace(/<system-reminder>.*?<\/system-reminder>\s*/gs, ""), step, b.messages.slice(0, at));
 }
 
 type Send = (data: unknown, event?: string) => void;

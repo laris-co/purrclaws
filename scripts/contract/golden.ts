@@ -87,10 +87,13 @@ function shorter(ds: Difference[], was: unknown, now: unknown): Difference[] {
   });
 }
 
+/** what a server's ids look like is its own business: that one is where one was, and the same one again, is what counts */
+const anyId = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null).replace(/<(?:uuid|id) (?=[\w-]+\.\d+>)/g, "<id ")) as T;
 function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "differences" | "why"> {
+  (was = anyId(was)), (now = anyId(now));
   const plain = compare(was, now);
   if (!plain.length) return { state: "ok", differences: [] };
-  const wanted = allowed().filter((a) => fits(a.case, id));
+  const rows = allowed().filter((a) => fits(a.case, id)), wanted = anyId(rows);
   const many = wanted.filter((a) => a.at?.includes("*")), free = wanted.filter((a) => !("instead" in a) && !many.includes(a));
   const frees = (a: Allowed, { at, now: came }: Difference) =>
     many.includes(a) ? new RegExp(`^${wild(a.at!)}$`).test(at) && (!("instead" in a) || !compare(a.instead, came).length)
@@ -101,7 +104,7 @@ function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "
   const against = (right: unknown) => compare(right, now).filter((d) => !isFree(d));
   const old = against(was), left = against(wanted.filter(changed).reduce((r, a) => put(r, a.at ?? "", a.instead), was));
   const used = wanted.filter((a) => changed(a) || plain.some((d) => frees(a, d)));
-  for (const a of used) needed.add(a);
+  for (const a of used) needed.add(rows[wanted.indexOf(a)]);
   if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(used.map((a) => a.why))].join("; ") };
   // an answer that is neither is told against the one it is nearer to
   return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left.length <= old.length ? left : old, was, now) };
