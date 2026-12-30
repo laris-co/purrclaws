@@ -112,7 +112,7 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
-    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true })
+    Ok(Order { key, lane, session: None, cwd, label, argv, env, cols, rows, full_screen: true, engine: None })
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) -> Result<Order, Fail> {
@@ -166,12 +166,12 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     let label = [&[program], &argv[1.min(argv.len())..], &given.argv].concat().join(" ");
     argv.extend(given.argv);
     if let Some(soul) = bot.and_then(|b| b.soul).filter(|_| session.is_none()) {
-        argv.extend(soul_args(e.id(), soul));
+        argv.extend(soul_args(e.id(), &soul));
     }
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
     let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
-    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false })
+    Ok(Order { key, lane, session: session.map(String::from), cwd, argv, env, label, cols, rows, full_screen: false, engine: Some(e) })
 }
 
 /// The two engines that call Z.ai with our key. A plugin's program never gets it.
@@ -193,9 +193,12 @@ fn ask_args(engine: &str, mode: Mode, given: &[String]) -> Vec<String> {
     if given.iter().any(|g| g == flag || g == all) { vec![] } else { vec![flag.into(), value.into()] }
 }
 
-fn soul_args(engine: &str, soul: String) -> Vec<String> {
+/// Who a team's bot is, for a new session: behind the program's own instructions, not in their place.
+fn soul_args(engine: &str, soul: &str) -> Vec<String> {
     match engine {
-        "omp" => vec!["--append-system-prompt".into(), soul],
+        "omp" => vec!["--append-system-prompt".into(), soul.into()],
+        // thClaws can only be given a whole prompt: its own, with the soul behind it
+        "thclaws" => vec!["--system-prompt".into(), format!("{}\n\n{soul}", thclaws_sdk::thclaws_core::prompts::defaults::SYSTEM)],
         _ => vec![],
     }
 }
@@ -234,6 +237,13 @@ mod tests {
         assert_eq!(ask_args("thclaws", Mode::SkipAll, &[]), ["--permission-mode", "auto"]);
         assert_eq!(ask_args("omp", Mode::AcceptEdits, &[]), ["--approval-mode", "write"]);
         assert!(ask_args("thclaws", Mode::Ask, &["--accept-all".into()]).is_empty());
+    }
+
+    #[test]
+    fn a_soul_stands_behind_the_programs_own_words() {
+        let a = soul_args("thclaws", "You are Mali.");
+        assert!(a[0] == "--system-prompt" && a[1].starts_with("You are {product}") && a[1].ends_with("You are Mali."), "{a:?}");
+        assert_eq!(soul_args("omp", "You are Mali."), ["--append-system-prompt", "You are Mali."]);
     }
 
     #[tokio::test]

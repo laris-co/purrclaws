@@ -25,7 +25,7 @@
 //! end) and none of the async runtime's. A program that writes faster than its watcher reads has to wait, as in any
 //! terminal; a watcher that takes nothing for [`SLOW`] is dropped, so nothing piles up without end.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -37,10 +37,13 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use bytes::Bytes;
 use futures::{SinkExt, StreamExt};
 use portable_pty::{CommandBuilder, MasterPty, PtySize};
+use purr_engine::Engine;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
+use tokio_util::task::TaskTracker;
 
+use super::terminal_said::Said;
 use crate::App;
 use crate::core::debug::now_ms;
 use crate::workspaces::config;
@@ -79,6 +82,8 @@ pub struct Order {
     pub rows: u16,
     /// it draws a whole screen and draws it again after a resize (herdr): old output for another width is no use then
     pub full_screen: bool,
+    /// the engine that keeps the session: what was said here goes into our transcript at the end ([`super::terminal_said`])
+    pub engine: Option<Arc<dyn Engine>>,
 }
 
 /// A size a terminal can have, whatever was asked for.
@@ -157,11 +162,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct Terminals {
     all: Mutex<HashMap<String, Arc<Term>>>,
-    /// sessions whose terminal is about to start: a chat turn has to see them already
-    soon: Mutex<HashSet<String>>,
+    /// sessions whose terminal is about to start, or whose last words are written down: a chat turn has to wait for both.
+    /// One may be in here twice
+    held: Mutex<Vec<String>>,
     /// one start at a time, so two pages that open the same session get the same terminal
     starting: tokio::sync::Mutex<()>,
     stopping: AtomicBool,
+    /// what was said in ended terminals, on its way into the transcripts
+    writing: TaskTracker,
     next: AtomicU64,
 }
 
@@ -172,7 +180,18 @@ impl Terminals {
 
     /// Does a terminal of ours run this session?
     pub fn is_running(&self, session: &str) -> bool {
-        lock(&self.soon).contains(session) || self.find(session).is_some()
+        lock(&self.held).iter().any(|s| s == session) || self.find(session).is_some()
+    }
+
+    /// When this terminal has ended, what was said in it goes into our transcript. The session counts as running until
+    /// then: a chat turn must not write between, and the page loads the history once more when its writer is gone.
+    fn writes_down(&self, app: &Arc<App>, t: &Arc<Term>, said: Said) {
+        let (app, t) = (app.clone(), t.clone());
+        self.writing.spawn(async move {
+            let _held = Held::hold(&app.terminals, t.session.as_deref());
+            let _ = t.exit.subscribe().wait_for(Option::is_some).await;
+            said.write_down(&app).await;
+        });
     }
 
     /// Type a line into the terminal that runs this session. False: there is none.
@@ -215,23 +234,28 @@ impl Terminals {
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
         }));
         let _ = tokio::time::timeout(PATIENCE + Duration::from_secs(2), over).await;
+        self.writing.close();
+        let _ = tokio::time::timeout(Duration::from_secs(3), self.writing.wait()).await;
     }
 }
 
-/// Holds a session for a terminal while it starts.
-struct Soon<'a>(&'a Terminals, Option<String>);
-impl<'a> Soon<'a> {
+/// Holds a session for a terminal while it starts, and while what was said in it is written down.
+struct Held<'a>(&'a Terminals, Option<String>);
+impl<'a> Held<'a> {
     fn hold(t: &'a Terminals, session: Option<&str>) -> Self {
         if let Some(s) = session {
-            lock(&t.soon).insert(s.into());
+            lock(&t.held).push(s.into());
         }
         Self(t, session.map(String::from))
     }
 }
-impl Drop for Soon<'_> {
+impl Drop for Held<'_> {
     fn drop(&mut self) {
         if let Some(s) = &self.1 {
-            lock(&self.0.soon).remove(s);
+            let mut held = lock(&self.0.held);
+            if let Some(n) = held.iter().position(|x| x == s) {
+                held.swap_remove(n);
+            }
         }
     }
 }
@@ -480,10 +504,14 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
         Some(t) => t,
         None => {
             // first say that this session is ours, then look whether a chat turn has it: the other order would let both in
-            let _soon = Soon::hold(all, o.session.as_deref());
+            let _held = Held::hold(all, o.session.as_deref());
             anyhow::ensure!(!o.session.as_deref().is_some_and(|s| app.chat.is_busy(s)), super::terminal_order::CHAT_RUNS);
+            let said = Said::before(&o).await;
             let (a, rt) = (app.clone(), tokio::runtime::Handle::current());
             let t = tokio::task::spawn_blocking(move || Term::start(&a, o, rt)).await??;
+            if let Some(said) = said {
+                all.writes_down(app, &t, said);
+            }
             let mut m = lock(&all.all);
             // ended ones are told by GET /api/info for a while, then forgotten
             m.retain(|_, t| t.runs() || lock(&t.state).owner.is_some() || now_ms().saturating_sub(t.started_at) < 600_000);

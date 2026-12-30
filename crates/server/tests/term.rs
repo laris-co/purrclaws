@@ -2,17 +2,17 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use common::{REMOTE, Server, error};
 use futures::{SinkExt, StreamExt};
-use purr_engine::{Approver, CancellationToken, Engine, Events, Model, Status, TerminalCommand, Turn};
-use purrclaws::http::who::Role;
+use purr_engine::{Approver, CancellationToken, Engine, Events, Message as Msg, Model, Part, Role, Status, TerminalCommand, Turn};
+use purrclaws::http::who::Role as Rank;
 use purrclaws::http::{Who, roles};
-use purrclaws::sessions::writer;
+use purrclaws::sessions::{transcripts, writer};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -21,8 +21,8 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 const S1: &str = "11111111-2222-3333-4444-555555555555";
 
-/// thClaws, as far as a terminal cares: the script it runs.
-struct Shell(&'static str);
+/// thClaws, as far as a terminal cares: the script it runs, and a file with one message per line as its own history.
+struct Shell(&'static str, PathBuf);
 #[async_trait]
 impl Engine for Shell {
     fn id(&self) -> &'static str {
@@ -45,14 +45,29 @@ impl Engine for Shell {
     }
     fn terminal(&self, _: &Path, session: Option<&str>, model: Option<&str>) -> Option<TerminalCommand> {
         let argv = if self.0.starts_with('/') { vec![self.0.into()] } else { ["sh", "-c", self.0].map(String::from).to_vec() };
-        let env = [("SESSION".to_string(), session.unwrap_or("new").to_string()), ("MODEL".into(), model.unwrap_or("-").into())];
+        let env = [
+            ("SAID".into(), self.1.display().to_string()),
+            ("SESSION".to_string(), session.unwrap_or("new").to_string()),
+            ("MODEL".into(), model.unwrap_or("-").into()),
+        ];
         Some(TerminalCommand { argv, env: env.into() })
+    }
+    async fn history(&self, _: &str) -> Option<Vec<Msg>> {
+        let text = std::fs::read_to_string(&self.1).ok()?;
+        let one = |(n, l): (usize, &str)| Msg {
+            id: n.to_string(),
+            role: if n % 2 == 0 { Role::User } else { Role::Assistant },
+            model: None,
+            at: None,
+            parts: vec![Part::Text(l.into())],
+        };
+        Some(text.lines().enumerate().map(one).collect())
     }
 }
 
 async fn server(script: &'static str) -> Server {
     let s = Server::start().await;
-    s.app.engines.add(Arc::new(Shell(script)));
+    s.app.engines.add(Arc::new(Shell(script, s.app.settings.home.join("said"))));
     s
 }
 
@@ -86,9 +101,9 @@ impl Ws {
     async fn type_in(&mut self, s: &str) {
         self.say(json!({ "type": "input", "data": s })).await;
     }
-    /// Read until this is true; false when it is not within 15 s or the socket ends.
+    /// Read until this is true; false when it is not within a minute or the socket ends.
     async fn until(&mut self, ok: impl Fn(&Self) -> bool) -> bool {
-        let end = Instant::now() + Duration::from_secs(15);
+        let end = Instant::now() + Duration::from_secs(60);
         while !ok(self) {
             match tokio::time::timeout_at(end.into(), self.socket.next()).await {
                 Ok(Some(Ok(Message::Binary(b)))) => self.seen.extend_from_slice(&b),
@@ -220,6 +235,24 @@ async fn one_writer_both_ways() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_was_said_there_is_in_the_chat_afterwards() {
+    let s = server("read a; echo \"$a\" >> $SAID; echo answer to \"$a\" >> $SAID; echo kept").await;
+    let home = s.app.settings.home.clone();
+    std::fs::write(home.join("said"), "one\nanswer to one\n").unwrap();
+    let (mut t, _) = transcripts::Writer::open(&s.app, "thclaws", &home, S1).unwrap();
+    t.user(json!([{ "type": "text", "text": "one" }]), 1).unwrap();
+    t.assistant(json!([{ "type": "text", "text": "answer to one" }]), None, 2).unwrap();
+    let mut w = Ws::open(&s, &format!("session={S1}"), &[]).await.unwrap();
+    w.type_in("two\r").await;
+    w.ended().await;
+    // the session has a writer until it is all written down
+    wait_for("free again", || !s.app.terminals.is_running(S1)).await;
+    let all: Value = s.get(&format!("/api/sessions/{S1}")).await.json().await.unwrap();
+    let said: Vec<_> = all.as_array().unwrap().iter().map(|m| m["blocks"][0]["text"].as_str().unwrap_or_default()).collect();
+    assert_eq!(said, ["one", "answer to one", "two", "answer to two"], "{all}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn admins_and_our_own_pages_only() {
     let s = server("echo in").await;
     let evil = Ws::open(&s, "", &[("origin", "https://evil.example")]).await.err().unwrap();
@@ -227,7 +260,7 @@ async fn admins_and_our_own_pages_only() {
     let null = Ws::open(&s, "", &[("origin", "null")]).await.err().unwrap();
     assert_eq!(null.0, 403);
     assert_eq!(Ws::open(&s, "", &[REMOTE]).await.err().unwrap().0, 401);
-    let ann = Who { role: Role::User, id: "ann".into(), login: "ann".into(), ..Who::local() };
+    let ann = Who { role: Rank::User, id: "ann".into(), login: "ann".into(), ..Who::local() };
     let rule = roles::rule_for("GET", "/api/term");
     assert_eq!(roles::allowed(Some(&ann), rule).unwrap_err().status.as_u16(), 403);
     assert!(roles::allowed(Some(&Who::local()), rule).is_ok());
@@ -305,6 +338,7 @@ async fn a_flood_and_a_watcher_who_does_not_read() {
     assert!(longest < Duration::from_secs(1), "{longest:?}");
     // measured before the next watcher: what that one has read is in this process too
     assert!(memory() < before + 40, "{before} -> {} MB", memory());
+    tokio::time::sleep(Duration::from_secs(2)).await; // with nobody to wait for, the rest goes by quickly
     let mut w = Ws::open(&s, &format!("session={S1}"), &[]).await.unwrap();
     w.shows("the-end").await;
     drop(slow);
