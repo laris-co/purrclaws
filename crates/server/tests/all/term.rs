@@ -61,19 +61,24 @@ async fn coming_back_taking_over_and_nobody() {
     assert_eq!((a.told.last().unwrap()["type"].as_str(), a.closed), (Some("takenover"), Some(4000)));
     // a reload: gone and back in time, the same program with its last screen
     let (mut away, mut late) = (b, 0);
+    let kills = || s.app.log.follow(None).0.iter().filter(|e| e.kind == "term.orphan-kill").count();
     let c = loop {
         let t = Instant::now();
         drop(away);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let mut back = Ws::open(&s, &format!("{q}&cols=60"), &[]).await.unwrap();
         back.shows("hello-from-before").await;
-        // (when the machine stood still for longer than the second, it was not in time: once more)
-        if back.told[0]["pid"] == pid || t.elapsed() < Duration::from_secs(1) {
+        // (when the machine stood still for longer than the second, the timer was first: once more. The one told to end may
+        // still be there to come back to, so it is the timer's word that says who was first, not the program's number)
+        if kills() == late || t.elapsed() < Duration::from_secs(1) {
             break back;
         }
-        pid = back.told[0]["pid"].clone();
-        away = back;
+        drop(back);
         late += 1;
+        until_so("the one that was too late for is gone", || !s.app.terminals.is_running(S1)).await;
+        away = Ws::open(&s, &q, &[]).await.unwrap();
+        away.shows("hello-from-before").await;
+        pid = away.told[0]["pid"].clone();
     };
     assert_eq!(c.told[0]["pid"], pid);
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -82,8 +87,7 @@ async fn coming_back_taking_over_and_nobody() {
     drop(c);
     until_so("ended for want of a watcher", || !s.app.terminals.is_running(S1)).await;
     assert_eq!(info(&s).await[0]["exitCode"], 143);
-    let (log, _) = s.app.log.follow(None);
-    assert_eq!(log.iter().filter(|e| e.kind == "term.orphan-kill").count(), 1 + late);
+    assert_eq!(kills(), 1 + late);
 }
 
 #[tokio::test(flavor = "multi_thread")]
