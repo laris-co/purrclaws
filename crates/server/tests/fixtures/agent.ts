@@ -47,7 +47,8 @@ async function prompt(s: string, blocks: any[]) {
     update(s, { sessionUpdate: "tool_call_update", toolCallId: "env", status: "completed", rawOutput: all });
     console.error(all);
   }
-  if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), r));
+  // until its reader is gone: without that check it stays behind after the tests and keeps two cores busy
+  if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), (e) => (e ? process.exit(1) : r(null))));
   if (text.includes("slow")) {
     for (let n = 0; n < 400 && !stopped.has(s); n++) say(s, `${n} `), await Bun.sleep(25);
     if (stopped.delete(s)) return { stopReason: "cancelled" };

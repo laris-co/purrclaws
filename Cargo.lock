@@ -3628,6 +3628,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_segmenter",
+ "ignore",
  "indexmap",
  "mime_guess",
  "notify 8.2.2",
@@ -4749,8 +4751,11 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "futures",
+ "globset",
+ "ignore",
  "libdbus-sys",
  "purr-engine",
+ "regex",
  "rustix",
  "serde_json",
  "tempfile",
@@ -4758,6 +4763,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+ "zip 2.6.1",
 ]
 
 [[package]]
