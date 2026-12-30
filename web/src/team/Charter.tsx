@@ -26,25 +26,24 @@ export function CheckLines({ lines }: { lines: CharterLine[] }) {
     </div>
   );
 }
-/** the charter's errors, for the Team page (nothing for a team that has no charter, or while all is well) */
-export function useCharterErrors(ws: Workspace): CharterLine[] {
-  const [lines, setLines] = useState<CharterLine[]>([]);
-  useEffect(() => {
-    if (ws.source.type !== "charter") return setLines([]);
-    let alive = true;
-    fetch(`/api/workspaces/${ws.id}/charter`)
-      .then(async (r) => {
-        const d = (await r.json()) as { check?: CharterLine[]; error?: string };
-        // a team file that cannot be read at all is a 404 with the reason in words
-        const errors = r.ok ? (d.check ?? []).filter((l) => l.level === "error") : [{ level: "error" as const, where: "teams/", text: d.error ?? `HTTP ${r.status}` }];
-        if (alive) setLines(errors);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [ws.id, ws.importedAt, ws.source.type]);
-  return lines;
+// the errors in a charter as it is on disk now; none for a team that has no charter
+async function charterErrors(ws: Workspace): Promise<CharterLine[]> {
+  if (ws.source.type !== "charter") return [];
+  const r = await fetch(`/api/workspaces/${ws.id}/charter`);
+  const d = (await r.json()) as { check?: CharterLine[]; error?: string };
+  // a team file that cannot be read at all is a 404 with the reason in words
+  return r.ok ? (d.check ?? []).filter((l) => l.level === "error") : [{ level: "error", where: "teams/", text: d.error ?? `HTTP ${r.status}` }];
+}
+/** those errors for the Team page, and a way to look again now */
+export function useCharterErrors(ws: Workspace) {
+  const [errors, setErrors] = useState<CharterLine[]>([]);
+  const look = async () => {
+    const now = await charterErrors(ws).catch(() => [] as CharterLine[]);
+    setErrors(now);
+    return now;
+  };
+  useEffect(() => void look(), [ws.id, ws.importedAt, ws.source.type]);
+  return { errors, look };
 }
 
 // text, or (a team file that is not text, like an OpenBot import .zip) its kind, size and a download link

@@ -32,7 +32,8 @@ export function TeamPage() {
     if (r.ok) setLive(Object.fromEntries(((await r.json()) as Live[]).map((x) => [x.bot, x])));
   }, [wsId, ws]);
   // fetched again when the server's bus says it changed (lib/data.ts useLive), on focus, and on a slow safety poll
-  useLive(EVENTS, () => void load(), { key: wsId });
+  // (enabled: on a reload the workspace comes after the page, and the first look must wait for it, not for the poll)
+  useLive(EVENTS, () => void load(), { key: wsId, enabled: Boolean(ws) && wsId !== "local" });
   const act = async (what: string, path: string) => {
     setBusy(what);
     setNote(null);

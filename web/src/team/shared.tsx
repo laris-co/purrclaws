@@ -9,6 +9,9 @@ export type Live = { canOpen?: boolean; git?: boolean; branch?: string | null; w
   sleep?: "adhoc" | "short" | "longrun" | null;
   keep?: { state?: "awake" | "waking" | "stopped" | "failed" | "slept"; note?: string; pane?: string; hsession?: string; at?: string } | null;
 };
+// Can this member live in a herdr pane? The server says so (live); until its first answer the member's engine does: only
+// Claude Code can.
+export const opens = (b: { engine?: string }, l?: Live) => l?.canOpen ?? (!b.engine || ["cli", "pool", "oneshot"].includes(b.engine));
 // Team sleep (Nat 2026-12-07, "what if we start with team charter?"): each member's line in the team file says how it
 // lives between messages. Long run = kept running in herdr and woken again after restarts; short = a warm pool;
 // ad hoc = started for each message.

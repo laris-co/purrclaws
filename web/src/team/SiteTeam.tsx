@@ -7,7 +7,7 @@ import { engineLabel, useEngines } from "../lib/engines";
 import { go } from "../lib/lib";
 import { shortPath } from "../lib/util";
 import { LOOK } from "../lib/look";
-import { type Act, type ChatTo, hasSleep, HOW, type Live, MANUAL, NO_SESSION, type Prefill } from "./shared";
+import { type Act, type ChatTo, hasSleep, HOW, type Live, MANUAL, NO_SESSION, opens, type Prefill } from "./shared";
 import { SiteMemberCard } from "./SiteMemberCard";
 import { AuditView } from "./Audit";
 import { AlsoHere, MemberForm } from "./Members";
@@ -62,12 +62,11 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
   const said = Object.values(herdr.note)[0];
   const anyLocal = herdr.cmds.some(herdr.local);
   // A team where nobody can live in a herdr pane (thClaws, omp: each wakes for a message) needs none of the pane buttons;
-  // what it needs is one room with everybody in it. Until the first look came back, neither set is shown.
-  const known = rows.some((b) => live[b.id]);
-  const panes = rows.some((b) => live[b.id]?.canOpen);
+  // what it needs is one room with everybody in it.
+  const panes = rows.some((b) => opens(b, live[b.id]));
   const engines = useEngines();
   const byEngine = [...new Set(rows.map((b) => b.engine).filter((e): e is string => Boolean(e)))].map((e) => ({ e, n: rows.filter((b) => b.engine === e).length }));
-  const errors = useCharterErrors(ws);
+  const { errors, look } = useCharterErrors(ws);
   const [wait, setWait] = useState<"room" | "read" | null>(null);
   // the room with exactly these members, made the first time
   const together = async () => {
@@ -91,7 +90,8 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
       const w = await importWorkspace({ type: "charter", path: ws.source.path, team: ws.teams.length === 1 ? ws.teams[0].name : undefined, name: ws.name, save: true });
       onAdded(w.changes?.length ? w.changes.join(" · ") : t("Read again: nothing changed."));
     } catch (e) {
-      onAdded((e as Error).message);
+      // a mistake in the file has its own box; anything else is said here
+      onAdded((await look()).length ? "" : (e as Error).message);
     } finally {
       setWait(null);
     }
@@ -100,11 +100,11 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[924px] flex-col sp-gap-22 px-8 pt-9 pb-16">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-1.5">
             <p className="text-[12px] leading-4 font-medium tracking-[0.06em] text-faint uppercase">{t("Team charter")}</p>
             <h2 className="page-title truncate text-[34px] leading-10">{ws.name}</h2>
             {ws.teams.length === 1 && ws.teams[0].brief && <p className="max-w-[560px] text-[14px] leading-5 text-mute">{ws.teams[0].brief}</p>}
-            <div className="flex min-w-0 items-center gap-2 text-[14px] leading-[18px] text-soft tabular">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-[18px] text-soft tabular">
               <span className="shrink-0">
                 {rows.length === 1 ? t("@n member", { "@n": rows.length }) : t("@n members", { "@n": rows.length })}
                 {(panes || byEngine.length > 0) && " ·"}
@@ -124,7 +124,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
           <button type="button" onClick={() => void load()} title={t("Refresh")} aria-label={t("Refresh")} className="grid size-9 shrink-0 place-items-center rounded-[9px] border border-select text-ink/90 hover:bg-raise">
             <RotateCw size={15} />
           </button>
-          {known && !panes && rows.length > 0 && (
+          {!panes && rows.length > 0 && (
             <button type="button" disabled={wait === "room"} onClick={() => void together()} title={t("One room with the whole team: everyone answers in turn, or only the ones you @mention")} className="flex h-9 shrink-0 items-center sp-gap-7 rounded-[9px] bg-ginger-fill px-3.5 text-[14px] leading-[18px] font-medium text-ginger-ink hover:bg-ginger-hover disabled:opacity-50">
               <Users size={14} /> {wait === "room" ? t("Opening…") : t("Room with everyone")}
             </button>
@@ -197,7 +197,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5">
           <p className="min-w-[240px] flex-1 text-[13px] leading-[19px] text-faint" title={panes ? HOW : undefined}>
-            {known && !panes ? t("Each member wakes for a message, answers on its engine and sleeps again. Its folder and its chats stay.") : t("Chat works awake or asleep. Open keeps a member running in herdr for long work; Close puts it back to sleep.")}
+            {!panes ? t("Each member wakes for a message, answers on its engine and sleeps again. Its folder and its chats stay.") : t("Chat works awake or asleep. Open keeps a member running in herdr for long work; Close puts it back to sleep.")}
           </p>
           {charter && (
             <button type="button" disabled={wait === "read"} onClick={() => void readAgain()} title={t("Bring in what changed in the team file; what somebody changed here in the app stays")} className="flex shrink-0 items-center gap-1.5 text-[13px] leading-4 text-soft hover:text-ink disabled:opacity-50">

@@ -7,7 +7,7 @@ import { coatFor } from "../components/cat";
 import { LOOK } from "../lib/look";
 import { EngineChip } from "../components/EngineChip";
 import { shortPath } from "../lib/util";
-import { type Act, type ChatTo, Job, type Live, repoLabel } from "./shared";
+import { type Act, type ChatTo, Job, type Live, opens, repoLabel } from "./shared";
 import { t } from "../lib/i18n";
 
 // the folder's repo as the Purple card writes it (owner/repo, mono, in the accent); "local only" when it has none
@@ -54,7 +54,8 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const P = LOOK === "purple";
   const tint = useTint(b.cwd) ?? coatFor(keyOf(b.cwd));
   const awake = Boolean(l?.awake);
-  const ready = l?.canOpen === false && !awake;
+  const pane = opens(b, l);
+  const ready = !pane && !awake;
   const lively = awake || ready;
   // claude started in its pane but has no session yet: it may wait at a first-run prompt (trust this folder?). A fresh
   // claude that got past it is idle with no session either (no transcript before its first message): herdr's "idle"
@@ -64,8 +65,8 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
   const drift = awake && b.session && l?.liveSession && b.session !== l.liveSession;
   const remote = l?.local === false;
   const via = remote ? ` · ${t("goes to the purrbot on @machine", { "@machine": l?.machine ?? "" })}` : "";
-  const pane = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : `${t("pane")} `}${l.pane}`.trim() : b.session ? `${t("session")} ${b.session}` : "";
-  const where = `${l?.machine ?? b.machine ?? t("this machine")}${l?.canOpen === false ? ` · ${shortPath(b.cwd)}` : pane ? ` · ${pane}` : ""}${b.token ? ` · ${b.token}` : ""}`;
+  const place = awake && l?.pane ? `${l.herdr ?? ""} ${P ? "" : `${t("pane")} `}${l.pane}`.trim() : b.session ? `${t("session")} ${b.session}` : "";
+  const where = `${l?.machine ?? b.machine ?? t("this machine")}${!pane ? ` · ${shortPath(b.cwd)}` : place ? ` · ${place}` : ""}${b.token ? ` · ${b.token}` : ""}`;
   const trust = () => void act(b.id, `bots/${b.id}/trust`);
   const wake = () => void act(b.id, `bots/${b.id}/wake`);
   const sleep = () => void act(b.id, `bots/${b.id}/sleep`);
@@ -170,7 +171,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
               {busy === b.id ? "…" : t("Open")}
             </button>
           )}
-          <button type="button" onClick={talk} title={tips.chat} className={l?.canOpen === false ? primary : plain}>
+          <button type="button" onClick={talk} title={tips.chat} className={pane ? plain : primary}>
             {t("Chat")}
           </button>
           {canWatch && (
@@ -178,7 +179,7 @@ export function SiteMemberCard({ b, l, busy, act, chat }: { b: WsBot; l: Live | 
               {t("Watch")}
             </button>
           )}
-          {awake && l?.canOpen !== false && (
+          {awake && pane && (
             <button type="button" disabled={!!busy} onClick={sleep} title={tips.close} className="ml-auto shrink-0 text-[13px] leading-4 text-mute hover:text-ink disabled:opacity-50">
               {busy === b.id ? "…" : t("Close")}
             </button>

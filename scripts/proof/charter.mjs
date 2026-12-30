@@ -17,14 +17,16 @@ export default async ({ page, open, shot, idle, api }) => {
   await page.getByRole("button", { name: /^Create room/ }).click();
   await page.waitForTimeout(700);
   const box = page.locator("textarea").last();
-  await box.fill("We move this app to a new machine tonight. What is the first thing you do? Two sentences, please.");
+  // a question that needs no tool: omp would ask before it runs one, and nobody is here to say yes
+  await box.fill("We move this app to a new machine tonight. One or two sentences from each of you, from what you know, running nothing: what do you look at first, and what do you never do?");
   await page.keyboard.press("Enter");
   // both have answered when the room holds three messages and nobody is busy
   for (let i = 0; i < 180; i++) {
     const [r] = await api("/api/rooms?workspace=clowder");
-    if (r?.count === 3 && !r.busy) break;
+    if (r?.count >= 3 && !r.busy) break;
     await page.waitForTimeout(1000);
   }
   await page.waitForTimeout(1500);
+  await page.getByText("We move this app").last().scrollIntoViewIfNeeded();
   await shot("room");
 };

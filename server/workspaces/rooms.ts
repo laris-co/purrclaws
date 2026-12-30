@@ -155,6 +155,7 @@ function roomPrompt(r: Room, bot: WsBot, bots: WsBot[]) {
   const intro = first
     ? `You are ${bot.name} in the purrbot room "${r.name}". People in the room: you (${bot.name}), the human (named "you")${others.length ? `, ${others.join(", ")}` : ""}.\n` +
       `Answer as ${bot.name}, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. ` +
+      `Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. ` +
       `To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {"workspace":"${r.workspace}","bot":"<bot id>","title":"...","detail":"...","by":"${bot.name}","run":true}. ` +
       `Bot ids: ${bots.map((b) => `${b.name}=${b.id}`).join(", ")}.\n\n`
     : "";
