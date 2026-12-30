@@ -18,6 +18,7 @@ use crate::core::env;
 use crate::core::git::{self, Where};
 use crate::http::{B, Q, audit, openapi, peers, roles, schema};
 use crate::workspaces::repos::{self, List};
+use crate::workspaces::teams;
 use crate::{App, VERSION, engines};
 
 pub fn routes() -> Routes {
@@ -47,7 +48,7 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
     };
     Json(json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
-        "configFile": s.data("config.json"), "charter": app.env.var("PURRBOT_CHARTER"), "uploads": app.env.var("PURRBOT_UPLOADS"),
+        "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
         "gateway": env::gateway(&app), "terminals": app.terminals.view(),
     }))
 }

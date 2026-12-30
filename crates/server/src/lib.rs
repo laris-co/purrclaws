@@ -50,6 +50,7 @@ pub struct App {
     pub panes: herdr::panes::Panes,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    pub teams: workspaces::teams::Teams,
     pub brains: brain::Brains,
     pub repos: workspaces::repos::Repos,
     pub peers: http::peers::Peers,
@@ -77,12 +78,14 @@ impl App {
             panes,
             terminals: Default::default(),
             plugins: Default::default(),
+            teams: Default::default(),
             brains: Default::default(),
             repos: Default::default(),
             peers: Default::default(),
             closing: Default::default(),
             rooms: Default::default(),
         });
+        app.glm_key(); // known by heart from the first line on, so the log can mask it
         engines::install(&app);
         host::manager::install(&app);
         app
@@ -90,7 +93,7 @@ impl App {
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file)
+        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
     }
 
     /// Hold this while config.json or prefs.json is read, changed and written back: of two requests at once, neither undoes
@@ -164,6 +167,17 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     // only now that the port is ours: a second server that could not start must not end the first one's tasks
     workspaces::rooms::settle(&app);
     workspaces::tasks::settle(&app);
+    // the team that comes with the app, before the first answer: who asks earlier waits in the port's queue
+    let team = app.clone();
+    let lines = tokio::task::spawn_blocking(move || {
+        let var = |k: &str| std::env::var(k).ok();
+        workspaces::charter_start::start(&team, var("PURRBOT_CHARTER").as_deref(), var("PURRBOT_CHARTER_HOME").as_deref())
+    });
+    match lines.await {
+        Ok(lines) => lines.iter().for_each(|l| println!("team charter: {l}")),
+        // a server without its team is worth more than none
+        Err(e) => eprintln!("team charter: not read, the reader broke: {e}"),
+    }
     println!("purrclaws {VERSION} on http://{at}");
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);

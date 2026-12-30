@@ -38,7 +38,8 @@ pub fn reset(app: &App, what: What) -> Result<Moved, Fail> {
     let backup = new_folder(&s.data("backups"))?;
     let mut moved = Vec::new();
     for (_, from, name) in all {
-        // no pin or choice is saved while its file is on the way out
+        // no team, face, pin or choice is saved while its file is on the way out
+        let _teams = (name != "uploads").then(|| app.teams.one_writer());
         let _saving = (name == "prefs.json").then(|| app.saving());
         match shift(&from, &backup.join(name)) {
             Ok(()) => moved.push(name),

@@ -22,11 +22,13 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
         && let Ok(t) = std::fs::read_to_string(&file)
         && !t.trim().is_empty()
     {
+        app.log.hide(t.trim());
         return Ok(t.trim().into());
     }
     let mut b = [0u8; 24];
     rand::rng().fill_bytes(&mut b);
     let t = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+    app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
     Ok(t)
 }
