@@ -26,8 +26,8 @@ use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::{files, git};
 use crate::engines;
 use crate::http::Fail;
-use crate::sessions::home;
 use crate::sessions::keep::{self, Keep, Sleep};
+use crate::sessions::{home, index};
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::{config, prefs};
 
@@ -303,7 +303,8 @@ impl Crew {
     async fn command(&self, b: &WsBot, engine: &dyn Engine) -> Result<Start, Fail> {
         let app = &self.app;
         let cwd = Path::new(&b.cwd);
-        let session = engine.sessions(Some(cwd), 1).await.into_iter().next().map(|k| k.id);
+        let talks = index::list_dir(app, cwd, 100).await;
+        let session = talks.iter().find(|r| r.engine == engine.id()).map(|r| r.session_id.clone());
         let p = prefs::read(app);
         let auth = Auth::parse(env::chosen(app, &b.cwd).as_deref());
         let turn = env::for_turn(app, cwd, &auth).await?;

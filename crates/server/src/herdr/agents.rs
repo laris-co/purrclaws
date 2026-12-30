@@ -5,10 +5,8 @@
 //! written for ten minutes hangs.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use futures::StreamExt;
 use serde::Serialize;
@@ -17,7 +15,7 @@ use serde_json::{Value, json};
 use super::{map, panes, procs};
 use crate::App;
 use crate::core::debug::now_ms;
-use crate::sessions::{home, origin};
+use crate::sessions::{index, origin};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -135,7 +133,6 @@ fn throwaway(cwd: &str) -> Option<String> {
 pub async fn list(app: &Arc<App>, q: Ask) -> Value {
     let now = now_ms();
     let mut rows = vec![];
-    let mut held: HashSet<u32> = HashSet::new();
     let mut shells = vec![];
     for part in map::everyone(app, false).await {
         for a in part.agents {
@@ -158,21 +155,12 @@ pub async fn list(app: &Arc<App>, q: Ask) -> Value {
     let shell = |(hs, pane): (String, String)| async move { panes::client(app, &hs).ok()?.running(&pane).await.ok()?.shell_pid };
     let shells: Vec<u32> = futures::stream::iter(shells).map(shell).buffered(8).filter_map(|p| async move { p }).collect().await;
 
-    let seen: HashSet<String> = rows.iter().map(|r| r.session_id.clone()).filter(|s| !s.is_empty()).collect();
-    let work = {
-        let app = app.clone();
-        tokio::task::spawn_blocking(move || {
-            let all = procs::all();
-            for s in shells {
-                held.extend(procs::tree(&all, s).1);
-            }
-            let outside = procs::engines(&all, &held);
-            let running: HashSet<String> = outside.iter().filter_map(|r| r.session.clone()).collect();
-            let seen = seen.union(&running).cloned().collect();
-            (outside, chats(&app, now, &q, &seen))
-        })
-    };
-    let (outside, (mut chats, throwaway)) = work.await.unwrap_or_default();
+    let look = tokio::task::spawn_blocking(move || {
+        let all = procs::all();
+        let held = shells.into_iter().flat_map(|s| procs::tree(&all, s).1).collect();
+        procs::engines(&all, &held)
+    });
+    let outside = look.await.unwrap_or_default();
     rows.extend(outside.into_iter().map(|p| Row {
         kind: Kind::Background,
         agent: p.engine.into(),
@@ -190,6 +178,8 @@ pub async fn list(app: &Arc<App>, q: Ask) -> Value {
             r.flag = "GHOST";
         }
     }
+    let seen: HashSet<String> = rows.iter().map(|r| r.session_id.clone()).collect();
+    let (mut chats, throwaway) = chats(app, now, &q, &seen).await;
     rows.append(&mut chats);
     sort(&mut rows);
     // the old server's word for Claude Code's own service of background sessions: there is none here
@@ -206,102 +196,52 @@ async fn restore_error(app: &App, r: &Row) -> bool {
 fn minutes(now: u64, then: u64) -> f64 {
     now.saturating_sub(then) as f64 / 60_000.0
 }
-fn modified(file: &Path) -> Option<u64> {
-    let t = file.metadata().ok()?.modified().ok()?;
-    Some(t.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_millis() as u64)
+fn one_line(s: &str) -> Option<String> {
+    let line: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+    (!line.is_empty()).then_some(line)
 }
 
-/// When each talk was written last: our transcript of it, or the engine's own store. Each folder is asked once.
+/// When each talk was written last, read now, and its title. Each folder is asked once.
 async fn ages(app: &Arc<App>, now: u64, rows: &mut [Row], titles: bool) {
-    let mut asked: HashMap<(String, String), Vec<purr_engine::Kept>> = HashMap::new();
+    let mut asked: HashMap<String, Vec<Arc<index::Row>>> = HashMap::new();
     for r in rows.iter_mut().filter(|r| !r.session_id.is_empty()) {
         let Some(cwd) = r.cwd.clone() else { continue };
-        let key = (r.agent.clone(), cwd.clone());
-        if !asked.contains_key(&key) {
-            let kept = match app.engines.get(&r.agent) {
-                Some(e) => e.sessions(Some(Path::new(&cwd)), 100).await,
-                None => vec![],
-            };
-            asked.insert(key.clone(), kept);
+        if !asked.contains_key(&cwd) {
+            asked.insert(cwd.clone(), index::list_dir(app, Path::new(&cwd), 200).await);
         }
-        let own = asked[&key].iter().find(|k| k.id == r.session_id);
-        let ours = modified(&home::transcript(app, Path::new(&cwd), &r.session_id));
-        r.age_min = own.map(|k| k.modified_at).max(ours).map(|t| minutes(now, t));
-        if titles && r.title.is_none() {
-            r.title = own.and_then(|k| k.title.clone().or_else(|| Some(one_line(&k.first_prompt)))).filter(|t| !t.is_empty());
+        if let Some(k) = asked[&cwd].iter().find(|k| k.session_id == r.session_id) {
+            r.age_min = Some(minutes(now, k.last_modified));
+            if titles {
+                r.title = one_line(k.title()).or(r.title.take());
+            }
         }
     }
 }
 
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect()
-}
-
 /// The chats written in the last minutes that nothing else holds, and how many ran in folders made to be thrown away.
-fn chats(app: &App, now: u64, q: &Ask, seen: &HashSet<String>) -> (Vec<Row>, BTreeMap<String, u32>) {
-    let folders = std::fs::read_dir(app.settings.transcripts.join("projects")).into_iter().flatten().flatten();
-    let files = folders.flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten().map(|f| f.path()));
+async fn chats(app: &Arc<App>, now: u64, q: &Ask, seen: &HashSet<String>) -> (Vec<Row>, BTreeMap<String, u32>) {
     let since = now.saturating_sub((q.minutes.max(0.0) * 60_000.0) as u64);
+    let all = index::list(app, false).await.rows;
     let origins = origin::all(app);
     let (mut rows, mut thrown) = (vec![], BTreeMap::new());
-    for (f, at) in files.filter_map(|f| modified(&f).filter(|t| *t >= since).map(|t| (f, t))) {
-        let Some(id) = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".jsonl")).map(String::from) else { continue };
-        if seen.contains(&id) || id.starts_with("agent-") {
-            continue;
-        }
-        let head = Head::read(&f);
-        if let Some(word) = throwaway(&head.cwd) {
+    for k in all.iter().filter(|k| k.last_modified > since && !seen.contains(&k.session_id)) {
+        if let Some(word) = throwaway(&k.cwd) {
             *thrown.entry(word).or_default() += 1;
             continue;
         }
         rows.push(Row {
             kind: Kind::Headless,
-            agent: head.engine,
+            agent: k.engine.clone(),
             status: "headless".into(),
-            age_min: Some(minutes(now, at)),
-            cwd: Some(head.cwd).filter(|c| !c.is_empty()),
-            title: Some(head.said).filter(|t| q.titles && !t.is_empty()),
-            programmatic: q.titles.then(|| origins.get(&id).is_some_and(|o| o.origin == "agent")),
-            session_id: id,
+            age_min: Some(minutes(now, k.last_modified)),
+            session_id: k.session_id.clone(),
+            cwd: Some(k.cwd.clone()).filter(|c| !c.is_empty()),
+            title: one_line(k.title()).filter(|_| q.titles),
+            programmatic: q.titles.then(|| origins.get(&k.session_id).is_some_and(|o| o.origin == "agent")),
             ..Default::default()
         });
     }
     (rows, thrown)
-}
-
-/// What the first lines of a transcript say.
-#[derive(Default)]
-struct Head {
-    engine: String,
-    cwd: String,
-    /// the first message
-    said: String,
-}
-
-impl Head {
-    fn read(file: &PathBuf) -> Self {
-        let mut head = Self { engine: "?".into(), ..Default::default() };
-        let mut bytes = vec![];
-        let Ok(f) = std::fs::File::open(file) else { return head };
-        let _ = f.take(64 * 1024).read_to_end(&mut bytes);
-        for line in String::from_utf8_lossy(&bytes).lines() {
-            let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
-            let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-            match v["type"].as_str() {
-                Some("engine-session") => (head.engine, head.cwd) = (text("engine"), text("cwd")),
-                Some("user") if head.said.is_empty() => {
-                    let c = &v["message"]["content"];
-                    let first = || c.as_array()?.iter().find_map(|p| p["text"].as_str());
-                    head.said = one_line(c.as_str().or_else(first).unwrap_or_default());
-                }
-                _ => {}
-            }
-            if !head.said.is_empty() && !head.cwd.is_empty() {
-                break;
-            }
-        }
-        head
-    }
 }
 
 #[cfg(test)]
@@ -309,6 +249,7 @@ mod tests {
     use herdr_sdk::fake::{self, FakeHerdr};
 
     use super::*;
+    use crate::sessions::testing;
 
     fn pane(status: &str, age: Option<f64>) -> Row {
         Row { agent: "omp".into(), session_id: "s1".into(), status: status.into(), age_min: age, ..Default::default() }
@@ -365,19 +306,9 @@ mod tests {
             let lost = (p["pane_id"] == "w2:p1").then_some("its shell did not start");
             fake::result(json!({ "pane": { "pane_id": p["pane_id"], "restore_error": lost } }))
         });
-        // not a folder below /tmp, where a test's own home is
-        let chat = |id: &str, cwd: &str| {
-            let f = home::transcript(&app, Path::new(cwd), id);
-            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            let lines = [
-                json!({ "type": "engine-session", "engine": "thclaws", "session": id, "cwd": cwd }),
-                json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "text", "text": "Count  the\nboxes" }] } }),
-            ];
-            std::fs::write(f, lines.map(|l| l.to_string()).join("\n")).unwrap();
-        };
         let (mine, thrown) = ("a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002");
-        chat(mine, "/home/purr/shop");
-        chat(thrown, "/tmp/bench/x");
+        testing::transcript(&app, mine, "/home/purr/shop", "thclaws", &[testing::user("u1", "Count  the\nboxes")]);
+        testing::transcript(&app, thrown, "/tmp/bench/x", "thclaws", &[]);
         origin::note(&app, mine, false, Some("cli"), None);
         let v = list(&app, Ask::default()).await;
         let rows = v["rows"].as_array().unwrap();

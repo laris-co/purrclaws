@@ -387,3 +387,24 @@ async fn a_team_side_by_side_and_apart_again() {
     let r = b.post("/api/workspaces/clowder/room-out", json!({})).await;
     assert_eq!(r[0]["did"], "no room \"clowder\" is open in demo");
 }
+
+#[tokio::test]
+async fn a_talk_leaves_herdr_and_is_filed() {
+    let b = Box_::new().await;
+    let herdr = b.herdr("demo");
+    let web = "/home/purr/demo/web";
+    let talk = Kept { id: OMP.into(), cwd: web.into(), title: None, first_prompt: "hi".into(), created_at: 1, modified_at: 1 };
+    b.0.app.engines.add(Arc::new(Omp(vec![talk])));
+    b.team(vec![b.bot("web", web)]);
+    let r = b.post("/api/herdr/move", json!({ "sessionIds": [OMP], "workspace": "clowder" })).await;
+    assert_eq!(
+        r,
+        json!({
+            "moved": [{ "sessionId": OMP, "pane": "w2:p1", "hsession": "demo" }], "skipped": [],
+            "filed": [{ "sessionId": OMP, "workspace": "clowder", "bot": "web", "name": "web" }],
+        })
+    );
+    assert_eq!(herdr.asked("pane.close").len(), 1);
+    let row = b.get(&format!("/api/sessions?dir={web}")).await;
+    assert_eq!((&row[0]["sessionId"], &row[0]["tag"]), (&json!(OMP), &json!("purrbot:clowder:web")));
+}

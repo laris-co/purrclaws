@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::routing::{get, post};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Routes;
 use crate::App;
@@ -18,6 +18,8 @@ use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::spaces::{self, Spaces};
 use crate::herdr::wezterm::{self, Shown};
 use crate::http::{B, Fail, P, Q};
+use crate::sessions::{index, names};
+use crate::workspaces::store;
 
 type Ctx = State<Arc<App>>;
 
@@ -28,6 +30,7 @@ pub fn routes() -> Routes {
         .route("/api/herdr/layout", get(layout))
         .route("/api/herdr/targets", get(targets))
         .route("/api/herdr/show", post(show))
+        .route("/api/herdr/move", post(take_out))
         .route("/api/spaces", get(all_spaces))
         .route("/api/agents", get(all_agents))
         .route("/api/machines", get(all_machines))
@@ -94,6 +97,38 @@ async fn show(State(app): Ctx, B(b): B<Show>) -> Result<Json<Shown>, Fail> {
     Ok(Json(wezterm::show(&app, hsession, workspace, pane).await))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TakeOut {
+    session_ids: Option<Vec<String>>,
+    workspace: Option<String>,
+}
+/// Close the panes of these talks (never one that works), so this server is their only writer, and file each under the bot
+/// whose folder it was in. The talks keep their ids and go on in the chat.
+async fn take_out(State(app): Ctx, B(b): B<TakeOut>) -> Result<Json<Value>, Fail> {
+    let ids: Vec<String> = b.session_ids.unwrap_or_default().into_iter().filter(|s| purr_engine::is_session_id(s)).take(50).collect();
+    let prefer = b.workspace.filter(|w| w != "local");
+    // to its end, also when the page leaves: a closed pane must be filed
+    let work = tokio::spawn(async move {
+        let live = panes::agents(&app, true).await;
+        let done = panes::move_from_herdr(&app, &ids).await;
+        let mut filed = vec![];
+        for m in &done.moved {
+            let Some(cwd) = live.iter().find(|a| a.session_id == m.session_id).and_then(|a| a.cwd.as_deref()) else { continue };
+            let Some(to) = store::for_path(&app, cwd, prefer.as_deref()) else { continue };
+            match names::set_tag(&app, &m.session_id, &store::session_tag(&to.workspace, &to.bot.id)).await {
+                Ok(()) => {
+                    filed.push(json!({ "sessionId": m.session_id, "workspace": to.workspace, "bot": to.bot.id, "name": to.bot.name }))
+                }
+                Err(e) => app.log.add("herdr.move.tag-failed", Some(&m.session_id), json!(e.message)),
+            }
+        }
+        app.log.add("herdr.move.filed", None, json!(filed));
+        json!({ "moved": done.moved, "skipped": done.skipped, "filed": filed })
+    });
+    work.await.map(Json).map_err(|e| Fail::new(500, e.to_string()))
+}
+
 async fn all_spaces(State(app): Ctx) -> Json<Spaces> {
     Json(spaces::list(&app).await)
 }
@@ -146,8 +181,8 @@ async fn pane_text(State(app): Ctx, P(at): P<At>, Q(q): Q<Lines>) -> Result<Stri
 async fn folder_of(app: &Arc<App>, session: Option<&str>) -> Option<String> {
     let session = session?;
     let live = panes::agents(app, false).await;
-    if let Some(cwd) = live.into_iter().find(|a| a.session_id == session).and_then(|a| a.cwd) {
-        return Some(cwd);
+    match live.into_iter().find(|a| a.session_id == session).and_then(|a| a.cwd) {
+        Some(cwd) => Some(cwd),
+        None => index::get(app, session).await.map(|r| r.cwd.clone()),
     }
-    None
 }
