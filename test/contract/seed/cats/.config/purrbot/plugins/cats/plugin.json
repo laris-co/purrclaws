@@ -1,0 +1,9 @@
+{
+  "id": "cats",
+  "name": "Cats engine",
+  "version": "0.1.0",
+  "description": "An engine for the contract: an ACP agent with no model behind it.",
+  "entry": "index.ts",
+  "provides": ["engine"],
+  "engine": { "label": "Cats", "acp": "acp.ts", "ownModel": true, "note": "says back what it was told" }
+}

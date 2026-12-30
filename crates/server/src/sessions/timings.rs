@@ -13,7 +13,6 @@
 //! Names and numbers only: never the prompt, the answer, or an error's text (its kind only).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -22,9 +21,10 @@ use super::transcripts::last_lines;
 use crate::App;
 use crate::chat::turn::{Tokens, TurnEvent};
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
 use crate::core::files;
 
-pub fn log_file(app: &App) -> PathBuf {
+pub fn log_file(app: &App) -> DenPath {
     app.settings.data("proof-log.jsonl")
 }
 
@@ -237,7 +237,7 @@ pub struct Query {
 /// The timed turns of the log, newest first. Reads the log: call it off the async threads.
 pub fn read(app: &App, q: &Query) -> Vec<Value> {
     use std::io::{BufRead, BufReader};
-    let Ok(f) = std::fs::File::open(log_file(app)) else { return vec![] };
+    let Ok(f) = files::open(&log_file(app)) else { return vec![] };
     let want = q.oracle.as_ref().map(|o| o.to_lowercase()).filter(|o| !o.is_empty());
     // what the end row does not say: the session and the model its start row names
     let mut starts: HashMap<String, (Value, Value)> = HashMap::new();
@@ -343,6 +343,7 @@ mod tests {
             asked: None,
         });
         c.see(&TurnEvent::Init {
+            engine: "fake".into(),
             session_id: "s1".into(),
             model: "zai/glm-5.4".into(),
             cwd: "/x".into(),

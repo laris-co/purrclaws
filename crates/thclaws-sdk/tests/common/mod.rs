@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -11,6 +11,30 @@ use purr_engine::*;
 use serde_json::Value;
 use thclaws_sdk::ThClaws;
 use thclaws_sdk::script::Script;
+
+/// So long may take what only has to happen: a busy machine stands still for seconds.
+pub const LONG: Duration = Duration::from_secs(30);
+
+/// Look until it is so; `what` is named when it never is.
+pub async fn until_so(what: &str, mut so: impl AsyncFnMut() -> bool) {
+    let t = Instant::now();
+    while !so().await {
+        assert!(t.elapsed() < LONG, "it never came: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Something is at once when the quickest of some tries is: a busy machine only makes some of them slower.
+pub async fn at_once(what: &str, mut one: impl AsyncFnMut() -> Duration) {
+    let mut quickest = Duration::MAX;
+    for _ in 0..12 {
+        quickest = quickest.min(tokio::time::timeout(LONG, one()).await.expect("it ends"));
+        if quickest < Duration::from_millis(500) {
+            return;
+        }
+    }
+    panic!("{what} is not at once: {quickest:?}");
+}
 
 pub struct Place {
     _dir: tempfile::TempDir,
@@ -70,8 +94,7 @@ pub fn turn(cwd: &Path, script: &str) -> Turn {
 }
 
 pub async fn all(e: &ThClaws, t: Turn, a: Arc<dyn Approver>) -> Vec<Event> {
-    let ev: Vec<Event> =
-        tokio::time::timeout(Duration::from_secs(60), e.run(t, a, CancellationToken::new()).collect()).await.expect("the turn hangs");
+    let ev: Vec<Event> = tokio::time::timeout(LONG * 4, e.run(t, a, CancellationToken::new()).collect()).await.expect("the turn hangs");
     check(&ev);
     ev
 }

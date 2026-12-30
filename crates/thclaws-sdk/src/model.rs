@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use purr_engine::{Key, Model, Usage, without_secrets};
+use purr_engine::{Key, Model, Usage};
 use thclaws_core::cloudgate;
 use thclaws_core::model_catalogue::{EffectiveCatalogue, TokenUsage};
 use thclaws_core::providers::openai::OpenAIProvider;
@@ -98,12 +98,14 @@ fn version_of(id: &str) -> (u32, u32) {
     (n.next().unwrap_or(0), n.next().unwrap_or(0))
 }
 
-/// Does it see pictures? thClaws' catalogue does not say; Z.ai's vision models are the ones with a `v` behind the number
-/// (`glm-4.6v`). The others take a picture without an error and answer that they see nothing (tried with glm-5.4).
+/// Does it see pictures? thClaws' catalogue does not say, so Z.ai was asked (2026-12-30, a drawn cross): glm-5.4 and
+/// glm-5.3-flash name it and its colours, like the vision models with a `v` behind the number (`glm-4.6v`); glm-5.3, 5.2,
+/// 5.1, 5, 4.7 and 4.6 refuse the request. Newer ones are taken for seeing: when one is not, thClaws asks again without.
 pub fn sees(model: &str) -> bool {
-    let v = model.split("glm-").nth(1).unwrap_or_default();
+    let v = model.split("glm-").nth(1).unwrap_or_default().split(':').next().unwrap_or_default();
     let rest = v.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
-    rest.starts_with('v')
+    let number: Vec<u32> = v[..v.len() - rest.len()].split('.').filter_map(|n| n.parse().ok()).collect();
+    rest.starts_with('v') || v == "5.3-flash" || number >= vec![5, 4]
 }
 
 /// What one turn used, its helpers included.
@@ -201,38 +203,6 @@ impl Provider for Metered {
     }
 }
 
-/// An error of the model's service in words a person can act on, without the key.
-pub fn words(raw: &str, model: &str, key: &str) -> String {
-    let raw = without_secrets(raw, &[key]);
-    let raw = raw.trim_start_matches("provider error: ").trim();
-    let status = raw.strip_prefix("http ").and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse::<u16>().ok());
-    // what the service itself says: its JSON's message, else the text behind the status
-    let said = raw
-        .find('{')
-        .and_then(|at| serde_json::Deserializer::from_str(&raw[at..]).into_iter::<serde_json::Value>().next()?.ok())
-        .and_then(|v| ["/error/message", "/message", "/msg"].iter().find_map(|p| v.pointer(p)?.as_str().map(str::to_string)))
-        .map(|m| format!(" It says: {}", m.trim()))
-        .unwrap_or_default();
-    match status {
-        Some(401 | 403) => format!("Z.ai refused the key ({}): check it, or make a new one at z.ai.{said}", status.unwrap_or(401)),
-        Some(402) => format!("The key has no credit left (402).{said}"),
-        Some(429) => format!("The key has no quota left right now (429): try again later, or with a smaller model.{said}"),
-        Some(404) => format!("Z.ai does not know {model} (404): pick another model.{said}"),
-        Some(s @ 500..) => format!("Z.ai has a problem of its own ({s}): try again in a moment.{said}"),
-        Some(s) => format!("Z.ai did not take the request ({s}).{said}"),
-        None if no_network(raw) => "Z.ai cannot be reached: this computer has no way to it right now. Check the network.".into(),
-        None if raw.contains("stream idle") => "The model stopped answering in the middle: try again.".into(),
-        None => raw.to_string(),
-    }
-}
-
-fn no_network(raw: &str) -> bool {
-    let low = raw.to_ascii_lowercase();
-    ["error sending request", "dns error", "connect error", "connection refused", "connection reset", "network is unreachable", "timed out"]
-        .iter()
-        .any(|m| low.contains(m))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,8 +228,12 @@ mod tests {
 
     #[test]
     fn who_sees_pictures() {
-        assert!(sees("zai/glm-4.6v") && sees("zai/glm-5v-turbo"));
-        assert!(!sees("zai/glm-5.4") && !sees("zai/glm-5.3-flash"));
+        for m in ["zai/glm-4.6v", "zai/glm-5v-turbo", "zai/glm-5.4", "zai/glm-5.4:high", "zai/glm-5.3-flash", "zai/glm-6", "zai/glm-5.10"] {
+            assert!(sees(m), "{m}");
+        }
+        for m in ["zai/glm-5.3", "zai/glm-5.3:high", "zai/glm-5", "zai/glm-4.7", "zai/glm-4.7-flash", "zai/glm-4.6", "openai/gpt", ""] {
+            assert!(!sees(m), "{m}");
+        }
     }
 
     #[test]
@@ -275,20 +249,5 @@ mod tests {
             of(Some(&format!("made-up-key-{n:04}")));
         }
         assert_eq!(crate::lock(&e.inner.clients).len(), CLIENTS);
-    }
-
-    #[test]
-    fn errors_say_what_to_do_and_never_the_key() {
-        let key = "made-up-key-123456";
-        let w = |raw: &str| words(raw, "zai/glm-5.4", key);
-        let e = w(
-            r#"provider error: http 401 Unauthorized: {"error":{"code":"401","message":"token expired or incorrect made-up-key-123456"}}"#,
-        );
-        assert!(e.contains("refused the key") && e.contains("token expired or incorrect"), "{e}");
-        assert!(!e.contains(key));
-        assert!(w(r#"provider error: http 429 Too Many Requests: {"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-12-31 01:00:00"}}"#).contains("reset at"));
-        assert!(w("provider error: http: error sending request for url (https://api.z.ai/x)").contains("cannot be reached"));
-        assert!(w("provider error: http 503 Service Unavailable: busy").contains("problem of its own"));
-        assert_eq!(w("something else made-up-key-123456"), "something else <key>");
     }
 }

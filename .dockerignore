@@ -25,3 +25,6 @@ test
 **/*.test.ts
 **/*.md
 !charter/README.md
+# compiled into the server and its crates
+!docs/contract/*.json
+!crates/*/README.md

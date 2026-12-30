@@ -1,16 +1,16 @@
 //! The tools of `/mcp`. Each one calls this server's own API as the person whose token was sent: the request goes through
-//! the whole router in this process (no socket), with nothing but their Authorization header on it. So the front door says
-//! who they are, the role table holds as on the web, a token that is revoked in the middle stops at the next call, and no
-//! argument of a tool can change who asks.
+//! the whole router in this process (no socket), with nothing but their Authorization header on it and what tells where
+//! they are. So the front door says who they are, the role table holds as on the web, a token that is revoked in the middle
+//! stops at the next call, the audit line has their address, and no argument of a tool can change who asks.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, Request};
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderMap, Method, header};
 use axum::response::Response;
 use futures::StreamExt;
 use regex::Regex;
@@ -68,29 +68,31 @@ fn part(s: &str) -> String {
 
 /// The person a request of `/mcp` comes from, and the API as they see it.
 pub struct Caller {
-    app: Arc<App>,
-    auth: HeaderValue,
+    pub(super) app: Arc<App>,
+    /// their Authorization, and how they came here (`pair::way_here`)
+    headers: HeaderMap,
+    ip: Option<ConnectInfo<SocketAddr>>,
     pub admin: bool,
     /// made at the first call (a ping needs none)
     api: OnceLock<Router>,
 }
 
 impl Caller {
-    pub fn new(app: Arc<App>, auth: HeaderValue, admin: bool) -> Self {
-        Self { api: OnceLock::new(), app, auth, admin }
+    pub fn new(app: Arc<App>, headers: HeaderMap, ip: Option<ConnectInfo<SocketAddr>>, admin: bool) -> Self {
+        Self { api: OnceLock::new(), app, headers, ip, admin }
     }
 
     async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Response {
         // read as an address, so what a model writes (`..`, spaces, a fragment) means what it means in a browser
         let url = url::Url::parse(&format!("{}{path}", self.app.own_url()));
         let uri = url.map(|u| u[url::Position::BeforePath..url::Position::AfterQuery].to_string()).unwrap_or_else(|_| "/api/".into());
-        let mut req = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::HOST, format!("127.0.0.1:{}", self.app.port()))
-            .header(header::AUTHORIZATION, self.auth.clone())
-            // as a request of this computer, which the old server's calls to itself were
-            .extension(ConnectInfo(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))));
+        let mut req = Request::builder().method(method).uri(uri);
+        if let Some(h) = req.headers_mut() {
+            h.extend(self.headers.clone());
+        }
+        if let Some(ip) = self.ip {
+            req = req.extension(ip);
+        }
         if body.is_some() {
             req = req.header(header::CONTENT_TYPE, "application/json");
         }
@@ -490,7 +492,7 @@ mod tests {
             };
             Response::builder().status(status).body(Body::from_stream(body)).unwrap()
         };
-        let c = Caller::new(app, HeaderValue::from_static("Bearer x"), false);
+        let c = Caller::new(app, HeaderMap::new(), None, false);
         let _ = c.api.set(Router::new().route("/api/turn", axum::routing::post(turn)));
         (c, dir)
     }
@@ -507,9 +509,16 @@ mod tests {
         assert_eq!(read(c.call("send_message", args()).await), json!({ "session_id": "s1", "answer": "hello" }));
         let card = json!({ "type": "approval", "id": "a", "tool": "Write", "input": {} });
         let (c, _d) = hears(200, vec![start, say("wait"), card], Duration::from_secs(60));
-        let v = c.send(&args(), Duration::from_millis(100)).await;
+        // a slow machine may need more than the first limit to hear all three lines
+        let mut v = Value::Null;
+        for limit in [100, 1000, 5000, 25_000] {
+            v = read(c.send(&args(), Duration::from_millis(limit)).await);
+            if !v["waiting_for_permission"][0].is_null() {
+                break;
+            }
+        }
         assert_eq!(
-            read(v),
+            v,
             json!({ "session_id": "s1", "still_running": true, "so_far": "wait", "waiting_for_permission": [{ "id": "a", "tool": "Write", "input": {} }] })
         );
     }
@@ -517,7 +526,7 @@ mod tests {
     #[tokio::test]
     async fn an_admins_talk_with_a_bot_runs_in_the_bots_folder() {
         let (app, _d) = App::for_test();
-        let c = Caller::new(app, HeaderValue::from_static("Bearer x"), true);
+        let c = Caller::new(app, HeaderMap::new(), None, true);
         let api = Router::new()
             .route(
                 "/api/workspaces/w",

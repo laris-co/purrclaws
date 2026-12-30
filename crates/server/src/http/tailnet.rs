@@ -72,13 +72,13 @@ pub async fn local_api(app: &App, path: &str) -> Option<Value> {
     };
     for s in sockets {
         if let Ok(io) = tokio::net::UnixStream::connect(&s).await {
-            return tokio::time::timeout(WAIT, ask(io, path, None)).await.ok()?;
+            return tokio::time::timeout(app.settings.limit(WAIT), ask(io, path, None)).await.ok()?;
         }
     }
     if app.env.var("TS_SOCKET").is_some() {
         return None;
     }
-    tokio::time::timeout(WAIT, ask_the_app(Path::new(APP), path)).await.ok()?
+    tokio::time::timeout(app.settings.limit(WAIT), ask_the_app(Path::new(APP), path)).await.ok()?
 }
 /// `ipnport` is a link whose target is the port; the password lies beside it. The one for reading is enough here, and
 /// every user of the Mac may read it.
@@ -140,11 +140,11 @@ fn owner_in(status: &Value) -> Option<String> {
     status["User"][&id]["LoginName"].as_str().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty())
 }
 
-/// The https address other devices reach this server at: `PURRBOT_PAIR_BASE`, else the `tailscale serve` entry that hands
+/// The https address other devices reach this server at: `PURRBOT_PAIR_BASE`, else the one given on the page, else the `tailscale serve` entry that hands
 /// its requests to this port. `None`: not served on the tailnet yet.
 pub async fn served_base(app: &App) -> Option<String> {
-    if let Some(b) = &app.settings.pair_base {
-        return Some(b.clone());
+    if let Some(b) = given_base(app) {
+        return Some(b);
     }
     let t = &app.tailnet;
     if let Some(b) = t.served.good() {
@@ -157,6 +157,10 @@ pub async fn served_base(app: &App) -> Option<String> {
     let b = local_api(app, "serve-config").await.and_then(|c| base_in(&c, app.port()));
     t.served.set(b.clone(), SOON);
     b
+}
+/// The one a person gave, in `.env` or on the page.
+pub fn given_base(app: &App) -> Option<String> {
+    app.settings.pair_base.clone().or_else(|| super::pair::saved_base(app))
 }
 fn base_in(config: &Value, port: u16) -> Option<String> {
     let ours = [format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}")];

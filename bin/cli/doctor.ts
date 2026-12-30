@@ -1,136 +1,132 @@
-// purrbot doctor: is everything a purrbot CLI needs there? Every check only reads: GETs to the server through the purr
-// SDK (info, keep, data, workspace, herdr, peers), `--version` of the local tools, `tailscale serve status`, and the
-// CLI's own config file. gatherFacts() does the I/O; evaluate() and renderDoctor() are pure (bin/cli/cli.test.ts).
+// purrbot doctor: can a message be answered here? Every check only reads: GETs to the server through the purr SDK (it
+// knows the engines, the model key, the charter, herdr and the tailnet; the command line looks at none of them itself)
+// and the CLI's own config file. gatherFacts() does the I/O; evaluate() and renderDoctor() are pure
+// (test/bin/cli/cli.test.ts).
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { Purr, PurrError } from "../../sdk";
 import { humanBytes, padEnd, type Paint } from "./format";
+import { tilde } from "./place";
 
 export type ServerInfo = {
-  host?: string;
   port?: number;
   machine?: string;
-  version?: string;
+  version?: string | null;
+  /** the default engine and its version: `claude` is the page's old name for it */
   claude?: string;
   claudeVersion?: string | null;
   configFile?: string;
   gateway?: string | null;
+  charter?: string | null;
+  /** the model key: which file it is read from; from is null when there is none */
+  glm?: { from: string | null; file: string | null };
 };
-type Tool = { path: string | null; version?: string };
-type Probe<T> = { ok: true; value: T } | { ok: false; missing: boolean; error: string }; // missing: the route is not on the server
+// missing: the route is not on the server
+type Probe<T> = { ok: true; value: T } | { ok: false; missing: boolean; error: string };
 export type Peer = { name: string; machine: string | null; state: string };
+export type Engine = { id: string; label: string; kind: string; ready: boolean; on?: boolean; note?: string; status?: string; default?: boolean };
+type Team = { name: string; members: unknown[] };
 
 export type DoctorFacts = {
   cli: { version: string; bun: string; path: string };
   url: string;
   urlFromEnv: boolean;
-  local: boolean; // the server is on this machine (loopback address)
-  server: { ok: true; ms: number; info: ServerInfo } | { ok: false; error: string };
+  server: { ok: true; ms: number; info: ServerInfo } | { ok: false; error: string; status?: number };
+  engines?: Probe<Engine[]>;
+  charter?: Probe<{ teams: Team[]; problems?: unknown[] }>;
+  teams?: Probe<{ id: string; bots?: number }[]>;
   keep?: Probe<unknown>;
   data?: Probe<{ what: string; path: string; files: number; bytes: number }[]>;
-  dataDirExists?: boolean | null;
   cliConfig: { path: string; exists: boolean; error?: string; workspace?: string; talk: number };
   workspace: { id: string; probe?: Probe<{ name: string; bots: unknown[] }> };
-  herdrPanes?: Probe<unknown[]>;
+  herdr?: Probe<{ sessions: unknown[] }>;
+  agents?: Probe<{ status: string }[]>;
   peers?: Probe<{ tailnet: { online: number; peers: Peer[] } | null }>;
-  tools: { claude: Tool; herdr: Tool; maw: Tool; tailscale: Tool };
-  served?: string | null; // this server's tailnet https address; undefined = not checked
+  /** the phone link's address; never the link itself, it holds the key */
+  phone?: Probe<{ address: string | null }>;
+  maw: string | null;
 };
 
 export type Check = { name: string; status: "ok" | "warn" | "fail" | "info"; detail: string; hint?: string };
 
-const tilde = (p: string) => p.replace(homedir(), "~");
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 export function evaluate(f: DoctorFacts): Check[] {
   const c: Check[] = [];
-  c.push({ name: "cli", status: "ok", detail: `purrbot ${f.cli.version} · bun ${f.cli.bun} · ${tilde(f.cli.path)}` });
+  const add = (name: string, status: Check["status"], detail: string, hint?: string) => c.push({ name, status, detail, ...(hint ? { hint } : {}) });
+  const failed = (name: string, p: { missing: boolean; error: string }, status: Check["status"] = "warn") =>
+    add(name, status, p.missing ? "this server cannot say: it is older than this command line" : p.error, p.missing ? "git pull && docker compose up -d --build" : undefined);
+  add("cli", "ok", `${f.cli.version} · bun ${f.cli.bun} · ${tilde(f.cli.path)}`);
   if (!f.server.ok) {
-    c.push({
-      name: "server",
-      status: "fail",
-      detail: `nothing answers at ${f.url}: ${f.server.error}`,
-      hint: f.urlFromEnv ? "check PURRBOT_URL, or start the server it names" : "start it: bun server.ts in the purrbot folder · or point at another: PURRBOT_URL=http://host:port",
-    });
+    const { status, error } = f.server;
+    // it is there, and it does not know who asks
+    if (status === 401 || status === 403) add("server", "fail", `${f.url} does not let this command in: ${error}`, "from this computer: docker compose exec purrclaws purrclaws doctor · from another one: PURRBOT_TOKEN=<purrbot users token>");
+    else add("server", "fail", `nothing answers at ${f.url}: ${error}`, f.urlFromEnv ? "check PURRBOT_URL, or start the server it names" : "start it: docker compose up -d · or point at another: PURRBOT_URL=http://host:port");
   } else {
     const { info, ms } = f.server;
-    c.push({ name: "server", status: "ok", detail: `${f.url} answers in ${ms} ms${info.machine ? ` · machine ${info.machine}` : ""}${info.gateway ? ` · gateway ${info.gateway}` : ""}` });
-    if (!info.version) c.push({ name: "version", status: "warn", detail: `the server does not say its version: it is older than this CLI (${f.cli.version})`, hint: "restart it (bun server.ts) to load what this CLI expects" });
-    else if (info.version !== f.cli.version) c.push({ name: "version", status: "warn", detail: `server ${info.version}, CLI ${f.cli.version}`, hint: "run both from the same checkout: restart the server, or use that checkout's bin/purrbot.ts" });
-    else c.push({ name: "version", status: "ok", detail: `server and CLI are both ${info.version}` });
-    // routes newer commands need: a 404 "not found" means the server predates them
-    const missing = [
-      f.keep && !f.keep.ok && f.keep.missing ? "keep (wake <session>, sleep, keep)" : "",
-      f.peers && !f.peers.ok && f.peers.missing ? "peers (this check)" : "",
-    ].filter(Boolean);
-    if (missing.length) c.push({ name: "features", status: "warn", detail: `the server lacks ${missing.join(", ")}`, hint: "it is older than this CLI: restart it to load them" });
-    else if (f.keep?.ok) c.push({ name: "features", status: "ok", detail: "keep, peers: every route this CLI calls is there" });
-    if (f.data) {
-      if (f.data.ok) {
-        const d = f.data.value;
-        const files = d.reduce((a, x) => a + x.files, 0);
-        const bytes = d.reduce((a, x) => a + x.bytes, 0);
-        const dir = info.configFile ? tilde(dirname(info.configFile)) : "?";
-        const gone = f.local && f.dataDirExists === false;
-        c.push({ name: "data", status: gone ? "info" : "ok", detail: `${dir} · ${d.length} stores · ${files} files · ${humanBytes(bytes)}${gone ? " · not made yet (a fresh install)" : ""}` });
-      } else c.push({ name: "data", status: "warn", detail: `GET /api/data failed: ${f.data.error}` });
+    add("server", "ok", `${f.url} answers in ${ms} ms${info.version ? ` · version ${info.version}` : ""}${info.machine ? ` · machine ${info.machine}` : ""}`);
+    if (f.engines?.ok) {
+      // the built-in ones and what is switched on; a plugin that is off is nobody's problem
+      const all = f.engines.value.filter((e) => e.kind === "builtin" || e.on);
+      for (const e of all) add(e.id, e.ready ? "ok" : e.default ? "fail" : "warn", `${e.label}${e.default ? " (the default)" : ""}: ${[e.ready ? "ready" : "not ready", e.status ?? (e.id === info.claude ? info.claudeVersion : null), e.ready ? null : e.note].filter(Boolean).join(" · ")}`);
+      if (!all.some((e) => e.ready)) add("engines", "fail", "no engine is ready: nobody can answer a message");
+    } else if (f.engines) failed("engines", f.engines, "fail");
+    const key = info.glm;
+    // behind the fence the server is given the key on its input at the start and says "(standard input)": no file to name
+    const read = key?.file?.startsWith("(") ? "the server got it at its start" : `read from ${key?.file ? tilde(key.file) : key?.from}`;
+    if (key?.from) add("model key", "ok", `there, ${read} (not tried: ask somebody)${info.gateway ? ` · ${info.gateway}` : ""}`);
+    else if (key) add("model key", "fail", `none${key.file ? ` in ${tilde(key.file)}` : ""}: no chat can answer yet`, "on the computer, in purrclaws' folder: (umask 077; cat > secrets/glm_key), paste the key, Enter, Ctrl-D, then docker compose restart");
+    if (f.charter?.ok) {
+      const { teams, problems = [] } = f.charter.value;
+      const said = teams.map((t) => `${t.name} (${count(t.members.length, "member")})`).join(", ");
+      if (!info.charter) add("charter", "info", "none in use: teams are made on the page or with purrbot ws new");
+      else if (problems.length) add("charter", "warn", `${tilde(info.charter)} · ${said || "no team"} · ${count(problems.length, "problem")}`, "the page lists them: a team's settings, Read it again");
+      else add("charter", teams.length ? "ok" : "warn", `${tilde(info.charter)} · ${said || "no team in it"}`);
+    } else if (f.charter) failed("charter", f.charter);
+    if (f.teams?.ok) {
+      const mine = f.teams.value.filter((w) => w.id !== "local");
+      if (mine.length) add("teams", "ok", `${mine.map((w) => w.id).join(", ")} (purrbot bots --ws <id>)`);
+      else add("teams", "info", "none yet: purrbot ws new <name>");
     }
+    if (f.herdr?.ok) {
+      const agents = f.agents?.ok ? f.agents.value : [];
+      const asks = agents.filter((a) => a.status === "blocked").length;
+      if (f.herdr.value.sessions.length) add("herdr", "ok", `${count(f.herdr.value.sessions.length, "session")} · ${count(agents.length, "agent")} open${asks ? ` · ${asks} waiting at a question` : ""}`);
+      else add("herdr", "info", "no session runs yet: wake and summon start one, where herdr is installed");
+    } else if (f.herdr) failed("herdr", f.herdr);
+    const missing = f.keep && !f.keep.ok && f.keep.missing;
+    if (missing) add("features", "warn", "the server lacks keep (wake <session>, sleep, keep)", "it is older than this command line: git pull && docker compose up -d --build");
+    if (f.data?.ok) {
+      const d = f.data.value;
+      add("data", "ok", `${info.configFile ? tilde(dirname(info.configFile)) : "?"} · ${count(d.length, "store")} · ${count(d.reduce((a, x) => a + x.files, 0), "file")} · ${humanBytes(d.reduce((a, x) => a + x.bytes, 0))}`);
+    } else if (f.data) failed("data", f.data);
   }
   const cc = f.cliConfig;
-  if (cc.error) c.push({ name: "cli config", status: "fail", detail: `${tilde(cc.path)}: ${cc.error}`, hint: "fix it or remove it (it only holds the CLI's default workspace and talk sessions)" });
-  else if (!cc.exists) c.push({ name: "cli config", status: "info", detail: `${tilde(cc.path)} not made yet (purrbot ws use <id> or a talk makes it)` });
-  else c.push({ name: "cli config", status: "ok", detail: `${tilde(cc.path)} · default workspace ${cc.workspace ?? "local"} · ${cc.talk} talk session${cc.talk === 1 ? "" : "s"} remembered` });
+  if (cc.error) add("cli config", "fail", `${tilde(cc.path)}: ${cc.error}`, "fix it or remove it (it only holds the CLI's default workspace and talk sessions)");
+  else if (!cc.exists) add("cli config", "info", `${tilde(cc.path)} not made yet (purrbot ws use <id> or a talk makes it)`);
+  else add("cli config", "ok", `${tilde(cc.path)} · default workspace ${cc.workspace ?? "local"} · ${count(cc.talk, "talk session")} remembered`);
   const ws = f.workspace;
-  if (ws.id === "local") c.push({ name: "workspace", status: "ok", detail: "local (This computer)" });
-  else if (ws.probe?.ok) c.push({ name: "workspace", status: "ok", detail: `${ws.id}: ${ws.probe.value.name}, ${ws.probe.value.bots.length} bots` });
-  else if (ws.probe) c.push({ name: "workspace", status: "fail", detail: `${ws.id}: ${ws.probe.error}`, hint: "purrbot ws lists the workspaces · purrbot ws use local resets the CLI's default" });
-  // Claude Code: the server's (it runs every turn), and the one on this PATH
-  const cl = f.tools.claude;
-  const onPath = cl.path ? `on PATH ${cl.version ?? "?"}` : "not on this PATH";
+  if (ws.id === "local") add("workspace", "ok", "local (This computer)");
+  else if (ws.probe?.ok) add("workspace", "ok", `${ws.id}: ${ws.probe.value.name}, ${count(ws.probe.value.bots.length, "bot")}`);
+  else if (ws.probe) add("workspace", "fail", `${ws.id}: ${ws.probe.error}`, "purrbot ws lists the workspaces · purrbot ws use local resets the CLI's default");
+  if (f.maw) add("maw", "ok", `${tilde(f.maw)}: oracle names resolve (talk neo)`);
   if (f.server.ok) {
-    const { claude, claudeVersion } = f.server.info;
-    const bad = claude && claude !== "bundled" && !claudeVersion;
-    c.push({
-      name: "claude",
-      status: bad ? "warn" : "ok",
-      detail: `the server runs ${claude === "bundled" || !claude ? "the SDK's bundled claude" : `${tilde(claude)} ${claudeVersion ?? "(no --version answer)"}`} · ${onPath}`,
-      ...(bad ? { hint: "check the Claude Code path in purrbot's Settings (or PURRBOT_CLAUDE)" } : {}),
-    });
-  } else c.push({ name: "claude", status: cl.path ? "ok" : "warn", detail: cl.path ? `${tilde(cl.path)} ${cl.version ?? ""}`.trim() : "not on this PATH" });
-  const hd = f.tools.herdr;
-  const panes = f.herdrPanes?.ok ? ` · the server sees ${f.herdrPanes.value.length} live Claude Code pane${f.herdrPanes.value.length === 1 ? "" : "s"}` : "";
-  c.push(
-    hd.path
-      ? { name: "herdr", status: "ok", detail: `${hd.version ?? "herdr"} · ${tilde(hd.path)}${panes}` }
-      : { name: "herdr", status: "warn", detail: "not on PATH", hint: "talk into open panes, summon, wake (long run) and active --tab need herdr" },
-  );
-  const mw = f.tools.maw;
-  c.push(mw.path ? { name: "maw", status: "ok", detail: `${mw.version ?? "maw"}: oracle names resolve (talk neo)` } : { name: "maw", status: "info", detail: "not on PATH: name bots by folder path or workspace id" });
-  const ts = f.tools.tailscale;
-  if (!ts.path) c.push({ name: "tailnet", status: "info", detail: "no tailscale here: phone pairing and peers need it" });
-  else if (f.served) c.push({ name: "tailnet", status: "ok", detail: `served at ${f.served} (purrbot pair prints the phone link)` });
-  else if (f.served === null) c.push({ name: "tailnet", status: "info", detail: "this server is not served on the tailnet: purrbot pair shows the one command" });
-  if (f.server.ok && f.peers) {
-    if (!f.peers.ok) {
-      if (!f.peers.missing) c.push({ name: "peers", status: "warn", detail: `GET /api/peers failed: ${f.peers.error}` });
-    } else if (!f.peers.value.tailnet) c.push({ name: "peers", status: "info", detail: "the server sees no running tailscale: no peers to look for" });
-    else {
-      const { online, peers } = f.peers.value.tailnet;
-      if (!peers.length) c.push({ name: "peers", status: "info", detail: `${online} machines online, no other purrbot answers` });
-      else {
-        const label = (x: Peer) => `${x.machine ?? x.name.trim()}${x.state === "ok" ? "" : x.state === "pair" ? " (needs pairing)" : ` (${x.state})`}`;
-        c.push({ name: "peers", status: "ok", detail: `${peers.length} purrbot${peers.length === 1 ? "" : "s"} on the tailnet (${online} machines online): ${peers.map(label).join(", ")}` });
-      }
-    }
+    if (f.phone?.ok) add("phone", f.phone.value.address ? "ok" : "info", f.phone.value.address ? `served at ${f.phone.value.address} (purrbot pair prints the link)` : "not on the tailnet: purrbot pair shows the one command");
+    if (f.peers?.ok) {
+      const t = f.peers.value.tailnet;
+      const label = (x: Peer) => `${x.machine ?? x.name.trim()}${x.state === "ok" ? "" : x.state === "pair" ? " (needs pairing)" : ` (${x.state})`}`;
+      if (t?.peers.length) add("peers", "ok", `${count(t.peers.length, "other server")} on the tailnet (${count(t.online, "machine")} online): ${t.peers.map(label).join(", ")}`);
+      else if (t) add("peers", "info", `${count(t.online, "machine")} online on the tailnet, no other server answers`);
+    } else if (f.peers) failed("peers", f.peers);
   }
   return c;
 }
 
-export function renderDoctor(checks: Check[], p: Paint, url: string): string {
+export function renderDoctor(checks: Check[], p: Paint, url: string, prog = "purrbot"): string {
   const col = Math.max(...checks.map((x) => x.name.length));
   const mark = { ok: p.ok, warn: p.warn, fail: p.fail, info: p.info };
   const markW = p.on ? 1 : 4;
-  const lines = [`${p.bold("purrbot doctor")} ${p.dim("·")} ${url}`, ""];
+  const lines = [`${p.bold(`${prog} doctor`)} ${p.dim("·")} ${url}`, ""];
   for (const x of checks) {
     lines.push(`  ${padEnd(mark[x.status], markW)} ${padEnd(x.name, col)}  ${x.detail}`);
     if (x.hint) lines.push(`  ${" ".repeat(markW)} ${" ".repeat(col)}  ${p.dim(`${p.on ? "→" : "hint:"} ${x.hint}`)}`);
@@ -145,55 +141,24 @@ export function renderDoctor(checks: Check[], p: Paint, url: string): string {
 // ── the I/O: everything here only reads
 
 // one read through the purr SDK, with a timeout: a failure is a value here, never thrown
-async function probe<T>(call: (o: { timeout: number }) => Promise<unknown>, ms: number): Promise<Probe<T>> {
+async function probe<T>(call: (o: { timeout: number }) => Promise<unknown>, ms: number): Promise<Probe<T> & { status?: number }> {
   try {
     const value = await call({ timeout: ms });
     // a 200 that is not JSON (the SDK hands back its text): another program answers at that address
-    if (typeof value === "string") return { ok: false, missing: false, error: "not a purrbot answer (not JSON)" };
+    if (typeof value === "string") return { ok: false, missing: false, error: "not a purrclaws answer (not JSON)" };
     return { ok: true, value: value as T };
   } catch (e) {
     if (!(e instanceof PurrError)) return { ok: false, missing: false, error: (e as Error).message };
-    if (e.kind === "http") return { ok: false, missing: e.missingRoute, error: e.error };
+    if (e.kind === "http") return { ok: false, missing: e.missingRoute || e.status === 501, error: e.error, status: e.status ?? undefined };
     if (e.kind === "timeout") return { ok: false, missing: false, error: `no answer in ${ms / 1000} s` };
     const err = e.cause as Error & { code?: string };
     const msg = `${err?.code ?? ""} ${err?.message ?? e.error}`;
-    const error = /ECONNREFUSED/.test(msg) ? "connection refused" : /ENOTFOUND|EAI_AGAIN/.test(msg) ? "no such host" : (err?.message ?? e.error);
+    const error = /ECONNREFUSED|ConnectionRefused|Unable to connect/i.test(msg) ? "connection refused" : /ENOTFOUND|EAI_AGAIN/.test(msg) ? "no such host" : (err?.message ?? e.error);
     return { ok: false, missing: false, error };
   }
 }
 
-async function tool(name: string, args: string[] = ["--version"]): Promise<Tool> {
-  const path = Bun.which(name);
-  if (!path) return { path: null };
-  try {
-    const p = Bun.spawn([path, ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-    const timer = setTimeout(() => p.kill(), 4000);
-    const out = (await new Response(p.stdout).text()).trim().split("\n")[0];
-    clearTimeout(timer);
-    await p.exited;
-    return { path, version: out || undefined };
-  } catch {
-    return { path };
-  }
-}
-
-export async function gatherFacts(o: {
-  url: string;
-  urlFromEnv: boolean;
-  cliVersion: string;
-  cliPath: string;
-  cliConfigPath: string;
-  workspace: string;
-  servedBase: (port: number) => string | null;
-}): Promise<DoctorFacts> {
-  const host = (() => {
-    try {
-      return new URL(o.url).hostname;
-    } catch {
-      return "";
-    }
-  })();
-  const local = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(host);
+export async function gatherFacts(o: { purr: Purr; urlFromEnv: boolean; cliVersion: string; cliPath: string; cliConfigPath: string; workspace: string }): Promise<DoctorFacts> {
   const cliConfig: DoctorFacts["cliConfig"] = { path: o.cliConfigPath, exists: existsSync(o.cliConfigPath), talk: 0 };
   if (cliConfig.exists) {
     try {
@@ -204,39 +169,32 @@ export async function gatherFacts(o: {
       cliConfig.error = `not valid JSON (${(e as Error).message})`;
     }
   }
-  const tools = Promise.all([tool("claude"), tool("herdr"), tool("maw"), tool("tailscale", ["version"])]);
-  const purr = new Purr({ url: o.url });
+  const purr = o.purr.with({ onError: undefined });
   const t0 = performance.now();
   const info = await probe<ServerInfo>((c) => purr.info(c), 4000);
   const ms = Math.round(performance.now() - t0);
   const facts: DoctorFacts = {
     cli: { version: o.cliVersion, bun: Bun.version, path: o.cliPath },
-    url: o.url,
+    url: purr.url,
     urlFromEnv: o.urlFromEnv,
-    local,
-    server: info.ok ? { ok: true, ms, info: info.value } : { ok: false, error: info.error },
+    server: info.ok ? { ok: true, ms, info: info.value } : { ok: false, error: info.error, status: info.status },
     cliConfig,
     workspace: { id: o.workspace },
-    tools: { claude: { path: null }, herdr: { path: null }, maw: { path: null }, tailscale: { path: null } },
+    maw: Bun.which("maw"),
   };
-  if (info.ok) {
-    const [keep, data, ws, herdrPanes, peers] = await Promise.all([
-      probe<unknown>((c) => purr.sessions.keeps(c), 4000),
-      probe<{ what: string; path: string; files: number; bytes: number }[]>((c) => purr.data(c), 6000),
-      o.workspace === "local" ? Promise.resolve(undefined) : probe<{ name: string; bots: unknown[] }>((c) => purr.workspaces.get(o.workspace, c), 4000),
-      probe<unknown[]>((c) => purr.herdr.agents({}, c), 8000),
-      probe<{ tailnet: { online: number; peers: Peer[] } | null }>((c) => purr.peers(c), 10000),
-    ]);
-    Object.assign(facts, { keep, data, herdrPanes, peers });
-    facts.workspace.probe = ws;
-    if (local && info.value.configFile) facts.dataDirExists = existsSync(dirname(info.value.configFile));
-  }
-  const [claude, herdr, maw, tailscale] = await tools;
-  facts.tools = { claude, herdr, maw, tailscale };
-  // `claude --version` says "2.1.337 (Claude Code)": the number is enough
-  if (claude.version) facts.tools.claude.version = claude.version.split(" ")[0];
-  // `tailscale version` prints the version on its first line; keep just that
-  if (tailscale.version) facts.tools.tailscale.version = `tailscale ${tailscale.version}`;
-  if (tailscale.path && local && info.ok && typeof info.value.port === "number") facts.served = o.servedBase(info.value.port);
-  return facts;
+  if (!info.ok) return facts;
+  const [engines, charter, teams, keep, data, ws, herdr, agents, peers, phone] = await Promise.all([
+    probe<Engine[]>((c) => purr.engines.list(c), 15_000), // an engine may start for the first time to say its version
+    probe<{ teams: Team[] }>((c) => purr.request("GET", "/api/teams", undefined, c), 6000),
+    probe<{ id: string }[]>((c) => purr.workspaces.list(c), 4000),
+    probe<unknown>((c) => purr.sessions.keeps(c), 4000),
+    probe<{ what: string; path: string; files: number; bytes: number }[]>((c) => purr.data(c), 6000),
+    o.workspace === "local" ? Promise.resolve(undefined) : probe<{ name: string; bots: unknown[] }>((c) => purr.workspaces.get(o.workspace, c), 4000),
+    probe<{ sessions: unknown[] }>((c) => purr.request("GET", "/api/herdr/layout?fresh=1", undefined, c), 8000),
+    probe<{ status: string }[]>((c) => purr.herdr.agents({ fresh: true }, c), 8000),
+    probe<{ tailnet: { online: number; peers: Peer[] } | null }>((c) => purr.peers(c), 10_000),
+    probe<{ address: string | null }>(async (c) => ({ address: ((await purr.pairLink(c)).link ?? "").split("/?")[0] || null }), 6000),
+  ]);
+  facts.workspace.probe = ws;
+  return Object.assign(facts, { engines, charter, teams, keep, data, herdr, agents, peers, phone });
 }

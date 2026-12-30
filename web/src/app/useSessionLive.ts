@@ -6,7 +6,7 @@ import type { BusEventType } from "../lib/bus";
 import { type HerdrAgent, forkSessionApi, getApprovals, getWriter, loadSessionIfChanged } from "../lib/api";
 import { hintsOf } from "../lib/call";
 import { type View } from "../lib/lib";
-import { fromHistory, lastModel } from "../lib/transcript";
+import { fromHistory, lastModel, withCards } from "../lib/transcript";
 import { type AppState } from "./useAppState";
 
 type Deps = Pick<AppState, "setWriter" | "hadWriter" | "setItems" | "setModel" | "writer" | "refreshList" | "queue" | "setQueue" | "sendRef"> & {
@@ -50,11 +50,12 @@ export function useSessionLive({ sessionId, view, busy, setWriter, hadWriter, se
           const msgs = await loadSessionIfChanged(sessionId);
           // a chat turn running here but started elsewhere may be waiting for an approval: show its cards too
           const pend = w?.by === "chat" ? await getApprovals(sessionId).catch(() => []) : [];
-          if (!stop() && (msgs || pend.length)) {
-            if (!msgs) return; // unchanged transcript: keep what is on screen (approval cards come with the next change)
-            setItems([...fromHistory(msgs), ...pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const, ...hintsOf(p) }))]);
+          if (stop()) return;
+          const cards = pend.map((p) => ({ kind: "approval" as const, id: p.id, tool: p.tool, input: p.input, state: "waiting" as const, ...hintsOf(p) }));
+          if (msgs) {
+            setItems([...fromHistory(msgs), ...cards]);
             setModel(lastModel(msgs));
-          }
+          } else setItems((it) => withCards(it, cards)); // a card comes after its call was written: nothing else changed
         }
       } catch {
         /* next tick */

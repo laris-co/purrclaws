@@ -1,38 +1,36 @@
 #!/usr/bin/env bun
-// purrbot CLI: drive the local purrbot server from a terminal (or from another agent).
+// The command line of purrclaws: drive a running server from a terminal, or from another agent. It is called `purrclaws`
+// in the container and `purrbot` everywhere (the name it had before the fork); both are this program.
+//
 // It only calls the server's HTTP API (http://127.0.0.1:4747 by default, PURRBOT_URL to change), and every call goes
-// through the purr SDK (sdk/), the same client `maw purr` and other programs use.
+// through the purr SDK (sdk/), the same client `maw purr` and other programs use. What an engine wrote, which sessions
+// there are, what a team is: the server says it. No engine runs in here, and no file of an engine is read.
 //
 // Every command, with its flags, notes and examples, is listed in bin/cli/commands.ts: `purrbot help` prints the
 // grouped overview, `purrbot help <command>` (or `<command> --help`) one command, `purrbot help --json` all of it.
 // The argument parser (bin/cli/args.ts) checks each flag against that list: a typo is an error, never a silent no-op
 // (`--dyr` used to run the real turn). Exit codes: 0 ok, 1 runtime error (no server, refused, not found), 2 usage
-// error (a missing argument, an unknown flag or command), 3 a turn that gave up on an API error (a 429 that stayed
-// after its retries, a limit: the reply is Claude Code's error line, not an answer). Colour only on a terminal, never
-// with NO_COLOR or --no-color.
+// error (a missing argument, an unknown flag or command), 3 a turn that ran and failed (the model's API refused, no
+// key, a limit): what it said is no answer. Colour only on a terminal, never with NO_COLOR or --no-color.
 //
 // The workspace for --ws defaults to the one set with `purrbot ws use` (~/.config/purrbot/cli.json, moved by
 // PURRBOT_CLI_CONFIG), else "local" (This computer).
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { dataDir } from "../server/core/datadir";
-import { pairQrText, servedBase } from "../server/http/pair";
 import { Purr, PurrError } from "../sdk";
-import type { KeepView, LiveAgent, ProofRow, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
-import { claudeDir, claudeFile, gitRoot, purrbotProjectDir, realCwd, turnFile } from "../server/sessions/session-home";
-import { neverAnswered } from "../server/sessions/answered";
+import type { KeepView, LiveAgent, ProofRow, SessionTail, Sleep, TurnRequest, Workspace, WorkspaceBot as WsBot } from "../sdk";
 import { parseArgs } from "./cli/args";
 import { sidebarLines } from "./cli/sidebar";
-import { inPlaceArgv, planFocus, sleepLog, type SleepCard } from "./cli/focus";
 import { parsePrefer, preferOrgs } from "./cli/prefer-org";
 import { anyValueFlag, commandNames, findCommand, GLOBAL, specFor } from "./cli/commands";
 import { evaluate, gatherFacts, renderDoctor } from "./cli/doctor";
 import { ago, closest, colorEnabled, fit, humanBytes, paint, table } from "./cli/format";
 import { commandJson, helpJson, named, PROG, renderCommand, renderOverview, usageLines } from "./cli/help";
 import { outsideCommand, outsideCommands } from "./cli/outside";
-import { directTurn, DirectRefused, engineOrRefuse, herdrPanes, holderText, newestSession, sessionHome } from "../server/lite/turn";
-import type { DirectEngine } from "../server/lite/engines";
+import { dataDir, gitRoot, qrText, realCwd, tilde } from "./cli/place";
+import { answerTo, clock, events, eventsOf, keyOf, oneLine as flat, since as eventsSince, type Ev } from "./cli/tail";
+import { timingStats, type Percentiles } from "./cli/timings";
 
 const BASE = (process.env.PURRBOT_URL ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
 // a server on another machine: folders named on the command line are on that machine, not this one
@@ -68,19 +66,22 @@ const asJson = Boolean(flags.json);
 const P = paint(colorEnabled(process.stdout.isTTY, process.env, Boolean(flags["no-color"])));
 const PE = paint(colorEnabled(process.stderr.isTTY, process.env, Boolean(flags["no-color"])));
 
+// how a server is started, for whoever finds none
+const START = "start it: docker compose up -d (in purrclaws' folder; without Docker: cargo run -p purrclaws) · another server: PURRBOT_URL=http://host:port";
 // what to do when a server does not answer: this CLI's own server, or a peer's
 const serverHint = (base: string) =>
   base !== BASE
-    ? "that is another machine's purrbot: purrbot doctor lists the peers this server can reach"
+    ? "that is another machine's server: purrbot doctor lists the peers this one can reach"
     : process.env.PURRBOT_URL
       ? "check PURRBOT_URL, or start the server it names · purrbot doctor checks the whole setup"
-      : "start it: bun server.ts in the purrbot folder · another server: PURRBOT_URL=http://host:port";
+      : START;
 // a call the server refused: its own words, plus the next step where there is one
 function failed(status: number, error: string | undefined, method: string, path: string, base: string): never {
   const err = error ?? `HTTP ${status}`;
   // the server's catch-all answer: no such route there, so that server is older than this CLI (it was "not found")
   if (status === 404 && err === "not found")
-    die(`the server at ${base} has no ${method} ${path.split("?")[0]}: it is older than this CLI (${VERSION})`, "restart it (bun server.ts) to load the new routes · purrbot doctor checks the rest");
+    die(`the server at ${base} has no ${method} ${path.split("?")[0]}: it is older than this CLI (${VERSION})`, "a newer one: git pull && docker compose up -d --build · purrbot doctor checks the rest");
+  if (status === 501) die(`${method} ${path.split("?")[0]}: ${err}`);
   die(err, err === "no such workspace" ? "purrbot ws lists the workspaces" : undefined);
 }
 
@@ -90,11 +91,28 @@ function failed(status: number, error: string | undefined, method: string, path:
 function cliFail(e: PurrError): void {
   if (e.kind === "aborted") return;
   if (e.kind === "http") failed(e.status ?? 0, e.error, e.method, e.path, e.url);
-  die(`no purrbot server answers at ${e.url}`, serverHint(e.url));
+  die(`no purrclaws server answers at ${e.url}`, serverHint(e.url));
 }
-const purr = new Purr({ url: BASE, onError: cliFail });
+// the owner's token (docker/purrbot.sh, in the container) opens everything of this one server: no program this command
+// starts gets it, and no other machine. It comes through a pipe that is read once and closed, never in the environment:
+// Bun.spawn gives a child the environment this program was started with, also a variable deleted since, and every
+// command of an agent may read a child's (crates/server/src/owner.rs)
+function ownerToken(): string | undefined {
+  const fd = Number(process.env.PURRBOT_OWNER_FD);
+  if (!(fd > 2)) return undefined;
+  try {
+    if (!fstatSync(fd).isFIFO()) return undefined; // a purrbot started by this one: the pipe is gone
+    const token = readFileSync(fd, "utf8").trim();
+    closeSync(fd);
+    return token.startsWith("pbo_") ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const OWNER = ownerToken();
+const purr = new Purr({ url: BASE, onError: cliFail, token: REMOTE ? undefined : OWNER });
 // a peer's purrbot (a team member on another machine): the same client, its address
-const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base }));
+const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base, token: undefined }));
 // a stream the caller stopped before any answer came ends quietly; stopped while it was read, it throws (to chat's catch)
 async function* quietStop<E>(events: AsyncIterable<E>): AsyncGenerator<E> {
   try {
@@ -111,36 +129,16 @@ let keepAlive = false;
 // like a purr call, but an error comes back as { error } instead of ending the process (the Discord bridge must live
 // on; a check that may fail). The call runs on a client without cliFail
 const quiet = purr.with({ onError: undefined });
-// No server to ask (ask/talk --direct, or the server did not answer), or a purrbot-lite server (it runs turns only):
-// the lookups a turn needs (herdr panes, the folder's sessions) are read on this machine, and with "direct" the turn
-// itself runs here too (server/lite/turn.ts). null: the full server answers everything, as before.
-type LocalMode = "direct" | "lite" | null;
-let local: LocalMode = null;
-// the engine of a direct or lite turn (server/lite/engines.ts): --engine codex | thclaws | claude (cli, pool ...: Claude)
-let localEngine: DirectEngine | null = null;
-async function useLocalEngine(): Promise<DirectEngine> {
-  if (localEngine) return localEngine;
-  try {
-    localEngine = await engineOrRefuse(typeof flags.engine === "string" ? flags.engine : null);
-  } catch (e) {
-    if (e instanceof DirectRefused) die(e.message);
-    throw e;
-  }
-  return localEngine;
-}
-// what a local turn reports as its engine: "direct" / "lite" for Claude (as before engines), "direct:codex" for others
-const localEngineName = () => (localEngine && localEngine.id !== "claude" ? `${local}:${localEngine.id}` : String(local));
-// talk remembers its session per folder; another engine's session per folder and engine (a Claude id means nothing to Codex)
-const talkKey = (bot: Target["bot"], cwd: string) => `${base0(bot)}|${cwd}${local && localEngine && localEngine.id !== "claude" ? `|${localEngine.id}` : ""}`;
-// the Claude Code agents open in herdr: from the server, or read here when there is none
-const herdrList = (fresh = false): Promise<LiveAgent[]> => (local ? herdrPanes() : purr.herdr.agents(fresh ? { fresh } : undefined));
+// the agents open in herdr. fresh: past the server's cache, for a decision: a pane closed a moment ago is still in the
+// cache, and talk planned "open + idle", typed into the closed pane and died on "not live" (#84)
+const liveAgents = (fresh = false): Promise<LiveAgent[]> => purr.herdr.agents(fresh ? { fresh } : undefined);
 async function soft<T extends { error?: string }>(call: (p: Purr) => Promise<unknown>): Promise<T> {
   try {
     const d = await call(quiet);
     return (d !== null && typeof d === "object" ? d : { error: String(d).slice(0, 200) }) as T;
   } catch (e) {
     if (!(e instanceof PurrError)) throw e;
-    if (e.kind !== "http") return { error: `purrbot server not answering at ${BASE}: ${e.error}` } as T;
+    if (e.kind !== "http") return { error: `no purrclaws server answers at ${BASE}: ${e.error}` } as T;
     const d = (e.body !== null && typeof e.body === "object" ? e.body : { error: String(e.body ?? "").slice(0, 200) }) as { error?: string };
     return { ...d, error: d.error ?? `HTTP ${e.status}` } as T;
   }
@@ -178,6 +176,8 @@ function printTable(rows: string[][], o: { head?: string[]; align?: ("left" | "r
   const width = tty ? (process.stdout.columns ?? 120) - (o.indent?.length ?? 0) : undefined;
   for (const l of table(rows, { head: tty && o.head ? o.head.map((h) => P.dim(h)) : undefined, align: o.align, flex: o.flex, maxWidth: width })) console.log((o.indent ?? "") + l);
 }
+// a line of ours that names a command, by the name this program was called
+const say = (s: string) => console.log(named(s));
 // an empty list: said on stderr (stdout stays clean for a script), with the next step
 const none = (what: string, next?: string) => process.stderr.write(PE.dim(named(`${what}${next ? ` · ${next}` : ""}\n`)));
 
@@ -240,7 +240,7 @@ function notThisOracle(ref: string, near: string[]): never {
 async function liveByLabel(ref: string): Promise<LiveAgent[]> {
   const want = squash(ref.split("/").pop() ?? ref);
   if (!want) return [];
-  const all = await herdrList().catch(() => [] as LiveAgent[]);
+  const all = await liveAgents().catch(() => [] as LiveAgent[]);
   return all.filter((a) => a.cwd && [a.workspace, a.name].some((n) => n && squash(n) === want));
 }
 async function findByName(ref: string): Promise<Oracle | null> {
@@ -253,7 +253,7 @@ async function findByName(ref: string): Promise<Oracle | null> {
     const parts = path.split("/");
     return { name: parts.at(-1)!.replace(/-oracle$/, ""), org: parts.at(-2) ?? "", repo: parts.at(-1)!, local_path: path, via };
   };
-  const live = (await herdrList().catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
+  const live = (await liveAgents().catch(() => [] as LiveAgent[])).filter((a) => a.cwd && squash(a.cwd.split("/").pop()!) === want);
   const liveDirs = keep([...new Set(live.map((a) => a.cwd!))]);
   if (liveDirs.length === 1) {
     const a = live.find((x) => x.cwd === liveDirs[0])!;
@@ -300,12 +300,18 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
     if (existsSync(p)) return { cwd: p };
     die(`no such folder: ${p}`);
   }
+  // somebody in a team, asked for without the team (purrbot ask siam, on a fresh install): before anything on this
+  // computer that has the same name, or a member with an open pane would be found as that pane's folder, without its team.
+  // In several teams: the name may still say one thing here
+  const teams = id === "local" ? (await quiet.workspaces.list().catch(() => [])).filter((w) => w.id !== "local") : [];
+  const hits = (await Promise.all(teams.map(async (w) => botIn(await purr.workspaces.get(w.id), ref)))).filter((x) => x !== null);
+  if (hits.length === 1) return hits[0];
   const oracle = await mawLocate(ref);
   const slug = wantedSlug(ref);
   if (oracle && slug && !isSlug(oracle.local_path, slug, { fallback: { owner: oracle.org.toLowerCase(), repo: squash(oracle.repo) } })) notThisOracle(ref, [oracle.local_path]);
   if (oracle) {
     // maw's checkout has nothing open, but a herdr workspace with that name runs the oracle in another folder: use it
-    const all = await herdrList().catch(() => [] as LiveAgent[]);
+    const all = await liveAgents().catch(() => [] as LiveAgent[]);
     if (!all.some((a) => inFolder(oracle.local_path)(a.cwd))) {
       const byLabel = await liveByLabel(ref);
       const dirs = [...new Set(byLabel.map((a) => a.cwd!))].filter((d) => !slug || isSlug(d, slug));
@@ -317,13 +323,7 @@ async function resolveBot(ref: string): Promise<{ cwd: string; bot?: WsBot; ws?:
   if (existsSync(p)) return { cwd: p };
   const found = await findByName(ref);
   if (found) return { cwd: found.local_path, oracle: found };
-  // nothing here has that name: somebody in a team, asked for without the team (purrbot ask siam, on a fresh install)
-  if (id === "local") {
-    const teams = (await purr.workspaces.list().catch(() => [])).filter((w) => w.id !== "local");
-    const hits = (await Promise.all(teams.map(async (w) => botIn(await purr.workspaces.get(w.id), ref)))).filter((x) => x !== null);
-    if (hits.length === 1) return hits[0];
-    if (hits.length) die(`"${ref}" is in ${hits.length} teams: ${hits.map((h) => h.ws.name).join(", ")}`, `say which one: --ws ${hits[0].ws.id}`);
-  }
+  if (hits.length) die(`"${ref}" is in ${hits.length} teams: ${hits.map((h) => h.ws.name).join(", ")}`, `say which one: --ws ${hits[0].ws.id}`);
   die(
     `no bot "${ref}" in workspace ${id}, no such folder, maw does not know it, and no herdr pane or ghq repo matches`,
     id === "local" ? "name a folder (./repo, ~/x), an oracle maw knows, or a team bot with --ws <id>" : `purrbot bots --ws ${id} lists that team's bots`,
@@ -454,53 +454,14 @@ function whereOf(cwd: string, machine?: string): Where {
   };
 }
 
-// the last `max` bytes of a transcript, as whole JSONL lines (the first, cut line dropped): active, online
-function transcriptTail(f: string, size: number, max = 65536): string[] {
-  const n = Math.min(size, max);
-  const fd = openSync(f, "r");
-  const b = Buffer.alloc(n);
-  readSync(fd, b, 0, n, size - n);
-  closeSync(fd);
-  return b.toString("utf8").split("\n").slice(1).filter(Boolean);
-}
-// a transcript's newest event: USER prompt, -> tool call, <- result, SAY text; plus its cwd and entrypoint
-function transcriptLastEvent(lines: string[]): { kind: string; text: string; cwd?: string; who?: string } {
-  let cwd: string | undefined, who: string | undefined;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let d: any;
-    try {
-      d = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    cwd ??= d.cwd;
-    who ??= d.entrypoint;
-    const c = d.message?.content;
-    if (d.type === "user" && typeof c === "string") return { kind: "USER", text: c, cwd, who };
-    if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
-      const r = c[0].content;
-      return { kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" "), cwd, who };
-    }
-    if (d.type === "assistant" && Array.isArray(c)) {
-      const x = [...c].reverse().find((y: any) => y.type === "tool_use" || (y.type === "text" && y.text.trim()));
-      if (x) return x.type === "tool_use" ? { kind: "->", text: `${x.name} ${JSON.stringify(x.input)}`, cwd, who } : { kind: "SAY", text: x.text, cwd, who };
-    }
-  }
-  return { kind: "", text: "", cwd, who };
-}
-
 // talk memory key: the machine the session lives on (a peer bot's sessions are on that peer), then the folder
 const base0 = (bot?: { machine?: string }) => bot?.machine ?? "local";
 
 const IDLE = new Set(["idle", "done"]);
-// the agents open in herdr. fresh: past the server's 3 s cache, for a decision: a pane closed a moment ago is still in the
-// cache, and talk planned "open + idle", typed into the closed pane and died on "not live" (#84). An older server
-// ignores ?fresh=1 and answers from its cache, as before.
-const liveAgents = (fresh = false) => (local ? herdrPanes() : purr.herdr.agents({ fresh }));
-// a folder as asked, or its real path: herdr and Claude Code report the real one (on macOS /tmp is /private/tmp), so
+// a folder as asked, or its real path: herdr and the engines report the real one (on macOS /tmp is /private/tmp), so
 // talk asked through the link never matched its open pane or its sessions (#85). The target stays the folder as asked
 // (#51). A folder on another machine is not resolved here.
-// the repo root a subfolder's sessions start at (session-home.ts turnHome), or null: not in git, or the root itself
+// the repo root a subfolder's new sessions start at, or null: not in git, or the root itself
 function subRoot(cwd: string): string | null {
   const root = gitRoot(cwd);
   return root && root !== cwd && root !== realCwd(cwd) ? root : null;
@@ -570,112 +531,48 @@ async function talkLive(cwd: string, text: string, askWhere: boolean, name: stri
   return res;
 }
 
-// the answer of a live herdr session to what talkLive just typed in: read from its transcript (the jsonl grows as it
-// works), done when the pane is idle again and the last thing written is assistant text. Tool calls are reported on
-// the way. Up to --minutes (default 10).
-// apiError: the last thing written is Claude Code's own error line (isApiErrorMessage: "Not logged in · Please run /login",
-// a rate limit it gave up on), not an answer (#83)
-type LiveApiError = { error: string; status?: number };
-async function liveAnswer(cwd: string, live: LiveSent, marker: string, onTool: (name: string) => void): Promise<{ text: string; ms: number; apiError: LiveApiError | null; session: string }> {
-  const { FolderTails } = await import("./cli/transcript-tail");
-  // talkLive sent already: each transcript steps back 200 KB so our own user line (it starts with "[from ") is in its
-  // first read. The session herdr names is read, and so is any other transcript of the folder written since the send:
-  // herdr can name a session the pane moved on from (pigment 2026-12-10). Reading is in bytes (LineTail, dustboy-ble).
-  const tails = new FolderTails(claudeDir(cwd), claudeFile(cwd, live.session), live.at - 2000);
-  let file: string | null = null; // the transcript our message landed in
+// the answer of a live herdr session to what talkLive just typed in: read from the end of its talk (the server adds what
+// was said in a pane when the agent there pauses), done when the pane is idle again and words were said since our
+// message. Tool calls are reported on the way. Up to --minutes (default 10).
+type LiveAnswer = { text: string; ms: number; session: string; blocked: boolean };
+async function liveAnswer(live: LiveSent, marker: string, onTool: (name: string) => void): Promise<LiveAnswer> {
   const t0 = Date.now();
   const until = t0 + Number(flags.minutes ?? 10) * 60_000;
+  let session = live.session;
   let text = "";
-  let apiError: LiveApiError | null = null;
-  let started = false;
-  let locked = false; // the answer is final: what came after it belongs to another turn
   let quiet = 0;
-  const seenTools = new Set<string>();
+  let blocked = false;
+  const seen = new Set<string>();
   while (Date.now() < until) {
     await Bun.sleep(2000);
-    for (const { file: f, lines } of tails.read()) {
-      if (file && f !== file) continue;
-      for (const l of lines) {
-        let e: any;
-        try {
-          e = JSON.parse(l);
-        } catch {
-          continue;
-        }
-        const content = e?.message?.content;
-        // our own message (it carries the Discord message id): from here on, what the agent writes is the answer
-        const has = (x: unknown) => String(x ?? "").includes(marker);
-        // written after the send: an older copy of the same words further back is not ours (no timestamp: taken)
-        const ours = !(Date.parse(e.timestamp) < live.at - 5000);
-        if (e.type === "user" && ours && (typeof content === "string" ? has(content) : Array.isArray(content) && content.some((b: any) => b.type === "text" && has(b.text)))) {
-          if (!file) (file = f), tails.keep(f);
-          (started = true), (text = ""), (apiError = null), (locked = false);
-          continue;
-        }
-        if (!started || f !== file) continue;
-        // the turn ended: the Stop hook ran (an attachment with hookEvent "Stop", then system stop_hook_summary). What
-        // the agent writes after that is a new turn the hook asked for, not the answer. Without this, the design-check
-        // Stop hook in transcriber-oracle (2026-12-05) replaced the real answer with its findings report.
-        if (text && ((e.type === "system" && e.subtype === "stop_hook_summary") || (e.type === "attachment" && e.attachment?.hookEvent === "Stop"))) {
-          locked = true;
-          continue;
-        }
-        // likewise a later user line that is not a tool result (a queued message) starts a new turn
-        if (e.type === "user") {
-          const toolResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result");
-          if (!toolResult && text) locked = true;
-          continue;
-        }
-        if (locked || e.type !== "assistant" || !Array.isArray(content)) continue;
-        for (const b of content) {
-          if (b.type === "tool_use" && !seenTools.has(b.id)) seenTools.add(b.id), onTool(b.name);
-          if (b.type === "text" && b.text?.trim()) (text = b.text.trim()), (apiError = e.isApiErrorMessage === true ? { error: String(e.error ?? "api_error"), status: typeof e.apiErrorStatus === "number" ? e.apiErrorStatus : undefined } : null);
-        }
-      }
+    const pane = (await liveAgents()).find((a) => a.pane === live.pane && a.hsession === live.herdr);
+    // herdr can name another session than the pane started with (a fork, a new talk in it): both are looked at
+    for (const id of new Set([session, pane?.sessionId ?? session])) {
+      const t = await soft<SessionTail & { error?: string }>((p) => p.sessions.tail(id, { last: 200 }));
+      const a = t.error ? null : answerTo(t, marker, live.at);
+      if (!a?.heard) continue;
+      session = id;
+      text = a.text;
+      for (const x of a.tools) if (!seen.has(x.key)) seen.add(x.key), onTool(x.name);
+      if (a.over && text) return { text, ms: Date.now() - t0, session, blocked: false };
+      break;
     }
-    if (locked) break; // answered; the agent went on into another turn (a hook), no need to wait for it
-    const st = (await purr.herdr.agents()).find((a) => a.pane === live.pane && a.hsession === live.herdr);
-    if (!st) break; // the pane closed
-    // done: idle again after it started on our message, with an answer written; two quiet polls in a row
-    if (started && IDLE.has(st.status) && text) {
+    if (!pane) break; // the pane closed
+    if (pane.status === "blocked" && !blocked) note(`· ${live.herdr} ${live.pane} waits at a question: answer it in the pane, or on its card in the page\n`);
+    blocked = pane.status === "blocked";
+    // idle again, with words: two quiet looks in a row
+    if (text && IDLE.has(pane.status)) {
       if (++quiet >= 2) break;
     } else quiet = 0;
   }
-  // the session that answered: the file our message landed in, else the one herdr named
-  return { text, ms: Date.now() - t0, apiError, session: file ? file.split("/").pop()!.replace(/\.jsonl$/, "") : live.session };
-}
-
-// the channel spool shared with the laris discord plugin's relay mode (mcp/channel.ts reads it): one JSON file per
-// message in <cwd>/.discord-relay/in/, written only while a reader marks <cwd>/.discord-relay/alive (every 15 s)
-function relayAlive(cwd: string): boolean {
-  try {
-    return Date.now() - statSync(join(cwd, ".discord-relay", "alive")).mtimeMs < 45_000;
-  } catch {
-    return false;
-  }
-}
-function writeRelay(cwd: string, m: Record<string, unknown> & { message_id: string }) {
-  const root = join(cwd, ".discord-relay");
-  for (const d of [root, join(root, "in")]) mkdirSync(d, { recursive: true, mode: 0o700 }), chmodSync(d, 0o700);
-  if (!existsSync(join(root, ".gitignore"))) writeFileSync(join(root, ".gitignore"), "*\n");
-  const name = `${Date.now()}-${m.message_id}.json`;
-  const tmp = join(root, "in", `.${name}.tmp`);
-  writeFileSync(tmp, JSON.stringify(m) + "\n", { mode: 0o600 });
-  renameSync(tmp, join(root, "in", name));
-  return join(root, "in", name);
-}
-// purrbot's channel notes each answer in out/<message_id>.json (the laris reader does not: then this times out)
-async function waitRelayOut(cwd: string, id: string, ms: number): Promise<boolean> {
-  const f = join(cwd, ".discord-relay", "out", `${id}.json`);
-  for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(1500)) if (existsSync(f)) return true;
-  return false;
+  return { text, ms: Date.now() - t0, session, blocked };
 }
 
 // asked into a prompt (ask --where, and by default for an oracle found through maw): the answer ends with where it ran
 const WHERE_ASK =
   "\n\n---\nEnd your reply with one line, measured by running commands, never guessed:\n" +
   "WHERE machine=<hostname -s> folder=<pwd> worktree=<git rev-parse --show-toplevel, or 'main checkout' when it is the main one> " +
-  "branch=<git branch --show-current> session=<your Claude Code session id: $PURRBOT_SESSION if set, else the newest .jsonl name in ~/.claude/projects/<this folder's real path, as pwd -P prints it, with every character that is not a letter or a digit as ->/, without .jsonl>";
+  "branch=<git branch --show-current> session=<$PURRBOT_SESSION, else ->";
 
 // the WHERE line the AI wrote (machine=.. folder=.. worktree=main checkout ..): values may hold spaces
 function parseWhere(text: string): Record<string, string> | null {
@@ -685,6 +582,15 @@ function parseWhere(text: string): Record<string, string> | null {
   const o: Record<string, string> = {};
   for (const m of body.matchAll(/(\w+)=(.*?)(?=\s+\w+=|$)/g)) o[m[1]] = m[2].trim();
   return o;
+}
+
+// the hub's two commands about one bot. A command inside a chat may ask the hub and nothing else (its pass, PURRBOT_TOKEN), so
+// there the name goes to the hub as it is: that finds a bot by id, name or alias too, and says when there is none
+async function teamBot(ref: string): Promise<{ ws: { id: string }; bot: { id: string; name: string } }> {
+  if (process.env.PURRBOT_TOKEN?.startsWith("pbh_")) return { ws: { id: wsId() }, bot: { id: ref, name: ref } };
+  const { bot, ws } = await resolveBot(ref);
+  if (!bot || !ws) die(`no bot "${ref}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  return { ws, bot };
 }
 
 // ask, talk and chat share these three steps: resolve the target once, pick the session, run one turn
@@ -702,45 +608,14 @@ async function target(ref: string): Promise<Target> {
 }
 
 type Pick = { sessionId?: string; how: string };
-// No server's session list (direct, or purrbot-lite): the session is picked from Claude Code's own files here. The point
-// is to reach a SLEEPING oracle, so a plain ask resumes the folder's newest session too: --session <id> picks one,
-// --new starts fresh. A session a herdr pane holds is never taken (two writers split a .jsonl).
-async function pickLocal(t: Target): Promise<Pick> {
-  const engine = await useLocalEngine();
-  const panes = await herdrPanes();
-  const given = typeof flags.session === "string" ? flags.session : undefined;
-  if (given) {
-    const h = await engine.heldBy(given, panes);
-    if (h) die(`session ${given} is open in ${holderText(h)}: two writers would split it`, `talk types into that pane once the server is up · without one, ask another session (--new, or none for the newest free one)`);
-    return { sessionId: given, how: "resume (--session)" };
-  }
-  if (flags.new || flags.fresh) return { how: "new session" };
-  if (flags.live) {
-    const last = cfg().talk?.[talkKey(t.bot, t.cwd)];
-    if (last && (await engine.heldBy(last, panes))) note(`· last talk session ${last.slice(0, 8)} is open in a herdr pane: typing into it needs the server, so another session answers\n`);
-    else if (last && sessionHome(t.cwd, last, engine)) {
-      note(`· continuing session ${last} (--new for a fresh one)\n`);
-      return { sessionId: last, how: "continue talk session" };
-    }
-  }
-  const newest = await newestSession(t.cwd, engine, panes);
-  if (newest) {
-    const inPane = panes.filter((a) => inFolder(t.cwd)(a.cwd)).map((a) => `${a.hsession ?? "default"} ${a.pane}`);
-    note(`· resuming the newest session in this folder no pane holds: ${newest.sessionId} (${new Date(newest.mtime).toISOString().slice(0, 16).replace("T", " ")} UTC; --new for a fresh one)${inPane.length ? ` · open in herdr, not used: ${inPane.join(", ")}` : ""}\n`);
-    return { sessionId: newest.sessionId, how: "resume newest session in folder" };
-  }
-  if (flags.resume) die(`no session yet in ${t.cwd} that no herdr pane holds: drop --resume to start one`);
-  return { how: "new session" };
-}
 async function pickSession(t: Target): Promise<Pick> {
-  if (local) return pickLocal(t);
   const { cwd, bot } = t;
   const ours = inFolder(cwd, Boolean(bot?.machine));
   // one fresh look at herdr for every decision here: a pane closed a moment ago must not refuse its own session or start
   // a new one beside it (#84)
   let panes: LiveAgent[] | undefined;
   const open = async () => (panes ??= await liveAgents(true));
-  // a subfolder of a repo: since #53 its new sessions start at the repo's root (session-home.ts), so they are filed and
+  // a subfolder of a repo: since #53 its new sessions start at the repo's root, so they are filed and
   // listed under the root. This folder's own are the root's sessions whose turns were asked for it: the server's proof
   // rows name the asked folder (#68). A sibling subfolder's sessions, and the root's own, are not taken.
   const root = bot?.machine ? null : subRoot(cwd);
@@ -752,32 +627,38 @@ async function pickSession(t: Target): Promise<Pick> {
     const started = new Set(r.sessions ?? []);
     return all.filter((x) => ours(x.cwd) || (atRoot(x.cwd) && started.has(x.sessionId)));
   };
-  // a session whose every turn failed (a usage limit, not logged in: only Claude Code's error lines) is no conversation
-  // to carry on (#155). Only a transcript on this machine is read; a peer's sessions are kept as they are
-  const answered = (x: { sessionId: string; cwd?: string | null }) =>
-    Boolean(bot?.machine) || ![x.cwd ?? cwd, ...(root ? [root] : [])].some((d) => neverAnswered(claudeFile(d, x.sessionId)));
+  // a session whose every turn failed (no key, a limit) is no conversation to carry on (#155). One the server cannot read
+  // now is taken as it is
+  const answered = async (id: string) => {
+    const t = await soft<SessionTail & { error?: string }>((p) => p.sessions.tail(id, { last: 40 }));
+    return Boolean(t.error) || !t.messages.length || t.messages.some((m) => m.role === "assistant" && !m.failed);
+  };
+  const newestOf = async (all: { sessionId: string; lastModified: number }[]) => {
+    for (const x of [...all].sort((a, b) => b.lastModified - a.lastModified).slice(0, 20)) if (bot?.machine || (await answered(x.sessionId))) return x;
+    return undefined;
+  };
   // --resume: carry on the bot's newest conversation without opening anything; never one a herdr pane is writing
   let sessionId = typeof flags.session === "string" ? flags.session : undefined;
   let how = sessionId ? "resume (--session)" : "new session";
   if (flags.resume && !sessionId) {
     const all = await purr.sessions.list({ limit: 500 });
-    sessionId = (await mine(all)).filter(answered).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId;
+    sessionId = (await newestOf(await mine(all)))?.sessionId;
     if (!sessionId) die(`no session yet in ${cwd}: drop --resume to start one`);
     how = "resume newest (--resume)";
   }
   // talk/chat continue the session used last time in this folder (one conversation, warm in the pool), unless --new
   if (flags.live && !sessionId && !flags.new && !flags.fresh) {
     const last = cfg().talk?.[`${base0(bot)}|${cwd}`];
-    // its transcript: under this folder, or under the repo's root where a subfolder's session runs (#68)
-    const file = last && [claudeFile(cwd, last), ...(root ? [claudeFile(root, last)] : [])].find((f) => existsSync(f));
+    // is it still there? A peer's sessions are the peer's to know
+    const there = last && !bot?.machine ? !(await soft<{ error?: string }>((p) => p.sessions.meta(last))).error : Boolean(last);
     const inPane = last ? (await open()).find((a) => a.sessionId === last) : undefined;
     if (last && inPane) note(`· last talk session ${last.slice(0, 8)} is open in herdr ${inPane.hsession ?? "default"} ${inPane.pane} now: starting a new one\n`);
-    else if (last && (bot?.machine || file)) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
+    else if (last && there) (sessionId = last), (how = "continue talk session"), note(`· continuing session ${last} (--new for a fresh one)\n`);
     // nothing remembered: resolve the folder's newest session and resume it (not one a herdr pane is writing)
     if (!sessionId && !bot?.machine) {
       const live = new Set((await open()).map((a) => a.sessionId));
       const all = await purr.sessions.list({ limit: 500 });
-      const newest = (await mine(all)).filter((x) => !live.has(x.sessionId) && answered(x)).sort((a, b) => b.lastModified - a.lastModified)[0];
+      const newest = await newestOf((await mine(all)).filter((x) => !live.has(x.sessionId)));
       if (newest) {
         sessionId = newest.sessionId;
         how = "resume newest session in folder";
@@ -800,14 +681,13 @@ type TurnResult = {
   target: { ref: string; kind: string; name: string; cwd: string; machine: string };
   how: string; session: string; engine: string; model: string | null; auth: string | null; on: string;
   reply: string; subtype?: string; turns?: number; ms?: number; denied?: string[];
-  // from the turn's transcript, when it is on this machine (apiTrail): API calls retried inside the turn, and the last
-  // one's error ("429 1302"). A turn that gave up is ok false with subtype "error_api" and error set (exit 3)
-  retries?: number; lastError?: string | null;
   // provider / keyRef: the provider a `--auth provider:<id>` turn ran as, and the NAME of the pass entry its key came
   // from (null for server, folder and token credentials); never a key value
   ran?: { engine?: string; dest?: string | null; model?: string | null; creds?: string[]; provider?: string | null; keyRef?: string | null } | null;
   file: string; where: { checked: Where; reported: Record<string, string> | null } | null;
   streamed?: boolean;
+  /** the turn got its session (not printed): one that fails after this is exit 3, one refused before it exit 1 */
+  began?: boolean;
   // what happened under the hood, in order: thinking, each tool call with its input, result and time
   steps: Step[];
   costUsd?: number;
@@ -815,7 +695,7 @@ type TurnResult = {
 type Step = { t: number; kind: "recall" | "thinking" | "tool"; name?: string; input?: unknown; ok?: boolean; result?: string; ms?: number; text?: string; hits?: number };
 
 // --trace: under the hood, printed as it happens (time since send, thinking, tool -> input, <- result)
-// --debug: --trace plus the server's own log for this turn (/api/debug: SDK messages, the proof, claude --debug lines)
+// --debug: --trace plus the server's own log for this turn (/api/debug)
 // colour only on a terminal without NO_COLOR / --no-color (P, bin/cli/format.ts)
 const dimC = P.dim, italC = P.italic, redC = P.red, cyanC = P.cyan;
 const oneLine = (v: unknown, n = 160) => {
@@ -834,18 +714,8 @@ const toolLine = (name: string, input: Record<string, unknown> | undefined) => {
 };
 // one readable line per server log entry (the whole entry with --debug raw)
 function debugLine(kind: string, d: Record<string, any>): string {
-  if (kind === "claude.debug") return "\n    " + String(d).trim().split("\n").slice(-6).join("\n    ");
   if (!d || typeof d !== "object") return oneLine(d, 300);
-  if (kind === "sdk.system.hook_started") return `${d.hook_name}`;
-  if (kind === "sdk.system.hook_response") return `${d.hook_name} -> ${d.outcome ?? d.exit_code ?? ""}`;
-  if (kind === "sdk.system.init") return `tools ${d.tools?.length ?? 0} · mcp ${(d.mcp_servers ?? []).map((m: any) => `${m.name}:${m.status}`).join(" ") || "none"} · permission ${d.permissionMode} · key ${d.apiKeySource}`;
-  if (kind === "sdk.system.status") return d.status ?? "";
-  if (kind === "sdk.rate_limit_event") return `${d.rate_limit_info?.status} (${d.rate_limit_info?.rateLimitType}${d.rate_limit_info?.utilization != null ? ` ${Math.round(d.rate_limit_info.utilization * 100)}%` : ""})`;
   if (kind === "turn.proof") return oneLine(d.process ?? d, 300);
-  if (kind.startsWith("sdk.result")) {
-    const u = d.usage ?? {};
-    return `${d.stop_reason ?? ""} · api ${d.duration_api_ms} ms · tokens in ${u.input_tokens ?? 0} + cache read ${u.cache_read_input_tokens ?? 0} + cache write ${u.cache_creation_input_tokens ?? 0} · out ${u.output_tokens ?? 0} · $${Number(d.total_cost_usd ?? 0).toFixed(4)}`;
-  }
   return oneLine(d, 220);
 }
 async function debugTail(session: string, base: string, write: (s: string) => void, signal: AbortSignal, prefix: () => string = () => "") {
@@ -853,88 +723,12 @@ async function debugTail(session: string, base: string, write: (s: string) => vo
   try {
     for await (const e of (base === BASE ? quiet : quiet.with({ url: base })).debug(session, { signal })) {
       if (e.session !== session) continue; // server-wide lines (other requests) are noise here
-      if (e.kind === "sdk.stream_event") continue; // the same deltas --trace already shows
-      // assistant/user messages are what --trace prints already; --debug raw keeps every line whole
-      if (flags.debug !== "raw" && (e.kind === "sdk.assistant" || e.kind === "sdk.user")) continue;
       const d = flags.debug === "raw" ? oneLine(e.data, 2000) : debugLine(e.kind, e.data as Record<string, any>);
-      write(dimC(`${prefix()}  [server ${new Date(e.t).toISOString().slice(11, 23)}] ${e.kind.replace(/^sdk\./, "")} ${d}\n`));
+      write(dimC(`${prefix()}  [server ${new Date(e.t).toISOString().slice(11, 23)}] ${e.kind} ${d}\n`));
     }
   } catch (e) {
     if (e instanceof PurrError && e.stage === "request" && e.kind !== "http") write(dimC("  [debug] server log not reachable\n"));
   }
-}
-
-// What the API did inside the turn that just ended, read from its transcript (read only, the last 64 MB). Claude Code
-// retries a failing request in the same turn and notes each retry (system api_error). When the retries are used up it
-// does not fail the turn: it writes its own error line as an assistant message (isApiErrorMessage: true) and ends
-// with result subtype "success", so ask printed success and exited 0 for a turn that did no work (#49). The
-// transcript shows it, as it does to the purr skill. A turn's lines are the ones after its prompt.
-type ApiTrail = { dead: boolean; retries: number; lastError: string | null };
-// "10 retries (last 429 1302)"
-const retriesLine = (n: number, lastError: string | null) => `${n} ${n === 1 ? "retry" : "retries"}${lastError ? ` (last ${lastError})` : ""}`;
-// a transcript line that may be one of the three the trail reads
-const MESSAGE_LINE = /"type":\s*"(?:user|assistant)"|"subtype":\s*"api_error"/;
-// "429 1302": the HTTP status and the provider's code of one failed request, from Claude Code's note on it or from
-// its error line ("API Error: Request rejected (429) · [1302][Rate limit reached for requests]…")
-function apiErrorLabel(status: unknown, text: unknown): string | null {
-  const m = String(text ?? "");
-  let code: string | undefined;
-  try {
-    const e = JSON.parse(m.slice(m.indexOf("{"))) as { code?: unknown; error?: { code?: unknown } };
-    code = String(e.error?.code ?? e.code ?? "") || undefined;
-  } catch {
-    code = /\[(\d{3,6})\]/.exec(m)?.[1];
-  }
-  return [String(status ?? ""), code ?? ""].filter(Boolean).join(" ") || null;
-}
-// the transcript where Claude Code wrote a turn: its folder is named after the real path, the cwd the init event
-// reports (the folder asked for may be a symlink, /tmp on macOS, which gives another name)
-const transcriptFile = (ranIn: string, session: string) => join(homedir(), ".claude", "projects", ranIn.replace(/[^a-zA-Z0-9]/g, "-"), `${session}.jsonl`);
-function apiTrail(file: string): ApiTrail | null {
-  let size: number;
-  try {
-    size = statSync(file).size;
-  } catch {
-    return null; // no transcript on this machine (a turn on a peer, another engine)
-  }
-  const from = Math.max(0, size - 64 * 1024 * 1024);
-  const buf = Buffer.alloc(size - from);
-  try {
-    const fd = openSync(file, "r");
-    try {
-      readSync(fd, buf, 0, buf.length, from);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
-  const lines = buf.toString("utf8").split("\n");
-  if (from > 0) lines.shift(); // the window cut this line
-  const t: ApiTrail = { dead: false, retries: 0, lastError: null };
-  let last: { isApiErrorMessage?: boolean; apiErrorStatus?: number; message?: { content?: { type?: string; text?: string }[] } } | null = null;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i];
-    if (!MESSAGE_LINE.test(l)) continue; // most lines are no message (requests, attachments): skipped unparsed
-    let o: any;
-    try {
-      o = JSON.parse(l);
-    } catch {
-      continue;
-    }
-    const c = o.message?.content;
-    if (o.type === "user") {
-      if (Array.isArray(c) && c.some((b: any) => b.type === "tool_result")) continue;
-      break; // the prompt that started this turn: what is before it belongs to earlier turns
-    }
-    if (o.type === "system" && o.subtype === "api_error") {
-      t.retries++;
-      t.lastError ??= apiErrorLabel(o.error?.status, o.error?.message);
-    } else if (o.type === "assistant" && !last) last = o;
-  }
-  t.dead = last?.isApiErrorMessage === true;
-  if (t.dead) t.lastError ??= apiErrorLabel(last?.apiErrorStatus, last?.message?.content?.find((b) => b.type === "text")?.text);
-  return t;
 }
 
 /** wait while a chat turn holds the session (up to --minutes, default 10); return at once for any other writer */
@@ -959,22 +753,21 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const { cwd, bot, ws } = t;
   // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
-  // engine: only when asked for (thclaws | omp | cli | pool | oneshot, or another engine plugin). None: the server picks
-  // it, the session's, the team member's, the folder's or Settings' (server/engines/registry.ts engineOf)
-  // direct (no server) and purrbot-lite: the direct engine (--engine codex | thclaws, else Claude's claude -p --resume)
-  const engine = local ? localEngineName() : typeof flags.engine === "string" ? flags.engine : undefined;
+  // engine: only when asked for (purrbot engines lists them). None: the server picks it, the session's, the team
+  // member's, the folder's or Settings'
+  const engine = typeof flags.engine === "string" ? flags.engine : undefined;
   const body = {
     prompt: text + (t.askWhere ? WHERE_ASK : ""),
     cwd,
     sessionId: pick.sessionId,
     // a member's own model goes with its engine on the server; a machine that is asked without its name is told it here
-    model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai || !(local || t.remote) ? undefined : bot?.model)),
+    model: flags.model === true ? undefined : ((flags.model as string | undefined) ?? (flags.zai || !t.remote ? undefined : bot?.model)),
     auth,
     engine,
     // only when asked for: otherwise the folder's own choice in purrbot (Skip all / Accept edits / Ask me) applies
     ...(t.permissionMode ? { permissionMode: t.permissionMode } : flags.skip ? { permissionMode: "bypassPermissions" } : flags.edits ? { permissionMode: "acceptEdits" } : flags.ask ? { permissionMode: "default" } : {}),
     ...(bot && ws ? { workspace: ws.id, bot: bot.id } : {}),
-    // who is typing (server/sessions/origin.ts): the CLI is an agent's tool (ask, talk, task...); the Discord bridge
+    // who is typing: the CLI is an agent's tool (ask, talk, task...); the Discord bridge
     // below passes a person's message as human
     origin: t.origin ?? "agent",
     via: t.via ?? "cli",
@@ -989,16 +782,15 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     base = url;
     delete (body as { workspace?: string }).workspace;
     delete (body as { bot?: string }).bot;
-    note(`· on ${bot.machine} (its purrbot ${base})\n`);
+    note(`· on ${bot.machine} (its server ${base})\n`);
   }
   const r: TurnResult = {
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
     how: pick.how, session: pick.sessionId ?? "", engine: engine ?? bot?.engine ?? "default", model: body.model ?? bot?.model ?? null, auth: auth ?? null,
-    on: local === "direct" ? "this machine (direct, no server)" : base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
+    on: base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
-  if (local && auth) note(`· --auth/--zai/a bot token are not used by ${local === "direct" ? "a direct turn" : "purrbot-lite"}: the folder's .envrc, else ${local === "direct" ? "this shell's" : "purrbot-lite's"} env, signs it in\n`);
-  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${r.engine} · model ${r.model ?? "default"} · auth ${local ? `the folder's .envrc, else ${local === "lite" ? "purrbot-lite's env" : "this shell"}` : (auth ?? "server default")} · on ${r.on}\n`);
+  if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${r.engine} · model ${r.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
   if (flags.dry) {
     note("· dry run: nothing sent\n");
     return { ...r, ok: true };
@@ -1013,22 +805,16 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const nl = () => (streamed && !streamed.endsWith("\n") ? ((streamed += "\n"), "\n") : "");
   const tools = new Map<string, Step>();
   let thinkingStep: Step | null = null;
-  let ranIn: string | undefined; // the cwd of the init message: the real path of the folder Claude Code ran in
   const dbg = new AbortController();
   signal?.addEventListener("abort", () => dbg.abort());
-  // direct: the turn runs here (server/lite/turn.ts), the same TurnEvent lines a server streams
-  const events =
-    local === "direct"
-      ? directTurn({ folder: cwd, session: pick.sessionId, prompt: body.prompt, model: body.model, permissionMode: (body as { permissionMode?: string }).permissionMode, engine: localEngine?.id, origin: body.origin, via: "direct" }, signal)
-      : quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
-  for await (const e of events as AsyncIterable<Record<string, any>>) {
-    if (e.type === "init" && typeof e.cwd === "string") ranIn = e.cwd;
+  const stream = quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
+  for await (const e of stream as AsyncIterable<Record<string, any>>) {
     if (print === "events") console.log(JSON.stringify(e));
     onEvent?.(e);
     if (trace) {
       if (e.type === "init") {
-        tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · claude code ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
-        if (flags.debug && !local) void debugTail(e.sessionId, base, tw, dbg.signal, nl);
+        tw(`${at()} ${cyanC("init")} ${dimC(`session ${e.sessionId} · ${e.model ?? "?"} · ${e.claudeCode ?? "?"} · ${e.cwd ?? cwd}`)}\n`);
+        if (flags.debug) void debugTail(e.sessionId, base, tw, dbg.signal, nl);
       } else if (e.type === "recall") tw(`${at()} ${cyanC("recall")} ${dimC(`${e.hits.length} notes in ${e.ms} ms: ${e.hits.map((h: { where: string }) => h.where).slice(0, 4).join(", ")}`)}\n`);
       else if (e.type === "phase" && e.phase === "thinking") tw(`${nl()}${at()} ${cyanC("thinking")}\n`);
       else if (e.type === "thinking_delta" && e.text) tw(italC(e.text));
@@ -1060,9 +846,11 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
     }
     if (e.type === "init") {
       r.session = e.sessionId;
-      if (!local && e.engine) r.engine = e.engine; // the one the server picked
-      if (typeof e.cwd === "string" && e.cwd) ranIn = e.cwd;
-      if (print === "text" && !trace) note(`· session ${e.sessionId} · ${[!local && e.engine, e.model].filter(Boolean).join(" · ")}\n`);
+      r.began = true;
+      // the one the server picked, in its own words ("thClaws 0.162.0"): `claudeCode` is the page's old name for that.
+      // `engine` is only its id
+      if (e.claudeCode || e.engine) r.engine = e.claudeCode || e.engine;
+      if (print === "text" && !trace) note(`· session ${e.sessionId} · ${[r.engine, e.model].filter(Boolean).join(" · ")}\n`);
     } else if (e.type === "recall") {
       if (print === "text") note(`· remembered ${e.hits.length} notes\n`);
     } else if (e.type === "approval" && (print === "text" || print === "chat")) {
@@ -1091,94 +879,95 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       // overwrite talk's (a discord turn, --stateless included, replaced the session `purrbot talk` would continue)
       if (flags.live && id && cmd !== "discord") {
         const c = cfg();
-        c.talk = { ...(c.talk ?? {}), [talkKey(bot, cwd)]: id };
+        c.talk = { ...(c.talk ?? {}), [`${base0(bot)}|${cwd}`]: id };
         saveCfg(c);
       }
-      // proof of what really ran: engine | endpoint | model | which provider and key, written by the server for this turn
-      // (direct and purrbot-lite keep no proof log)
-      const pr = local ? undefined : (await purrAt(base).proof({ limit: 50 }).catch(() => [] as ProofRow[])).find((x) => x.session === id);
+      // proof of what really ran: engine | endpoint | model | whose key, written by the server for this turn
+      const pr = (await purrAt(base).proof({ limit: 50 }).catch(() => [] as ProofRow[])).find((x) => x.session === id);
       r.ran = pr ? { engine: pr.engine, dest: pr.dest, model: pr.model, creds: pr.creds, provider: pr.provider ?? null, keyRef: pr.keyRef ?? null } : null;
-      // Claude Code files a session under the real path of the folder it ran in (/tmp/x is /private/tmp/x on macOS, so
-      // -private-tmp-x), and its init message reports that path. Without one, the folder the server ran in stands in
-      // (a new session asked for a subfolder starts at the repo root, session-home.ts), resolved on this machine only
-      // another direct engine (codex, thclaws) keeps its transcript its own way: it says where
-      // thClaws' and omp's: the server keeps (or links) theirs in ~/.purrbot/projects
-      const own = pr?.engine && !["cli", "pool", "oneshot"].includes(pr.engine);
-      r.file = own && base === BASE ? join(purrbotProjectDir(ranIn ?? cwd), `${id}.jsonl`) : local && localEngine && localEngine.id !== "claude" ? (localEngine.sessionFile(ranIn ?? cwd, id) ?? "") : turnFile({ initCwd: ranIn, cwd: pr?.cwd ?? cwd, here: base === BASE }, id);
     } else if (e.type === "error") {
+      // it began and failed: its reason, and exit 3. One that never began (also of a session asked for by id): a
+      // refusal, exit 1
       r.error = e.message;
-      if (print === "text") die(e.message);
+      if (!r.began && print === "text") die(e.message);
     }
   }
   dbg.abort();
   r.reply = (streamed || whole).trim();
   r.streamed = Boolean(streamed);
-  // what the API did in this turn, from the transcript when it is on this machine: a turn that gave up is no success
-  // (a Claude Code transcript only: another engine's error_api comes from its own output)
-  const trail = r.subtype && r.session && !(local && localEngine && localEngine.id !== "claude") ? apiTrail(ranIn ? transcriptFile(ranIn, r.session) : r.file) : null;
-  if (trail) {
-    r.retries = trail.retries;
-    r.lastError = trail.lastError;
-    if (trail.dead) {
-      r.ok = false;
-      r.subtype = "error_api";
-      r.error = `the model API ${trail.retries ? `gave up after ${trail.retries} ${trail.retries === 1 ? "retry" : "retries"}` : "did not answer"}${trail.lastError ? ` (${trail.lastError})` : ""}: the reply is Claude Code's error line, not an answer`;
-    }
-    // --trace: the retries were not visible while they happened (the server sends no retry events): the count comes now
-    if (trace && trail.dead) tw(`${at()} ${redC(`gave up${trail.retries ? ` · ${retriesLine(trail.retries, trail.lastError)}` : trail.lastError ? ` · ${trail.lastError}` : ""}`)}\n`);
-    else if (trace && trail.retries) tw(`${at()} ${dimC(retriesLine(trail.retries, trail.lastError))}\n`);
-  }
-  const gaveUp = r.subtype === "error_api" ? `\n· ${PE.red(`${r.error} · exit 3`)}` : "";
-  if (print === "events" && gaveUp) note(`${gaveUp}\n`);
+  // a turn that failed is no success, whatever it said before; one that somebody stopped has no reason
+  if (r.error) r.ok = false;
+  const file = r.session ? await purrAt(base).with({ onError: undefined }).sessions.tail(r.session, { last: 0 }).catch(() => null) : null;
+  r.file = file?.file ?? "";
+  if (print === "events" && r.error) note(`\n· ${PE.red(r.error)}\n`);
   // the facts this CLI can check itself, next to what the AI reported (a peer's folder is on its own machine)
   if (t.askWhere) {
     const checked = base === BASE ? whereOf(cwd) : { machine: bot?.machine ?? "?", folder: cwd, worktree: "?", branch: "?" };
     r.where = { checked, reported: parseWhere(r.reply) };
   }
-  // a failed turn in a session with no answer at all, and a usage limit on the server's login (#155)
-  const empty = Boolean(trail?.dead && r.file && neverAnswered(ranIn && r.session ? transcriptFile(ranIn, r.session) : r.file));
-  const limited = Boolean(trail?.dead && /^429\b/.test(trail.lastError ?? "") && !flags.auth && !flags.zai && !bot?.token && !local);
   if (print === "text" && r.subtype) {
     const w = r.where?.checked;
     if (w) note(`\n· where (checked): machine=${w.machine} folder=${w.folder} worktree=${w.worktree} branch=${w.branch} session=${r.session}`);
     note(
       `\n· ${r.subtype} · ${r.turns} turns · ${Math.round((r.ms ?? 0) / 1000)} s${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
-        (trail?.retries ? ` · ${retriesLine(trail.retries, trail.lastError)}` : "") +
-        gaveUp +
-        // ran: cli | api.anthropic.com (Claude, default) | claude-opus-5-5 | ANTHROPIC_AUTH_TOKEN, and "provider zai2"
+        (r.error ? `\n· ${PE.red(`${r.error} · exit 3`)}` : "") +
+        // ran: thclaws | api.z.ai | zai/glm-5.4 | server key, and "provider zai2"
         // after the model when the turn ran as a provider
         (r.ran ? `\n· ran: ${[r.ran.engine, r.ran.dest, r.ran.model, r.ran.provider ? `provider ${r.ran.provider}` : "", r.ran.creds?.join("+")].filter(Boolean).join(" | ")}` : "") +
-        `\n· session ${r.session}\n· file ${r.file.replace(homedir(), "~")}\n` +
-        // a session that never got an answer is skipped when an ask picks the newest one (#155): no continue line for it
-        (empty
-          ? `· ${PE.red("this session never got an answer: a plain ask will not resume it")}\n`
-          : `· continue: purrbot ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}${local && localEngine && localEngine.id !== "claude" ? ` --engine ${localEngine.id}` : ""}\n`) +
-        // the server's own Claude login is at its limit, while the folder's login may not be (#155)
-        (limited ? `· the server's login hit a usage limit: try again on the folder's own login with --auth folder\n` : ""),
+        `\n· session ${r.session}\n${r.file ? `· file ${tilde(r.file)}\n` : ""}` +
+        `· continue: ${PROG} ask ${t.ref} "..." --session ${r.session}${flags.zai ? " --zai" : ""}\n`,
     );
   }
   return r;
 }
 
-// Which way ask/talk runs: --direct, else a look at the server (GET /api/info, 3 s). purrbot-lite says lite: true. No
-// server answering here falls back to direct with one line on stderr, unless --no-direct (then the old hard failure)
-// or the server is another machine's (its folders are there, not here).
-async function localMode(): Promise<LocalMode> {
-  if (flags.direct) return "direct";
-  try {
-    const info = (await quiet.info({ timeout: 3000 })) as { lite?: boolean };
-    return info?.lite === true ? "lite" : null;
-  } catch (e) {
-    if (!(e instanceof PurrError) || e.kind === "http") return null; // a server that answered: it decides the rest
-    // only a server that is not there: one that is slow (timeout) may be running a turn on that very session
-    if (e.kind !== "unreachable" || flags["no-direct"] || REMOTE) cliFail(e);
-    process.stderr.write(PE.dim(`purrbot: no purrbot server answers at ${BASE}: running direct (claude -p --resume in the folder, here) · --no-direct to fail instead\n`));
-    return "direct";
-  }
+// ── what a session did last (online, active) ──
+type LastLine = { kind: string; text: string };
+const shortFolder = (c?: string | null) => tilde(c ?? "").replace(/^(~\/Code|\/opt\/Code)\/github\.com\//, "");
+/** the ends of many sessions at once, a few at a time; one the server cannot read now is null */
+async function tailsOf(ids: string[], last: number): Promise<Map<string, SessionTail | null>> {
+  const out = new Map<string, SessionTail | null>();
+  const left = [...ids];
+  const reader = async () => {
+    for (let id = left.shift(); id; id = left.shift()) {
+      const t = await soft<SessionTail & { error?: string }>((p) => p.sessions.tail(id!, { last }));
+      out.set(id, t.error ? null : t);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, reader));
+  return out;
+}
+const lastLine = (evs: Ev[]): LastLine => {
+  const e = evs.at(-1);
+  return e ? { kind: e.kind, text: flat(e.text).slice(0, 300) } : { kind: "", text: "" };
+};
+/** the sessions written in the last `mins` minutes, newest first, with who writes each and what it did last */
+async function writing(mins: number, last: number) {
+  const now = Date.now();
+  const [list, live, working] = await Promise.all([
+    purr.sessions.list({ limit: 1000 }),
+    quiet.herdr.agents().catch(() => [] as LiveAgent[]),
+    quiet.working().catch(() => [] as string[]),
+  ]);
+  const at = new Map(list.map((x) => [x.sessionId, x]));
+  const ids = [...new Set([...list.filter((x) => x.lastModified >= now - mins * 60_000).map((x) => x.sessionId), ...working])];
+  const tails = await tailsOf(ids, last);
+  const rows = ids.map((id) => {
+    const t = tails.get(id);
+    const x = at.get(id);
+    const evs = t ? events(t) : [];
+    const pane = live.find((a) => a.sessionId === id);
+    const modified = t?.modified ?? x?.lastModified ?? now;
+    const writer = pane ? `herdr ${pane.hsession ?? ""} ${pane.pane} ${pane.status}` : working.includes(id) ? "turn working" : "asleep";
+    return { session: id, engine: t?.engine ?? x?.engine ?? "", file: t?.file ?? null, modified: new Date(modified).toISOString(), ageSeconds: Math.max(0, Math.round((now - modified) / 1000)), mb: +((t?.bytes ?? 0) / 1e6).toFixed(1), writer, cwd: t?.cwd ?? x?.cwd ?? "", last: lastLine(evs), recent: evs.slice(-40).map((e) => ({ kind: e.kind, text: flat(e.text) })) };
+  });
+  return rows.sort((a, b) => a.ageSeconds - b.ageSeconds);
 }
 
 // outside commands, git-style (bin/cli/outside.ts): `purrbot oc ls` runs `purrbot-oc ls` from PATH, every word after
 // the command passed as typed; purrbot's own commands (and help, version) always win
+// a session id, as every engine here names its sessions
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 const isOwn = (name: string) => Boolean(findCommand(name)) || name === "help" || name === "version";
 const outside = outsideCommand(typed, isOwn);
 if (outside) {
@@ -1200,6 +989,8 @@ if (flags.version || typed === "version") {
   out({ version: VERSION, bun: Bun.version }, () => console.log(`${PROG} ${VERSION} ${P.dim(`(bun ${Bun.version})`)}`));
   process.exit(0);
 }
+// a flag that is none, and no command: say so rather than show the overview as if nothing was wrong
+if (typed === undefined && parsed.errors.length && !flags.help) usage(parsed.errors[0]);
 if (flags.help || typed === "help" || typed === undefined) {
   // purrbot · purrbot help · --help · -h: the overview; help <cmd> · <cmd> --help: that command
   const topic = typed === "help" ? pos[1] : typed;
@@ -1223,42 +1014,44 @@ if (parsed.errors.length) usage(parsed.errors[0]);
 
 // maw's verbs, so muscle memory works here too (Nat 2026-11-29): hey / wake / stop / serve map onto purrbot's own.
 //   hey <bot> "<msg>"       = send <bot> "<msg>" --to main --no-reply   (fire and forget, like maw hey)
-//   wake <bot> [--prompt t] = ask <bot> "<t>"   (a turn on the bot's main; default: read your soul and say you are up)
+//   wake <bot> [--prompt t] = ask <bot> "<t>"   (a turn with the bot; default: read who you are and say you are up)
 //   stop <bot|session>      = stop that session, or every running turn of that bot
-//   serve                   = status (purrbot IS the server: bun server.ts)
-const MAW_WAKE = "Wake up: read your soul (ψ/memory/resonance) and say in one line what you are ready to do.";
+//   serve                   = status (the server runs by itself: docker compose up)
+const MAW_WAKE = "Wake up: read who you are (AGENTS.md in your folder) and say in one line what you are ready to do.";
 if (pos[0] === "hey") (pos[0] = "send"), (flags["no-reply"] ??= true);
 else if (pos[0] === "talk") (pos[0] = "ask"), (flags.live ??= true);
-else if (pos[0] === "wake" && pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
+else if (pos[0] === "wake" && pos[1] && !SESSION_ID.test(pos[1])) (pos[0] = "ask"), pos.splice(2, pos.length - 2, typeof flags.prompt === "string" ? flags.prompt : pos.slice(2).join(" ") || MAW_WAKE);
 else if (pos[0] === "list") pos[0] = "who";
-else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("purrbot is the server (bun server.ts); this is its status. maw's own: maw herdr serve\n");
+else if (pos[0] === "serve") (pos[0] = "status"), process.stderr.write("the server runs by itself (docker compose up -d); this is its status. maw's own: maw herdr serve\n");
 const cmd = pos[0] ?? "help";
 
 if (cmd === "doctor") {
   // read-only checks of everything the CLI leans on (bin/cli/doctor.ts); exit 1 when one fails, warnings do not
-  const facts = await gatherFacts({ url: BASE, urlFromEnv: Boolean(process.env.PURRBOT_URL), cliVersion: VERSION, cliPath: import.meta.path, cliConfigPath: CFG, workspace: wsId(), servedBase });
-  const checks = evaluate(facts);
+  const facts = await gatherFacts({ purr, urlFromEnv: Boolean(process.env.PURRBOT_URL), cliVersion: VERSION, cliPath: import.meta.path, cliConfigPath: CFG, workspace: wsId() });
+  const checks = evaluate(facts).map((x) => ({ ...x, detail: named(x.detail), ...(x.hint ? { hint: named(x.hint) } : {}) }));
   const bad = checks.some((c) => c.status === "fail");
-  out({ ok: !bad, server: BASE, version: VERSION, checks }, () => console.log(renderDoctor(checks, P, BASE)));
+  out({ ok: !bad, server: BASE, version: VERSION, checks }, () => console.log(renderDoctor(checks, P, BASE, PROG)));
   process.exit(bad ? 1 : 0);
 } else if (cmd === "pair") {
-  // the phone link: this server's tailnet HTTPS address (tailscale serve) + the pairing token, as text and a QR code
-  const r = await purr.pair({ renew: Boolean(flags.new) });
-  const sh = (c: string[]) => Bun.spawnSync(c, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
-  const base = servedBase(r.port) ?? "";
-  if (!base) {
-    const host = (() => { try { return (JSON.parse(sh(["tailscale", "status", "--json"])) as { Self: { DNSName: string } }).Self.DNSName.replace(/\.$/, ""); } catch { return "<this-machine>.ts.net"; } })();
-    console.log(`Not on the tailnet yet. Serve it once (tailnet only, HTTPS):\n  tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}\nthen run purrbot pair again. (Phone address will be https://${host}:${r.port + 1})`);
-  } else {
-    const link = `${base}/?pair=${r.token}`;
+  // the phone link: the address the server has on the tailnet (tailscale serve) and the pairing token, as text and a QR code.
+  // In a container the server also says the port on the computer itself
+  const made = flags.new ? await purr.pair({ renew: true }) : null; // first: the link below then holds the new token
+  const r = await purr.pairLink();
+  // the token itself is given to the computer that runs the server only, and only a container's own link needs it
+  const here = r.container ? `http://127.0.0.1:${r.port}/?pair=${(made ?? (await purr.pair())).token}` : null;
+  const serve = `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}`;
+  out({ link: r.link || null, port: r.port, ...(here ? { here } : {}), ...(!r.link && !here ? { next: serve } : {}) }, () => {
     if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
-    console.log(`Open on the phone (or scan):\n  ${link}\n`);
-    console.log(Bun.which("qrencode") ? sh(["qrencode", "-t", "ansiutf8", "-m", "1", link]) : pairQrText(link));
-    console.log(`Or show the code on this computer's screen: purrbot's page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
-    console.log("Keep this link private: it is the key to purrbot. purrbot pair --new makes a new one.");
-  }
+    if (here) console.log(`Open on the computer that runs it:\n  ${here}\n`);
+    if (!r.link && here) return say("For a phone: open the link above, then Pair a phone.");
+    if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  ${serve}\nthen run purrbot pair again.`);
+    console.log(`Open on the phone (or scan):\n  ${r.link}\n`);
+    console.log(qrText(r.link));
+    console.log(`Or show the code on this computer's screen: the page, Pair a phone (http://127.0.0.1:${r.port}/#/pair)\n`);
+    say("Keep this link private: it is the key to this server. purrbot pair --new makes a new one.");
+  });
 } else if (cmd === "users") {
-  // people and roles (server/http/users.ts, roles.ts): admins only, through the API like everything here
+  // people and roles: admins only, through the API like everything here
   const sub = pos[1] ?? "list";
   const role = flags.role === undefined ? undefined : String(flags.role);
   if (role !== undefined && role !== "user" && role !== "admin") usage("--role is user or admin");
@@ -1271,7 +1064,7 @@ if (cmd === "doctor") {
   const showLink = (r: { link: string; user: { login: string; role: string } }) =>
     out(r, () => {
       console.log(`${r.user.login} (${r.user.role}): open this link once to set a password (7 days):\n  ${r.link}\n`);
-      console.log(Bun.which("qrencode") ? Bun.spawnSync(["qrencode", "-t", "ansiutf8", "-m", "1", r.link], { stdout: "pipe" }).stdout.toString() : pairQrText(r.link));
+      console.log(qrText(r.link));
       console.log("Send it to that person only: it is their key.");
     });
   if (sub === "list" || sub === "ls") {
@@ -1310,29 +1103,29 @@ if (cmd === "doctor") {
     out(r, () => console.log(`users' turns run in: ${r.userPermission} · sandbox: ${r.sandbox ? "on" : "OFF (users' turns always ask; admins answer commands)"}`));
   } else if (sub === "token") {
     const r = await purr.tokens.create(pos[2] ?? "cli");
-    out(r, () => console.log(`${r.token}\n\nShown once. Use it as PURRBOT_TOKEN=... (CLI, SDK) or for MCP:\n  claude mcp add --transport http purrbot <purrbot address>/mcp --header "Authorization: Bearer ${r.token}"`));
+    out(r, () => console.log(`${r.token}\n\nShown once. Use it as PURRBOT_TOKEN=... (CLI, SDK) or for an MCP client:\n  url      ${BASE}/mcp\n  header   Authorization: Bearer ${r.token}`));
   } else usage(`users: no such subcommand ${sub} (list, invite, approve, role, block, unblock, remove, reset, permission, token)`);
 } else if (cmd === "signin") {
-  // the sign-in mode and the sign-in plugins (server/http/signin.ts, server/routes/signin.ts): admins only
+  // the sign-in mode and the sign-in plugins: admins only
   type Signin = Awaited<ReturnType<typeof purr.signin.get>>;
   const sub = pos[1] ?? "show";
   const show = (r: Signin) =>
     out(r, () => {
       const word = { owner: "owner only", nopassword: "no password", everything: "everything" }[r.mode];
-      console.log(`sign-in: ${P.cyan(word)}${r.from === "env" ? P.dim(" (PURRBOT_SIGNIN, fixed where purrbot starts)") : r.from === "default" ? P.dim(" (the default)") : ""}`);
+      console.log(`sign-in: ${P.cyan(word)}${r.from === "env" ? P.dim(" (PURRBOT_SIGNIN, fixed where the server starts)") : r.from === "default" ? P.dim(" (the default)") : ""}`);
       const WAY: Record<string, string> = { password: "name and password", invite: "invite links", passkey: "passkeys", signin: "sign-in plugins (Google)", tailnet: "tailnet logins", token: "API tokens" };
       console.log(`open: this computer, a paired device, the tailnet owner${r.ways.length ? `, ${r.ways.map((w) => WAY[w] ?? w).join(", ")}` : ""}`);
       console.log(`admins by e-mail: ${r.admins.length ? r.admins.join(", ") : P.dim("none (everyone who signs in with Google waits for approval)")}`);
       for (const p of r.plugins) {
         if (p.kind === "proxy") {
           console.log(`\n${p.name} (${p.id}): ${p.on ? P.green("on") : P.dim("off")}`);
-          console.log(p.on ? "  a tailnet login comes in by itself (a new one waits for approval): no button, nothing to register" : P.dim("  a tailnet login gets the sign-in page: purrbot plugins on " + p.id));
+          say(p.on ? "  a tailnet login comes in by itself (a new one waits for approval): no button, nothing to register" : P.dim("  a tailnet login gets the sign-in page: purrbot plugins on " + p.id));
           continue;
         }
         console.log(`\n${p.name} (${p.id}): ${p.ready ? P.green("ready") : p.on ? P.yellow("on, not set up") : P.dim("off")}`);
         console.log(`  redirect URIs to register at the provider:\n${p.waysBack.map((w) => `    ${w}`).join("\n")}`);
       }
-      if (!r.plugins.length) console.log(P.dim("\nno sign-in plugins (purrbot plugins lists the library)"));
+      if (!r.plugins.length) say(P.dim("\nno sign-in plugins (purrbot plugins lists the library)"));
     });
   if (sub === "show" || sub === "ls") show(await purr.signin.get());
   else if (sub === "mode") {
@@ -1348,7 +1141,7 @@ if (cmd === "doctor") {
     show(await purr.signin.set({ admins: next }));
   } else usage(`signin: no such subcommand ${sub} (show, mode, admins)`);
 } else if (cmd === "engines") {
-  // the engines a turn can run on (server/engines/registry.ts): built in, then engine plugins
+  // the engines a turn can run on: built in, then engine plugins
   const r = await purr.engines.list();
   out(r, () =>
     printTable(
@@ -1357,7 +1150,7 @@ if (cmd === "doctor") {
     ),
   );
 } else if (cmd === "plugins") {
-  // the plugin library (plugin-manager.ts): what is there, on and off, settings, buttons. Settings → Plugins is the same.
+  // the plugin library: what is there, on and off, settings, buttons. Settings → Plugins is the same.
   type Plug = { id: string; name: string; on: boolean; settings: Record<string, string>; status: { state: string; summary?: string; url?: string; error?: string } };
   const sub = pos[1] ?? "ls";
   const list = async () => (await purr.plugins.list()) as { plugins: Plug[]; dirs: string[] };
@@ -1390,7 +1183,7 @@ if (cmd === "doctor") {
     }
     const p = (await purr.plugins.update(id, { settings })) as Plug;
     out(p, () => {
-      console.log(`${p.name}: saved${p.on ? ", restarting with the new settings" : " (off: purrbot plugins on " + id + ")"}`);
+      say(`${p.name}: saved${p.on ? ", restarting with the new settings" : " (off: purrbot plugins on " + id + ")"}`);
       printTable(Object.entries(p.settings).map(([k, v]) => [P.dim(k), v]), { indent: "  " });
     });
   } else if (sub === "run") {
@@ -1400,7 +1193,7 @@ if (cmd === "doctor") {
     if (!r.ok) process.exit(1);
   } else usage(`plugins ${sub}: ls, on, off, set or run`);
 } else if (cmd === "status") {
-  type Info = { machine?: string; version?: string | null; claude?: string; claudeVersion?: string | null; configFile?: string; gateway?: string | null; terminals?: unknown[] };
+  type Info = { machine?: string; version?: string | null; claude?: string; claudeVersion?: string | null; configFile?: string; gateway?: string | null; terminals?: unknown[]; charter?: string | null };
   const info: Info = await purr.info();
   const herdr = await purr.herdr.agents();
   out({ server: BASE, workspace: wsId(), cliVersion: VERSION, info, herdrPanes: herdr.length }, () => {
@@ -1408,17 +1201,18 @@ if (cmd === "doctor") {
       ? P.yellow(`not reported: the server is older than this CLI (${VERSION}); restart it`)
       : info.version === VERSION
         ? info.version
-        : P.yellow(`${info.version} (this CLI is ${VERSION}: purrbot doctor)`);
-    const claude = !info.claude || info.claude === "bundled" ? "the SDK's bundled claude" : `${info.claudeVersion ?? "?"}  ${P.dim(info.claude.replace(homedir(), "~"))}`;
+        : `${info.version}  ${P.dim(`command line ${VERSION}`)}`;
     const rows = [
       ["server", `${BASE}${info.machine ? `  ${P.dim(info.machine)}` : ""}`],
       ["version", version],
-      ["claude", claude],
-      ["data", info.configFile ? dirname(info.configFile).replace(homedir(), "~") : "-"],
+      // `claude` is the page's old name for what runs a turn: the default engine
+      ["engine", [info.claude, info.claudeVersion && P.dim(info.claudeVersion)].filter(Boolean).join("  ") || "-"],
+      ["data", info.configFile ? tilde(dirname(info.configFile)) : "-"],
+      ["charter", info.charter ? tilde(info.charter) : "-"],
       ["workspace", wsId()],
       ["gateway", info.gateway ?? "-"],
       ["terminals", String(info.terminals?.length ?? 0)],
-      ["herdr", `${herdr.length} live Claude Code pane${herdr.length === 1 ? "" : "s"}`],
+      ["herdr", `${herdr.length} live agent${herdr.length === 1 ? "" : "s"}`],
     ];
     printTable(rows.map(([k, v]) => [P.dim(k), v]));
   });
@@ -1431,7 +1225,7 @@ if (cmd === "doctor") {
   } else if (sub === "new") {
     if (!pos[2]) usage("ws new needs a name");
     const w = await purr.workspaces.create(pos.slice(2).join(" "));
-    out(w, () => console.log(`made workspace ${w.id} (${w.name}) · use it: purrbot ws use ${w.id}`));
+    out(w, () => say(`made workspace ${w.id} (${w.name}) · use it: purrbot ws use ${w.id}`));
   } else if (sub === "use") {
     if (!pos[2]) usage("ws use needs a workspace id (purrbot ws lists them)");
     const id = pos[2];
@@ -1448,7 +1242,7 @@ if (cmd === "doctor") {
     // local is no stored workspace (the server has no GET /api/workspaces/local): say what it is instead of failing
     if (id === "local") {
       out({ id: "local", name: "This computer", kind: "local", bots: [] }, () =>
-        console.log(`${P.bold("This computer")} (local) · not a team: ask a folder or an oracle by name\n${P.dim("teams: purrbot ws · switch: purrbot ws use <id>")}`),
+        say(`${P.bold("This computer")} (local) · not a team: ask a folder or an oracle by name\n${P.dim("teams: purrbot ws · switch: purrbot ws use <id>")}`),
       );
       process.exit(0);
     }
@@ -1471,7 +1265,7 @@ if (cmd === "doctor") {
     by: typeof flags.by === "string" ? flags.by : process.env.PURRBOT_BOT_NAME || "you",
     run: !flags.later,
   });
-  out(t, () => console.log(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
+  out(t, () => say(`task ${t.id} for ${bot.name}: ${t.status}${t.status === "doing" ? " (purrbot tasks to see the report)" : ""}`));
 } else if (cmd === "tasks") {
   if (wsId() === "local") usage("tasks belong to a team workspace: add --ws <id>, or pick one with purrbot ws use <id>");
   const ts = await purr.tasks.list(wsId());
@@ -1487,9 +1281,17 @@ if (cmd === "doctor") {
 } else if (cmd === "data") {
   if (pos[1] === "export") {
     const file = resolve(pos[2] ?? `purrbot-data-${new Date().toISOString().slice(0, 10)}.json`);
-    const data = await purr.exportData();
-    writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
-    out({ file }, () => console.log(file));
+    const text = JSON.stringify(await purr.exportData(), null, 2) + "\n";
+    // "-": to stdout, which is how it leaves a container
+    if (pos[2] === "-") process.stdout.write(text);
+    else {
+      try {
+        writeFileSync(file, text);
+      } catch (e) {
+        die(`cannot write ${file}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`, `to this terminal or a file of yours instead: ${PROG} data export - > ${file.split("/").pop()} (with docker compose exec, add -T)`);
+      }
+      out({ file }, () => console.log(file));
+    }
   } else if (pos[1]) usage(`unknown data subcommand "${pos[1]}" (export)`);
   else {
     const ds = await purr.data();
@@ -1560,46 +1362,45 @@ if (cmd === "doctor") {
 } else if (cmd === "ask") {
   if (!pos[1] || !pos[2]) usage(`${typed} needs a target and a message`);
   const text = pos.slice(2).join(" ");
-  local = await localMode();
   const t = await target(pos[1]);
   // --live (purrbot talk): a session already open in herdr in this folder hears it in its own pane (maw hey), not a
   // second session beside it
   // --session <id> of a session open in a pane here: that pane, not the folder's first (two panes in one folder)
-  const paneSession = typeof flags.session === "string" && flags.live && !t.remote && !local ? (await liveAgents(true)).find((a) => a.sessionId === flags.session && inFolder(t.cwd)(a.cwd))?.sessionId : undefined;
-  // (typing into a pane goes through the server: with none, or purrbot-lite, talk asks a session no pane holds)
-  if (flags.live && !flags.new && (!flags.session || paneSession) && !flags.resume && !t.remote && !local) {
+  const paneSession = typeof flags.session === "string" && flags.live && !t.remote ? (await liveAgents(true)).find((a) => a.sessionId === flags.session && inFolder(t.cwd)(a.cwd))?.sessionId : undefined;
+  if (flags.live && !flags.new && (!flags.session || paneSession) && !flags.resume && !t.remote) {
     const sent = await talkLive(t.cwd, text, t.askWhere, t.name, paneSession);
     if (sent) {
       // --wait: also wait for the answer, read from that session's transcript (the Discord bridge does the same), so a
       // script or a pane without a reply address still gets it on stdout
-      let answer: Awaited<ReturnType<typeof liveAnswer>> | undefined;
+      let answer: LiveAnswer | undefined;
       if (flags.wait && sent.sent && !flags.dry) {
         note(`· waiting for the answer in ${sent.herdr} ${sent.pane} (up to ${flags.minutes ?? 10} min)\n`);
-        answer = await liveAnswer(t.cwd, sent, text.slice(0, 80), (tool) => flags.tools && note(`· ${tool}\n`));
-        const fail = answer.apiError;
+        answer = await liveAnswer(sent, text.slice(0, 80), (tool) => flags.tools && note(`· ${tool}\n`));
         // the pane moved on to another session since herdr looked (a fork, /clear): say which one answered
         if (answer.session !== sent.session) note(`· answered in session ${answer.session} (herdr still names ${sent.session} for ${sent.herdr} ${sent.pane})\n`);
-        // Claude Code's error line is no answer: stderr and exit 3, as ask does for a turn that gave up (#83)
-        if (fail && !asJson) {
-          console.error(`purrbot: the turn in ${sent.herdr} ${sent.pane} failed (${fail.error}${fail.status ? ` ${fail.status}` : ""}): ${answer.text}`);
-          if (fail.error === "authentication_failed") console.error(PE.dim("  that pane's Claude Code has no login: give the folder one (its .envrc, or an auth choice in purrbot), then open the pane again"));
-        } else if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s)`);
+        if (!asJson) console.log(answer.text || `(no answer written in ${Math.round(answer.ms / 1000)} s${answer.blocked ? ": it waits at a question" : ""})`);
       }
-      const fail = answer?.apiError;
-      if (asJson) console.log(JSON.stringify({ ok: !fail, ...sent, ...(answer && answer.session !== sent.session ? { session: answer.session, herdrSession: sent.session } : {}), reply: answer?.text, ...(fail ? { subtype: "error_api", error: `${fail.error}${fail.status ? ` ${fail.status}` : ""}: ${answer!.text}` } : {}), ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) }, null, 2));
-      process.exit(fail ? 3 : answer && !answer.text ? 1 : 0);
+      if (asJson)
+        console.log(
+          JSON.stringify(
+            { ok: !answer || Boolean(answer.text), ...sent, ...(answer && answer.session !== sent.session ? { session: answer.session, herdrSession: sent.session } : {}), reply: answer?.text, ms: answer?.ms, target: { ref: t.ref, kind: t.kind, name: t.name, cwd: t.cwd }, dry: Boolean(flags.dry) },
+            null,
+            2,
+          ),
+        );
+      process.exit(answer && !answer.text ? 1 : 0);
     }
   }
   const pick = await pickSession(t);
   // the session is answering another turn of the chat (purrbot takes one turn at a time): wait for it to end and send
   // then, instead of failing with "being written by chat" (Odin, 2026-12-13: self-tests #5 and #6 were refused while
   // its own turn ran). A terminal or herdr pane holding it is refused as before; --no-wait refuses at once.
-  if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"] && !local) await untilFree(pick.sessionId);
+  if (pick.sessionId && !t.remote && !flags.dry && !flags["no-wait"]) await untilFree(pick.sessionId);
   const r = await turn(t, text, pick, asJson ? "none" : flags.ndjson ? "events" : "text");
   // --json: one object at the end (target, how, session, engine, reply, where checked + reported, timing)
-  if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, dry: Boolean(flags.dry) }, null, 2));
-  // 3: the turn gave up on an API error (its reply is Claude Code's error line); 1: any other turn that did not succeed
-  if (!r.ok && !flags.dry) process.exit(r.subtype === "error_api" ? 3 : 1);
+  if (asJson) console.log(JSON.stringify({ ...r, streamed: undefined, began: undefined, dry: Boolean(flags.dry) }, null, 2));
+  // 3: the turn ran and failed (r.error says why); 1: any other turn that did not succeed (somebody stopped it)
+  if (!r.ok && !flags.dry) process.exit(r.error && r.began ? 3 : 1);
 } else if (cmd === "chat") {
   // a terminal chat with one bot, folder or oracle: the talk session continues (the same conversation talk uses),
   // the pool engine keeps it warm, every reply streams. /hey types a line into the agent open in herdr instead.
@@ -1611,12 +1412,12 @@ if (cmd === "doctor") {
   const dim = P.dim;
   const bold = P.bold;
   const engine = typeof flags.engine === "string" ? flags.engine : (t.bot?.engine ?? "default");
-  console.log(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
+  say(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
   const { createInterface } = await import("node:readline");
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: bold("you> "), historySize: 200 });
   let running: AbortController | null = null;
-  let last: TurnResult | null = null;
+  let last = null as TurnResult | null;
   let buf: string[] = [];
   const help = [
     "/new            start a fresh session (the next line opens it)",
@@ -1652,7 +1453,7 @@ if (cmd === "doctor") {
       console.log(
         dim(
           `· ${((r.ms ?? Date.now() - t0) / 1000).toFixed(1)} s · ${r.turns ?? 0} turns · ${r.session.slice(0, 8)}${r.denied?.length ? ` · denied: ${r.denied.join(", ")}` : ""}` +
-            `${r.retries ? ` · ${retriesLine(r.retries, r.lastError ?? null)}` : ""}${r.subtype === "error_api" && r.error ? `\n· ${r.error}` : ""}`,
+            `${r.error && r.reply ? `\n· ${r.error}` : ""}`,
         ),
       );
     } finally {
@@ -1697,7 +1498,7 @@ if (cmd === "doctor") {
     if (c === "/quit" || c === "/exit") break;
     if (c === "/help") console.log(help);
     else if (c === "/new") (pick = { how: "new session" }), console.log(dim("· the next line starts a new session"));
-    else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId} · ${claudeFile(t.cwd, pick.sessionId).replace(homedir(), "~")} · engine ${engine}` : "no session yet"));
+    else if (c === "/session") console.log(dim(pick.sessionId ? `${pick.sessionId}${last?.file ? ` · ${tilde(last.file)}` : ""} · engine ${last?.engine ?? engine}` : "no session yet"));
     else if (c === "/trace" || c === "/debug") {
       const k = c.slice(1);
       const on = !flags[k];
@@ -1705,7 +1506,7 @@ if (cmd === "doctor") {
       else delete flags[k];
       if (!on && c === "/trace") delete flags.debug;
       console.log(dim(`· ${c.slice(1)} ${on ? "on" : "off"}`));
-    } else if (c === "/json") console.log(last ? JSON.stringify(last, null, 2) : dim("no turn yet"));
+    } else if (c === "/json") console.log(last ? JSON.stringify({ ...last, began: undefined }, null, 2) : dim("no turn yet"));
     else if (c === "/where") await send("Where are you running?", true);
     else if (c === "/hey") {
       const sent = rest.length ? await talkLive(t.cwd, rest.join(" "), false, t.name) : null;
@@ -1715,28 +1516,15 @@ if (cmd === "doctor") {
     if (!closed) rl.prompt();
   }
   // piped input (a script) ends here too, after every line it sent has been answered
-  console.log(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
+  say(dim(`\nbye · continue later: purrbot chat ${t.ref}${pick.sessionId ? ` (session ${pick.sessionId})` : ""}`));
   process.exit(0);
-} else if (cmd === "channel") {
-  // purrbot as a Claude Code channel: --config prints the MCP config, --print the claude command for a folder
-  const server = join(dirname(import.meta.dir), "mcp", "channel.ts");
-  const cfg = JSON.stringify({ mcpServers: { purrbot: { command: "bun", args: [server] } } });
-  if (flags.config) console.log(cfg);
-  else {
-    const dir = pos[1] ? (await resolveBot(pos[1])).cwd : process.cwd();
-    const file = dataDir("channel.mcp.json");
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, cfg + "\n");
-    console.log(`cd ${dir} && claude --mcp-config ${file} --dangerously-load-development-channels server:purrbot`);
-    note(`· then \`purrbot discord <oracle>\` hands that folder's Discord messages to this session (.discord-relay/)\n`);
-  }
 } else if (cmd === "discord") {
   // one chat, one memory (Nat 2026-12-06 "not sure why diff session id?"): a busy live pane used to send the message to
   // a one-time wake on the chat's OWN session, so a chat alternated between the pane's session and its wake session.
   // Now a busy pane is waited for (up to --minutes); --no-wait brings the old behaviour back
   if (!flags["no-wait"]) flags.wait = true;
-  // An oracle's Discord bot body, run by the purrbot engine instead of a claude --channels session. Learned from the
-  // channel plugin (claude-plugins-official/discord + the laris-co patches): same access.json, same gate (DM allowlist,
+  // A member's Discord bot: each message is a turn on the server. It keeps the access rules of the Discord channel plugin
+  // it was learned from (access.json), so a bot moves here with the file it has: same gate (DM allowlist,
   // a room by channel id or its thread's parent, else its guild; room allowFrom; requireMention = a real tag of this
   // bot or a reply to it, never @here), ack reaction, 2000-character chunks, the first chunk replies to the message.
   if (!pos[1]) usage("discord needs the oracle (or folder) whose bot it runs");
@@ -1744,9 +1532,9 @@ if (cmd === "doctor") {
   const t = await target(pos[1]);
   t.askWhere = false;
   const repo = t.cwd.split("/").filter(Boolean).pop() ?? t.name;
-  const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : join(homedir(), ".claude", "channels", repo);
+  const stateDir = typeof flags.state === "string" ? flags.state.replace(/^~(?=\/|$)/, homedir()) : dataDir("discord", repo);
   const accessFile = join(stateDir, "access.json");
-  // Policy and Access follow the sbs channel fork (Soul-Brews-Studio/claude-discord-channel, docs/PATCHES.md):
+  // Policy and Access:
   // threadOnMention, here (!here / !lock), and access.local.json (this machine only, merged over access.json room by
   // room, key by key; deny: true silences a room here)
   type Policy = { requireMention?: boolean; allowFrom?: string[]; threadOnMention?: boolean; deny?: boolean };
@@ -1788,11 +1576,6 @@ if (cmd === "doctor") {
   note(`  !here: "${a0.here?.unlock ?? "!here"}" / "${a0.here?.lock ?? "!lock"}", idle ${a0.here?.idleMinutes ?? 10} min\n`);
   // the bot key: DISCORD_BOT_TOKEN, else pass (default discord/<repo>-token). Never printed, never written anywhere.
   const passPath = typeof flags["token-pass"] === "string" ? flags["token-pass"] : `discord/${repo}-token`;
-  // how a channel session answers: as this bot, key from pass. The laris plugin's relay reader only accepts this exact
-  // "BOT=<bot> <path>/discord-say.sh" shape, so give that path when laris-team is cloned here; purrbot's reader needs BOT= only
-  const sayBot = passPath.replace(/^discord\//, "").replace(/-token$/, "");
-  const larisSay = join(dirname(dirname(t.cwd)), "laris-co", "laris-team", "tools", "discord-say.sh");
-  const answerCmd = `BOT=${sayBot} ${existsSync(larisSay) ? larisSay : "/purrbot/discord-say.sh"}`;
   let token = process.env.DISCORD_BOT_TOKEN ?? "";
   if (flags.dry) {
     // a dry run never decrypts the key (it used to run `pass show` before stopping): it says where the key would come
@@ -1866,7 +1649,6 @@ if (cmd === "doctor") {
   // the gate, in the plugin's order. null = drop (silently, like the plugin). A joined thread or a room unlocked with
   // !here passes without a tag; the room's allowFrom still applies.
   type Gate = { kind: string; policy?: Policy; tagged: boolean };
-  const answered = new Map<string, () => void>(); // chat -> ends the wait of a message handed to a channel session
   // --allow-all / --skip: every tool runs without asking, for trusted humans only (top-level allowFrom). A room with an
   // empty allowFrom lets anyone in: they must not get a shell on this machine, so they keep the folder's own mode.
   const allowAll = !!(flags["allow-all"] || flags.skip);
@@ -1950,7 +1732,7 @@ if (cmd === "doctor") {
     }
     // !stay / !sleep (Nat 2026-12-06: "not open long run agents and can wake to long run if we needed"): a chat runs as
     // one-time wakes (no pane, no RAM) until a trusted human says !stay: the chat's own session moves into a
-    // persistent herdr pane (server summon: the same session, claude --resume), and later messages are typed into it
+    // persistent herdr pane (server summon: the same session), and later messages are typed into it
     // (live route). !sleep closes that pane again (release; refused while it is working) and the chat goes back to
     // waking per message, still on the same session. Only top-level allowFrom: a pane holds RAM and a shell.
     if (text === "!stay" || text === "!sleep") {
@@ -1982,7 +1764,7 @@ if (cmd === "doctor") {
       (files.length ? `\nattachments:\n${files.join("\n")}` : "") +
       "\n\n---\nYour answer is posted into that Discord chat as it is, by the purrbot bridge: write for a phone (short, " +
       "bullets with air, no markdown tables, no # headers). Do not use a Discord reply tool; just answer.";
-    // --stateless: no open Claude Code at all, and no memory: every message is a fresh one-time turn on the pool engine
+    // --stateless: no pane and no memory: every message is a fresh one-time turn
     const pick: Pick = !flags.stateless && mem[chat] ? { sessionId: mem[chat], how: "continue discord chat" } : { how: flags.stateless ? "stateless" : "new session" };
     const t0 = Date.now();
     const typing = setInterval(() => void ch.sendTyping().catch(() => {}), 8000);
@@ -2004,50 +1786,15 @@ if (cmd === "doctor") {
     try {
       // like purrbot talk (maw hey): the oracle open and idle in herdr -> the message is typed into its pane and its answer
       // is read back from that session's transcript; nothing open (or busy) -> a one-time wake, an ad-hoc turn
-      // a Claude Code session in the folder that loaded purrbot's channel (mcp/channel.ts), or the laris plugin's
-      // relay mode: the message is handed to it as a real <channel> event; it answers itself with its reply tool
-      let viaChannel = !flags.adhoc && !flags.stateless && !flags["no-channel"] && !where && relayAlive(t.cwd);
-      if (viaChannel) {
-        const room = m.channel.type === ChannelType.DM ? "DM" : `#${m.channel.name ?? chat}`;
-        const atts = [...m.attachments.values()].map((x: any) => ({ name: String(x.name), path: String(x.url) }));
-        const file = writeRelay(t.cwd, {
-          chat_id: chat, message_id: m.id, user: m.author.username, user_id: m.author.id, ts: m.createdAt.toISOString(),
-          text, room, tagged: g.tagged, attachments: atts, answer_cmd: answerCmd, host: repo,
-        });
-        // a reader claims within ~1 s. Still there after 10 s: the session died without clearing alive; take it back
-        // and fall through to the live pane or a one-time wake, so the message is never left unanswered
-        for (let i = 0; i < 10 && existsSync(file); i++) await Bun.sleep(1000);
-        if (existsSync(file)) {
-          try { rmSync(file); } catch {}
-          viaChannel = false;
-          note(`  !! channel marked alive but nobody took the message in 10 s: waking instead\n`);
-        }
-      }
-      const live = viaChannel ? null : !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
+      const live = !flags.adhoc && !flags.stateless && !where ? await talkLive(t.cwd, prompt, false, t.name) : null;
       let out: string;
       let session: string;
       let how: string;
-      if (viaChannel) {
-        how = "claude channel";
-        steps.push("channel"), void show();
-        // the session answers on its own (reply tool, Discord REST); wait for its out/ note only for the status line
-        // done when the session's channel notes it (purrbot reader: out/) or this bot posts in the chat (any reader)
-        const done = await Promise.race([
-          waitRelayOut(t.cwd, m.id, Number(flags.minutes ?? 10) * 60_000),
-          new Promise<boolean>((ok) => answered.set(chat, () => ok(true))),
-        ]);
-        answered.delete(chat);
-        clearInterval(typing);
-        if (status) await status.edit(`-# claude channel · ${done ? `answered in ${((Date.now() - t0) / 1000).toFixed(0)} s` : "handed over, no reply yet"}`).catch(() => {});
-        note(`  -> claude channel · ${done ? "answered" : "no reply in time"} · ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
-        return;
-      } else if (live) {
+      if (live) {
         how = `live in herdr ${live.herdr} ${live.pane}`;
         steps.push(`live ${live.herdr} ${live.pane}`), void show();
-        const a = await liveAnswer(t.cwd, live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
-        out = a.apiError
-          ? `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but its turn failed: ${a.text})`
-          : a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s)`;
+        const a = await liveAnswer(live, `message ${m.id}]`, (tool) => (steps.push(tool), void show()));
+        out = a.text || `(${t.name} got it in herdr ${live.herdr} ${live.pane}, but wrote no answer in ${Math.round(a.ms / 1000)} s${a.blocked ? ": it waits at a question there" : ""})`;
         session = a.session; // the session that answered, which herdr may not have caught up with
         // one chat, one memory (Nat 2026-12-06): the chat now follows the pane's session, so a later one-time wake
         // (the pane closed) resumes the session that saw these turns, not the chat's older wake session
@@ -2105,9 +1852,6 @@ if (cmd === "doctor") {
     }
   };
   client.on("messageCreate", async (m: any) => {
-    // a channel session answers through REST as this bot: its message in a chat we handed over ends that wait
-    // (never our own "-# ..." status line: it is posted before its id is in `sent`)
-    if (m.author.id === client.user?.id && !sent.has(m.id) && !String(m.content ?? "").startsWith("-#")) answered.get(m.channelId)?.();
     if (m.author.bot || m.author.id === client.user?.id) return;
     const g = await gate(m).catch((err) => (note(`  !! gate: ${String(err?.message ?? err)}\n`), null));
     if (!g) return;
@@ -2155,7 +1899,7 @@ if (cmd === "doctor") {
   } else {
     // a session id, checked here: anything else is a usage error (wake <bot> was mapped onto ask above)
     if (!id) usage(cmd === "wake" ? "wake needs a session id (or a bot, for one turn)" : cmd === "sleep" ? "sleep needs a session id" : "keep needs a session id and a choice");
-    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
+    if (!SESSION_ID.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
     const sleep = cmd === "wake" ? "longrun" : cmd === "sleep" ? (flags.short ? "short" : "adhoc") : pos[2] === "default" ? null : pos[2];
     if (cmd === "keep" && sleep !== null && !["adhoc", "short", "longrun"].includes(String(sleep)))
       usage(sleep === undefined ? "keep <session-id> needs a choice: adhoc, short, longrun or default" : `"${sleep}" is not a Sleep choice: adhoc, short, longrun or default`);
@@ -2171,16 +1915,15 @@ if (cmd === "doctor") {
     );
   }
 } else if (cmd === "summon" || cmd === "release") {
-  // summon: the same session moves into a persistent herdr pane (claude --resume); release: that pane closes again
+  // summon: the same session moves into a persistent herdr pane (its engine's own screen); release: that pane closes again
   // (refused while it is working). The session never changes, so the chat continues either way.
   const id = pos[1];
   if (!id) usage(`${cmd} needs a session id`);
-  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
+  if (!SESSION_ID.test(id)) usage(`"${id}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const r = (cmd === "summon" ? await purr.sessions.summon(id, { show: !!flags.show, hsession: typeof flags.hsession === "string" ? flags.hsession : undefined }) : await purr.sessions.release(id)) as Record<string, string>;
   out(r, () => console.log(cmd === "summon" ? `${r.summoned === "already" ? "already open" : "opened"} in herdr ${r.hsession} ${r.pane}` : r.released === "closed" ? `closed herdr ${r.hsession} ${r.pane}` : (r.note ?? r.released)));
 } else if (cmd === "timings") {
-  // every hop of a message, timed (#146): the server's GET /api/timings, or this machine's proof log with --local
-  const tm = await import("../server/sessions/timings");
+  // every hop of a message, timed (#146): the server's GET /api/timings
   const sinceArg = typeof flags.since === "string" ? flags.since : "1d";
   const rel = sinceArg.match(/^(\d+(?:\.\d+)?)\s*(m|h|d|w)$/);
   const UNIT = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
@@ -2188,11 +1931,11 @@ if (cmd === "doctor") {
   if (!Number.isFinite(since)) usage(`--since ${sinceArg}: 30m, 6h, 1d, 2w or a date`);
   const oracle = typeof flags.oracle === "string" ? flags.oracle : undefined;
   const limit = Number(flags.limit ?? 30) || 30;
-  const all = flags.local ? tm.readTimings({ since, oracle }) : await purr.timings({ since, ...(oracle ? { oracle } : {}), limit: 5000 });
-  const stats = tm.timingStats(all);
+  const all = await purr.timings({ since, ...(oracle ? { oracle } : {}), limit: 5000 });
+  const stats = timingStats(all);
   const s = (ms: number | null) => (ms === null ? "-" : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`);
   const usd = (x: number | null) => (x === null ? "-" : x ? `$${x.toFixed(4)}` : "$0");
-  const pp = (p: import("../server/sessions/timings").Percentiles) => `${s(p.p50)} / ${s(p.p90)}`;
+  const pp = (p: Percentiles) => `${s(p.p50)} / ${s(p.p90)}`;
   out({ since, turns: all.slice(0, limit), oracles: stats }, () => {
     if (!all.length) return none(`no timed turns since ${new Date(since).toLocaleString()}`, "a turn run on this version leaves one (#146)");
     const shown = all.slice(0, limit);
@@ -2201,7 +1944,7 @@ if (cmd === "doctor") {
         new Date(t.endedAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
         t.oracle,
         t.from ?? "-",
-        `${t.engine}${t.direct ? " (direct)" : ""}`,
+        `${t.engine}`,
         s(t.waitMs),
         s(t.wakeMs),
         s(t.workMs),
@@ -2250,7 +1993,7 @@ if (cmd === "doctor") {
         for (const p of s.panes) console.log(`      ${P.dim(p.pane.padEnd(8))} ${p.idle ? P.dim(p.runs) : p.runs}${ports(p)}`);
       }
       const can = shown.filter((s) => !s.keep).length;
-      if (can) console.log(P.dim(`\nclose ${pos.length > 1 ? "them" : "all"}: purrbot skeletons ${pos.slice(1).join(" ")}${pos.length > 1 ? " " : ""}--close${pos.length > 1 ? "" : "  ·  some: purrbot skeletons <space>... --close"}\nclosing stops what runs in them (servers, tunnels); folders and worktrees stay`));
+      if (can) say(P.dim(`\nclose ${pos.length > 1 ? "them" : "all"}: purrbot skeletons ${pos.slice(1).join(" ")}${pos.length > 1 ? " " : ""}--close${pos.length > 1 ? "" : "  ·  some: purrbot skeletons <space>... --close"}\nclosing stops what runs in them (servers, tunnels); folders and worktrees stay`));
     });
   } else {
     if (!chosen.length) die(`nothing to close in ${where}`, found.skeletons.length ? "every space with no agent there stays open (see purrbot skeletons)" : undefined);
@@ -2267,7 +2010,7 @@ if (cmd === "doctor") {
 } else if (cmd === "stop") {
   if (!pos[1]) usage("stop needs a session id or a bot");
   // a session id, or a bot: every turn running in that bot's folder (maw stop <oracle>)
-  const ids = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])
+  const ids = SESSION_ID.test(pos[1])
     ? [pos[1]]
     : await (async () => {
         const { cwd } = await resolveBot(pos[1]);
@@ -2296,7 +2039,7 @@ if (cmd === "doctor") {
       rows.push({ oracle: oracle(s.repo), repo: `${s.repo || "-"}${s.linked ? ` wt:${s.branch}` : s.branch && s.branch !== "main" ? ` @${s.branch}` : ""}`, where: `${s.hsession} ${p.pane}`, status: p.status, pid: p.pid ? String(p.pid) : "-", agentMb: p.agentMb, allMb: p.rssMb, mcp, session: p.sessionId, title: title.get(p.sessionId) ?? "", agent: p.agent! });
     }
   for (const x of ag.rows.filter((x) => x.kind !== "pane")) {
-    const repo = (x.cwd ?? "").match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? "-";
+    const repo = (x.cwd ?? "").match(/github\.com\/[^/]+\/([^/]+)/)?.[1] ?? ((x.cwd ?? "").split("/").at(-1) || "-");
     rows.push({ oracle: oracle(repo), repo, where: x.kind === "background" ? "background" : "no pane", status: x.status, pid: "-", agentMb: 0, allMb: 0, mcp: 0, session: x.sessionId, title: x.title ?? "", agent: x.agent });
   }
   const order: Record<string, number> = { working: 0, busy: 0, blocked: 1, headless: 2, done: 3, idle: 4 };
@@ -2305,193 +2048,10 @@ if (cmd === "doctor") {
     const inPanes = rows.filter((r) => r.pid !== "-");
     console.log(`${rows.length} agents online · ${inPanes.length} in herdr panes · RAM: agents ${gb(inPanes.reduce((n, r) => n + r.agentMb, 0))} + what they started ${gb(inPanes.reduce((n, r) => n + r.allMb - r.agentMb, 0))}`);
     printTable(
-      rows.map((r) => [r.oracle, r.repo, r.where, r.status, r.agent === "claude" ? "" : r.agent, r.pid, r.agentMb ? gb(r.agentMb) : "-", r.allMb ? gb(r.allMb) : "-", r.mcp ? String(r.mcp) : "", r.session.slice(0, 8), r.title]),
+      rows.map((r) => [r.oracle, r.repo, r.where, r.status, r.agent, r.pid, r.agentMb ? gb(r.agentMb) : "-", r.allMb ? gb(r.allMb) : "-", r.mcp ? String(r.mcp) : "", r.session.slice(0, 8), r.title]),
       { head: ["oracle", "repo / worktree", "where", "status", "kind", "pid", "agent RAM", "pane RAM", "MCP", "session", "title"], flex: 10 },
     );
   });
-} else if (cmd === "focus" || cmd === "unfocus" || cmd === "lean") {
-  // focus mode (Nat 2026-12-11): every idle herdr agent on THIS machine goes to sleep through herdr-sleep (a card with
-  // its exact command, Discord flag included, and a 4-line bookmark), and comes back with `purrbot unfocus`.
-  // Without --go it only prints the plan. The record of each focus is in <data>/focus.json (newest last).
-  // lean (Nat: "make purrbot lean is better? how to have both?"): the same thing by itself, gentler: only agents not
-  // used for --idle minutes (60), Discord bots stay online, and with --every it runs again every N minutes.
-  const rec = dataDir("focus.json");
-  const group = <T,>(xs: T[], k: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of xs) m.set(k(x), [...(m.get(k(x)) ?? []), x]); return m; };
-  type Item = { hsession: string; pane: string; space: string; label: string; slept: boolean; woke?: string };
-  type Rec = { at: string; day: string; kind?: "focus" | "lean"; items: Item[]; woke?: string };
-  const load = (): Rec[] => (existsSync(rec) ? JSON.parse(readFileSync(rec, "utf8")) : []);
-  const save = (rs: Rec[]) => writeFileSync(rec, JSON.stringify(rs, null, 2));
-  const hsTool = Bun.which("herdr-sleep") ?? join(homedir(), ".local/bin/herdr-sleep");
-  const runTool = async (args: string[]) => {
-    const p = Bun.spawn([hsTool, ...args], { stdout: "pipe", stderr: "pipe" });
-    const [o, e] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    await p.exited;
-    return (o + e).trim();
-  };
-  const cardsDir = join(homedir(), ".local/state/herdr-sleep");
-  const readCards = (): SleepCard[] => {
-    if (!existsSync(cardsDir)) return [];
-    const out: SleepCard[] = [];
-    for (const day of readdirSync(cardsDir).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
-      for (const f of readdirSync(join(cardsDir, day)).filter((f) => f.endsWith(".json"))) {
-        try {
-          const c = JSON.parse(readFileSync(join(cardsDir, day, f), "utf8"));
-          out.push({ label: f.slice(0, -5), day, slept: String(c.slept ?? day), woke: c.woke ? String(c.woke) : undefined, hsession: String(c.herdr_session ?? ""), cwd: String(c.space?.cwd ?? ""), session: c.agent?.session ? String(c.agent.session) : undefined, pane: c.agent?.pane ? String(c.agent.pane) : undefined, argv: Array.isArray(c.agent?.argv) ? c.agent.argv.map(String) : undefined });
-        } catch {}
-      }
-    return out;
-  };
-  const ago = (iso?: string) => {
-    if (!iso) return "-";
-    const m = (Date.now() - Date.parse(iso.length === 16 ? `${iso}:00+07:00` : iso)) / 60000;
-    return Number.isNaN(m) ? iso : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
-  };
-
-  if (flags.log) {
-    // the log: per folder, how often it was put to sleep and woken again, from every herdr-sleep card
-    const live = await purr.spaces.list().catch(() => null);
-    const rows = sleepLog(readCards(), new Set((live?.spaces ?? []).flatMap((s) => s.panes.filter((p) => p.agent).map((p) => p.cwd ?? s.checkout))));
-    out(rows, () => {
-      const never = rows.filter((r) => r.wakes === 0 && r.sleeps > 1).length;
-      console.log(`${rows.length} folders put to sleep at least once · ${rows.filter((r) => r.asleep).length} asleep now · ${never} slept more than once and never woken`);
-      printTable(rows.map((r) => [r.label, String(r.sleeps), String(r.wakes), ago(r.lastSlept), ago(r.lastWoke), r.asleep ? "asleep" : "awake", r.hsession]), { head: ["card", "slept", "woken", "last slept", "last woke", "now", "session"], flex: 0 });
-      console.log(`\nslept often, never woken = not in use · wake one: purrbot unfocus <card>`);
-    });
-    process.exit(0);
-  }
-
-  // a parked warm process of the session (an ad hoc talk while it slept) lets go before the pane resumes it: two
-  // processes on one session answer from different copies (engine test 2026-12-11). No server: nothing is parked.
-  const letGo = async (sessions: (string | undefined)[]) => {
-    const ids = sessions.filter((s): s is string => Boolean(s));
-    if (!ids.length) return;
-    const r = await purr.pool.release(ids).catch(() => null);
-    if (r?.released.length) console.log(`warm process let go first: ${r.released.map((s) => s.slice(0, 8)).join(", ")}`);
-  };
-
-  // a card whose pane is still open as a bare shell in its folder (the agent slept inside a room, space kept) wakes
-  // there, so the room keeps its layout; herdr-sleep wake would open a new flat space beside it. Nat 2026-12-11:
-  // matcho-erp and phonebooth, slept out of the nsm room w8, would have come back as two loose spaces.
-  const herdrJson = async (args: string[]) => {
-    const p = Bun.spawn(["herdr", ...args], { stdout: "pipe", stderr: "ignore" });
-    const t = await new Response(p.stdout).text();
-    return (await p.exited) === 0 ? JSON.parse(t) : null;
-  };
-  const cardFile = (c: SleepCard) => join(cardsDir, c.day, `${c.label}.json`);
-  const wakeInPlace = async (c: SleepCard): Promise<string | null> => {
-    if (!c.pane || !c.argv?.length || !c.hsession) return null;
-    const got = await herdrJson(["--session", c.hsession, "pane", "get", c.pane]).catch(() => null);
-    const pane = got?.result?.pane;
-    if (!pane || pane.agent || (pane.cwd && c.cwd && pane.cwd !== c.cwd)) return null;
-    const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-    const cmd = `cd ${q(c.cwd)} && direnv exec . ${inPlaceArgv(c.argv, c.session).map(q).join(" ")}`;
-    const run = Bun.spawn(["herdr", "--session", c.hsession, "pane", "run", c.pane, cmd], { stdout: "ignore", stderr: "ignore" });
-    if ((await run.exited) !== 0) return null;
-    const card = JSON.parse(readFileSync(cardFile(c), "utf8"));
-    card.woke = new Date().toISOString();
-    writeFileSync(cardFile(c), JSON.stringify(card, null, 2));
-    Bun.spawn(["herdr", "--session", c.hsession, "agent", "rename", c.pane, c.label], { stdout: "ignore", stderr: "ignore" });
-    return `${c.label}: awake in its own pane ${c.pane} (${c.hsession}, layout kept)`;
-  };
-  // wake these cards: in place where the pane is still there, the rest through herdr-sleep (grouped per session + day)
-  const wakeCards = async (cs: SleepCard[]) => {
-    const rest: SleepCard[] = [];
-    for (const c of cs) {
-      const done = await wakeInPlace(c);
-      if (done) console.log(done);
-      else rest.push(c);
-    }
-    const outs = await Promise.all([...group(rest, (c) => `${c.hsession} ${c.day}`)].map(([k, g]) => runTool(["wake", ...g.map((c) => c.label), "--session", k.split(" ")[0], "--day", k.split(" ")[1]])));
-    for (const o of outs) console.log(o);
-  };
-
-  if (cmd === "unfocus" || flags.end) {
-    const recs = load();
-    const picks = pos.slice(1);
-    if (picks.length) {
-      // wake only these cards: the newest unwoken card of each label, any day, any herdr session
-      const cards = readCards();
-      const todo = picks.map((l) => [l, cards.filter((c) => c.label === l && !c.woke).sort((a, b) => b.slept.localeCompare(a.slept))[0]] as const);
-      for (const [l, c] of todo) if (!c) console.log(`${l}: no sleeping card with that name (purrbot focus --log lists them)`);
-      const found = todo.flatMap(([, c]) => (c ? [c] : []));
-      await letGo(found.map((c) => c.session));
-      await wakeCards(found);
-      const now = new Date().toISOString();
-      for (const r of recs) for (const it of r.items) if (found.some((c) => c.label === it.label && c.day === r.day && c.hsession === it.hsession)) it.woke = now;
-      for (const r of recs) if (!r.woke && r.items.filter((i) => i.slept).every((i) => i.woke)) r.woke = now;
-      save(recs);
-      process.exit(0);
-    }
-    const last = [...recs].reverse().find((r) => !r.woke && r.items.some((i) => i.slept && !i.woke));
-    if (!last) { console.log("nothing to wake: no focus on record (purrbot focus --go starts one)"); process.exit(0); }
-    const asleep = last.items.filter((i) => i.slept && !i.woke);
-    console.log(`waking ${asleep.length} agents put to sleep ${last.at} ...`);
-    const cards = readCards();
-    const mine = asleep.map((i) => cards.find((c) => c.label === i.label && c.day === last.day && c.hsession === i.hsession) ?? { label: i.label, day: last.day, slept: last.day, hsession: i.hsession, cwd: "" });
-    await letGo(mine.map((c) => c.session));
-    await wakeCards(mine);
-    last.woke = new Date().toISOString();
-    for (const i of asleep) i.woke = last.woke;
-    save(recs);
-    process.exit(0);
-  }
-
-  const lean = cmd === "lean";
-  const keep = String(flags.keep ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const idleMin = flags.idle !== undefined ? Number(flags.idle) : lean ? 60 : 0;
-  const noDiscord = lean ? !flags["with-discord"] : !!flags["no-discord"];
-  const go = lean || !!flags.go;
-  const gb = (m: number) => (m >= 1024 ? `${(m / 1024).toFixed(1)} GB` : `${m} MB`);
-  const once = async () => {
-    const [sp, ag] = await Promise.all([purr.spaces.list(), idleMin ? purr.agents.list() : Promise.resolve(null)]);
-    const ages = new Map((ag?.rows ?? []).filter((r) => r.pane).map((r) => [`${r.hsession} ${r.pane}`, r.ageMin] as const));
-    const plan = planFocus(sp.spaces, { hsession: process.env.HERDR_SESSION, pane: process.env.HERDR_PANE_ID }, keep, { idleMin, ages, noDiscord });
-    const stamp = lean ? `[${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}] ` : "";
-    out(plan, () => {
-      const d = plan.sleep.filter((x) => x.discord).length;
-      console.log(`${stamp}${go ? "putting to sleep" : "would put to sleep"}: ${plan.sleep.length} agents · frees about ${gb(plan.sleep.reduce((n, x) => n + x.rssMb, 0))}${d ? ` · ${d} Discord bots go offline until unfocus` : ""}`);
-      if (plan.sleep.length) printTable(plan.sleep.map((x) => [x.hsession, x.pane, x.space, x.label, gb(x.rssMb), x.discord ? "discord" : "", x.closeSpace ? "close" : "keep (other panes run)"]), { head: ["session", "pane", "space", "card", "RAM", "", "space"], flex: 2 });
-      if (plan.skip.length && !lean) {
-        console.log(`\nstay awake: ${plan.skip.length}`);
-        printTable(plan.skip.map((x) => [x.hsession, x.pane, x.space, x.why]), { head: ["session", "pane", "space", "why"], flex: 3 });
-      }
-      if (!go) console.log(`\nrun it: purrbot focus --go${keep.length ? ` --keep ${keep.join(",")}` : ""}${idleMin ? ` --idle ${idleMin}` : ""}   ·   back: purrbot unfocus`);
-    });
-    if (!go || !plan.sleep.length) return;
-    const day = new Date().toLocaleDateString("sv-SE"); // herdr-sleep files cards under the local date (date +%F)
-    const recs = load();
-    const r: Rec = { at: new Date().toISOString(), day, kind: lean ? "lean" : "focus", items: plan.sleep.map((x) => ({ hsession: x.hsession, pane: x.pane, space: x.space, label: x.label, slept: false })) };
-    recs.push(r);
-    save(recs);
-    // one herdr-sleep per herdr session (sessions run side by side)
-    const extra = flags["no-bookmark"] ? ["--no-bookmark"] : [];
-    const outs = await Promise.all(
-      [...group(plan.sleep, (x) => x.hsession)].map(async ([hs, items]) => {
-        const close = items.filter((x) => x.closeSpace).map((x) => `${x.pane}=${x.label}`);
-        const keepOpen = items.filter((x) => !x.closeSpace).map((x) => `${x.pane}=${x.label}`);
-        // the ones that keep their space first: a space closes only with its last agent, after the others are asleep
-        const kept = keepOpen.length ? await runTool(["sleep", ...keepOpen, "--session", hs, "--keep-space", ...extra]) : "";
-        const closed = close.length ? await runTool(["sleep", ...close, "--session", hs, ...extra]) : "";
-        return [kept, closed].filter(Boolean).join("\n");
-      }),
-    );
-    const text = outs.join("\n");
-    console.log(text);
-    const esc = (l: string) => l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    for (const it of r.items) it.slept = new RegExp(`^${esc(it.label)}: (slept|card written)`, "m").test(text) && !new RegExp(`^${esc(it.label)}: card written, but`, "m").test(text);
-    save(recs);
-    console.log(`\n${r.items.filter((i) => i.slept).length} asleep · back: purrbot unfocus (all) or purrbot unfocus <card>`);
-  };
-  await once();
-  const every = Number(flags.every ?? 0);
-  if (lean && every > 0) {
-    console.log(`lean: again every ${every} min (Ctrl-C stops; nothing it put to sleep wakes when it stops)`);
-    for (;;) {
-      await Bun.sleep(every * 60_000);
-      await once().catch((e) => console.log(`lean: ${e instanceof Error ? e.message : e}`));
-    }
-  }
-  process.exit(0);
 } else if (cmd === "spaces") {
   // spaces (Nat 2026-12-11: "ไม่ครบ ในแต่ละ workspace มี worktree ด้วยหรือเปล่า? list ด้วยว่าใครกิน RAM เท่าไหร่")
   const r = await purr.spaces.list();
@@ -2534,11 +2094,11 @@ if (cmd === "doctor") {
       // by kind, inside the panes: the same MCP servers start once per agent, so their sum is the number to watch
       const kinds = new Map<string, { mb: number; n: number }>();
       for (const s of r.spaces) for (const p of s.panes) for (const x of p.parts) {
-        const k = x.what.startsWith("MCP ") ? "MCP servers (one set per agent)" : x.what.startsWith("claude (agent") ? "claude agents" : null;
+        const k = x.what.startsWith("MCP ") ? "MCP servers (one set per agent)" : x.what.endsWith("(agent)") ? "agents" : null;
         if (k) { const g = kinds.get(k) ?? kinds.set(k, { mb: 0, n: 0 }).get(k)!; g.mb += x.rssMb; g.n += x.n; }
       }
       if (kinds.size) console.log(`\nby kind, in panes: ${[...kinds].map(([k, v]) => `${k} ${gb(v.mb)} (${v.n} processes)`).join(" · ")}`);
-      console.log(`\nwho eats RAM (top ${n}, by what + where; apps summed with their helpers)`);
+      if (r.top.length) console.log(`\nwho eats RAM (top ${n}, by what + where; apps summed with their helpers)`);
       printTable(r.top.slice(0, n).map((g) => [gb(g.rssMb), g.what + (g.n > 1 ? ` ×${g.n}` : ""), g.where, g.pids.slice(0, 3).join(" ") + (g.pids.length > 3 ? " …" : "")]), { head: ["RAM", "what", "where", "pid"], flex: 1 });
     }
   });
@@ -2552,7 +2112,7 @@ if (cmd === "doctor") {
   out({ ...r, rows }, () => {
     const count = (k: (x: (typeof rows)[number]) => string) => Object.entries(rows.reduce<Record<string, number>>((m, x) => ((m[k(x)] = (m[k(x)] ?? 0) + 1), m), {}));
     const flagged = count((x) => x.flag).filter(([k]) => k);
-    console.log(`${rows.length} agents${rows.length ? " · " + count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ") : ""} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}${r.daemon ? "" : " · no claude daemon running"}`);
+    console.log(`${rows.length} agents${rows.length ? " · " + count((x) => x.status).map(([k, v]) => `${k} ${v}`).join(" · ") : ""} · ${flagged.length ? "flagged: " + flagged.map(([k, v]) => `${k} ${v}`).join(", ") : "nothing flagged"}`);
     const thr = Object.entries(r.throwaway);
     if (thr.length) console.log(P.dim(`plus throwaway headless turns (temp or probe folders): ${thr.map(([k, v]) => `${k} ${v}`).join(", ")}`));
     const age = (m: number | null) => (m === null ? "-" : m < 90 ? `${Math.round(m)}m` : m < 2880 ? `${(m / 60).toFixed(1)}h` : `${Math.round(m / 1440)}d`);
@@ -2560,67 +2120,35 @@ if (cmd === "doctor") {
     const short = (c?: string | null) => (c ?? "").replace(/^\/opt\/Code\/github\.com\//, "").replace(homedir(), "~");
     if (rows.length)
       printTable(
-        rows.map((x) => [x.flag, x.status + (x.programmatic ? "·sdk" : ""), age(x.ageMin), where(x), (x.name ?? "") + (x.agent !== "claude" ? ` [${x.agent}]` : ""), x.sessionId.slice(0, 8), x.title ?? "", short(x.cwd)]),
+        rows.map((x) => [x.flag, x.status + (x.programmatic ? "·sdk" : ""), age(x.ageMin), where(x), (x.name ?? "") + ` [${x.agent}]`, x.sessionId.slice(0, 8), x.title ?? "", short(x.cwd)]),
         { head: ["flag", "status", "age", "where", "name", "session", "title", "folder"], flex: 6 },
       );
   });
 } else if (cmd === "online") {
   // online (Nat 2026-12-10: "ตอนนี้มี session ไหนออนไลน์ใน herdr บ้าง? purrbot มันไม่เห็นรู้เลย"): every agent open in
   // herdr, in every running herdr session, idle ones too (active shows only what wrote in the last minutes), then the
-  // writers outside herdr: purrbot turns and headless runs. One row each: where it runs, its status, how long since it
-  // last wrote, the folder, and its newest transcript line. Read only (issue #79).
-  const proj = join(homedir(), ".claude", "projects");
+  // chat turns that run now and the sessions written lately. One row each: where it runs, its status, how long since it
+  // last wrote, the folder, and its newest line. Read only (issue #79).
   const mins = Number(flags.minutes ?? 15);
   const t0 = Date.now();
-  type Live = { sessionId: string; pane: string; hsession?: string; status: string; cwd?: string | null };
-  const live: Live[] = await purr.herdr.agents();
-  const working = new Set(await purr.working().catch(() => [] as string[]));
-  let dirs: string[] | undefined; // read once, only when a transcript is not where its folder says
-  const fileOf = (id: string, cwd?: string): string | null => {
-    if (cwd) {
-      const f = join(claudeDir(cwd), `${id}.jsonl`);
-      if (existsSync(f)) return f;
-    }
-    dirs ??= (() => { try { return readdirSync(proj); } catch { return []; } })();
-    for (const d of dirs) if (existsSync(join(proj, d, `${id}.jsonl`))) return join(proj, d, `${id}.jsonl`);
-    return null;
-  };
-  type Row = { how: string; hsession: string | null; pane: string | null; status: string; session: string; cwd: string; ageSeconds: number | null; last: { kind: string; text: string } };
-  const rowOf = (id: string, base: Omit<Row, "session" | "cwd" | "ageSeconds" | "last">, cwd?: string): Row => {
-    const f = fileOf(id, cwd);
-    let age: number | null = null, last = { kind: "", text: "" }, where = cwd ?? "";
-    if (f) {
-      const st = statSync(f);
-      age = Math.round((t0 - st.mtimeMs) / 1000);
-      const e = transcriptLastEvent(transcriptTail(f, st.size, 512 * 1024)); // a big tool result can fill the last 64 KB
-      last = { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) };
-      where ||= e.cwd ?? "";
-    }
-    return { ...base, session: id, cwd: where, ageSeconds: age, last };
-  };
-  let rows: Row[] = live.map((a) => rowOf(a.sessionId, { how: "herdr", hsession: a.hsession ?? null, pane: a.pane, status: working.has(a.sessionId) && a.status !== "working" ? `${a.status}+turn` : a.status }, a.cwd ?? undefined));
+  const live = await purr.herdr.agents();
+  const others = await writing(mins, 6);
+  const tails = await tailsOf(live.map((a) => a.sessionId).filter(Boolean), 6);
+  const busy = new Set(others.filter((x) => x.writer === "turn working").map((x) => x.session));
+  type Row = { how: string; hsession: string | null; pane: string | null; status: string; session: string; engine: string; cwd: string; ageSeconds: number | null; last: LastLine };
+  let rows: Row[] = live.map((a) => {
+    const t = tails.get(a.sessionId);
+    return { how: "herdr", hsession: a.hsession ?? null, pane: a.pane, status: busy.has(a.sessionId) && a.status !== "working" ? `${a.status}+turn` : a.status, session: a.sessionId, engine: t?.engine ?? "", cwd: a.cwd ?? t?.cwd ?? "", ageSeconds: t ? Math.max(0, Math.round((t0 - t.modified) / 1000)) : null, last: lastLine(t ? events(t) : []) };
+  });
   const inHerdr = new Set(live.map((a) => a.sessionId));
-  // outside herdr: a purrbot turn running now, and transcripts written in the last --minutes by no pane
-  for (const id of working) if (!inHerdr.has(id)) rows.push(rowOf(id, { how: "purrbot turn", hsession: null, pane: null, status: "working" }));
-  const seen = new Set(rows.map((r) => r.session));
-  const fs = await import("node:fs");
-  const cut = t0 - mins * 60_000;
-  for (const d of fs.readdirSync(proj)) {
-    let names: string[] = [];
-    try { names = fs.readdirSync(join(proj, d)); } catch { continue; }
-    for (const n of names) {
-      if (!n.endsWith(".jsonl") || seen.has(n.slice(0, -6))) continue;
-      let st;
-      try { st = statSync(join(proj, d, n)); } catch { continue; }
-      if (st.mtimeMs < cut) continue;
-      const e = transcriptLastEvent(transcriptTail(join(proj, d, n), st.size));
-      if (!e.kind) continue; // probes and sessions that only started
-      rows.push({ how: e.who === "sdk-cli" ? "headless" : "no pane", hsession: null, pane: null, status: "-", session: n.slice(0, -6), cwd: e.cwd ?? "", ageSeconds: Math.round((t0 - st.mtimeMs) / 1000), last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) } });
-    }
+  for (const x of others) {
+    if (inHerdr.has(x.session)) continue;
+    const works = x.writer === "turn working";
+    rows.push({ how: works ? "chat turn" : "asleep", hsession: null, pane: null, status: works ? "working" : "-", session: x.session, engine: x.engine, cwd: x.cwd, ageSeconds: x.ageSeconds, last: x.last });
   }
   if (typeof flags.session === "string") rows = rows.filter((r) => r.hsession === flags.session);
   if (typeof flags.status === "string") rows = rows.filter((r) => r.status.startsWith(String(flags.status)));
-  const order = (r: Row) => (r.how === "herdr" ? 0 : r.how === "purrbot turn" ? 1 : 2);
+  const order = (r: Row) => (r.how === "herdr" ? 0 : r.how === "chat turn" ? 1 : 2);
   rows.sort((a, b) => order(a) - order(b) || (a.hsession ?? "").localeCompare(b.hsession ?? "") || (a.ageSeconds ?? 1e12) - (b.ageSeconds ?? 1e12));
   const herdrN = rows.filter((r) => r.how === "herdr");
   const per = [...new Set(herdrN.map((r) => r.hsession))].map((h) => `${h} ${herdrN.filter((r) => r.hsession === h).length}`).join(" · ");
@@ -2630,43 +2158,36 @@ if (cmd === "doctor") {
   }
   const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
   const other = rows.length - herdrN.length;
-  console.log(`· ${herdrN.length} open in herdr${per ? ` (${per})` : ""} · ${other} other writer${other === 1 ? "" : "s"} in the last ${mins} min`);
+  console.log(`· ${herdrN.length} open in herdr${per ? ` (${per})` : ""} · ${other} other session${other === 1 ? "" : "s"} written in the last ${mins} min`);
   // --table (Nat 2026-12-11, after the reboot): one aligned row per agent, the newest line cut to fit, instead of cards
   if (flags.table) {
     if (rows.length)
       printTable(
-        rows.map((r) => [r.how === "herdr" ? r.hsession ?? "" : r.how, r.pane ?? "", r.status, r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000), r.session.slice(0, 8), r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, ""), r.last.kind ? `${r.last.kind} ${r.last.text}` : ""]),
+        rows.map((r) => [r.how === "herdr" ? r.hsession ?? "" : r.how, r.pane ?? "", r.status, r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000), r.session.slice(0, 8), shortFolder(r.cwd), r.last.kind ? `${r.last.kind} ${r.last.text}` : ""]),
         { head: ["where", "pane", "status", "age", "session", "folder", "newest line"], flex: 6 },
       );
     process.exit(0);
   }
   for (const r of rows) {
     const where = r.how === "herdr" ? `${r.hsession} ${r.pane}` : r.how;
-    const folder = r.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
+    const folder = shortFolder(r.cwd);
     console.log("");
     console.log(`${where.padEnd(18).slice(0, 18)} ${r.status.padEnd(10).slice(0, 10)} ${(r.ageSeconds === null ? "-" : ago(r.ageSeconds * 1000)).padStart(4)}  ${r.session.slice(0, 8)}  ${folder}`.slice(0, W));
     if (r.last.kind) console.log(`${" ".repeat(19)}${r.last.kind.padEnd(4)} ${r.last.text}`.slice(0, W));
   }
 } else if (cmd === "active") {
-  // active (Nat 2026-12-06: "1 herdr with current active running jsonl"): every Claude Code transcript written in the
-  // last few minutes, newest first: how long ago, who writes it (a herdr pane, a headless purrbot turn, or neither),
-  // the folder, and its newest line. Reads only the last 64 KB of each file. --watch redraws every 5 s (run it in a pane).
-  const fs = await import("node:fs");
-  const proj = join(homedir(), ".claude", "projects");
+  // active (Nat 2026-12-06: "1 herdr with current active running jsonl"): every session written in the last few minutes,
+  // newest first: how long ago, who writes it (a herdr pane, a chat turn, or nobody any more), the folder, and its newest
+  // line. --watch redraws every 5 s (run it in a pane).
   const mins = Number(flags.minutes ?? 15);
-  const loc = (ms: number) => { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); };
-  const tail = transcriptTail;
-  const lastEvent = transcriptLastEvent;
   const prevSeen = new Map<string, number>();
   // --tab (Nat 2026-12-06: "we should new tab and split pane in herdr! easy!"): no drawing of our own. One new herdr
   // tab, split into a grid (--cols, default 3; at most --max panes, default 6), one `purrbot peek <id> --follow` per
   // active session, each pane named after its folder. herdr does the layout, the panes stay live.
   if (flags.tab) {
-    const me = String(process.argv[1]);
-    const j = Bun.spawnSync([process.execPath, me, "active", "--json", "--minutes", String(mins)], { stdout: "pipe", stderr: "pipe" });
-    const ses = (JSON.parse(j.stdout.toString()).sessions as { session: string; cwd: string }[]).filter((x) => x.session !== process.env.PURRBOT_SELF_SKIP);
+    const ses = (await writing(mins, 1)).filter((x) => x.last.kind && x.session !== process.env.PURRBOT_SELF_SKIP);
     const list = ses.slice(0, Number(flags.max ?? 6));
-    if (!list.length) die(`no transcript written in the last ${mins} min`, "look further back: --minutes 60");
+    if (!list.length) die(`nothing written in the last ${mins} min`, "look further back: --minutes 60");
     const ws = typeof flags.workspace === "string" ? flags.workspace : String(process.env.HERDR_PANE_ID ?? "").split(":")[0];
     if (!ws) usage("active --tab needs a herdr workspace: run it inside herdr, or pass --workspace <id>");
     const h = (args: string[]) => {
@@ -2698,56 +2219,19 @@ if (cmd === "doctor") {
     });
     process.exit(0);
   }
-  // the newest few events of a transcript (oldest first), one line each: for the fluid --cols cards
-  const recent = (lines: string[], k: number): { kind: string; text: string }[] => {
-    const o: { kind: string; text: string }[] = [];
-    for (let i = lines.length - 1; i >= 0 && o.length < k; i--) {
-      let d: any;
-      try { d = JSON.parse(lines[i]); } catch { continue; }
-      const c = d.message?.content;
-      if (d.type === "user" && typeof c === "string") o.push({ kind: "USER", text: c });
-      else if (d.type === "user" && Array.isArray(c) && c[0]?.type === "tool_result") {
-        const r = c[0].content; o.push({ kind: "<-", text: typeof r === "string" ? r : (r ?? []).map((y: any) => y.text ?? "").join(" ") });
-      } else if (d.type === "assistant" && Array.isArray(c))
-        for (const x of [...c].reverse()) {
-          if (o.length >= k) break;
-          if (x.type === "tool_use") o.push({ kind: "->", text: `${x.name} ${JSON.stringify(x.input)}` });
-          else if (x.type === "text" && x.text.trim()) o.push({ kind: "SAY", text: x.text });
-        }
-    }
-    return o.reverse().map((e) => ({ kind: e.kind, text: e.text.replace(/\s+/g, " ") }));
-  };
   const draw = async () => {
-    const t0 = Date.now(), cut = t0 - mins * 60_000;
-    const rows: { id: string; f: string; m: number; size: number }[] = [];
-    for (const d of fs.readdirSync(proj)) {
-      let names: string[] = [];
-      try { names = fs.readdirSync(join(proj, d)); } catch { continue; }
-      for (const n of names) {
-        if (!n.endsWith(".jsonl")) continue;
-        try { const st = statSync(join(proj, d, n)); if (st.mtimeMs >= cut) rows.push({ id: n.slice(0, -6), f: join(proj, d, n), m: st.mtimeMs, size: st.size }); } catch {}
-      }
-    }
-    rows.sort((a, b) => b.m - a.m);
-    const live = await purr.herdr.agents().catch(() => [] as LiveAgent[]);
-    const working = new Set(await purr.working().catch(() => [] as string[]));
-    const all_ = rows.map((r) => {
-      const tl = tail(r.f, r.size, flags.cols ? 256 * 1024 : 65536); // fluid cards list many events: read deeper
-      const e = lastEvent(tl);
-      const h = live.find((a) => a.sessionId === r.id);
-      const writer = h ? `herdr ${h.hsession ?? ""} ${h.pane} ${h.status}` : working.has(r.id) ? "purrbot turn" : e.who === "sdk-cli" ? "headless (done?)" : "no pane";
-      return { session: r.id, file: r.f, modified: new Date(r.m).toISOString(), ageSeconds: Math.round((t0 - r.m) / 1000), mb: +(r.size / 1e6).toFixed(1), writer, cwd: e.cwd ?? "", last: { kind: e.kind, text: e.text.replace(/\s+/g, " ").slice(0, 300) }, recent: recent(tl, 40) };
-    });
-    // a transcript with no prompt, tool or text yet (probes, sessions that only started) is noise: --all shows it
+    const t0 = Date.now();
+    const all_ = await writing(mins, flags.cols ? 40 : 4);
+    // a session with no prompt, tool or text yet is noise: --all shows it
     const out = flags.all ? all_ : all_.filter((o) => o.last.kind);
     const hidden = all_.length - out.length;
     if (asJson) return console.log(JSON.stringify({ ok: true, now: new Date(t0).toISOString(), minutes: mins, sessions: out }, null, 2));
     const W = process.stdout.columns ?? (Number(process.env.COLUMNS) || 160);
-    const lines = [`· now ${loc(t0)} · ${out.length} transcript${out.length === 1 ? "" : "s"} written in the last ${mins} min${hidden ? ` (+${hidden} empty, --all)` : ""} · scan ${Date.now() - t0} ms${flags.watch ? " · every 5 s, Ctrl-C to stop" : ""}`, ""];
+    const lines = [`· now ${clock(t0)} · ${out.length} session${out.length === 1 ? "" : "s"} written in the last ${mins} min${hidden ? ` (+${hidden} empty, --all)` : ""} · asked in ${Date.now() - t0} ms${flags.watch ? " · every 5 s, Ctrl-C to stop" : ""}`, ""];
     for (const o of out) {
       const age = ago(o.ageSeconds * 1000); // 42s 7m 3h 2d: 4 columns at most, so the rows stay straight
-      const folder = o.cwd.replace(homedir(), "~").replace(/^\/opt\/Code\/github\.com\//, "");
-      lines.push(`${loc(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(30).slice(0, 30)} ${folder}`.slice(0, W));
+      const folder = shortFolder(o.cwd);
+      lines.push(`${clock(Date.parse(o.modified))} ${age.padStart(4)}  ${o.session.slice(0, 8)}  ${o.writer.padEnd(30).slice(0, 30)} ${folder}`.slice(0, W));
       lines.push(`${" ".repeat(16)}${o.last.kind.padEnd(4)} ${o.last.text}`.slice(0, W));
     }
     // --cols N: block cards in N columns with shared borders (Nat 2026-12-06: "block card", "3 cols"). A card whose
@@ -2772,9 +2256,9 @@ if (cmd === "doctor") {
         const dot = working ? `${G}●${R}` : o.writer.startsWith("herdr") ? `${D}●${R}` : `${A}○${R}`;
         const name = o.cwd.split("/").filter(Boolean).slice(-1)[0] ?? "?";
         const head = fit(`${o.session.slice(0, 8)}${changed ? " *" : ""}`, cell - 3 - age.length - 1) + age + " ";
-        const evs = (o as any).recent.slice(-evN) as { kind: string; text: string }[];
+        const evs = o.recent.slice(-evN);
         const body = evs.map((x, i) => {
-          const tag = x.kind === "->" ? `${A}->${R}` : x.kind === "<-" ? `${D}<-${R}` : x.kind === "USER" ? `${G}${B}U ${R}` : `${B}SY${R}`;
+          const tag = x.kind === "->" ? `${A}->${R}` : x.kind === "<-" ? `${D}<-${R}` : x.kind === "FAIL" ? `${A}${B}!!${R}` : x.kind === "USER" ? `${G}${B}U ${R}` : `${B}SY${R}`;
           return ` ${tag} ${i === evs.length - 1 ? "" : D}${fit(x.text, cell - 5)}${R} `;
         });
         while (body.length < evN) body.unshift(` ${fit("", cell - 1)}`);
@@ -2799,9 +2283,9 @@ if (cmd === "doctor") {
       // one line always: a wrapped legend pushes the header off the top of a full-height grid
       const keys = `${A}->${R} tool  ${D}<-${R} result  ${B}SY${R} said  ${G}${B}U${R} prompt`;
       g.push(W >= 150
-        ? `${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane (headless)   ${keys}`
-        : W >= 78 ? `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} headless   ${keys}`
-        : `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} headless`);
+        ? `${A}*${R} changed since the last redraw   ${G}●${R} working   ${D}●${R} idle/done pane   ${A}○${R} no pane   ${keys}`
+        : W >= 78 ? `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} no pane   ${keys}`
+        : `${A}*${R} changed  ${G}●${R} working  ${D}●${R} idle  ${A}○${R} no pane`);
       if (flags.watch) process.stdout.write("\x1b[3J\x1b[H\x1b[2J");
       return console.log(g.join("\n"));
     }
@@ -2832,90 +2316,51 @@ if (cmd === "doctor") {
   else console.log(`${oracle ? `${oracle.name}\t${oracle.org}/${oracle.repo}` : bot ? `${bot.name}\t-` : `${cwd.split("/").at(-1)}\t-`}\t${cwd}\t${how}`);
 } else if (cmd === "peek") {
   // peek (Nat 2026-12-06: "can you peek his jsonl?" ... "make purrbot cli? check date time too"): what a session is
-  // doing right now, read from its transcript, every line in LOCAL time (the jsonl stores UTC), with now and the file's
-  // age on top so a stale session is obvious. Read only. A bot / folder / oracle peeks its live pane's session, else
-  // its newest session.
+  // doing right now, every line in LOCAL time, with now and the time of the last write on top so a stale session is
+  // obvious. Read only. A bot / folder / oracle peeks its live pane's session, else its newest session.
   const ref = pos[1];
   if (!ref) usage("peek needs a session id, a bot, a folder or an oracle");
-  const proj = join(homedir(), ".claude", "projects");
-  let id = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(ref) ? ref : "";
-  let file = "";
-  if (id) {
-    for (const d of (await import("node:fs")).readdirSync(proj)) if (existsSync(join(proj, d, `${id}.jsonl`))) { file = join(proj, d, `${id}.jsonl`); break; }
-  } else {
+  let id = SESSION_ID.test(ref) ? ref : "";
+  if (!id) {
     const { cwd } = await resolveBot(ref);
-    const live = (await purr.herdr.agents()).find((a) => a.cwd === cwd);
-    const dir = claudeDir(cwd); // named the way Claude Code names it: by the folder's real path, a link resolved
-    if (live && existsSync(join(dir, `${live.sessionId}.jsonl`))) id = live.sessionId;
-    else {
-      const fs = await import("node:fs");
-      const newest = existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".jsonl")).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((a, b) => b.t - a.t)[0] : undefined;
-      if (!newest) die(`no transcripts for ${cwd}`);
-      id = newest.n.replace(/\.jsonl$/, "");
-    }
-    file = join(dir, `${id}.jsonl`);
+    const ours = inFolder(cwd);
+    id = (await purr.herdr.agents()).find((a) => ours(a.cwd))?.sessionId ?? "";
+    if (!id) id = (await purr.sessions.list({ dir: cwd, limit: 1 }))[0]?.sessionId ?? "";
+    if (!id) die(`no session yet in ${cwd}`, `start one: purrbot ask ${ref} "..."`);
   }
-  if (!file || !existsSync(file)) die(`no transcript for session ${id} in ${proj.replace(homedir(), "~")}`, "peek reads this machine's transcripts: is the session on another machine? purrbot sessions lists the ones here");
-  const loc = (iso: string) => {
-    const d = new Date(iso);
-    return isNaN(+d) ? "--:--:--" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
-  };
-  const one = (x: string, n: number) => x.replace(/\s+/g, " ").trim().slice(0, n);
-  type Ev = { at: string; kind: string; text: string; who?: string };
-  const parse = (line: string): Ev[] => {
-    let d: any;
-    try { d = JSON.parse(line); } catch { return []; }
-    const at = d.timestamp ?? "", c = d.message?.content, who = d.entrypoint;
-    if (d.type === "user") {
-      if (typeof c === "string") return [{ at, kind: "USER", text: c, who }];
-      return (Array.isArray(c) ? c : []).filter((x: any) => x.type === "tool_result").map((x: any) => ({
-        at, kind: "<-", text: typeof x.content === "string" ? x.content : (x.content ?? []).map((y: any) => y.text ?? "").join(" "),
-      }));
-    }
-    if (d.type === "assistant" && Array.isArray(c))
-      return c.flatMap((x: any) => x.type === "tool_use" ? [{ at, kind: "->", text: `${x.name} ${JSON.stringify(x.input)}` }]
-        : x.type === "text" && x.text.trim() ? [{ at, kind: "SAY", text: x.text }] : []);
-    return [];
-  };
-  const read = () => readFileSync(file, "utf8").split("\n").filter(Boolean);
-  const lines = read();
-  let evs = lines.flatMap(parse);
-  const since = typeof flags.since === "string" ? flags.since : "";
-  if (since) {
-    const hm = since.match(/^(\d{1,2}):(\d{2})$/);
-    const i = hm
-      ? evs.findIndex((e) => loc(e.at).slice(0, 5) >= `${hm[1].padStart(2, "0")}:${hm[2]}` && new Date(e.at).toDateString() === new Date().toDateString())
-      : evs.map((e) => e.kind === "USER" && e.text.includes(since)).lastIndexOf(true);
-    evs = i >= 0 ? evs.slice(i) : [];
-  } else evs = evs.slice(-Number(flags.last ?? 25));
-  const st = statSync(file);
+  const from = typeof flags.since === "string" ? flags.since : "";
+  const last = Math.max(1, Number(flags.last ?? 25));
+  const t = await quiet.sessions.tail(id, { last: from ? 2000 : flags.follow ? Math.max(200, last) : last }).catch((e: PurrError) => (e.kind === "http" && e.status === 404 && !e.missingRoute ? die(`no session ${id} on this server`, "purrbot sessions lists the ones here") : (cliFail(e), die(e.error))));
+  const evs = from ? eventsSince(events(t), from) : events(t).slice(-last);
   const now = new Date();
-  const ageS = Math.round((now.getTime() - st.mtimeMs) / 1000);
+  const ageS = Math.max(0, Math.round((now.getTime() - t.modified) / 1000));
   const tz = -now.getTimezoneOffset() / 60;
   if (asJson) {
-    console.log(JSON.stringify({ ok: true, session: id, file, bytes: st.size, modified: new Date(st.mtimeMs).toISOString(), ageSeconds: ageS, now: now.toISOString(), events: evs }, null, 2));
+    console.log(JSON.stringify({ ok: true, session: id, engine: t.engine, title: t.title, cwd: t.cwd, file: t.file, bytes: t.bytes, modified: new Date(t.modified).toISOString(), ageSeconds: ageS, now: now.toISOString(), events: evs.map((e) => ({ ...e, at: e.at === null ? "" : new Date(e.at).toISOString() })) }, null, 2));
   } else {
     const show = (e: Ev) => {
       const w = Math.max(40, (process.stdout.columns ?? 140) - 16);
-      const tag = e.kind === "USER" ? `USER${e.who && e.who !== "cli" ? `(${e.who})` : ""}` : e.kind === "SAY" ? "SAY" : `  ${e.kind}`;
-      console.log(`${loc(e.at)} ${tag.padEnd(5)} ${one(e.text, w - tag.length)}`);
+      const tag = e.kind === "->" || e.kind === "<-" ? `  ${e.kind}` : e.kind;
+      console.log(`${clock(e.at)} ${e.kind === "FAIL" ? P.red(tag.padEnd(5)) : tag.padEnd(5)} ${flat(e.text).slice(0, w - tag.length)}`);
     };
-    console.log(`· session ${id} · ${(st.size / 1e6).toFixed(1)} MB · ${file.replace(homedir(), "~")}`);
-    console.log(`· now ${loc(now.toISOString())} (UTC${tz >= 0 ? "+" : ""}${tz}) · last write ${loc(new Date(st.mtimeMs).toISOString())} (${ageS < 90 ? `${ageS} s` : `${Math.round(ageS / 60)} min`} ago) · times below are local`);
+    console.log(`· session ${id} · ${t.engine}${t.bytes === null ? "" : ` · ${humanBytes(t.bytes)}`} · ${t.file ? tilde(t.file) : `kept by ${t.engine} itself`}`);
+    console.log(`· now ${clock(now.getTime())} (UTC${tz >= 0 ? "+" : ""}${tz}) · last write ${clock(t.modified)} (${ageS < 90 ? `${ageS} s` : `${Math.round(ageS / 60)} min`} ago) · times below are local`);
     evs.forEach(show);
+    if (from && !evs.length) none(`nothing since "${from}"`);
     if (flags.follow) {
-      let seen = lines.length;
+      const seen = new Set(events(t).map(keyOf));
       while (true) {
         await Bun.sleep(2000);
-        const all = read();
-        if (all.length > seen) { all.slice(seen).flatMap(parse).forEach(show); seen = all.length; }
+        // a server that restarts is asked again; the lines go on where they were
+        const n = await quiet.sessions.tail(id, { last: 200 }).catch(() => null);
+        for (const e of n ? events(n) : []) if (!seen.has(keyOf(e))) seen.add(keyOf(e)), show(e);
       }
     }
   }
 } else if (cmd === "herdr") {
   const live = await purr.herdr.agents();
   out(live, () => {
-    if (!live.length) return none("no live Claude Code panes in herdr", "open a session in one: purrbot summon <session-id>");
+    if (!live.length) return none("no agent is open in herdr", "open a session in one: purrbot summon <session-id>");
     printTable(
       live.map((a) => [a.hsession ?? "", a.pane, a.status === "working" ? P.cyan(a.status) : a.status, a.sessionId, P.dim((a.cwd ?? "").replace(homedir(), "~"))]),
       { head: ["herdr", "pane", "status", "session", "folder"] },
@@ -2947,7 +2392,7 @@ if (cmd === "doctor") {
   const { cwd, bot, ws } = await resolveBot(ref);
   if (!build) {
     const st = await purr.brain.status(cwd);
-    out(st, () => console.log(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
+    out(st, () => say(st.here === false ? "folder is on another machine" : st.built ? `${st.points} memories · built ${st.builtAt} · recall ${st.on ? "on" : "off"}` : `not built ${P.dim(`· build it: purrbot brain build ${ref}`)}`));
   } else {
     for await (const e of purr.brain.build({ cwd, name: bot?.name ?? ref, title: bot?.title, model: bot?.model, workspace: ws?.id })) {
       if (asJson) console.log(JSON.stringify(e));
@@ -2970,15 +2415,13 @@ if (cmd === "doctor") {
 } else if (cmd === "tree") {
   if (!pos[1]) usage("tree needs a bot");
   if (wsId() === "local") usage("tree works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   const t = await purr.orchestra.tree(ws.id, bot.id);
   out(t, () => console.log(`main: ${t.main ?? "(none yet)"}\n\n${t.report}`));
 } else if (cmd === "sync") {
   if (!pos[1]) usage("sync needs a bot");
   if (wsId() === "local") usage("sync works on a team bot: add --ws <id>, or pick a team with purrbot ws use <id>");
-  const { bot, ws } = await resolveBot(pos[1]);
-  if (!bot || !ws) die(`no bot "${pos[1]}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`);
+  const { bot, ws } = await teamBot(pos[1]);
   type S = { id: string; main: string | null; reports: { session: string; branch: string | null; via: string; where: { machine: string; herdr?: string; pane?: string }; text: string | null; at: number | null }[]; delivered: null | { to?: string; error?: string } };
   let s: S = await purr.orchestra.sync({ ws: ws.id, bot: bot.id, ask: typeof flags.ask === "string" ? flags.ask : undefined, minutes: flags.minutes ? Number(flags.minutes) : undefined });
   if (!asJson) console.log(`· sync ${s.id} → ${s.reports.length} worktree sessions of ${bot.name}, main ${s.main?.slice(0, 8) ?? "(none)"}`);
@@ -2996,7 +2439,7 @@ if (cmd === "doctor") {
     s = await purr.orchestra.syncState(s.id);
     show();
   }
-  out(s, () => console.log(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) purrbot sync status: ${BASE}/api/orchestra/sync/${s.id}`));
+  out(s, () => say(s.delivered ? `\n→ ${"to" in s.delivered && s.delivered.to ? `delivered to ${s.delivered.to}` : `not delivered: ${s.delivered.error}`}` : `\n(not waiting) its state: ${BASE}/api/orchestra/sync/${s.id}`));
 } else if (cmd === "send") {
   if (!pos[1] || !pos[2]) usage(`${typed} needs a bot and a text`);
   const ws = wsId();
@@ -3017,7 +2460,7 @@ if (cmd === "doctor") {
     from: process.env.PURRBOT_BOT_NAME || undefined,
   });
   out(r, () => {
-    console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a purrbot turn or a herdr pane)"}`);
+    console.log(`sent to ${pos[1]}${replyTo ? ` · the answer comes back ${"turn" in replyTo ? "to this session as a new turn, after this turn ends" : `into pane ${replyTo.pane}`}` : " · no reply address (not in a chat turn or a herdr pane)"}`);
     for (const x of r.sent) console.log(`  ${x.how === "busy" || x.how === "error" ? "✕" : "✓"} ${x.branch ?? (x.session ? x.session.slice(0, 8) : "new session")} · ${x.how}${x.note ? ` · ${x.note}` : ""}`);
   });
 } else if (cmd === "reply") {
@@ -3030,7 +2473,7 @@ if (cmd === "doctor") {
   out(r, () => console.log(`reported · ${r.waiting} still waiting${r.delivered ? " · sent to main" : ""}`));
 } else if (cmd === "open") {
   // a session id is checked like wake/sleep/keep: a typo is a usage error, not a link to a page that finds nothing
-  if (pos[1] && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(pos[1])) usage(`"${pos[1]}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
+  if (pos[1] && !SESSION_ID.test(pos[1])) usage(`"${pos[1]}" is not a session id (8-4-4-4-12 hex, as purrbot sessions prints)`);
   const url = pos[1] ? `${BASE}/#/s/${pos[1]}` : `${BASE}/`;
   out({ url }, () => console.log(url));
 } else usage(`unknown command "${cmd}"`, null);

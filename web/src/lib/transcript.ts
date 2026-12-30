@@ -62,6 +62,16 @@ export function fromHistory(messages: HistoryMessage[]): Item[] {
   return items;
 }
 
+type Card = Extract<Item, { kind: "approval" }>;
+/** The same talk with the cards that wait now: a new one comes at the end, one that was answered elsewhere goes. */
+export function withCards(items: Item[], cards: Card[]): Item[] {
+  const open = new Set(cards.map((c) => c.id));
+  const there = new Set(items.flatMap((x) => (x.kind === "approval" ? [x.id] : [])));
+  const gone = (x: Item) => x.kind === "approval" && x.state === "waiting" && !open.has(x.id);
+  const more = cards.filter((c) => !there.has(c.id));
+  return more.length || items.some(gone) ? [...items.filter((x) => !gone(x)), ...more] : items;
+}
+
 export function lastModel(messages: HistoryMessage[]) {
   for (let i = messages.length - 1; i >= 0; i--) if (messages[i].model) return messages[i].model;
   return undefined;

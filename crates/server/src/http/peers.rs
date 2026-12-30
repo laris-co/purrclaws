@@ -77,7 +77,8 @@ pub fn listed(app: &App) -> Vec<String> {
     all.split(',').map(|u| u.trim().trim_end_matches('/').to_string()).filter(|u| url::Url::parse(u).is_ok_and(|u| u.has_host())).collect()
 }
 
-fn first_label(address: &str) -> String {
+/// `https://box.example:4747` is `box`.
+pub(crate) fn first_label(address: &str) -> String {
     let u = url::Url::parse(address).ok();
     u.as_ref().and_then(|u| u.host_str()).and_then(|h| h.split('.').next()).unwrap_or_default().to_lowercase()
 }
@@ -145,12 +146,10 @@ fn judge(status: u16, allow_origin: Option<&str>, origin: Option<&str>, body: &V
     Some(Found { machine: body["machine"].as_str().map(String::from), state, port: Some(port) })
 }
 
-async fn ask(url: &str, origin: Option<&str>) -> Option<Found> {
+async fn ask(url: &str, origin: Option<&str>, wait: Duration) -> Option<Found> {
     static HTTP: OnceLock<Option<reqwest::Client>> = OnceLock::new();
-    let http = HTTP
-        .get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(ASK_WAIT).build().ok())
-        .as_ref()?;
-    let mut r = http.get(format!("{url}/api/info"));
+    let http = HTTP.get_or_init(|| reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().ok()).as_ref()?;
+    let mut r = http.get(format!("{url}/api/info")).timeout(wait);
     if let Some(o) = origin {
         r = r.header("origin", o);
     }
@@ -200,7 +199,7 @@ pub async fn tailnet(app: &App, origin: Option<&str>) -> Option<Tailnet> {
     }
     let (online, own, all) = addresses(&status, app.port(), &listed(app));
     let answers = join_all(all.into_iter().map(async |a| {
-        let f = ask(&a.url, origin).await;
+        let f = ask(&a.url, origin, app.settings.limit(ASK_WAIT)).await;
         (a, f)
     }))
     .await;

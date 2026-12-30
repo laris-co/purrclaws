@@ -1,0 +1,25 @@
+{
+  "case": "engine-plugin/status",
+  "route": "GET /api/sessions/:id/status",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{cat-chat}/status"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "kind": "turn",
+      "engine": "Cats · engine plugin (ACP)",
+      "dest": "cats",
+      "model": "cats/tabby",
+      "creds": [
+        "ZAI_API_KEY"
+      ],
+      "ctx": null,
+      "at": "<now>"
+    }
+  }
+}

@@ -4,7 +4,7 @@
 mod common;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use common::Server;
@@ -62,19 +62,19 @@ async fn a_very_long_answer_does_not_fill_the_memory() {
     let mut resp = s.ask(Method::POST, "/api/turn", &[("content-type", "application/json")], Some(&body)).await;
     assert_eq!(resp.status(), 200);
     resp.chunk().await.unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let asleep = memory();
-    for _ in 0..3000 {
-        if s.app.chat.busy().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    // the most it ever has: with the reader asleep, and while the turn goes on without it
+    let mut most = 0;
+    let t = Instant::now();
+    while !s.app.chat.busy().is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(180), "the turn ends");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        most = most.max(memory());
     }
     let timings: Value = s.get("/api/timings").await.json().await.unwrap();
     let e = transcripts::find(&s.app, timings[0]["session"].as_str().unwrap()).unwrap();
     assert!(std::fs::metadata(&e.file).unwrap().len() as usize > MB * 1_000_000, "all of it is kept");
     let after = memory();
     drop(resp);
-    println!("memory in MB: {before} before, {asleep} with a sleeping reader, {after} after {MB} MB of answer");
-    assert!(asleep < before + 60 && after < before + 60, "{before} {asleep} {after}");
+    println!("memory in MB: {before} before, {most} at most, {after} after {MB} MB of answer");
+    assert!(most < before + 60 && after < before + 60, "{before} {most} {after}");
 }
