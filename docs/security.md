@@ -125,9 +125,14 @@ Honest limits, so nobody trusts more than is there:
 - **Signing out, or a new password, ends that cookie's sessions and its open streams, but does not stop a turn already
   running.** The turn finishes; its next turn is refused.
 - **There is no cap on the number of open connections** (SSE / WebSocket) a client may hold.
-- **Not yet covered here**: the terminal, the live view and herdr routes are not on `main` at the time of writing; they are
-  to be attacked when they land ("the terminal above all"). The hub (`/api/orchestra/*`) has landed and is admin-only
-  (`tests/attacks.rs::the_hub_is_for_admins_only`).
+- **The terminal runs anything.** `GET /api/term` gives an admin a shell on the machine. It is admin-only and for our own
+  page only (a WebSocket has no CORS, so the server checks the Origin itself), and it ends its own socket when the person is
+  no longer in (`users::still_in`) — a sign-out or a block closes it. But what an admin runs in it has no fence; this is the
+  same rule as "an admin's agent can do what the admin can".
+- **The newly landed admin surfaces are locked**: the hub (`/api/orchestra/*`), the terminal (`/api/term`), herdr
+  (`/api/herdr/*`), the keeper (`/api/keep`) and other machines (`/api/machines`) are all admin-only (deny by default) —
+  `tests/attacks.rs::the_hub_is_for_admins_only` and `::the_terminal_and_herdr_are_for_admins_only`. Where herdr does not run
+  on the machine a route answers 501 rather than 403, which still refuses a signed-in person and leaks nothing.
 
 ## Inside the container
 
