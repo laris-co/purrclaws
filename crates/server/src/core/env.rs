@@ -465,8 +465,22 @@ pub async fn turn_env(app: &App, cwd: &Path, auth: &Auth) -> Result<Vars, Fail> 
 
 /// The host this server's own turns go to; `None` when it has no key.
 pub fn gateway(app: &App) -> Option<String> {
-    app.glm_key()?;
-    Some(app.env.var("ZAI_BASE_URL").and_then(|u| host_of(&u)).unwrap_or_else(|| GLM_HOST.into()))
+    app.glm_key().map(|_| glm_host(app))
+}
+
+/// Where thClaws asks for GLM: Z.ai, unless `ZAI_BASE_URL` names another address.
+pub fn glm_host(app: &App) -> String {
+    app.settings.zai_base_url.as_deref().and_then(host_of).unwrap_or_else(|| GLM_HOST.into())
+}
+
+/// Where a turn on this engine asks for GLM. omp does not read `ZAI_BASE_URL`: it asks Z.ai, unless
+/// `PURRCLAWS_OMP_BASE_URL` names another address.
+pub fn glm_host_of(app: &App, engine: &str) -> String {
+    match engine {
+        "thclaws" => glm_host(app),
+        "omp" => app.settings.omp_base_url.as_deref().and_then(host_of).unwrap_or_else(|| GLM_HOST.into()),
+        _ => GLM_HOST.into(),
+    }
 }
 
 /// GET /api/auth: what a turn in this folder can run on. Names and hosts, never a value. Only what an engine here can
@@ -531,7 +545,7 @@ pub async fn options(app: &App, cwd: Option<PathBuf>) -> AuthOptions {
 mod tests {
     use super::*;
     use crate::tempdir;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::testing::{LONG, until_so};
     use std::sync::Arc;
 
     // direnv and pass as small scripts, first on the PATH; everything in them is made up
@@ -541,8 +555,7 @@ mod tests {
         std::fs::create_dir_all(&bin).unwrap();
         let script = |name: &str, body: &str| {
             let f = bin.join(name);
-            std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testing::program(&f, &format!("#!/bin/sh\n{body}\n"));
         };
         // the .envrc of a test folder is what direnv says about it
         // (one without: the .envrc direnv was asked for is above the temporary folder, so it is not the test's)
@@ -643,17 +656,25 @@ mod tests {
         let d = tempdir::Dir::new();
         let env = Vars::from([("PATH".into(), "/usr/bin:/bin".into())]);
         let sh = async |script: &str, ms: u64| run(&["sh", "-c", script], Some(d.path()), &env, Duration::from_millis(ms)).await;
-        // the inner one would write its file after the time is over
-        let late = d.path().join("late");
-        assert!(matches!(sh("(sleep 1; touch late) & sleep 30", 300).await, Ran::TooLong));
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert!(!late.exists(), "nothing of it is left");
+        let alive = |pid: &str| {
+            rustix::process::Pid::from_raw(pid.trim().parse().unwrap()).filter(|p| rustix::process::test_kill_process(*p).is_ok())
+        };
+        // a slow machine may need more than the first limit to get as far as the inner one
+        let mut inner = String::new();
+        for limit in [200, 1000, 5000, 25_000] {
+            assert!(matches!(sh("sleep 600 & echo $! > pid; sleep 600", limit).await, Ran::TooLong));
+            inner = std::fs::read_to_string(d.path().join("pid")).unwrap_or_default();
+            if inner.ends_with('\n') {
+                break;
+            }
+        }
+        until_so("nothing of it is left", || alive(&inner).is_none()).await;
         // one that is left behind on purpose holds the pipe, and nobody waits for it
-        let t0 = std::time::Instant::now();
-        assert!(matches!(sh("sleep 5 & echo said", 20_000).await, Ran::Done { ok: true, out, .. } if out == "said\n"));
-        assert!(t0.elapsed() < Duration::from_secs(3));
+        let long = LONG.as_millis() as u64;
+        let Ran::Done { ok: true, out, .. } = sh("sleep 600 & echo $!", long).await else { panic!("it was waited for") };
+        rustix::process::kill_process(alive(&out).expect("it runs on"), rustix::process::Signal::KILL).unwrap();
         // much output is read to its end and not kept
-        let Ran::Done { ok: true, err, .. } = sh("head -c 20000000 /dev/zero >&2", 20_000).await else { panic!("it ended well") };
+        let Ran::Done { ok: true, err, .. } = sh("head -c 20000000 /dev/zero >&2", long).await else { panic!("it ended well") };
         assert_eq!(err.len(), KEEP_OUT);
     }
 

@@ -267,8 +267,11 @@ fn is_secret(name: &str) -> bool {
 
 static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     [
-        // our own: API tokens and the two cookies
+        // our own: API tokens, the passes and the owner's token, tickets for the model and the two cookies
         (r"pbt_[A-Za-z0-9_-]{6,}", "pbt_***"),
+        (r"pbm_[A-Za-z0-9_-]{6,}", "pbm_***"),
+        // by their shape: a pass is made for every turn, so a list of them would only grow
+        (r"pb([ho])_[A-Za-z0-9_-]{16,}", "pb${1}_***"),
         (r"(purrbot_(?:pair|user)=)[^;\s]+", "$1***"),
         // a header, and what an address carries: pairing and invite links, the way back from a sign-in provider
         (r"(?i)\b(bearer )[A-Za-z0-9._~+/=-]{8,}", "$1***"),
@@ -454,7 +457,7 @@ mod tests {
             None,
             json!({
                 "path": "/?pair=abcDEF123&x=1", "back": "/api/auth/signin/google/callback?state=st4te&code=4/0Abc", "invite": "http://h/?invite=qwe123",
-                "argv": ["env", "ANTHROPIC_AUTH_TOKEN=abc.def", "thclaws"], "run": "GH_TOKEN='two words' thclaws", "head": "Authorization: Bearer abcdefgh12345", "mine": "pbt_abcdef123456",
+                "argv": ["env", "ANTHROPIC_AUTH_TOKEN=abc.def", "thclaws"], "run": "GH_TOKEN='two words' thclaws", "head": "Authorization: Bearer abcdefgh12345", "mine": "pbt_abcdef123456", "pass": "saw pbh_AbCdEfGh12345678_-xy and pbo_ZyXwVuTs87654321 here",
                 "cookie": "purrbot_user=abc", "line": "cookie purrbot_pair=abc; x", "known": "see Zq9-by-heart_77 there", "apiKey": "k", "env": { "GLM_API_KEY": "v", "list_token": ["a", 1] },
                 "zai": "0123456789abcdef0123456789abcdef.AbCdEfGhIjKlMnOp"
             }),
@@ -468,6 +471,8 @@ mod tests {
             "abc.def",
             "abcdefgh",
             "abcdef123456",
+            "AbCdEfGh12345678",
+            "ZyXwVuTs87654321",
             "=abc",
             "by-heart",
             "\"k\"",
@@ -520,14 +525,16 @@ mod tests {
         assert!(data(&l)[1].to_string().len() < 100);
         l.add("picture", None, json!({ "type": "image", "data": "a".repeat(5_000_000) }));
         assert_eq!(data(&l)[2]["type"], "image");
-        for _ in 0..1000 {
-            l.add("x", None, many(200));
+        // twice as much as it keeps, made once
+        let some = many(200);
+        for _ in 0..650 {
+            l.add("x", None, some.clone());
         }
         let all = l.since(0, None);
         let bytes: usize = all.iter().map(|e| e.data.to_string().len()).sum();
         assert!(bytes <= ALL && all.len() > 200, "{bytes} bytes in {} events", all.len());
-        assert_eq!(all.last().unwrap().seq, 1003);
-        assert_eq!(l.since(1002, None).len(), 1, "the numbers still fit");
+        assert_eq!(all.last().unwrap().seq, 653);
+        assert_eq!(l.since(652, None).len(), 1, "the numbers still fit");
     }
 
     #[test]

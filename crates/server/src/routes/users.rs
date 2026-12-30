@@ -16,11 +16,10 @@ use serde_json::{Value, json};
 use super::Routes;
 use crate::App;
 use crate::core::debug::now_ms;
-use crate::http::identity::cookie;
 use crate::http::pair::{self, header};
 use crate::http::passkeys::{self, Party};
 use crate::http::signin::{self, Way};
-use crate::http::users::{self, NO_SESSION_COOKIE, Passkey, Status, User};
+use crate::http::users::{self, Passkey, Status, User};
 use crate::http::who::SessionHow;
 use crate::http::{B, Fail, How, P, Role, Who, tailnet};
 use crate::workspaces::config;
@@ -79,10 +78,10 @@ fn me(app: &App, who: &Who) -> Value {
         "passkeys": of("passkeys", json!([])),
     })
 }
-fn signed_in(app: &App, u: &User, how: SessionHow) -> Answer {
-    let sid = users::start_session(app, u, how, None)?;
+fn signed_in(app: &App, h: &HeaderMap, u: &User, how: SessionHow) -> Answer {
+    let set = users::start_session(app, u, how, None, h)?;
     let body = me(app, &u.as_who(How::Session, Some(how)));
-    Ok((AppendHeaders([(SET_COOKIE, users::session_cookie(&sid))]), Json(body)).into_response())
+    Ok((AppendHeaders([(SET_COOKIE, set)]), Json(body)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -93,7 +92,7 @@ struct Login {
 async fn login(State(app): Server, ip: Ip, h: HeaderMap, B(b): B<Login>) -> Answer {
     open(&app, Way::Password)?;
     let u = users::sign_in(&app, &b.login, &b.password, &pair::client_ip(&app, &h, &ip.0)).await?;
-    signed_in(&app, &u, SessionHow::Password)
+    signed_in(&app, &h, &u, SessionHow::Password)
 }
 
 #[derive(Deserialize)]
@@ -101,18 +100,15 @@ struct Accept {
     token: String,
     password: String,
 }
-async fn accept_invite(State(app): Server, B(b): B<Accept>) -> Answer {
+async fn accept_invite(State(app): Server, h: HeaderMap, B(b): B<Accept>) -> Answer {
     open(&app, Way::Invite)?;
     let u = users::accept_invite(&app, &b.token, &b.password).await?;
-    signed_in(&app, &u, SessionHow::Invite)
+    signed_in(&app, &h, &u, SessionHow::Invite)
 }
 
 async fn logout(State(app): Server, h: HeaderMap) -> Answer {
-    let sid = cookie(&h, "purrbot_user");
-    if !sid.is_empty() {
-        users::end_session(&app, &sid)?;
-    }
-    Ok((AppendHeaders([(SET_COOKIE, NO_SESSION_COOKIE)]), Json(json!({ "ok": true }))).into_response())
+    users::end_session(&app, &h)?;
+    Ok((AppendHeaders(users::no_session_cookie(&h).into_iter().map(|c| (SET_COOKIE, c))), Json(json!({ "ok": true }))).into_response())
 }
 
 /// The address passkeys are for: this server's own https one, never a Host header a client sends. Without one, only this
@@ -150,7 +146,7 @@ async fn passkey_verify(State(app): Server, h: HeaderMap, B(b): B<Value>) -> Ans
         no()
     })?;
     users::passkey_used(&app, &u.id, &p.id, counter)?;
-    signed_in(&app, &u, SessionHow::Passkey)
+    signed_in(&app, &h, &u, SessionHow::Passkey)
 }
 
 // ── me ──
@@ -173,19 +169,19 @@ struct NewPassword {
     #[serde(default)]
     revoke_tokens: Option<bool>,
 }
-async fn change_password(State(app): Server, who: Who, B(b): B<NewPassword>) -> Answer {
+async fn change_password(State(app): Server, who: Who, h: HeaderMap, B(b): B<NewPassword>) -> Answer {
     let u = person(&app, &who).ok_or_else(|| Fail::bad(NOBODY))?;
     if !users::knows_password(&app, &u, b.current.as_deref().unwrap_or_default()).await? {
         return Err(Fail::new(401, "the current password is wrong"));
     }
-    let u = users::set_password(&app, &u, &b.password, b.revoke_tokens == Some(true)).await?;
+    let u = users::set_password(&app, &u, &b.password, b.revoke_tokens == Some(true), who.key.as_deref()).await?;
     let ok = Json(json!({ "ok": true }));
     if who.how != How::Session {
         return Ok(ok.into_response());
     }
     // every sign-in ended, this one goes on with a new cookie
-    let sid = users::start_session(&app, &u, SessionHow::Password, None)?;
-    Ok((AppendHeaders([(SET_COOKIE, users::session_cookie(&sid))]), ok).into_response())
+    let set = users::start_session(&app, &u, SessionHow::Password, None, &h)?;
+    Ok((AppendHeaders([(SET_COOKIE, set)]), ok).into_response())
 }
 
 async fn my_tokens(State(app): Server, who: Who) -> Json<Vec<Value>> {
@@ -299,7 +295,7 @@ async fn invite(State(app): Server, who: Who, h: HeaderMap, B(b): B<NewPerson>) 
     }
     let (u, token) = users::invite(&app, &b.login, b.name.as_deref(), b.role, &who)?;
     // the address other devices use, else the one this page was opened on. Never a hosted page's own, and never another port
-    // of this computer (any page of it may ask, `shell::same_origin`): the link goes here
+    // of this computer (a link that works there only): the link goes here
     let page = header(&h, "origin");
     let here = |p: &str| ["//127.", "//localhost"].iter().any(|l| p.contains(l)) || app.settings.sites.iter().any(|s| s == p);
     let base = match tailnet::served_base(&app).await {
@@ -335,7 +331,7 @@ async fn change(State(app): Server, who: Who, P(p): P<Id>, B(b): B<Change>) -> R
         Ok(u)
     })?;
     if !u.is_approved() {
-        users::end_sessions(&app, &u.id)?;
+        users::end_sessions(&app, &u.id, None)?;
     }
     Ok(Json(users::public(&u)))
 }
@@ -345,7 +341,7 @@ async fn remove(State(app): Server, who: Who, P(p): P<Id>) -> Result<Json<Value>
         all.remove(i);
         users::last_admin(all, &who)
     })?;
-    users::end_sessions(&app, &p.id)?;
+    users::end_sessions(&app, &p.id, None)?;
     Ok(Json(json!({ "ok": true })))
 }
 

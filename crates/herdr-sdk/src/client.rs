@@ -411,7 +411,7 @@ pub(crate) fn result_of(method: &str, line: &[u8]) -> Result<Value> {
 
 /// `null` where we want a word or a number reads like a field that is not there: it gets its default. Otherwise one such
 /// field of another herdr would cost us the whole list it stands in.
-pub(crate) fn without_nulls(mut v: Value) -> Value {
+pub fn without_nulls(mut v: Value) -> Value {
     match &mut v {
         Value::Object(o) => {
             o.retain(|_, v| !v.is_null());

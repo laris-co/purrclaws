@@ -1,6 +1,7 @@
 # The HTTP API
 
-Everything the page does goes over this API, and so do the command line, the SDK and the iPhone app. Requests and answers are
+Everything the page does goes over this API, and so do [the command line](cli.md), the SDK and the iPhone app. The server listens
+on `http://127.0.0.1:4747`, on this computer only. Requests and answers are
 JSON, unless a row below says otherwise. The server's own page at `/openapi` shows every field of every route and lets you try
 them; `/openapi/json` is the same as an OpenAPI document. Both are for admins.
 
@@ -107,6 +108,7 @@ A session is one chat, whatever its engine. Its id never changes, also when it g
 | `GET /api/sessions` | user | `?limit=&dir=` | the sessions, newest first; with `dir` those of one folder |
 | `GET /api/sessions/table` | user | `?limit=&refresh=` | the same with who, project and folder |
 | `GET /api/sessions/:id` | user |  | its messages |
+| `GET /api/sessions/:id/tail` | user | `?last=` (25, at most 2000) | the newest messages, each with its time, and which engine and folder; reads only the end of the transcript |
 | `GET /api/sessions/:id/meta` | user |  | its folder and title |
 | `POST /api/sessions/:id/rename` | user | `{title}` | a new title |
 | `POST /api/sessions/:id/fork` | admin | `{title?}` | a copy that goes on by itself |
@@ -302,7 +304,7 @@ The notes in a member's folder (`ψ/`), searched inside the server.
 
 ## From a program
 
-[`sdk/`](../sdk/README.md) is a typed client in TypeScript, with every request and answer; the command line is made with it.
+[`sdk/`](../sdk/README.md) is a typed client in TypeScript, with every request and answer; [the command line](cli.md) is made with it.
 
 ```ts
 import { Purr } from "./sdk";

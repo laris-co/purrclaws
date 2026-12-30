@@ -126,7 +126,7 @@ impl Store {
         }
     }
 
-    fn find(&self, id: &str) -> Option<PathBuf> {
+    pub fn find(&self, id: &str) -> Option<PathBuf> {
         if !is_session_id(id) {
             return None;
         }
@@ -157,6 +157,27 @@ impl Store {
         Ok(Open { session, path })
     }
 
+    /// A session thClaws has no file of, begun with what was said in it so far. Who speaks takes turns in there, the person
+    /// first: a model refuses anything else.
+    pub fn retell(&self, cwd: &Path, id: &str, model: &str, before: &[Message]) -> Result<Open> {
+        let mut said: Vec<types::Message> = Vec::new();
+        for m in before {
+            let words: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.trim()) } else { None }).collect();
+            let words = words.join("\n\n");
+            let role = if m.role == Role::User { types::Role::User } else { types::Role::Assistant };
+            if words.is_empty() || said.is_empty() && role != types::Role::User {
+                continue;
+            }
+            match said.last_mut().filter(|l| l.role == role) {
+                Some(l) => l.content.push(ContentBlock::text(words)),
+                None => said.push(types::Message { role, content: vec![ContentBlock::text(words)] }),
+            }
+        }
+        let mut open = self.create(cwd, id, model)?;
+        open.save(said).map_err(failed)?;
+        Ok(open)
+    }
+
     /// The session `id`, to go on with in `cwd`. Its file stays where it is. A fenced turn finds only what is in its own
     /// folder.
     pub fn open(&self, cwd: &Path, id: &str, fenced: bool) -> Result<Open> {
@@ -166,6 +187,22 @@ impl Store {
         let mut session = Session::load_from(&path).map_err(failed)?;
         session.id = id.into();
         Ok(Open { session, path })
+    }
+
+    /// A new session with nothing said yet, on the disk: `thclaws --resume <id>` in `cwd` begins it. Without the file thClaws
+    /// would start another one, with an id of its own.
+    pub fn begin(&self, cwd: &Path, id: &str, model: &str) -> Result<()> {
+        if !is_session_id(id) {
+            return Err(failed(format!("not a session id: {id}")));
+        }
+        let o = self.create(cwd, id, model)?;
+        o.session.write_header_if_missing(&o.path).map_err(failed)
+    }
+
+    /// When the file of a session was written last.
+    pub fn changed_at(&self, id: &str) -> Option<u64> {
+        let m = std::fs::metadata(self.find(id)?).ok()?;
+        Some(ms(m.modified()))
     }
 
     pub fn list(&self, dir: Option<&Path>, limit: usize) -> Vec<Kept> {
@@ -213,19 +250,39 @@ impl Store {
         Some(lines.enumerate().filter_map(|(n, l)| message(id, n, &l)).collect())
     }
 
-    /// The same talk under a new id: every line as it is, but the id in the first.
+    /// The same talk under a new id.
     pub fn fork(&self, id: &str) -> Result<String> {
         let from = self.find(id).ok_or_else(|| EngineError::NoSession(id.into()))?;
         let new = new_session_id();
+        self.copy(&from, &new)?;
+        Ok(new)
+    }
+
+    /// A talk that a `thclaws` program began in `cwd` under an id of its own (`sess-…`), from now on also under `id`. False:
+    /// `id` is there already, or that talk is not.
+    pub fn adopt(&self, cwd: &Path, theirs: &str, id: &str) -> Result<bool> {
+        let plain = theirs.starts_with("sess-") && theirs.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        let Some(from) = file_in(cwd, theirs).filter(|_| plain && is_session_id(id) && file_in(cwd, id).is_none()) else {
+            return Ok(false);
+        };
+        self.copy(&from, id)?;
+        self.remember(cwd);
+        Ok(true)
+    }
+
+    /// A session's file beside itself as `new`: every line as it is, but the id in the first.
+    fn copy(&self, from: &Path, new: &str) -> Result<()> {
         let to = from.with_file_name(format!("{new}.jsonl"));
         let part = to.with_extension("part");
+        // left by a program that was killed in the middle of this copy: it would stand in the way for ever
+        let _ = std::fs::remove_file(&part);
         let copy = || -> std::io::Result<()> {
             let mut out = std::io::BufWriter::new(std::fs::OpenOptions::new().write(true).create_new(true).open(&part)?);
-            for line in BufReader::new(std::fs::File::open(&from)?).lines() {
+            for line in BufReader::new(std::fs::File::open(from)?).lines() {
                 let line = line?;
                 match serde_json::from_str::<Value>(&line) {
                     Ok(mut v) if v["type"] == "header" => {
-                        v["id"] = new.as_str().into();
+                        v["id"] = new.into();
                         writeln!(out, "{v}")?;
                     }
                     _ => writeln!(out, "{line}")?,
@@ -237,8 +294,7 @@ impl Store {
         copy().map_err(|e| {
             let _ = std::fs::remove_file(&part);
             EngineError::Failed(format!("the session could not be copied: {e}"))
-        })?;
-        Ok(new)
+        })
     }
 }
 
@@ -285,9 +341,10 @@ fn has_pictures(m: &types::Message) -> bool {
     })
 }
 
-/// What a list shows of a session: read line by line, and only the lines that matter are parsed.
+/// What a list shows of a session: read line by line, and only the lines that matter are parsed. `None`: nothing was said in
+/// it (a terminal that was opened and closed again leaves such a file).
 fn summary(path: &Path, id: String, cwd: PathBuf, modified_at: u64) -> Option<Kept> {
-    let (mut created_at, mut title, mut first) = (0, None, None);
+    let (mut created_at, mut title, mut first, mut said) = (0, None, None, false);
     for line in BufReader::new(std::fs::File::open(path).ok()?).split(b'\n').map_while(std::io::Result::ok) {
         let starts = |s: &str| line.starts_with(s.as_bytes());
         let wanted = starts(r#"{"type":"header""#) || starts(r#"{"type":"rename""#) || (first.is_none() && starts(r#"{"type":"user""#));
@@ -298,8 +355,14 @@ fn summary(path: &Path, id: String, cwd: PathBuf, modified_at: u64) -> Option<Ke
         match v["type"].as_str() {
             Some("header") => created_at = v["created_at"].as_u64().unwrap_or(0) * 1000,
             Some("rename") => title = v["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string),
-            _ => first = v["content"].as_array().and_then(|c| c.iter().find_map(|b| b["text"].as_str())).map(str::to_string),
+            _ => {
+                said = true;
+                first = v["content"].as_array().and_then(|c| c.iter().find_map(|b| b["text"].as_str())).map(str::to_string);
+            }
         }
+    }
+    if !said {
+        return None;
     }
     let created_at = if created_at == 0 { modified_at } else { created_at };
     Some(Kept { id, cwd, title, first_prompt: first.unwrap_or_default(), created_at, modified_at })
@@ -394,6 +457,26 @@ mod tests {
         // thClaws' own store reads it too
         let t = thclaws_core::session::SessionStore::new(a.join(DIR)).load(&one).unwrap();
         assert_eq!((t.id.as_str(), t.messages.len()), (one.as_str(), 2));
+    }
+
+    #[test]
+    fn a_session_begun_for_a_terminal() {
+        let (_d, cwd) = dir();
+        let s = Store::default();
+        let id = new_session_id();
+        s.begin(&cwd, &id, "zai/glm-5.4").unwrap();
+        // thClaws finds it by its id, and goes on in that file with one header
+        let own = thclaws_core::session::SessionStore::new(cwd.join(DIR));
+        let mut t = own.load(&id).unwrap();
+        assert_eq!((t.id.as_str(), t.messages.len()), (id.as_str(), 0));
+        assert_eq!((s.list(None, 10).len(), s.history(&id).unwrap().len()), (0, 0), "nothing was said yet: not in the list");
+        t.sync(vec![types::Message::user("hi"), types::Message::assistant("hello")]);
+        own.save(&mut t).unwrap();
+        let text = std::fs::read_to_string(cwd.join(DIR).join(format!("{id}.jsonl"))).unwrap();
+        assert_eq!(text.matches(r#""type":"header""#).count(), 1);
+        assert_eq!((s.list(None, 10)[0].id.as_str(), s.history(&id).unwrap().len()), (id.as_str(), 2));
+        assert_eq!(s.changed_at(&id), Some(s.list(None, 10)[0].modified_at));
+        assert!(s.changed_at(&new_session_id()).is_none() && s.begin(&cwd, "../x", "m").is_err());
     }
 
     #[test]

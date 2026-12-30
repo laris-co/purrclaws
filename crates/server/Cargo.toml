@@ -33,8 +33,8 @@ ciborium = "0.2"
 ed25519-dalek = { version = "3", default-features = false }
 futures.workspace = true
 gethostname = "1"
-# git, without starting it: the charter (a commit on a branch, a repository made from a folder) and what the hub shows of a
-# checkout. 0.90 is the last one for our rust-version
+# git, without starting it: the charter (a commit on a branch, a repository made from a folder) and what the hub and
+# the spaces show of a checkout. 0.90 is the last one for our rust-version
 gix = { version = "0.90", default-features = false, features = ["index", "parallel", "revision", "sha1", "status"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
@@ -44,7 +44,7 @@ icu_segmenter = "1.5"
 ignore = "0.4"
 indexmap.workspace = true
 mime_guess = "2"
-nix = { version = "0.32", default-features = false, features = ["fs"] }
+nix = { version = "0.32", default-features = false, features = ["fs", "process", "user"] }
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 p256 = { version = "0.13", features = ["ecdsa"] }
 p384 = { version = "0.13", features = ["ecdsa"] }
@@ -55,14 +55,16 @@ regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 # checks signatures only (Windows Hello signs with RSA): RUSTSEC-2023-0071 is about private keys, there is none here
 rsa = { version = "0.9", default-features = false, features = ["sha2", "u64_digit"] }
-# stops a program together with everything it started (direnv, pass, a plugin, a terminal), and says whether the server behind a lock
-# file still runs; safe Rust, already in the tree
-rustix = { version = "1", features = ["process"] }
+# stops a program together with everything it started (direnv, pass, a plugin, a terminal), and says whether the server behind a
+# lock file still runs; "thread": drops the capabilities in `core::den`. Safe Rust, already in the tree
+rustix = { version = "1", features = ["process", "thread"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
 sha2.workspace = true
 subtle = "2"
+# the processes of this machine: /proc on Linux, the kernel's own calls on macOS; 0.38 is the last one for our rust-version
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true

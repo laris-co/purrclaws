@@ -51,8 +51,8 @@ describe("maw purr", () => {
     const m = await run("maw/purr.ts", "status");
     const p = await run("bin/purrbot.ts", "status");
     expect([m.code, p.code]).toEqual([1, 1]);
-    expect(m.err).toBe(p.err.replaceAll("purrbot: no purrbot", "maw purr: no purrbot").replaceAll("purrbot doctor", "maw purr doctor"));
-    expect(m.err).toContain(`no purrbot server answers at ${closed}`);
+    expect(m.err).toBe(p.err.replaceAll("purrbot: no purrclaws", "maw purr: no purrclaws").replaceAll("purrbot doctor", "maw purr doctor"));
+    expect(m.err).toContain(`no purrclaws server answers at ${closed}`);
   });
 
   test("help --json: every usage line starts with maw purr", async () => {

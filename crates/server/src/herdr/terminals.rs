@@ -46,8 +46,9 @@ use tokio_util::task::TaskTracker;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
-use crate::http::{Who, users};
-use crate::sessions::{catch_up, index, live};
+use crate::engines::tickets::Ticket;
+use crate::http::{Who, pass, users};
+use crate::sessions::{catch_up, index, live, writer};
 use crate::workspaces::config;
 
 /// The last output that is kept, for whoever comes back.
@@ -72,8 +73,8 @@ pub(super) const HISTORY: Duration = Duration::from_secs(10);
 /// From the polite signal to the one no program can ignore.
 const PATIENCE: Duration = Duration::from_secs(3);
 
-/// What a terminal runs. `env` is the program's whole environment and may hold the model key: it goes to the program and
-/// nowhere else, so this type cannot be printed.
+/// What a terminal runs. `env` is the program's whole environment, with a ticket for the model in it: it goes to the program
+/// and nowhere else, so this type cannot be printed.
 pub struct Order {
     /// a session id, `new:<folder>`, or `herdr:<pane>`: what GET /api/info shows
     pub key: String,
@@ -83,6 +84,10 @@ pub struct Order {
     pub cwd: PathBuf,
     pub argv: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// the ticket in `env`: over when the program has ended
+    pub ticket: Option<Ticket>,
+    /// what its commands may ask this server; it ends with the program
+    pub pass: Option<pass::Held>,
     /// the command as the page shows it
     pub label: String,
     pub cols: u16,
@@ -159,6 +164,7 @@ struct Term {
     /// its process is gone (its last output may still be on the way): the number may belong to another one now
     reaped: AtomicBool,
     exit: watch::Sender<Option<i32>>,
+    ticket: Mutex<Option<Ticket>>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -181,8 +187,12 @@ pub struct Terminals {
 }
 
 impl Terminals {
+    /// The one that runs this session, in whatever lane: it may have been opened as a new one.
     fn find(&self, session: &str) -> Option<Arc<Term>> {
-        lock(&self.all).get(session).filter(|t| t.runs()).cloned()
+        lock(&self.all).values().find(|t| t.session.as_deref() == Some(session) && t.runs()).cloned()
+    }
+    pub(super) fn has_lane(&self, lane: &str) -> bool {
+        lock(&self.all).get(lane).is_some_and(|t| t.runs())
     }
 
     /// Does a terminal of ours run this session?
@@ -197,9 +207,12 @@ impl Terminals {
         // before the task runs: a program that ends at once leaves no gap
         let held = Held::hold(&app, t.session.as_deref());
         self.writing.spawn(async move {
+            if let Some(s) = &t.session {
+                catch_up::away(&app, s).await;
+            }
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
             if let Some(s) = &t.session {
-                let said = tokio::time::timeout(HISTORY, catch_up::session(&app, s)).await;
+                let said = tokio::time::timeout(HISTORY, catch_up::back(&app, s)).await;
                 t.log(
                     &app,
                     "term.said",
@@ -331,11 +344,12 @@ impl Term {
             state: Mutex::new(State { cols: o.cols, rows: o.rows, ..Default::default() }),
             reaped: AtomicBool::new(false),
             exit: watch::channel(None).0,
+            ticket: Mutex::new(o.ticket),
             runtime,
         });
         t.log(app, "term.spawn", json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows }));
 
-        if let Err(e) = t.attend(app, child, output, typing, typed) {
+        if let Err(e) = t.attend(app, child, o.pass, output, typing, typed) {
             // no thread to be had: nobody would see this program or could end it
             t.signal(Signal::KILL);
             return Err(e.into());
@@ -348,6 +362,7 @@ impl Term {
         self: &Arc<Self>,
         app: &Arc<App>,
         mut child: Box<dyn Child + Send + Sync>,
+        pass: Option<pass::Held>,
         output: Box<dyn Read + Send>,
         typing: Box<dyn Write + Send>,
         typed: threads::Receiver<Typed>,
@@ -366,7 +381,10 @@ impl Term {
         let a = app.clone();
         std::thread::Builder::new().name("term-end".into()).spawn(move || {
             let code = child.wait().map(|s| exit_code(&s)).unwrap_or(1);
+            drop(pass);
             me.reaped.store(true, Ordering::SeqCst);
+            // what it left running has no more use for it
+            lock(&me.ticket).take();
             // what it wrote last comes before the news that it ended. Something it left running may keep the output open:
             // then the end is when nothing more comes
             let mut seen = me.read.load(Ordering::Relaxed);
@@ -561,7 +579,8 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
     let (cols, rows) = (o.cols, o.rows);
     let one = all.starting.lock().await;
     anyhow::ensure!(!all.stopping.load(Ordering::SeqCst), "the server is stopping");
-    let running = lock(&all.all).get(&o.lane).filter(|t| t.runs()).cloned();
+    let in_lane = lock(&all.all).get(&o.lane).filter(|t| t.runs()).cloned();
+    let running = in_lane.or_else(|| all.find(o.session.as_deref()?));
     let fresh = running.is_none();
     let term = match running {
         Some(t) => t,
@@ -571,9 +590,9 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
             anyhow::ensure!(!o.session.as_deref().is_some_and(|s| app.chat.is_busy(s)), super::terminal_order::CHAT_RUNS);
             // what an engine keeps warm for this session lets go of it; only now no chat turn can warm it again
             if let Some(s) = &o.session {
-                // or a pane it was woken into while this order was made
-                if let Some((_, pane)) = live::waking_in(app, s).await {
-                    anyhow::bail!(super::terminal_order::in_a_pane(&pane));
+                // or a pane it was opened in while this order was made
+                if let Some(w) = writer::in_herdr(app, s, true).await {
+                    anyhow::bail!(super::terminal_order::in_a_pane(&w.pane.unwrap_or_default()));
                 }
                 let all = app.engines.list();
                 let _ = tokio::time::timeout(HISTORY, futures::future::join_all(all.iter().map(|e| e.release(s)))).await;

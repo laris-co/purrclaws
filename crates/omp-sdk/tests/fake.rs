@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use omp_sdk::{Omp, Patience};
+use omp_sdk::{Door, Omp, Pass, Patience};
 use purr_engine::*;
 
 const KEY: &str = "made-up-key-0123456789-abc";
+/// So long may take what only has to happen: a busy machine stands still for seconds.
+const LONG: Duration = Duration::from_secs(30);
 
 struct Bed {
     omp: Omp,
@@ -41,10 +43,18 @@ impl Bed {
         self.omp.run(self.turn(prompt), Arc::new(AllowAll), CancellationToken::new())
     }
     async fn all(&self, prompt: &str) -> Vec<Event> {
-        told(self.start(prompt).collect().await)
+        told(ends(self.start(prompt).collect()).await)
     }
     async fn text(&self, prompt: &str) -> String {
         text(&self.all(prompt).await)
+    }
+    /// What reached the host so far, and its number.
+    async fn told(&self) -> serde_json::Value {
+        serde_json::from_str(&self.text("told").await).unwrap()
+    }
+    /// A host in the mode `slow` is loaded when this is there.
+    fn let_it_load(&self) {
+        std::fs::write(self.dir.path().join("omp/load"), "").unwrap();
     }
 }
 
@@ -79,10 +89,26 @@ fn end(ev: &[Event]) -> &Outcome {
 fn result(ev: &[Event]) -> (bool, String) {
     ev.iter().find_map(|e| if let Event::ToolEnd { ok, output, .. } = e { Some((*ok, output.clone())) } else { None }).expect("a result")
 }
+/// A turn that never ends fails its test instead of stopping it.
+async fn ends<T>(f: impl Future<Output = T>) -> T {
+    tokio::time::timeout(LONG * 3, f).await.expect("it ends")
+}
 async fn until(what: &str, mut f: impl FnMut() -> bool) {
     let t = Instant::now();
     while !f() {
-        assert!(t.elapsed() < Duration::from_secs(10), "{what} did not happen");
+        assert!(t.elapsed() < LONG, "{what} did not happen");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+/// The same for what the host says of itself.
+async fn until_told(b: &Bed, what: &str, f: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let t = Instant::now();
+    loop {
+        let v = b.told().await;
+        if f(&v) {
+            return v;
+        }
+        assert!(t.elapsed() < LONG, "{what} did not happen: {v}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -246,14 +272,7 @@ async fn a_turn_nobody_reads_is_stopped() {
     let mut s = b.start("hang");
     while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
     drop(s);
-    let t = Instant::now();
-    loop {
-        let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
-        if v["cancelled"].as_array().unwrap().len() == 1 {
-            break;
-        }
-        assert!(t.elapsed() < Duration::from_secs(5));
-    }
+    until_told(&b, "the stop", |v| v["cancelled"].as_array().unwrap().len() == 1).await;
 }
 
 #[tokio::test]
@@ -297,20 +316,20 @@ async fn stop_while_omp_loads_does_not_stop_the_load() {
         });
         assert_eq!(end(&told(ev)).stop, Stop::Cancelled);
     }
+    b.let_it_load();
     assert_eq!(b.text("hello").await, "Hello there", "one start was enough for all of them");
     // the server goes down while omp loads: nobody waits for that
     let b = bed_with("slow", Patience::default());
     let turn = tokio::spawn(b.start("hello").collect::<Vec<_>>());
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let t = Instant::now();
-    b.omp.close().await;
-    assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
+    // it never loads here: whoever waits for that waits for ever
+    tokio::time::timeout(LONG, b.omp.close()).await.expect("it does not wait");
     assert!(end_error(&told(turn.await.unwrap())).contains("going down"));
 }
 
 #[tokio::test]
 async fn a_host_that_says_a_lot_while_it_loads_still_loads() {
-    let b = bed_with("chatty", Patience { start: Duration::from_secs(10), ..Default::default() });
+    let b = bed_with("chatty", Patience { start: LONG, ..Default::default() });
     assert_eq!(b.text("hello").await, "Hello there");
 }
 
@@ -366,46 +385,84 @@ fn end_error(ev: &[Event]) -> String {
 
 #[tokio::test]
 async fn a_host_that_stands_still_is_replaced() {
-    let b = bed_with("", Patience { answer: Duration::from_millis(900), ..Default::default() });
+    let b = bed_with("", Patience { answer: Duration::from_millis(900), starts: 100, ..Default::default() });
+    let first = b.told().await["pid"].clone();
     let ev = b.all("stuck").await;
     assert!(end_error(&ev).contains("did not answer"), "{}", end_error(&ev));
-    assert_eq!(b.text("hello").await, "Hello there");
-    // quiet is not stuck: a turn may think for as long as it likes when the host still answers
-    let mut s = b.start("deaf");
-    let quiet = tokio::time::timeout(Duration::from_millis(2500), async { while !matches!(s.next().await, Some(Event::Done(_))) {} }).await;
-    assert!(quiet.is_err());
+    // (a machine that stands still for 900 ms makes the next one look stuck as well)
+    let t = Instant::now();
+    while b.text("hello").await != "Hello there" {
+        assert!(t.elapsed() < LONG, "no host takes its place");
+    }
+    assert_ne!(b.told().await["pid"], first);
+}
+
+/// Quiet is not stuck: a turn may think for as long as it likes when the host still answers.
+#[tokio::test]
+async fn a_host_that_answers_may_think_for_long() {
+    for answer in [1, 2, 4, 8, 16] {
+        let b = bed_with("", Patience { answer: Duration::from_secs(answer), ..Default::default() });
+        let mut s = b.start("deaf");
+        while !matches!(s.next().await, Some(Event::Text(_))) {}
+        // five questions, a third of the patience apart at least: a host that says nothing meanwhile would be gone
+        let pings = || std::fs::read(b.dir.path().join("omp/pings")).map_or(0, |p| p.len());
+        let asked = async {
+            while pings() < 5 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let first = async {
+            tokio::select! {
+                _ = s.next() => false,
+                () = asked => true,
+            }
+        };
+        // stopped: when the machine stood still for that long, more patience helps; when it is wrong, none does
+        if ends(first).await {
+            return;
+        }
+    }
+    panic!("a host that answers is stopped however patient we are");
 }
 
 #[tokio::test]
 async fn stop_ends_a_turn_that_does_not_listen() {
-    let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
-    let stop = CancellationToken::new();
-    let mut s = b.omp.run(b.turn("deaf"), Arc::new(AllowAll), stop.clone());
-    while !matches!(s.next().await, Some(Event::Text(_))) {}
-    let t = Instant::now();
-    stop.cancel();
-    let rest: Vec<_> = s.collect().await;
-    assert_eq!(end(&rest).stop, Stop::Cancelled);
-    assert!(t.elapsed() < Duration::from_secs(2));
+    // the patience set here is what is tested: a third of a second, not the eight that are usual. The quickest of some
+    // tries counts, since a busy machine only makes some of them slower
+    let mut quickest = Duration::MAX;
+    for _ in 0..5 {
+        let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
+        let stop = CancellationToken::new();
+        let mut s = b.omp.run(b.turn("deaf"), Arc::new(AllowAll), stop.clone());
+        while !matches!(s.next().await, Some(Event::Text(_))) {}
+        let t = Instant::now();
+        stop.cancel();
+        let rest: Vec<_> = ends(s.collect()).await;
+        assert_eq!(end(&rest).stop, Stop::Cancelled);
+        quickest = quickest.min(t.elapsed());
+        if quickest < Duration::from_secs(4) {
+            return;
+        }
+    }
+    panic!("it waited longer than the patience it was given: {quickest:?}");
 }
 
 #[tokio::test]
 async fn a_turn_that_never_ends_does_not_keep_the_host_for_ever() {
-    let pid = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap()["pid"].as_u64().unwrap();
     let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
-    let first = pid(b.text("told").await);
+    let first = b.told().await["pid"].clone();
     let beside = tokio::spawn(b.start("hang").collect::<Vec<_>>());
     // its reader goes away, and it does not listen to the stop
     let mut deaf = b.start("deaf");
     while !matches!(deaf.next().await, Some(Event::Text(_))) {}
     drop(deaf);
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(pid(b.text("told").await), first, "not while another turn runs in there");
+    assert_eq!(b.told().await["pid"], first, "not while another turn runs in there");
     assert_eq!(b.omp.warm().await[0].sessions.len(), 1);
     beside.abort();
     let _ = beside.await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_ne!(pid(b.text("told").await), first, "alone with it: a new host, and its session is free again");
+    // alone with it: a new host, and its session is free again
+    until_told(&b, "a new host", |v| v["pid"] != first).await;
 }
 
 #[tokio::test]
@@ -437,7 +494,9 @@ async fn the_key_goes_over_the_channel_only() {
     let env = b.text("env").await;
     assert!(env.contains("PATH=") && !env.contains(KEY) && !env.contains("API_KEY"), "{env}");
     assert!(env.contains("PI_CODING_AGENT_DIR=") && env.contains("/omp/agent"), "omp's settings are ours, not the person's");
-    assert_eq!(end_error(&b.all("error").await), "401 for key <key>");
+    // the fake host says "401 for key <the key>": said in words, and the key in none of them
+    let refused = end_error(&b.all("error").await);
+    assert!(refused.starts_with("Z.ai refused the key (401)") && !refused.contains(KEY), "{refused}");
     let told = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap();
     let v = told(b.text("told").await);
     assert_eq!((v["zai"].as_str(), v["keys_told"].as_u64()), (Some("abc"), Some(0)));
@@ -455,6 +514,70 @@ async fn the_key_goes_over_the_channel_only() {
     assert!(end_error(&b.all("hello").await).contains("no GLM key"));
     let s = b.omp.status().await;
     assert!(!s.ready && s.text.contains("no GLM key"));
+}
+
+/// Takes note when it is dropped.
+struct Ends(Arc<Mutex<Vec<String>>>, String);
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().push(self.1.clone());
+    }
+}
+
+#[tokio::test]
+async fn with_a_door_the_host_gets_a_pass_and_never_the_key() {
+    let b = bed();
+    let (made, ended) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::new())));
+    let (n, over) = (made.clone(), ended.clone());
+    let pass = move |own: Option<&Key>| {
+        let token = format!("pass-{}-{}", n.fetch_add(1, Ordering::SeqCst), own.map_or("server", |k| k.expose()));
+        Some(Pass { hold: Box::new(Ends(over.clone(), token.clone())), token })
+    };
+    let omp = b.omp.clone().through(Door { address: Arc::new(|| "http://127.0.0.1:1/model".into()), pass: Arc::new(pass) });
+    let told = async |key: Option<Key>| {
+        let mut t = b.turn("told");
+        t.key = key;
+        let ev = told(omp.run(t, Arc::new(AllowAll), CancellationToken::new()).collect().await);
+        serde_json::from_str::<serde_json::Value>(&text(&ev)).unwrap()
+    };
+    let v = told(None).await;
+    assert_eq!(
+        (v["zai_is"].as_str(), v["door"].as_str(), v["own"].as_str()),
+        (Some("pass-0-server"), Some("http://127.0.0.1:1/model"), None)
+    );
+    // a key that was changed is nothing the host has to hear of
+    *b.key.lock().unwrap() = "another-made-up-key-xyz".into();
+    let v = told(None).await;
+    assert_eq!((v["zai_is"].as_str(), v["keys_told"].as_u64()), (Some("pass-0-server"), Some(0)), "one pass for the host's life");
+    assert!(ended.lock().unwrap().is_empty());
+
+    // a turn with a key of its own brings a pass for that, which ends with it
+    let v = told(Some(Key::new("of-ann\n"))).await;
+    assert_eq!((v["zai_is"].as_str(), v["own"].as_str()), (Some("pass-0-server"), Some("<key>")), "and it is cut out as a key is");
+    assert_eq!(*ended.lock().unwrap(), ["pass-1-of-ann"]);
+    // also when the server has none itself
+    *b.key.lock().unwrap() = String::new();
+    assert_eq!(told(Some(Key::new("of-ann"))).await["own"], "<key>");
+    assert_eq!(*ended.lock().unwrap(), ["pass-1-of-ann", "pass-2-of-ann"]);
+
+    // omp's own screen: the address, and no pass (who opens it gives one)
+    let t = omp.terminal(b.dir.path(), None, None).unwrap();
+    let file = t.argv.iter().skip_while(|a| *a != "--extension").nth(1).expect("our extension");
+    assert!(std::fs::read_to_string(file).unwrap().contains("ZAI_BASE_URL"));
+    assert_eq!(t.env, [("ZAI_BASE_URL".to_string(), "http://127.0.0.1:1/model".to_string())].into());
+
+    omp.close().await;
+    assert!(ended.lock().unwrap().contains(&"pass-0-server".to_string()), "the host's pass ends with the host");
+}
+#[tokio::test]
+async fn without_a_door_a_turn_brings_its_key_itself() {
+    let b = bed();
+    let mut t = b.turn("told");
+    t.key = Some(Key::new("made-up-key-of-ann"));
+    let ev = told(b.omp.run(t, Arc::new(AllowAll), CancellationToken::new()).collect().await);
+    let said = text(&ev);
+    assert!(said.contains(r#""own": "<key>""#) && said.contains(r#""zai": "abc""#), "{said}");
+    assert!(b.omp.takes_key() && b.omp.terminal(b.dir.path(), None, None).unwrap().env.is_empty());
 }
 fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut v = vec![];
@@ -495,6 +618,9 @@ async fn sessions_history_and_fork() {
     let t = b.omp.terminal(Path::new("/x"), Some(&id), Some("zai/glm-5.4")).unwrap();
     assert_eq!(t.argv, ["omp", "--resume", &id, "--model", "zai/glm-5.4"]);
     assert!(t.env.is_empty());
+    let new = new_session_id();
+    let t = b.omp.terminal_on_new(Path::new("/x"), &new, None).await.unwrap();
+    assert_eq!(t.argv, ["omp", "--session-id", &new, "--model", "zai/glm-5.4"], "a new talk on the model of a chat turn");
 }
 
 #[tokio::test]

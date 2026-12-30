@@ -1,8 +1,9 @@
 # purrclaws on a phone and a tablet
 
-The phone's pages are the same web app: in the browser, from the home screen, and in the app for iPhone and iPad
-([below](#the-app-for-iphone-and-ipad)), whose first tab is this page. They were drawn first and then built, for purrbot, in
-December 2026.
+Nat, 2026-12-07: "design our app in mobile … ipad mini, iphone duo, iphone and ipad pro … make server scan to pair".
+Designed first in Paper (file "purrbot — Chat skin", page "m · Mobile — phone + tablet": M1 Today, M2 Chat,
+M3 Live board sheet, T1 iPad mini split view, P1 Scan to pair), then built into the web app, so it works in Safari,
+in the home-screen web app and in a native app (`apps/ios`, below) that has its own screens.
 
 ## Sizes
 
@@ -49,8 +50,9 @@ A phone reaches the server over the tailnet (`tailscale serve`, HTTPS) and is pa
 
 ## The app for iPhone and iPad
 
-`apps/ios` is a small native app: the web page as its first tab, and native screens for bots, chats, the office and other
-machines. It is an app of its own (`co.laris.purrclaws`, `purrclaws://` links) and lies beside purrbot's.
+`apps/ios` is all native (SwiftUI), made from OC Next's code: the team and every chat in a list, the chat beside it with its
+Allow and Deny cards, tasks, groups, settings, in Thai and English. It is `co.laris.purrclaws` with `purrclaws://` links and
+lies beside purrbot's app. It has no terminal, no Live board and no office: those are in the web page.
 
 ```
 xcrun devicectl list devices                                                   # the id of your iPhone or iPad
@@ -60,7 +62,7 @@ VIA=you@other-mac apps/ios/install.sh <device-id> https://…                   
 
 With the address the first start opens your server, without a scan: over the tailnet it knows you by your login
 (`PURRBOT_TAILNET_USERS`). Without one the app asks for the pairing code. The address stays in the app that you build; nothing
-of it is in the repo. The device needs Developer Mode (Settings > Privacy & Security).
+of it is in the repo. The device needs Developer Mode (Settings > Privacy & Security) and iOS or iPadOS 26.
 
 `apps/ios/sign.py` signs with a permit that lies on the Mac already: the app's own, or the team's wildcard, and a certificate
 that is in it and not revoked. Where there is none, Xcode makes one. A new build over the old one keeps the servers in it.

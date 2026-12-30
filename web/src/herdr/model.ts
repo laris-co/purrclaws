@@ -9,7 +9,12 @@ import type { HerdrMap, HerdrMapSession, HerdrMapWorkspace, HerdrMapAgent } from
 export type Agent = UnwrapSchema<typeof HerdrMapAgent>;
 export type Space = UnwrapSchema<typeof HerdrMapWorkspace>;
 export type Sess = UnwrapSchema<typeof HerdrMapSession>;
-export type MapData = UnwrapSchema<typeof HerdrMap>;
+// note: why there is nothing to see, when no herdr runs on the server's machine (a sentence of the server's own)
+export type MapData = UnwrapSchema<typeof HerdrMap> & { note?: string };
+// that sentence in the page's language; one it does not know stays as it is
+const NO_HERDR = "herdr is not installed on this machine, so no agent stays open in a pane. Every bot still answers in the chat.";
+const NOT_RUNNING = "herdr does not run on this machine now. Open a team member, and herdr starts with it.";
+export const why = (note: string) => (note === NO_HERDR ? t("herdr is not installed on this machine, so no agent stays open in a pane. Every bot still answers in the chat.") : note === NOT_RUNNING ? t("herdr does not run on this machine now. Open a team member, and herdr starts with it.") : note);
 
 export const dot = (s: string) => (s === "working" ? "bg-amber-500" : s === "blocked" ? "bg-red-500" : s === "idle" || s === "done" ? "bg-emerald-500" : "bg-zinc-400");
 export const agentsOf = (s: Sess) => s.workspaces.reduce((n, w) => n + w.agents.length, 0);

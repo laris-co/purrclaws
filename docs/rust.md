@@ -23,6 +23,26 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Tests
+
+`cargo test --workspace`. Everybody runs it all day, several at once, on machines that stand still for seconds. So:
+
+- **Wait for the thing, not for a time.** `purrclaws::testing` has `until`, `until_so` and `ends`; the sdk crates have the
+  same few lines in their tests, `test/wait.ts` is for bun. They give up after 30 s, when something is broken. Sleeping and
+  then looking is fine only to say that something did *not* happen.
+- A limit that is tested itself: make it an argument (`Patience`, `Spec::warm`) and put a wide gap between "in time" and "too
+  late". "At once" is the quickest of some tries: a busy machine only makes some of them slower.
+- A limit on somebody who answers in milliseconds (herdr, an engine's list, another machine) goes through
+  `app.settings.limit(…)`: as written in real life, eight times as long in a test.
+- **A port is 0, a folder is a `tempdir`, variables go into `app.env`**, and what a test starts, it ends. A fixture ends by
+  itself when nobody reads it any more.
+- After you wrote a test, break the code it is about and see it fail.
+- The server's tests over HTTP are parts of one program, `crates/server/tests/all/` (a program each took longer to link than
+  to run): `cargo test -p purrclaws --test all rooms::`. A new file goes in there with a line in `main.rs`. Only one that
+  needs the process for itself is a file beside the folder (`turn_memory.rs`, `term_flood.rs`: they measure its memory).
+- `bun scripts/steady.ts` runs all of it 20 times beside busy loops and lists what failed, what is slow and what was left
+  running. Run it after a change to anything that waits.
+
 ## The debug log and its call tree
 
 `app.log.add("kind", session, json!({…}))` writes a line the page's bug button shows, at once. The kind's first word is its
@@ -52,6 +72,8 @@ takes its place in the tree along: `let here = debug::here();`, then `here.withi
   serde_json refuses the whole line then.
 - **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
   are in `session-names.json`.
+- **The end of a talk** (`sessions/tail.rs`, `GET /api/sessions/:id/tail`) has a time for every message and reads only the end
+  of the file: `purrclaws peek`, `active` and `talk --wait` live on it. While a pane works, it is the engine's own file.
 - To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
 
 ## A session between its messages
@@ -62,9 +84,9 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
 - **One writer.** `sessions/writer.rs::of` says who writes a session now: a chat turn, a terminal, a pane, or nobody. Ask it
   before anything writes. While a session is on its way into a pane it is held with `Claim::quiet`, as a turn holds it.
   Waking and putting to sleep wait for each other (`live::hold`): hold it until the choice in `keep.json` is written, too.
-- **Waking** (`sessions/live.rs::wake`) types one line into a pane. The model key is not in it: the line names a named pipe of
-  this user, and the server writes the folder's variables and the key into it for the first reader, once
-  (`core/handover.rs`). The program then has the key in its environment, as in a terminal: whoever sits there can read it.
+- **Waking** (`sessions/live.rs::wake`) types one line into a pane. No secret is in it: the line names a named pipe of
+  this user, and the server writes the folder's variables and a ticket for the model ("The model key" below) into it for the
+  first reader, once (`core/handover.rs`).
   The folder's permission goes along as a flag, always: without it thClaws and omp run every command unasked.
 - **The keeper** (`sessions/keeper.rs`) looks every 30 s and wakes long runs again after a restart of herdr, the server or the
   machine: a minute after herdr came up, in their old pane when herdr brought it back, three times in 15 minutes at most. A
@@ -83,6 +105,14 @@ A session sleeps between two messages unless somebody sets it to **long run**: t
 - **Health** (`sessions/health.rs`) says why a session does not answer, each check with the line it was decided on. Z.ai's
   error codes and what they mean here are in its tests.
 
+## The command line
+
+`bin/purrbot.ts` is TypeScript and knows nothing but the HTTP API (through `sdk/`). `purrclaws <anything but serve>` becomes it
+(`command.rs`), so one name does both. It takes that file from the image's launcher, `PURRCLAWS_ROOT` or the
+checkout it was built in, never from the folder it is called in, and bun reads no `bunfig.toml` or `.env` there. Its tests run it as a child: against a stand-in (`test/bin/stand-in.ts`), and in
+`test/bin/real.test.ts` against the built server with the scripted engine: `cargo build -p purrclaws && bun test test/bin`.
+`PURR_SERVER=<program>` names another server.
+
 ## Plugins
 
 A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that
@@ -92,14 +122,37 @@ its id. An engine plugin may not be named like an engine that is built in, so `p
 needs, is no plugin here. Plugins, their agents and maw plugins start without the server's model keys (`env::clean`): one that
 needs a key names a `pass` entry in its settings. The tests of the plugin host start real plugins, so they need bun too.
 
+## herdr
+
+herdr (the terminal manager) is optional. Where it is missing, every route about it answers with empty lists and a `note` that
+says so. `herdr/panes.rs` says which talk is live in which pane, `herdr/map.rs` (`everyone`) every agent and space of this
+machine, thClaws too, which herdr itself does not know.
+
+- **Its program is started in two places only**: `Home::ensure` (a session whose server is down) and `herdr/machines.rs` (other
+  machines, over ssh; never one that is switched off in `herdr machine list`). Everything else goes over its socket.
+- **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. Its
+  program gets a ticket for the model through a pipe that is read once (`core/handover.rs`), so neither the key nor the ticket is
+  in a command line or a log ("The model key", below).
+- **One at a time**: whatever opens or closes a member's pane holds its folder (`team_control::Hands`), and its talk is claimed
+  (`Claim::quiet`) until the program shows itself. A pane we opened is remembered
+  (`panes::is_restored`), so it is never taken for one that herdr brought back without its ticket.
+- **Processes** (`herdr/procs.rs`) come from the crate `sysinfo`: no `ps`, no `lsof`.
+- To see it: `scripts/proof/make-herdr.sh` makes panes and a team inside the app's container.
+
 ## Which key a turn runs on
 
 `core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
 direnv, only when it is allowed), and apart from them the turn's own GLM key when there is one: `ZAI_API_KEY` in that
 `.envrc`, or a provider from Settings on Z.ai whose key is in `pass`. No key of its own means the server's. `TurnEnv::give`
-puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`). A model
-key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
+puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`: thClaws
+and omp can). A model key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
+
+`ZAI_BASE_URL` in the server's own environment sends thClaws' calls, and the key with them, to another address: an `https://` one,
+or `http://` on this computer. Anything else is left out, with a line in the server's output. omp does not read it: its calls
+go to Z.ai, unless `PURRCLAWS_OMP_BASE_URL` names another address, under the same rule. A `baseUrl` in omp's `models.yml` moves
+nothing: that file is where a command of an agent can write, and the key goes where the address says. The proof log says for each
+turn where it went.
 
 ## The hub
 
@@ -108,10 +161,71 @@ Claude logins from team files are not in it.
 there, and the tests play every session themselves (`hub/tests.rs`). Lines to one session wait for each other and for a turn
 that runs, at most 15 minutes. `hub/git.rs` reads a checkout with gix: `git::state` gives what `git status --porcelain` counts.
 
+## The fence: data, commands, passes
+
+In the container a command of an agent is the same user as the server ([security.md](security.md#inside-the-container) says what
+keeps them apart). For code that means:
+
+- **A file of ours** is `app.settings.data("x.json")`: a `DenPath`, which only `core::files` opens (`read_json`, `write_json`, `open`,
+  `append_line`, …, and `.list()`). `std::fs` does not take one; for several steps at once: `den::inside(|| …)` with `.path()`,
+  never over an await. On your computer both work, in the container only the first, so do not get around the type.
+- **A file that a program we start has to reach** is `app.settings.open("x")`. Every command can read and change it: trust
+  nothing in it.
+- **A path somebody else wrote** (a team file, a bot.json, a request) is a plain `Path`, and is opened as anybody would.
+- **A program that holds something of ours** is started with `den::private(|| command.spawn())`.
+- **A program that has to ask us something** gets a pass: `pass::issue(app, Kind::…, || Bearer { … })`, its token in `PURRBOT_TOKEN`,
+  and you keep the `Held` for as long as the program lives. A new route for passes goes into the list in `http/pass.rs`, and
+  its handler asks `who.pass` what is the asker's own.
+- `Settings::for_test` has no fence; `tests/fence.rs` says `fenced = true` for the HTTP side. What the kernel does is tried in the
+  container: `scripts/proof/fence.sh`.
+
+## The model key
+
+**The key stays in this server.** thClaws runs inside it and calls Z.ai with the key itself. Every other program that calls the
+model (omp's host, the engines' own screens in a terminal or a herdr pane) asks this server on loopback, with a ticket where
+its key would be:
+
+```
+POST /api/model/zai/v1/messages            ->  https://api.z.ai/api/anthropic/v1/messages
+POST /api/model/zai/chat/completions       ->  https://api.z.ai/api/coding/paas/v4/chat/completions
+POST /api/model/thclaws/chat/completions   ->  the same, or ZAI_BASE_URL of this server
+```
+
+- **The route** (`http/model.rs`) puts the key in the ticket's place and passes the call on; the answer comes back piece by
+  piece, with Z.ai's status and `Retry-After`. Nothing else is there: no other path, method or host, no redirect is followed,
+  and it answers programs on this computer only, never a page. It stands beside the shell, because no person asks there. When
+  the asker goes, the call to Z.ai ends. 32 MB at most for a request; the key is cut out of whatever comes back.
+- **A ticket** (`engines/tickets.rs`, `pbm_…`) opens these two routes and nothing else, and ends with what it was made for: the
+  host, the turn, the terminal, the program in the pane. It stands for one key: the server's, read at each call, or a folder's
+  or provider's own. A call that runs when its ticket ends stops, and does not look like a whole answer.
+- **A pane outlives the server.** Its ticket is kept in `model-tickets.json` as a hash, with the place of the pane, so the next
+  server knows it again; the ticket itself is written nowhere. It is good while the program it was given to is in that pane
+  (herdr says so, looked at every 10 s), also when the pane moves.
+- **How the programs are told**: thClaws reads `ZAI_BASE_URL`. omp has no variable for it: its host is told by the server, its
+  own screen by a small extension of ours (`crates/omp-sdk/host/screen.ts`).
+- **What a command of an agent can still do**: ask the model with the ticket it finds in the environment of a screen it runs
+  in, for as long as that is open. `scripts/proof/key-hunt.sh` looks for the key as such a command.
+- **What it costs**: 0.2 ms until the first byte, 0.4 ms on a whole answer (`--example model-route`; Z.ai's own first byte takes
+  0.8 to 3.7 s). Every debug line `model.call` says for whom a call was, how it ended and how long it took.
+
+**How the key gets here.** In the container the entrypoint reads it as root and gives it to the server on standard input
+(`PURRCLAWS_GLM_KEY_FILE=-`): it is in no file the agents' user can open, and `docker compose restart` takes a changed one.
+Whatever runs at that start is the image's own: `~/.local/bin`, which an agent can write and which outlives a restart, goes on
+the `PATH` only after the server was found there, and `curl` reads no `~/.curlrc`. A program left there under the server's name
+was handed the key before that (`image.yml` now plants one). On
+Linux the server also closes `/proc/<its pid>` (memory, variables, open files) to other programs of the same user. Without
+the container the key's file belongs to you, and so do the commands you allow: whoever may read your files may read it. There
+too, the key can come from a password store and never be in a file: `pass show glm | PURRCLAWS_GLM_KEY_FILE=- purrclaws`. A
+key in a folder's `.envrc`, or in `pass` for a provider, is where you put it: the server hands it to nobody, but a command
+may open the same file.
+
+A folder or a provider may bring the only key there is: `engines::pick_for` lets an engine pass that lacks nothing else.
+
 ## Who gets in
 
-`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), the pairing
-token (admin), this computer (admin), a tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
+`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), a pass (what a
+program we started may do), the pairing token (admin), this computer (admin; behind the fence only with the owner's token), a
+tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
 approval), a public sign-in route, else the sign-in page or a 401. What a header is worth is decided in `http/pair.rs`:
 
 - **This computer** is a connection from loopback that was asked by a loopback name (`localhost`, `127.0.0.1`), without any
@@ -120,7 +234,7 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
   serve` answers under no other, and a page that points its own name here may send any header but not that Host. A tailnet
   with a domain of its own (Headscale) pairs or signs in instead.
 - **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
-  our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
+  our proxies are: loopback (not behind the fence), and in a container its gateway, because `tailscale serve` of the host comes in there.
   `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
   only: Docker Desktop shows every visitor as the gateway. A container on the host's own network (`--network host`, macvlan)
   has the router of the house as its gateway: set `PURRCLAWS_PROXIES=none` there.
@@ -129,11 +243,36 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
 server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
 written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
-too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
-that `User` and look again, so a reset in the meantime wins.
+too, and so does a sign-out or a new password — a `tokio::sync::watch` wakes every open stream of that cookie. A check that
+takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take that `User` and
+look again, so a reset in the meantime wins.
+
+- **Cookies**: the sign-in cookie and the cookie of a sign-in under way are `__Host-purrbot_user` / `__Host-purrbot_signin`
+  (Secure, Path=/, no Domain) over HTTPS, so another machine of the same tailnet or domain cannot plant one the server will
+  read. Over plain loopback they keep the plain names, where Safari drops a Secure cookie. `purrbot_pair` is one name
+  everywhere. The hash of the credential is kept on `Who.key`, so what stays open ends with it.
+- **The browser** (`http/browser.rs`): a state-changing call must come from our own page (Origin + `Sec-Fetch-*`); a form
+  content type (`multipart`, `x-www-form-urlencoded`, `text/plain`) cannot stand in for a JSON call (415); every page carries
+  a CSP with `frame-ancestors 'none'`, the sign-in pages with a per-request nonce. So a cross-site fetch, a form in
+  a message, a cross-origin WebSocket, framing and DNS rebinding are all refused.
+- **Limits** (`http/crowd.rs`): a body is read only to a cap by role (413), a body with too many JSON values is refused before
+  it is expanded (413), a person's daily uploads are capped (429), and the audit lines that can be made without end are
+  capped per name and overall (`http/audit.rs`).
+
+The whole picture — what the server trusts, what each role may do, and what is **not** protected — is in `docs/security.md`,
+with the attack table in `docs/proof/13-attack-web/`.
+
+**In the container** (`Settings::container`: the image sets `PURRCLAWS_CONTAINER=1`; an address of `0.0.0.0` alone does not
+count) no browser is "this computer": the browser at the published port arrives from the gateway and pairs with the link
+that the start prints. What only the computer itself may do elsewhere (a new pairing token, the address for phones) it may
+do too, when it is an admin's and came by a loopback name without a proxy (`pair::is_at_the_computer`). Such a browser also
+gets its cookies without `Secure`, or Safari would drop them. The server cannot see the computer's `tailscale`, so somebody
+gives the address on **Pair a phone** (`pair-base` in the data folder) or in `PURRBOT_PAIR_BASE`. `tests/container.rs`
+holds what the compose install relies on.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
-per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled),
+`tests/attacks.rs` (attacks from outside over real HTTP; `scripts/proof/attacks.mjs` does them again in a browser).
 
 ## Programs that embed thClaws
 

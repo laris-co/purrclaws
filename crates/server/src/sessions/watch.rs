@@ -24,7 +24,7 @@ use crate::core::bus::BusEvent;
 use crate::herdr::panes;
 
 const GATHER: Duration = Duration::from_millis(500);
-const LOOK: Duration = Duration::from_secs(5);
+const LOOK: Duration = if cfg!(test) { Duration::from_millis(250) } else { Duration::from_secs(5) };
 /// So many looks, then watching is tried again.
 const LOOKS: usize = 12;
 const PANES: Duration = Duration::from_secs(3);
@@ -212,7 +212,30 @@ mod tests {
     use super::super::testing::*;
     use super::*;
     use crate::Settings;
-    use tokio::time::timeout;
+    use crate::testing::{ends, until_so};
+    use tokio::sync::broadcast::Receiver;
+
+    /// The sessions the next event names.
+    async fn told(rx: &mut Receiver<BusEvent>) -> Vec<String> {
+        match ends("the wait for an event", rx.recv()).await.unwrap() {
+            BusEvent::Sessions { ids } => ids,
+            e => panic!("{e:?}"),
+        }
+    }
+    /// Read on until an event names this session, with the list as it has to be by then. What is written in one go may come
+    /// in two events: a slow machine needs longer for it than events are gathered.
+    async fn told_of(app: &Arc<App>, rx: &mut Receiver<BusEvent>, n: u32, rows: &[u32]) {
+        loop {
+            let ids = told(rx).await;
+            assert!(ids.iter().all(|i| [id(n), id(8), id(9)].contains(i)), "nothing happened to another one: {ids:?}");
+            let list = index::list(app, false).await;
+            if ids.contains(&id(n))
+                && list.rows.iter().map(|r| r.session_id.clone()).collect::<BTreeSet<_>>() == rows.iter().map(|n| id(*n)).collect()
+            {
+                return;
+            }
+        }
+    }
 
     #[test]
     fn a_path_names_a_session_or_nothing() {
@@ -244,40 +267,48 @@ mod tests {
         let app = App::new(Settings { watch: true, ..Settings::for_test(d.path()) });
         let mut rx = app.bus.subscribe();
         start(&app);
-        for _ in 0..200 {
-            if app.log.follow(None).0.iter().any(|e| e.kind == "sessions.read") {
-                break;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
+        until_so("the first list", || app.log.follow(None).0.iter().any(|e| e.kind == "sessions.read")).await;
         let f = transcript(&app, &id(1), "/x/new", "thclaws", &[user("u", "one")]);
         add(&f, &[assistant("a", "two")]);
-        let e = timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
-        assert_eq!(e, BusEvent::Sessions { ids: vec![id(1)] });
+        told_of(&app, &mut rx, 1, &[1]).await;
         assert_eq!(index::list(&app, false).await.rows[0].first_prompt, "one");
         for n in 0..20 {
             add(&f, &[assistant(&format!("b{n}"), "more")]);
         }
-        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
-        assert!(timeout(Duration::from_millis(1500), rx.recv()).await.is_err(), "reading it is no change");
+        // reading it is no change. Events come in order, so after the one of a file written later nothing more can come:
+        // the first says that all lines above were told, the second that the reading was not
+        let mark = |n: u32| transcript(&app, &id(n), "/x/marks", "thclaws", &[user("u", "one")]);
+        mark(8);
+        let mut events = 1;
+        while !told(&mut rx).await.contains(&id(8)) {
+            events += 1;
+        }
+        assert!(events < 10, "twenty writes are gathered, not told one by one: {events}");
+        assert_eq!(index::list(&app, false).await.rows.len(), 2);
+        std::fs::read(&f).unwrap();
+        mark(9);
+        loop {
+            let ids = told(&mut rx).await;
+            assert!(!ids.contains(&id(1)), "reading it is no change");
+            if ids.contains(&id(9)) {
+                break;
+            }
+        }
         std::fs::remove_file(&f).unwrap();
-        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
-        assert!(index::list(&app, false).await.rows.is_empty());
+        told_of(&app, &mut rx, 1, &[8, 9]).await;
         // a project folder that is moved away takes its sessions along, and brings them back
         let f = transcript(&app, &id(2), "/x/new", "thclaws", &[user("u", "one")]);
-        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
+        told_of(&app, &mut rx, 2, &[2, 8, 9]).await;
         let (folder, away) = (f.parent().unwrap(), d.path().join("away"));
         std::fs::rename(folder, &away).unwrap();
-        assert_eq!(timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(2)] });
-        assert!(index::list(&app, false).await.rows.is_empty());
+        told_of(&app, &mut rx, 2, &[8, 9]).await;
         std::fs::rename(&away, folder).unwrap();
-        timeout(Duration::from_secs(8), rx.recv()).await.unwrap().unwrap();
-        assert_eq!(index::list(&app, false).await.rows.len(), 1);
+        told_of(&app, &mut rx, 2, &[2, 8, 9]).await;
         // another folder in the place of all of them: the watch is on the old one, so it is looked at instead
         std::fs::rename(folder.parent().unwrap(), &away).unwrap();
-        assert_eq!(timeout(Duration::from_secs(12), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(2)] });
+        told_of(&app, &mut rx, 2, &[]).await;
         transcript(&app, &id(3), "/x/new", "thclaws", &[user("u", "one")]);
-        assert_eq!(timeout(Duration::from_secs(12), rx.recv()).await.unwrap().unwrap(), BusEvent::Sessions { ids: vec![id(3)] });
+        told_of(&app, &mut rx, 3, &[3]).await;
         app.closing.cancel();
     }
 }

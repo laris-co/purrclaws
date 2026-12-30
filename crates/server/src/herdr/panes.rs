@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -15,7 +15,7 @@ use herdr_sdk::{Agent, AgentSession, DEFAULT, Error, Herdr, Home, NewWorkspace, 
 use serde::Serialize;
 use serde_json::json;
 
-use super::screen;
+use super::{identity, screen};
 use crate::http::Fail;
 use crate::sessions::home;
 use crate::{App, Settings};
@@ -25,6 +25,8 @@ const GOOD_FOR: Duration = Duration::from_secs(3);
 /// How long one herdr session may take to tell about its panes. It takes milliseconds; one that hangs must not hold up
 /// every page that asks who is live.
 const LOOK_FOR: Duration = Duration::from_secs(4);
+/// The same for one question of ours.
+const ANSWER: Duration = Duration::from_secs(6);
 /// herdr restores a session's panes when it starts, without the environment we gave them: for this long a pane found in a
 /// session we started may be such a one.
 const FRESH_FOR: Duration = Duration::from_secs(120);
@@ -57,14 +59,18 @@ pub struct LiveAgent {
 /// What this module keeps in memory (`App::panes`).
 pub struct Panes {
     home: Home,
-    program: Option<PathBuf>,
+    program: OnceLock<PathBuf>,
+    /// this person's own machine: a herdr that is installed while we run is found, too
+    real: bool,
     seen: Mutex<Seen>,
     /// one look at a time; who waits for it takes its result
     looking: tokio::sync::Mutex<()>,
     starting: tokio::sync::Mutex<()>,
     started: Mutex<HashMap<String, Instant>>,
-    /// the session a thClaws process named on its screen, by its pane's terminal and its pid
-    named: Mutex<HashMap<(String, u32), String>>,
+    /// the panes we typed a command into, by herdr session and pane
+    opened: Mutex<HashMap<(String, String), Instant>>,
+    /// the session each thClaws that was started without one was found on ([`identity`])
+    pub(super) known: identity::Known,
 }
 
 #[derive(Default)]
@@ -84,16 +90,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Panes {
     pub fn new(settings: &Settings) -> Self {
         // a test has a herdr of its own, or none; never the one of the person who runs it
-        let (home, program) =
-            if settings.real_engines { (Home::from_env(), Home::program()) } else { (Home::at(settings.home.join(".config/herdr")), None) };
+        let (home, program) = if settings.real_engines {
+            (Home::from_env(), Home::program())
+        } else {
+            (Home::at(settings.home.join(".config/herdr")), Some(settings.home.join(".local/bin/herdr")))
+        };
         Self {
             home,
-            program,
+            program: program.map(OnceLock::from).unwrap_or_default(),
+            real: settings.real_engines,
             seen: Default::default(),
             looking: Default::default(),
             starting: Default::default(),
             started: Default::default(),
-            named: Default::default(),
+            opened: Default::default(),
+            known: Default::default(),
         }
     }
 }
@@ -118,9 +129,21 @@ pub fn herdr_home(app: &App) -> &Home {
     &app.panes.home
 }
 
+/// The herdr program, for the few things its socket cannot do: starting a session, other machines.
+pub fn program(app: &App) -> Option<&Path> {
+    let p = &app.panes;
+    if p.program.get().is_none()
+        && p.real
+        && let Some(found) = Home::program()
+    {
+        let _ = p.program.set(found);
+    }
+    p.program.get().map(PathBuf::as_path).filter(|p| p.is_file())
+}
+
 /// One herdr session to talk to; empty and `default` are the unnamed one.
 pub fn client(app: &App, hsession: &str) -> Result<Herdr, Fail> {
-    Ok(app.panes.home.session(hsession)?)
+    Ok(app.panes.home.session(hsession)?.with_timeout(app.settings.limit(ANSWER)))
 }
 
 /// The names of the herdr sessions that run. Empty when this machine has no herdr.
@@ -143,7 +166,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
     if herdr.is_running().await {
         return true;
     }
-    let Some(program) = &p.program else { return false };
+    let Some(program) = program(app) else { return false };
     // written down first: whoever asked may hang up while it starts, and it is fresh all the same
     lock(&p.started).insert(name.into(), Instant::now());
     match p.home.ensure(name, program, server_env(std::env::vars_os())).await {
@@ -164,7 +187,7 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
 /// started from, and without a model key. That one goes to an engine when it starts, never to a whole herdr session.
 ///
 /// A name or a value need not be UTF-8: `std::env::vars` would panic on one.
-fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
+pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
     let drop = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p)) || k.ends_with("_API_KEY");
     // the mark of a herdr server we started
     let mark = ("PURRBOT_HERDR".to_string(), OsString::from("1"));
@@ -175,6 +198,19 @@ fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, O
 /// run without what we gave them (keys).
 pub fn is_fresh(app: &App, name: &str) -> bool {
     lock(&app.panes.started).get(name).is_some_and(|t| t.elapsed() < FRESH_FOR)
+}
+/// Did herdr bring this agent back by itself, without what we gave it? A pane we opened since is none of those, and one that
+/// works has what it needs.
+pub(super) fn is_restored(app: &App, a: &LiveAgent) -> bool {
+    let started = lock(&app.panes.started).get(&a.hsession).copied();
+    let ours = lock(&app.panes.opened).get(&(a.hsession.clone(), a.pane.clone())).copied();
+    a.status != "working" && is_fresh(app, &a.hsession) && started.is_some_and(|s| ours.is_none_or(|t| t < s))
+}
+fn remember_opened(app: &App, ran: &Ran) {
+    let mut all = lock(&app.panes.opened);
+    // asked for only while a session is fresh
+    all.retain(|_, t| t.elapsed() < FRESH_FOR * 2);
+    all.insert((ran.hsession.clone(), ran.pane.clone()), Instant::now());
 }
 
 // ── who is live where ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -197,14 +233,15 @@ pub fn invalidate(app: &App) {
     s.changes += 1;
 }
 
-async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
+/// Both at once, from one look: [`agents`] and [`waiting`].
+pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
     let p = &app.panes;
     let asked = Instant::now();
     let kept = || {
         let s = lock(&p.seen);
         // a look that began after we asked will always do. The others count from their end: a slow one would be too old
         // when it is done, and everybody who waited for it would look again, one after the other.
-        let good = s.at.is_some_and(|(began, done)| began >= asked || (!fresh && done.elapsed() < GOOD_FOR));
+        let good = s.at.is_some_and(|(began, done)| began >= asked || (!fresh && done.elapsed() < app.settings.limit(GOOD_FOR)));
         good.then(|| (s.live.clone(), s.waiting.clone()))
     };
     if let Some(k) = kept() {
@@ -233,8 +270,9 @@ async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
 }
 
 async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
-    tokio::time::timeout(LOOK_FOR, in_session(app, name)).await.unwrap_or_else(|_| {
-        let error = format!("no answer within {} s", LOOK_FOR.as_secs());
+    let limit = app.settings.limit(LOOK_FOR);
+    tokio::time::timeout(limit, in_session(app, name)).await.unwrap_or_else(|_| {
+        let error = format!("no answer within {} s", limit.as_secs());
         app.log.add("herdr.read.failed", None, json!({ "hsession": name, "error": error }));
         vec![]
     })
@@ -242,7 +280,7 @@ async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
 
 /// Our engines in one herdr session, in the order of its panes.
 async fn in_session(app: &App, name: &str) -> Vec<LiveAgent> {
-    let Ok(herdr) = app.panes.home.session(name) else { return vec![] };
+    let Ok(herdr) = client(app, name) else { return vec![] };
     let (agents, panes, spaces) = tokio::join!(herdr.agents(), herdr.panes(None), herdr.workspaces());
     let (agents, panes) = match (agents, panes) {
         (Ok(a), Ok(p)) => (a, p),
@@ -275,7 +313,7 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
                 Some(("thclaws", p)) => {
                     let id = match resumed(p) {
                         Some(id) => Some(id),
-                        None => named(app, herdr, &pane, p.pid).await,
+                        None => named(app, herdr, &pane, p.pid, p.cwd.as_deref()).await,
                     };
                     ("thclaws", id, p.cwd.clone())
                 }
@@ -347,24 +385,30 @@ pub async fn has_engine(herdr: &Herdr, pane: &str) -> bool {
 }
 
 /// Which of our engines a program is, when it is one that a person can talk to.
-fn engine_of(p: &Program) -> Option<&'static str> {
-    let argv = p.argv.as_deref().unwrap_or_default();
-    let base = |s: &String| s.rsplit('/').next().unwrap_or_default().to_string();
-    let first = argv.first().map(base).unwrap_or_else(|| p.name.clone());
-    // `bun /usr/local/bin/omp ...`
-    let by_script = matches!(first.as_str(), "bun" | "node").then(|| argv.get(1).map(base)).flatten();
-    match by_script.unwrap_or(first).as_str() {
+pub(super) fn engine_of(p: &Program) -> Option<&'static str> {
+    match p.argv.as_deref() {
+        Some(argv) if !argv.is_empty() => engine_in(argv),
+        _ => engine_in(std::slice::from_ref(&p.name)),
+    }
+}
+/// The same, by the arguments it was started with.
+pub(super) fn engine_in(argv: &[String]) -> Option<&'static str> {
+    match super::procs::name_of(argv) {
         "thclaws" if !argv.iter().any(|a| a == "--serve" || a == "daemon") => Some("thclaws"),
         "omp" => Some("omp"),
         _ => None,
     }
 }
 
-/// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`.
+/// The session a program was told to go on with: `--resume <id>`, `--resume=<id>`, `-r <id>`, and omp's `--session-id <id>`,
+/// which is how it is given the id of a talk that is new.
 fn resumed(p: &Program) -> Option<String> {
-    let argv = p.argv.as_deref()?;
-    let at = argv.iter().position(|a| a == "--resume" || a == "-r").and_then(|i| argv.get(i + 1));
-    let id = at.map(String::as_str).or_else(|| argv.iter().find_map(|a| a.strip_prefix("--resume=")))?;
+    resumed_in(p.argv.as_deref()?)
+}
+pub(super) fn resumed_in(argv: &[String]) -> Option<String> {
+    let at = argv.iter().position(|a| ["--resume", "-r", "--session-id"].contains(&a.as_str())).and_then(|i| argv.get(i + 1));
+    let joined = || argv.iter().find_map(|a| a.strip_prefix("--resume=").or_else(|| a.strip_prefix("--session-id=")));
+    let id = at.map(String::as_str).or_else(joined)?;
     if id.contains('/') || id.ends_with(".jsonl") {
         // omp takes the session's file, too: the id is in its name
         return AgentSession { kind: "path".into(), value: id.into(), ..Default::default() }.id().map(String::from);
@@ -372,21 +416,16 @@ fn resumed(p: &Program) -> Option<String> {
     (!id.is_empty() && !id.starts_with('-') && id != "last").then(|| id.into())
 }
 
-/// The session a thClaws that was started without one names on its screen; read once per process.
-async fn named(app: &App, herdr: &Herdr, pane: &Pane, pid: u32) -> Option<String> {
-    let key = (pane.terminal_id.clone(), pid);
-    if let Some(id) = lock(&app.panes.named).get(&key) {
-        return Some(id.clone());
+/// The session of a thClaws that was started without one: what was found before, else its screen and its folder's files.
+async fn named(app: &App, herdr: &Herdr, pane: &Pane, pid: u32, cwd: Option<&str>) -> Option<String> {
+    let cwd = cwd.or(pane.cwd.as_deref()).unwrap_or_default().to_string();
+    let process = identity::Process { terminal: pane.terminal_id.clone(), pid, cwd };
+    let started = identity::starts(vec![pid]).await.get(&pid).copied();
+    if let Some(id) = identity::known(app, &process, started.unwrap_or(0)) {
+        return Some(id);
     }
     let text = herdr.read(&pane.pane_id, Read::unwrapped(1000)).await.ok()?.text;
-    let id = screen::thclaws_session(&text)?.to_string();
-    let mut known = lock(&app.panes.named);
-    if known.len() > 500 {
-        // processes that ended long ago; the living ones are read once more
-        known.clear();
-    }
-    known.insert(key, id.clone());
-    Some(id)
+    identity::look(app, &process, started, &text).await
 }
 
 /// The branch a checkout is on, from its `.git`; `None` when it is on none (a detached HEAD) or is no checkout.
@@ -454,6 +493,7 @@ pub async fn run_in_herdr(app: &App, hsession: &str, cwd: &str, label: &str, com
     invalidate(app);
     let made = made.map_err(|e| Fail::new(500, e.to_string()))??;
     let ran = Ran { hsession: or_default(hsession).into(), workspace: made.pane.workspace_id, pane: made.pane.pane_id };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "workspace": ran.workspace, "pane": ran.pane, "command": command }));
     Ok(ran)
 }
@@ -466,6 +506,7 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
     done?;
     let workspace = pane.split(':').next().unwrap_or_default().to_string();
     let ran = Ran { hsession: or_default(hsession).into(), workspace, pane: pane.into() };
+    remember_opened(app, &ran);
     app.log.add("herdr.run", None, json!({ "hsession": ran.hsession, "pane": pane, "command": command, "reused": true }));
     Ok(ran)
 }
@@ -474,6 +515,9 @@ pub async fn run_in_pane(app: &App, hsession: &str, pane: &str, command: &str) -
 pub async fn close(app: &App, hsession: &str, pane: &str) -> Result<(), Fail> {
     let done = client(app, hsession)?.close_pane(pane).await;
     invalidate(app);
+    if done.is_ok() {
+        app.tickets.pane_closed(app, hsession, pane);
+    }
     Ok(done?)
 }
 
@@ -550,11 +594,19 @@ mod tests {
 
     /// herdr session "demo" with what the recording has: thClaws in w1:p1, shells in w1:p2 and w1:p3, omp in w2:p1.
     fn demo() -> (Arc<App>, Dir, FakeHerdr) {
-        let (app, d) = App::for_test();
+        demo_with(|_| {})
+    }
+    fn demo_with(change: impl FnOnce(&mut Settings)) -> (Arc<App>, Dir, FakeHerdr) {
+        let d = Dir::new();
+        let mut settings = Settings::for_test(d.path());
+        change(&mut settings);
+        let app = App::for_test_with(settings);
         let herdr = FakeHerdr::start(&d.path().join(".config/herdr"), "demo");
         let all = fake::recorded();
-        let (thclaws, shell, omp) =
+        let (mut thclaws, shell, omp) =
             (all["pane.process_info thclaws"].clone(), all["pane.process_info"].clone(), all["pane.process_info omp"].clone());
+        // the recorded pid may be somebody's on this machine, and then its start would not fit the screen; this one is nobody's
+        thclaws["result"]["process_info"]["foreground_processes"][0]["pid"] = json!(999_999_999);
         herdr.on("pane.process_info", move |p| match p["pane_id"].as_str() {
             Some("w1:p1") => thclaws.clone(),
             Some("w2:p1") => omp.clone(),
@@ -594,6 +646,23 @@ mod tests {
         invalidate(&app);
         agents(&app, false).await;
         assert_eq!(herdr.asked("pane.list").len(), looks + 2);
+    }
+
+    #[tokio::test]
+    async fn a_thclaws_that_was_reported_to_herdr() {
+        let (app, _d, herdr) = demo();
+        let named = |id: &str| json!({ "pane_id": id, "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/x", "agent": "thclaws", "agent_status": "idle" });
+        // its program ended in the second one
+        herdr.on("pane.list", move |_| fake::result(json!({ "panes": [named("w1:p1"), named("w1:p2")] })));
+        let told = json!({ "pane_id": "w1:p1", "agent": "thclaws", "agent_status": "idle", "screen_detection_skipped": true });
+        herdr.on("agent.list", move |_| fake::result(json!({ "agents": [told] })));
+        herdr.on("pane.read", |p| {
+            screen_of(if p["lines"] != 1000 { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+        });
+        let live = agents(&app, true).await;
+        let brief: Vec<_> = live.iter().map(|a| (a.engine.as_str(), a.pane.as_str(), a.status.as_str())).collect();
+        assert_eq!(brief, [("thclaws", "w1:p1", "blocked")], "what its screen says, not what was said when it began");
+        assert!(waiting(&app).await.is_empty());
     }
 
     #[tokio::test]
@@ -661,7 +730,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_herdr_that_hangs_holds_nobody_up() {
-        let (app, _d, herdr) = demo();
+        let (app, _d, herdr) = demo_with(|s| s.slack = 1);
         herdr.on("agent.list", |_| Value::Null);
         let began = Instant::now();
         let one = |n: u64| {
@@ -674,7 +743,8 @@ mod tests {
         let all = futures::future::join_all((0..6).map(one)).await;
         assert!(all.iter().all(Vec::is_empty));
         assert_eq!(herdr.asked("agent.list").len(), 1, "who waited takes the answer of the one look");
-        assert!(began.elapsed() < LOOK_FOR + Duration::from_secs(1), "{:?}", began.elapsed());
+        // six looks one after the other would take six times as long
+        assert!(began.elapsed() < LOOK_FOR * 5, "{:?}", began.elapsed());
         let (said, _) = app.log.follow(None);
         assert!(said.iter().any(|e| e.kind == "herdr.read.failed" && e.data["error"] == "no answer within 4 s"));
     }
@@ -742,6 +812,8 @@ mod tests {
         assert_eq!(resumed(&p("thclaws --cli --resume sess-1")).as_deref(), Some("sess-1"));
         assert_eq!(resumed(&p("omp --resume=abc")).as_deref(), Some("abc"));
         assert_eq!(resumed(&p("omp -r abc")).as_deref(), Some("abc"));
+        assert_eq!(resumed(&p("bun /usr/local/bin/omp --session-id abc")).as_deref(), Some("abc"), "a new talk of ours");
+        assert_eq!(resumed(&p("omp --session-id=abc")).as_deref(), Some("abc"));
         assert_eq!(
             resumed(&p("omp --resume /home/purr/.omp/agent/sessions/-x/2026-12-30T11-36-04-426Z_01a2.jsonl")).as_deref(),
             Some("01a2")

@@ -1,12 +1,15 @@
 // sessions/watch.ts: a written transcript in the watched folder becomes index.touch(ids) and one sessions.changed.
 // A temp folder stands in for ~/.claude/projects; the index is a fake that records what it was asked.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { idOfPath, watchSessions } from "../../../server/sessions/watch";
 import { subscribe, type BusEvent } from "../../../server/core/bus";
 import type { SessionIndex } from "../../../server/sessions/index";
+import { until } from "../../wait";
+
+setDefaultTimeout(60_000);
 
 const A = "11111111-2222-3333-4444-555555555555";
 
@@ -32,7 +35,7 @@ test("writes to one transcript are gathered: one touch, one sessions.changed", a
     const f = join(root, "-x-demo", `${A}.jsonl`);
     writeFileSync(f, "{}\n");
     appendFileSync(f, "{}\n");
-    for (let i = 0; i < 40 && !heard.length; i++) await Bun.sleep(50);
+    await until("sessions.changed", () => heard.length > 0);
     expect(touched).toEqual([[A]]);
     expect(heard).toEqual([{ type: "sessions.changed", ids: [A] }]);
   } finally {

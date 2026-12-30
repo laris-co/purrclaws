@@ -5,28 +5,35 @@
 //! - live in herdr or the Terminal view: typed there, with the command that reports back
 //! - answering something else: not asked, marked busy
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use super::send::{Done, Line};
+use super::post::{self, CUT};
+use super::send::{Done, Line, Told, Typed};
 use super::{Hub, cut, lock, on_one_line, plural, short};
+use crate::App;
 use crate::core::debug::now_ms;
+use crate::core::den::DenPath;
+use crate::core::files;
 use crate::sessions::live;
 use crate::workspaces::store::{Workspace, WsBot};
 
-const DEFAULT_ASK: &str = "Report in 3 short lines: what you are doing, what is done, what is stuck or needs Nat.";
+fn default_ask(person: &str) -> String {
+    format!("Report in 3 short lines: what you are doing, what is done, what is stuck or needs {person}.")
+}
 /// How a worktree that is asked in a turn answers: its reply IS the report, so no tools and no sending anywhere.
 pub(super) const TURN_RULE: &str = "Answer from what you already know, in plain text. Do not use any tools and do not message anyone: your reply is the report, and purrbot hands it to main.";
 /// How often a busy main is looked at again.
 const LOOK: Duration = Duration::from_secs(3);
 const KEEP: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Via {
     Turn,
@@ -36,7 +43,7 @@ pub enum Via {
 }
 
 /// The machine, and for a live session the pane it was in when the ask went out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Where {
     pub machine: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -47,7 +54,7 @@ pub struct Where {
     pub terminal: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     pub session: String,
     pub branch: Option<String>,
@@ -60,14 +67,14 @@ pub struct Report {
     pub at: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Delivered {
     To { to: String, at: u64 },
     Error { error: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncBot {
     pub ws: String,
     pub id: String,
@@ -80,7 +87,7 @@ impl SyncBot {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sync {
     pub id: String,
@@ -103,9 +110,49 @@ pub struct Ack {
 }
 
 pub(super) struct Running {
-    sync: Sync,
+    kept: Kept,
     /// a report came in
     news: Arc<Notify>,
+}
+
+/// A sync with what the next server needs to go on with it (`<data>/hub/sync-<id>.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Kept {
+    sync: Sync,
+    /// who it is for
+    person: String,
+    /// what every worktree reads first
+    header: String,
+    /// sessions that heard it: typed there, or their turn began
+    asked: HashSet<String>,
+}
+
+fn file(app: &App, id: &str) -> DenPath {
+    post::folder(app).join(format!("sync-{id}.json"))
+}
+
+/// One worktree that is asked.
+pub(super) struct Asking {
+    hub: Hub,
+    sync: String,
+    session: String,
+}
+impl Asking {
+    /// Its turn begins (or does not: somebody else was faster).
+    pub async fn begun(&self, yes: bool) {
+        self.hub.change(&self.sync, |k| {
+            if yes {
+                k.asked.insert(self.session.clone());
+                // its pane closed meanwhile: it answers in a turn after all
+                if let Some(r) = own(&mut k.sync, &self.session) {
+                    r.via = Via::Turn;
+                }
+            } else {
+                k.asked.remove(&self.session);
+            }
+        });
+        self.hub.save_sync(&self.sync).await;
+    }
 }
 
 impl Sync {
@@ -114,7 +161,7 @@ impl Sync {
     }
 
     /// The one message main gets.
-    fn collection(&self) -> String {
+    fn collection(&self, person: &str) -> String {
         let n = self.reports.len();
         let mut lines = vec![
             format!("[purrbot sync {} → {} main] {n} worktree report{} for: \"{}\"", self.id, self.bot.name, plural(n), self.ask),
@@ -139,7 +186,7 @@ impl Sync {
             lines.push(String::new());
         }
         lines.push(format!(
-            "You are main. Sum this up for Nat in a few lines: who is done, who is stuck, what each one should do next. Then act: for each worktree that has a clear next step that does not need Nat, send it with: purrbot send {} \"<step>\" --to <session id> --ws {}. List what you sent and what waits for Nat.",
+            "You are main. Sum this up for {person} in a few lines: who is done, who is stuck, what each one should do next. Then act: for each worktree that has a clear next step that does not need {person}, send it with: purrbot send {} \"<step>\" --to <session id> --ws {}. List what you sent and what waits for {person}.",
             self.bot.id, self.bot.ws
         ));
         lines.join("\n")
@@ -148,29 +195,89 @@ impl Sync {
 
 impl Hub {
     pub fn sync(&self, id: &str) -> Option<Sync> {
-        lock(&self.app.hub.syncs).get(id).map(|r| r.sync.clone())
+        lock(&self.app.hub.syncs).get(id).map(|r| r.kept.sync.clone())
     }
 
-    fn change<T>(&self, id: &str, f: impl FnOnce(&mut Sync) -> T) -> Option<T> {
+    fn change<T>(&self, id: &str, f: impl FnOnce(&mut Kept) -> T) -> Option<T> {
         let mut all = lock(&self.app.hub.syncs);
         let r = all.get_mut(id)?;
-        let out = f(&mut r.sync);
+        let out = f(&mut r.kept);
         r.news.notify_one(); // kept for the collector when it is not waiting right now
         Some(out)
+    }
+    /// Write down how a sync stands now.
+    async fn save_sync(&self, id: &str) {
+        let id = id.to_string();
+        post::save(&self.app, move |app| {
+            let now = lock(&app.hub.syncs).get(&id).map(|r| r.kept.clone());
+            now.map_or(Ok(()), |k| files::write_private_json(&file(app, &id), &k))
+        })
+        .await;
+    }
+    /// Remember a sync; the oldest beyond [`KEEP`] are forgotten.
+    fn remember(&self, kept: Kept) -> (Arc<Notify>, Vec<String>) {
+        let news = Arc::new(Notify::new());
+        let mut all = lock(&self.app.hub.syncs);
+        all.insert(kept.sync.id.clone(), Running { kept, news: news.clone() });
+        let over = all.len().saturating_sub(KEEP);
+        (news, all.drain(..over).map(|(id, _)| id).collect())
+    }
+
+    /// The syncs of the last server: those that are done can be read, the others go on. A worktree whose turn was cut is an
+    /// error in the report; one that was asked in its pane still sends its own.
+    pub(super) async fn resume_syncs(&self) {
+        let dir = post::folder(&self.app);
+        let read = move || {
+            let files = dir.list().into_iter();
+            let is_one = |p: &DenPath| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("sync-"));
+            let one = |p: DenPath| serde_json::from_slice::<Kept>(&files::read(&p).ok()?).ok();
+            let mut all: Vec<Kept> = files.filter(is_one).filter(|p| p.extension().is_some_and(|e| e == "json")).filter_map(one).collect();
+            all.sort_by_key(|k| k.sync.started);
+            all
+        };
+        for mut k in tokio::task::spawn_blocking(read).await.unwrap_or_default() {
+            if k.sync.delivered.is_some() {
+                self.remember(k);
+                continue;
+            }
+            for r in k.sync.reports.iter_mut().filter(|r| r.at.is_none() && r.via == Via::Turn && k.asked.contains(&r.session)) {
+                (r.via, r.text, r.at) = (Via::Error, Some(CUT.into()), Some(now_ms()));
+            }
+            let left = Duration::from_millis(k.sync.deadline.saturating_sub(now_ms()));
+            self.app.log.add("orchestra.sync-resumed", k.sync.main.as_deref(), json!({ "id": k.sync.id, "waiting": k.sync.waiting() }));
+            self.go_on(k, left).await;
+        }
+    }
+
+    // ask those who were not asked, and wait for the reports
+    async fn go_on(&self, k: Kept, wait: Duration) {
+        let (sync, header, asked) = (k.sync.clone(), k.header.clone(), k.asked.clone());
+        let id = sync.id.clone();
+        let (news, forgotten) = self.remember(k);
+        self.save_sync(&id).await;
+        if !forgotten.is_empty() {
+            let gone = move |app: &App| forgotten.iter().try_for_each(|id| remove(&file(app, id)));
+            post::save(&self.app, gone).await;
+        }
+        for r in sync.reports.iter().filter(|r| r.at.is_none() && !asked.contains(&r.session)) {
+            tokio::spawn(self.clone().ask_one(sync.clone(), r.clone(), header.clone(), wait));
+        }
+        tokio::spawn(self.clone().collect(id, news, Instant::now() + wait));
     }
 
     /// Ask every worktree. The sync comes back at once; the asks and the collecting go on behind it.
     pub async fn start_sync(&self, w: &Workspace, bot: &WsBot, ask: Option<&str>, minutes: Option<f64>) -> Sync {
         let tree = self.tree(w, bot).await;
         let id = new_id();
-        let ask = ask.map(str::trim).filter(|a| !a.is_empty()).unwrap_or(DEFAULT_ASK);
+        let ask = ask.map(str::trim).filter(|a| !a.is_empty()).map_or_else(|| default_ask(&self.person), String::from);
         // as long as a line may be: every sync is kept, and goes into every worktree's message
-        let ask = cut(ask, 8000).to_string();
+        let ask = cut(&ask, 8000).to_string();
         let wait = Duration::from_secs_f64(minutes.unwrap_or(6.0).clamp(0.0, 7.0 * 24.0 * 60.0) * 60.0);
         let host = &self.app.settings.machine;
         let header = format!(
-            "[purrbot sync {id} · from {name} main on {host} → all {name} worktrees] {ask}\n(Your answer is collected by purrbot and handed to {name}'s main session with the others; main sums up for Nat and sends next steps.)",
-            name = bot.name
+            "[purrbot sync {id} · from {name} main on {host} → all {name} worktrees] {ask}\n(Your answer is collected by purrbot and handed to {name}'s main session with the others; main sums up for {person} and sends next steps.)",
+            name = bot.name,
+            person = self.person
         );
         let reports = tree.worktrees().map(|n| {
             let s = &n.sessions[0];
@@ -195,7 +302,9 @@ impl Hub {
                 at: busy.then(now_ms),
             }
         });
-        let started = now_ms();
+        let (started, reports) = (now_ms(), reports.collect::<Vec<_>>());
+        // nobody to ask and nobody to tell: whoever asked hears it now
+        let nobody = tree.main.is_none() && reports.is_empty();
         let sync = Sync {
             id: id.clone(),
             bot: SyncBot { ws: w.id.clone(), id: bot.id.clone(), name: bot.name.clone() },
@@ -204,21 +313,10 @@ impl Hub {
             ask,
             started,
             deadline: started + wait.as_millis() as u64,
-            reports: reports.collect(),
-            delivered: None,
+            reports,
+            delivered: nobody.then(no_main),
         };
-        let news = Arc::new(Notify::new());
-        {
-            let mut all = lock(&self.app.hub.syncs);
-            all.insert(id.clone(), Running { sync: sync.clone(), news: news.clone() });
-            while all.len() > KEEP {
-                all.shift_remove_index(0);
-            }
-        }
-        for r in sync.reports.iter().filter(|r| r.at.is_none()) {
-            tokio::spawn(self.clone().ask_one(sync.clone(), r.clone(), header.clone(), wait));
-        }
-        tokio::spawn(self.clone().collect(id, news, Instant::now() + wait));
+        self.go_on(Kept { sync: sync.clone(), person: self.person.clone(), header, asked: HashSet::new() }, wait).await;
         self.app.log.add("orchestra.sync", sync.main.as_deref(), json!({ "id": sync.id, "bot": bot.id, "worktrees": sync.reports.len() }));
         sync
     }
@@ -227,20 +325,28 @@ impl Hub {
         let bot = sync.bot.of();
         let sync = sync.id;
         let live = format!("{header}\nWhen done, run exactly: purrbot report {sync} {} \"<your 3 lines>\"", short(&session));
-        let line = Line { typed: Box::new(move |_| live.clone()), asked: format!("{header}\n{TURN_RULE}"), bot };
-        let (via, text) = match self.deliver(&session, Some(&cwd), &line, Some(wait)).await {
+        let line = Line { typed: live, how: Typed::AsItIs, asked: format!("{header}\n{TURN_RULE}"), bot };
+        let me = Asking { hub: self.clone(), sync: sync.clone(), session: session.clone() };
+        let (via, text) = match self.deliver(&session, Some(&cwd), &line, Some(wait), Told::Sync(&me)).await {
             // its report comes through `purrbot report`
             Ok(Done::Typed) => {
-                self.change(&sync, |s| own(s, &session).map(|r| r.via = Via::Live));
-                return;
+                self.change(&sync, |k| {
+                    k.asked.insert(session.clone());
+                    if let Some(r) = own(&mut k.sync, &session) {
+                        r.via = Via::Live;
+                    }
+                });
+                return self.save_sync(&sync).await;
             }
+            // the server stops, and every turn with it: the next one goes on
+            _ if self.closing() => return,
             Ok(Done::Said(t)) if t.is_empty() => (Via::Turn, "(no answer)".into()),
             // main reads 700 characters of it, the page the rest; an answer without an end is not kept whole
             Ok(Done::Said(t)) => (Via::Turn, cut(&t, 12_000).into()),
             Err(why) => (Via::Error, why),
         };
-        self.change(&sync, |s| {
-            if let Some(r) = own(s, &session)
+        self.change(&sync, |k| {
+            if let Some(r) = own(&mut k.sync, &session)
                 && r.at.is_none()
             {
                 // a live one that could not be typed into
@@ -248,18 +354,22 @@ impl Hub {
                 (r.via, r.text, r.at) = (via, Some(text), Some(now_ms()));
             }
         });
+        self.save_sync(&sync).await;
     }
 
     /// A live worktree's report. `None`: no such sync, or it did not ask that session.
-    pub fn report(&self, sync: &str, session: &str, text: &str) -> Option<Ack> {
+    pub async fn report(&self, sync: &str, session: &str, text: &str) -> Option<Ack> {
         if session.is_empty() {
             return None;
         }
-        self.change(sync, |s| {
+        let ack = self.change(sync, |k| {
+            let s = &mut k.sync;
             let r = s.reports.iter_mut().find(|r| r.session.starts_with(session))?;
             (r.text, r.at) = (Some(cut(text, 2000).into()), Some(now_ms()));
             Some(Ack { ok: true, waiting: s.waiting(), delivered: s.delivered.clone() })
-        })?
+        })??;
+        self.save_sync(sync).await;
+        Some(ack)
     }
 
     // wait for the reports, then bring them to main
@@ -270,39 +380,52 @@ impl Hub {
             }
         }
         let Some(s) = self.sync(&id) else { return };
-        let done = |d: Delivered| {
-            self.change(&id, |s| s.delivered = Some(d));
+        let person = lock(&self.app.hub.syncs).get(&id).map(|r| r.kept.person.clone()).unwrap_or_default();
+        let done = async |d: Delivered| {
+            self.change(&id, |k| k.sync.delivered = Some(d));
+            self.save_sync(&id).await;
         };
-        let Some(main) = s.main else { return done(Delivered::Error { error: "this bot has no main session yet".into() }) };
+        let Some(main) = s.main else { return done(Delivered::Error { error: "this bot has no main session yet".into() }).await };
         loop {
             // read again at each try: a late report still goes along
-            let Some(text) = self.sync(&id).map(|s| s.collection()) else { return };
+            let Some(text) = self.sync(&id).map(|s| s.collection(&person)) else { return };
             match self.hands.writer(&main).await {
                 Some(w) if w.by == "chat" => tokio::time::sleep(LOOK).await,
                 Some(w) => {
                     return match self.hands.type_into(&main, &text).await {
-                        Ok(()) => done(Delivered::To { to: format!("main (live, {})", w.pane.as_deref().unwrap_or(w.by)), at: now_ms() }),
+                        Ok(()) => {
+                            done(Delivered::To { to: format!("main (live, {})", w.pane.as_deref().unwrap_or(w.by)), at: now_ms() }).await
+                        }
                         Err(why) if why == live::WORKS => {
                             tokio::time::sleep(LOOK).await;
                             continue;
                         }
-                        Err(why) => done(Delivered::Error { error: format!("could not type into main's pane: {why}") }),
+                        Err(why) => done(Delivered::Error { error: format!("could not type into main's pane: {why}") }).await,
                     };
                 }
                 None => {
                     // main's answer may take long: whoever waits for the sync is told as its turn starts
-                    done(Delivered::To { to: "main (turn)".into(), at: now_ms() });
-                    let copy = text.clone();
-                    let line = Line { typed: Box::new(move |_| copy.clone()), asked: text, bot: s.bot.of() };
-                    if let Err(why) = self.deliver(&main, Some(&s.main_cwd), &line, None).await {
+                    done(Delivered::To { to: "main (turn)".into(), at: now_ms() }).await;
+                    let line = Line { bot: s.bot.of(), ..Line::plain(&text) };
+                    if let Err(why) = self.deliver(&main, Some(&s.main_cwd), &line, None, Told::Nobody).await
+                        && !self.closing()
+                    {
                         self.app.log.add("orchestra.failed", Some(&main), json!({ "sync": id, "error": why }));
-                        done(Delivered::Error { error: why });
+                        done(Delivered::Error { error: why }).await;
                     }
                     return;
                 }
             }
         }
     }
+}
+
+fn remove(f: &DenPath) -> std::io::Result<()> {
+    files::remove(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+}
+
+fn no_main() -> Delivered {
+    Delivered::Error { error: "this bot has no main session yet".into() }
 }
 
 fn own<'a>(s: &'a mut Sync, session: &str) -> Option<&'a mut Report> {

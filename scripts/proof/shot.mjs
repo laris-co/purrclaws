@@ -56,6 +56,8 @@ const api = async (path, init) => {
 };
 
 const run = (await import(resolve(scenario))).default;
+// signed in once: the cookie stays with this browser
+if (process.env.PAIR) await page.goto(`${base}/?pair=${process.env.PAIR}`, { waitUntil: "load" });
 let failed = null;
 try {
   await run({ page, context, open, shot, say, idle, api, base, outDir });

@@ -52,10 +52,10 @@ fn omp(lines: &[&str]) -> Option<Status> {
     }
 }
 
-/// The session a thClaws in this text says it is on. Its first lines name it; a program that was started with none
-/// (`thclaws --cli`) says it nowhere else.
-pub fn thclaws_session(text: &str) -> Option<&str> {
-    text.lines().rev().find_map(|l| {
+/// The sessions a thClaws' text names, the first first. Its first lines name the one it is on; a program that was started
+/// with none (`thclaws --cli`) says it nowhere else, and whatever it prints later may look the same ([`super::identity`]).
+pub fn thclaws_sessions(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|l| {
         let (_, id) = l.trim_end().strip_prefix("thClaws ")?.split_once(" · session: ")?;
         (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then_some(id)
     })
@@ -95,14 +95,10 @@ confirm with "Done".
     }
 
     #[test]
-    fn which_session_thclaws_is_on() {
-        assert_eq!(thclaws_session(THCLAWS), Some("sess-18f605085b7412b7"));
-        assert_eq!(
-            thclaws_session(&format!("{THCLAWS}\n{}", THCLAWS.replace("7412b7", "000000"))),
-            Some("sess-18f605085b000000"),
-            "the last one"
-        );
-        assert_eq!(thclaws_session("say: thClaws 1 · session: x"), None);
+    fn which_sessions_thclaws_names() {
+        let both = format!("{THCLAWS}\n{}", THCLAWS.replace("7412b7", "000000"));
+        assert_eq!(thclaws_sessions(&both).collect::<Vec<_>>(), ["sess-18f605085b7412b7", "sess-18f605085b000000"]);
+        assert_eq!(thclaws_sessions("say: thClaws 1 · session: x").count(), 0);
     }
 
     #[test]

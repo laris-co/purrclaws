@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { digest, Marks, mask, tidy } from "./marks";
 import { SECRETS, WHO, type Who } from "./people";
-import type { Running } from "./server";
+import type { Place } from "./server";
 
 export type Query = Record<string, string | number | string[]>;
 export type Options = {
@@ -52,7 +52,7 @@ export class Group {
 }
 
 /** ms: for an answer to end (the tests of this tool wait less); for something to happen that a case waits for */
-const ANSWER = Number(process.env.CONTRACT_ANSWER_MS) || 20_000, WAIT = 8000;
+const ANSWER = Number(process.env.CONTRACT_ANSWER_MS) || 60_000, WAIT = 30_000; // (the first turn on omp loads its SDK: 2 s, on a busy machine 15)
 
 /** the server is gone or hangs: the rest of the group is not asked */
 export class Gone extends Error {}
@@ -72,7 +72,7 @@ export class Ctx {
   /** how much of the server's log is known already: how it started, and what was told of it before */
   private told: number;
 
-  constructor(readonly server: Pick<Running, "base" | "port" | "home" | "dir">) {
+  constructor(readonly server: Place) {
     this.marks = new Marks(server);
     this.kept.set("home", server.home);
     this.kept.set("dir", server.dir);
@@ -175,7 +175,7 @@ export class Ctx {
 
   /** an answer as it is recorded; `short` leaves the headers out */
   record(a: Answer, o: Options = {}, short = false): Record<string, unknown> {
-    const headers = this.marks.headers(a.headers);
+    const headers = short ? {} : this.marks.headers(a.headers);
     // nothing in it (or a bare null): then its type says nothing either. HEAD has a type and no body, always
     const empty = !a.bytes.length || a.json === null;
     if (empty && a.method !== "HEAD") delete headers["content-type"];
@@ -299,8 +299,8 @@ const shown = (method: string, path: string, body: unknown, o: Options) => ({
   ...(o.raw !== undefined ? { raw: typeof o.raw === "string" ? o.raw : `<${o.raw.length} bytes>` } : body !== undefined ? { body } : {}),
 });
 
-/** the group's cases one after another; `each` hears of each one as it is done */
-export async function runGroup(g: Group, server: Pick<Running, "base" | "port" | "home" | "dir">, routeOf: RouteOf, each: (r: Ran) => void, until?: (c: Case) => boolean) {
+/** the group's cases one after another; `each` hears of each one as it is done. `was`: the recorded answers, for a check */
+export async function runGroup(g: Group, server: Place, routeOf: RouteOf, each: (r: Ran) => void, until?: (c: Case) => boolean, was?: (id: string) => Recorded | null) {
   const x = new Ctx(server);
   for (const c of g.cases) {
     const t0 = performance.now();
@@ -308,6 +308,8 @@ export async function runGroup(g: Group, server: Pick<Running, "base" | "port" |
     x.asked = [];
     x.refused = [];
     x.marks.begin(c.name);
+    const had = c.kind === "one" ? was?.(`${g.name}/${c.name}`) : null;
+    x.marks.etagIsNew = Boolean(had && !(had.answer as { headers?: { etag?: string } }).headers?.etag);
     const base = { case: `${g.name}/${c.name}`, ...(c.note ? { note: c.note } : {}) };
     let recorded: Recorded, failed: string | undefined, hole: number | undefined, route: string[] = [];
     try {

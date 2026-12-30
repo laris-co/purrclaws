@@ -1,4 +1,8 @@
 //! The hub's routes: a bot's tree, a line to its sessions, a sync, and answers on their way back.
+//!
+//! These are the routes a command inside a chat may call with its pass (`http::pass`), so they say what of the hub is its
+//! own: its team and no other, its own name under what it sends, answers to its own session, its own report, and a reply
+//! only to a session that asked it something.
 
 use std::sync::Arc;
 
@@ -11,7 +15,8 @@ use serde_json::{Value, json};
 use super::Routes;
 use crate::App;
 use crate::herdr::panes::is_pane;
-use crate::http::{B, Fail, P, Q};
+use crate::http::pass::Bearer;
+use crate::http::{B, Fail, P, Q, Who};
 use crate::hub::{self, Ack, Hub, ReplyTo, Sync, Tree};
 
 pub fn routes() -> Routes {
@@ -22,6 +27,25 @@ pub fn routes() -> Routes {
         .route("/api/orchestra/sync", post(start_sync))
         .route("/api/orchestra/sync/{id}", get(read_sync))
         .route("/api/orchestra/sync/{id}/report", post(report))
+}
+
+/// Who asks, when that is a command inside: it speaks in its own team only. `None`: a person, who may speak in all.
+fn member(who: &Who, ws: &str) -> Result<Option<Bearer>, Fail> {
+    let Some(pass) = &who.pass else { return Ok(None) };
+    let b = pass.bearer();
+    match &b.workspace {
+        Some(own) if own == ws => Ok(Some(b)),
+        Some(own) => Err(Fail::new(403, format!("your team is {own}: add --ws {own}. Another team is the owner's to talk to"))),
+        None => Err(Fail::new(
+            403,
+            "this chat is in no team's folder, so there is no hub for it: the owner starts it with one of a team's bots",
+        )),
+    }
+}
+const NO_ADDRESS: &str = "this talk is so new that no answer finds it: send it with --no-reply";
+/// Where the answers to a command inside go: to its own session, whatever it asked for.
+fn own_address(app: &App, b: &Bearer) -> Option<ReplyTo> {
+    b.session.clone().or_else(|| app.chat.session_of_turn(b.turn.as_deref()?)).map(ReplyTo::Session)
 }
 
 #[derive(Deserialize)]
@@ -37,10 +61,12 @@ struct TreeView {
     /// what a sync would tell main
     report: String,
 }
-async fn tree(State(app): State<Arc<App>>, Q(q): Q<OfBot>) -> Result<Json<TreeView>, Fail> {
+async fn tree(State(app): State<Arc<App>>, who: Who, Q(q): Q<OfBot>) -> Result<Json<TreeView>, Fail> {
+    member(&who, &q.ws)?;
     let (w, bot) = hub::bot_of(&app, &q.ws, &q.bot)?;
-    let tree = Hub::of(&app).tree(&w, &bot).await;
-    Ok(Json(TreeView { report: hub::report(&tree), tree }))
+    let hub = Hub::of_person(&app, &who);
+    let tree = hub.tree(&w, &bot).await;
+    Ok(Json(TreeView { report: hub.report_of(&tree), tree }))
 }
 
 #[derive(Deserialize)]
@@ -51,9 +77,10 @@ struct SyncOrder {
     /// null: the CLI was given something that is no number
     minutes: Option<f64>,
 }
-async fn start_sync(State(app): State<Arc<App>>, B(b): B<SyncOrder>) -> Result<Json<Sync>, Fail> {
+async fn start_sync(State(app): State<Arc<App>>, who: Who, B(b): B<SyncOrder>) -> Result<Json<Sync>, Fail> {
+    member(&who, &b.ws)?;
     let (w, bot) = hub::bot_of(&app, &b.ws, &b.bot)?;
-    Ok(Json(Hub::of(&app).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
+    Ok(Json(Hub::of_person(&app, &who).start_sync(&w, &bot, b.ask.as_deref(), b.minutes).await))
 }
 
 #[derive(Default, Deserialize)]
@@ -74,14 +101,23 @@ struct SendOrder {
     reply_to: Option<ReplyAddress>,
     from: Option<String>,
 }
-async fn send(State(app): State<Arc<App>>, B(b): B<SendOrder>) -> Result<Json<Value>, Fail> {
-    let reply_to = b.reply_to.map(|r| address(&app, r)).transpose()?.flatten();
+async fn send(State(app): State<Arc<App>>, who: Who, B(b): B<SendOrder>) -> Result<Json<Value>, Fail> {
+    let (reply_to, from) = match member(&who, &b.ws)? {
+        // without a name the line would say that it comes from the person
+        Some(me) => {
+            let name = if me.name.is_empty() { "an agent".into() } else { me.name.clone() };
+            let back = b.reply_to.map(|_| own_address(&app, &me).ok_or_else(|| Fail::bad(NO_ADDRESS))).transpose()?;
+            (back, Some(name))
+        }
+        None => (b.reply_to.map(|r| address(&app, r)).transpose()?.flatten(), b.from),
+    };
     let (w, bot) = hub::bot_of(&app, &b.ws, &b.bot)?;
     let text = b.text.trim();
     if text.is_empty() {
         return Err(Fail::bad("empty"));
     }
-    let sent = Hub::of(&app).send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, b.from.as_deref()).await?;
+    let hub = Hub::of_person(&app, &who);
+    let sent = hub.send(&w, &bot, b.to.as_deref().unwrap_or("main"), text, reply_to, from.as_deref()).await?;
     Ok(Json(json!({ "sent": sent })))
 }
 
@@ -103,9 +139,15 @@ struct Reply {
     session: String,
     text: String,
 }
-async fn reply(State(app): State<Arc<App>>, B(b): B<Reply>) -> Result<Json<Value>, Fail> {
+async fn reply(State(app): State<Arc<App>>, who: Who, B(b): B<Reply>) -> Result<Json<Value>, Fail> {
     if !purr_engine::is_session_id(&b.session) || b.text.trim().is_empty() {
         return Err(Fail::bad("reply needs {session, text}"));
+    }
+    if let Some(p) = &who.pass {
+        let me = p.bearer().session;
+        if !me.is_some_and(|me| Hub::of(&app).was_asked(&me, &b.session)) {
+            return Err(Fail::new(403, "that session asked you nothing: purrbot send <bot> \"<text>\" talks to a teammate"));
+        }
     }
     tokio::spawn(async move { Hub::of(&app).reply(&ReplyTo::Session(b.session), hub::cut(&b.text, 12_000)).await });
     Ok(Json(json!({ "ok": true, "queued": true })))
@@ -122,9 +164,11 @@ impl SyncId {
         if ok { Ok(self.id) } else { Err(Fail::not_found("not found")) }
     }
 }
-async fn read_sync(State(app): State<Arc<App>>, P(p): P<SyncId>) -> Result<Json<Sync>, Fail> {
+async fn read_sync(State(app): State<Arc<App>>, who: Who, P(p): P<SyncId>) -> Result<Json<Sync>, Fail> {
     let id = p.checked()?;
-    Hub::of(&app).sync(&id).map(Json).ok_or_else(|| Fail::not_found("no such sync"))
+    let s = Hub::of(&app).sync(&id).ok_or_else(|| Fail::not_found("no such sync"))?;
+    member(&who, &s.bot.ws)?;
+    Ok(Json(s))
 }
 
 #[derive(Deserialize)]
@@ -132,7 +176,15 @@ struct ReportOrder {
     session: String,
     text: String,
 }
-async fn report(State(app): State<Arc<App>>, P(p): P<SyncId>, B(b): B<ReportOrder>) -> Result<Json<Ack>, Fail> {
+async fn report(State(app): State<Arc<App>>, who: Who, P(p): P<SyncId>, B(b): B<ReportOrder>) -> Result<Json<Ack>, Fail> {
     let id = p.checked()?;
-    Hub::of(&app).report(&id, &b.session, &b.text).map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
+    if let Some(p) = &who.pass {
+        let s = Hub::of(&app).sync(&id).ok_or_else(|| Fail::not_found("no such sync or session"))?;
+        let me = member(&who, &s.bot.ws)?.and_then(|_| p.bearer().session);
+        // the sync names a session by its first letters
+        if !me.is_some_and(|me| b.session.len() >= 8 && me.starts_with(&b.session)) {
+            return Err(Fail::new(403, "that is another session's report: yours is asked for with your own session id"));
+        }
+    }
+    Hub::of(&app).report(&id, &b.session, &b.text).await.map(Json).ok_or_else(|| Fail::not_found("no such sync or session"))
 }

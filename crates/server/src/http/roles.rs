@@ -118,6 +118,7 @@ const TABLE: &[Row] = &[
     ("GET /api/sessions/table", Access::User, Guard::WholeList, Filter::OwnTable, false, "my sessions only, with project and folder"),
     ("GET /api/sessions/:id", Access::User, Guard::OwnSession, Filter::None, false, "read my session"),
     ("GET /api/sessions/:id/meta", Access::User, Guard::OwnSession, Filter::None, false, "my session's title"),
+    ("GET /api/sessions/:id/tail", Access::User, Guard::OwnSession, Filter::None, false, "the end of my session, with times"),
     ("GET /api/sessions/:id/writer", Access::User, Guard::OwnSession, Filter::None, false, "who writes my session"),
     ("GET /api/sessions/:id/status", Access::User, Guard::OwnSession, Filter::None, false, "what runs my session"),
     ("POST /api/sessions/:id/rename", Access::User, Guard::OwnSession, Filter::None, false, "rename my session"),
@@ -387,14 +388,9 @@ pub fn filter(app: &App, f: Filter, who: &Who, v: Value, asked: Option<usize>) -
             }
             Value::Object(o)
         }
-        (Filter::OwnCards, v) => match own_by(v, "session") {
-            Value::Array(a) => Value::Array(
-                a.into_iter()
-                    .filter(|c| chat::approvals::card(app, c["id"].as_str().unwrap_or_default()).is_some_and(|c| !c.admin_only))
-                    .collect(),
-            ),
-            other => other,
-        },
+        // also the ones an admin answers (`forAdmin`): who comes back to a chat that waits is told what for. The Bun server
+        // left those out, and the page said "Working" for as long as nobody answered
+        (Filter::OwnCards, v) => own_by(v, "session"),
         (Filter::HealthOfTranscript, Value::Object(mut o)) => {
             // a check read from the screen or from herdr names the pane, which is the admin's: only what the transcript
             // says stays, and the level follows
@@ -427,10 +423,14 @@ pub fn filter(app: &App, f: Filter, who: &Who, v: Value, asked: Option<usize>) -
     }
 }
 
-/// The table as GET /api/roles shows it, for the routes this server really has.
+/// The table as GET /api/roles shows it, for the routes this server really has and what answers where there is none.
 pub fn table(routes: impl IntoIterator<Item = String>) -> Value {
-    let mut keys: Vec<String> = routes.into_iter().collect();
-    keys.sort_by(|a, b| a.split(' ').nth(1).cmp(&b.split(' ').nth(1)).then(a.cmp(b)));
+    let mut keys: Vec<String> = routes.into_iter().chain(["* /*".into(), "* /api/*".into()]).collect();
+    keys.sort_by_cached_key(|k| {
+        let (method, path) = k.split_once(' ').unwrap_or_default();
+        let nth = ["GET", "POST", "PUT", "DELETE"].iter().position(|m| *m == method);
+        (path.to_string(), nth, method.to_string())
+    });
     keys.dedup();
     let rule = |k: &str| k.split_once(' ').and_then(|(m, p)| rule_for(m, p));
     let rows: Vec<Value> = keys
@@ -460,7 +460,7 @@ mod tests {
     use crate::http::who::{How, Role};
 
     fn person(role: Role) -> Who {
-        Who { id: "u1".into(), login: "ann".into(), name: "Ann".into(), role, how: How::Session, session: None, user: None }
+        Who { id: "u1".into(), login: "ann".into(), name: "Ann".into(), role, how: How::Session, ..Who::local() }
     }
 
     #[test]

@@ -16,8 +16,8 @@ bun scripts/contract check --group rooms,tasks ./target/debug/purrclaws   # only
 bun scripts/contract record                                               # write down what the Bun backend answers now
 ```
 
-On a machine that is not busy all of it takes 2 to 5 seconds, one group about 1. `check` needs bun and git, and neither `bun install`
-nor a built web page: run it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
+On a machine that is not busy all of it takes about 15 seconds, one group 1 to 10. `check` needs bun 1.4.5, git and the real omp (it says
+how to get it when it is not there), and neither `bun install` nor a built web page: run it where the server was compiled. `record`, and `check bun`, run the Bun backend: after `bun install` and `bun --bun vite build`.
 
 `check` ends with 0 only when everything it was told to ask is the same; with 1 when something differs, is missing (501, or the
 404 of an unknown path), has no recorded answer or did not run; with 2 for a wrong command line. A server that ends or hangs in the
@@ -61,16 +61,19 @@ beside its home. `CONTRACT_TMP` names another folder, which a home folder that i
 of the test home that is in no repository would work in that one. More variables for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
 stopped before anything else is asked.
 
-**The engines are stand-ins**, so no model is asked and every answer is the same each time. A server with an engine built in
-needs one that says the same words:
+**No model is asked, and every answer is the same each time.** The Bun server starts its engines as programs, and here those are
+stand-ins ([`fake-thclaws.ts`](../../test/fixtures/fake-thclaws.ts), [`omp.ts`](../../test/contract/bin/omp.ts)). A server with its engines inside runs the real
+ones, and they ask a model that follows a script ([`model.ts`](../../scripts/contract/model.ts)), which says what the stand-ins say:
 
-- thClaws ([`fake-thclaws.ts`](../../test/fixtures/fake-thclaws.ts)): one tool call `Ls {"path": <the folder>}` with an empty
-  result, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again: <prompt>` in a continued one; 1200 tokens in (1000
-  cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped. There is nothing in it that a model could not
-  say, so a server with thClaws inside can answer the same with a scripted model API behind it (thClaws reads its address from
-  `ZAI_BASE_URL`; give it with `--env`).
-- omp ([`omp.ts`](../../test/contract/bin/omp.ts), ACP on stdio, sessions in omp's own files): `You said: <prompt>`; `write <name>` and
-  `run <word>` ask first, `think` thinks, `fail` fails, `slow` counts until it is stopped.
+- thClaws, over OpenAI's API: one tool call `Ls {"path": <the folder>}`, then `สวัสดี first: <prompt>` in a new session and `สวัสดี again: <prompt>`
+  in a continued one; 1200 tokens in (1000 cached), 40 out. `FAIL` in the prompt fails, `SLOW` counts until it is stopped.
+- omp, over Anthropic's: `You said: <prompt>`; `write <name>` and `run <word>` ask first, `think` thinks, `fail` fails, `slow` counts
+  until it is stopped.
+
+`check` and `serve` start that model by themselves and name it in `ZAI_BASE_URL`, the variable a server reads for Z.ai's address (`--env
+ZAI_BASE_URL=...` names another one; `CONTRACT_MODEL_LOG=<file>` keeps what it was asked). Such a server also finds in its home what
+only it needs ([`engines.ts`](../../scripts/contract/engines.ts)): thClaws' own session files of the seed's talks, and omp's package. omp
+reads no such variable, so the home also gets a `models.yml` of omp's own, in the folder the server gives it, that names the model.
 
 ## How answers are compared
 
@@ -94,7 +97,8 @@ A password hash or a key of the test home in any answer is a fault, whatever was
 Routes that differ in one and the same way are told once, with all their names: it is one cause, most of the time.
 
 **Wanted differences** go into [`allowed.json`](../../test/contract/allowed.json) with their reason, best with `instead`: what is
-right there. Most bugs found in the old backend are in it already.
+right there. A place may have a `*` (`*.apiMs`: every one). A script that must stop earlier here has `{"failed": <why>}`. Most bugs found
+in the old backend are in it already, and [`parity.md`](parity.md) lists them all; a full check names the rows that nothing needs any more.
 
 ## Changing it
 
@@ -151,7 +155,10 @@ Every route has a case. These have only their refusals, or not their best answer
 | `mcp` | purrbot as an MCP server: the same API, as the token's person | #12 | 14 |
 | `debug` | What happens behind the page | #12 | 7 |
 | `data` | Your data: where it is, taking it out, bringing it back | #12 | 7 |
-| | **all 25 groups** | | **1189** |
+| `edges` | What the first cases left out: limits, long names, a person's own view, wrong MCP | #5, #58 | 225 |
+| `chains` | One word that starts several turns: a room's hand-over, MCP, a whole team | #5, #58 | 7 |
+| `engine-plugin` | An engine that a plugin brings: off, on, a chat on it, and off again | #12, #58 | 19 |
+| | **all 28 groups** | | **1440** |
 
 <!-- end -->
 
@@ -162,10 +169,10 @@ Every route has a case. These have only their refusals, or not their best answer
 | method | path | role | defined in `server/` | asked in (cases) |
 |---|---|---|---|---|
 | any | `/*` | user | [routes/static.ts](../../server/routes/static.ts) | shell 15, signin 2, system 1 |
-| any | `/api/*` | user | [routes/static.ts](../../server/routes/static.ts) | shell 9 |
-| GET | `/api/agents` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2 |
-| GET | `/api/approvals` | user | [routes/chat.ts](../../server/routes/chat.ts) | omp 3, turns 1 |
-| POST | `/api/approvals/:id` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 3 |
+| any | `/api/*` | user | [routes/static.ts](../../server/routes/static.ts) | shell 9, edges 1 |
+| GET | `/api/agents` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2, edges 1 |
+| GET | `/api/approvals` | user | [routes/chat.ts](../../server/routes/chat.ts) | omp 3, edges 2, turns 1, chains 1 |
+| POST | `/api/approvals/:id` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 3, engine-plugin 1 |
 | POST | `/api/approvals/ask` | admin | [routes/chat.ts](../../server/routes/chat.ts) | turns 2 |
 | GET | `/api/audit` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3 |
 | GET | `/api/auth` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7 |
@@ -178,144 +185,144 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/api/auth/signin/:id/callback` | public | [routes/signin.ts](../../server/routes/signin.ts) | signin 4 |
 | DELETE | `/api/bot-memory` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
 | GET | `/api/bot-memory` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, turns 1 |
-| POST | `/api/bots` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, charter 1 |
-| DELETE | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
-| GET | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 5 |
-| PUT | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 4 |
-| POST | `/api/bots/identities` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
+| POST | `/api/bots` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, edges 5, charter 1 |
+| DELETE | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 1 |
+| GET | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 5, edges 1 |
+| PUT | `/api/bots/icon` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 4, edges 2 |
+| POST | `/api/bots/identities` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 1 |
 | GET | `/api/brain` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 3 |
-| PUT | `/api/brain` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 3 |
+| PUT | `/api/brain` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 3, edges 3 |
 | POST | `/api/brain/build` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 4 |
-| GET | `/api/brain/graph` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2 |
-| GET | `/api/brain/node` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 8 |
-| GET | `/api/brain/overview` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2 |
-| POST | `/api/brain/search` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2 |
+| GET | `/api/brain/graph` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2, edges 1 |
+| GET | `/api/brain/node` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 8, edges 3 |
+| GET | `/api/brain/overview` | admin | [routes/brain.ts](../../server/routes/brain.ts) | brain 2, edges 1 |
+| POST | `/api/brain/search` | admin | [routes/brain.ts](../../server/routes/brain.ts) | edges 3, brain 2 |
 | GET | `/api/config` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3, shell 1 |
-| PUT | `/api/config` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7 |
+| PUT | `/api/config` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 7, edges 4 |
 | GET | `/api/data` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | data 1 |
 | GET | `/api/data/export` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | data 3 |
 | POST | `/api/data/import` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | data 4 |
-| GET | `/api/debug` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1 |
-| POST | `/api/debug/client` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 3 |
+| GET | `/api/debug` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1, edges 1 |
+| POST | `/api/debug/client` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 3, edges 1 |
 | GET | `/api/debug/handlers` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1 |
 | GET | `/api/debug/routes` | admin | [routes/debug.ts](../../server/routes/debug.ts) | debug 1 |
-| GET | `/api/engines` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 2, plugins 1 |
-| GET | `/api/engines/:id/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3 |
+| GET | `/api/engines` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 2, engine-plugin 2, plugins 1 |
+| GET | `/api/engines/:id/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3, engine-plugin 2, edges 1 |
 | GET | `/api/events` | user | [routes/events.ts](../../server/routes/events.ts) | events 3 |
-| GET | `/api/file` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 7 |
-| POST | `/api/github` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 4 |
+| GET | `/api/file` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 7, edges 3 |
+| POST | `/api/github` | admin | [routes/chat.ts](../../server/routes/chat.ts) | files 4, edges 2 |
 | GET | `/api/herdr` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2 |
-| GET | `/api/herdr/layout` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
+| GET | `/api/herdr/layout` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1, edges 1 |
 | GET | `/api/herdr/map` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
-| POST | `/api/herdr/move` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2 |
-| POST | `/api/herdr/show` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 3 |
-| GET | `/api/herdr/targets` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
+| POST | `/api/herdr/move` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 2, edges 2 |
+| POST | `/api/herdr/show` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 3, edges 2 |
+| GET | `/api/herdr/targets` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1, edges 1 |
 | GET | `/api/info` | user | [routes/system.ts](../../server/routes/system.ts) | system 3 |
 | GET | `/api/keep` | admin | [routes/team.ts](../../server/routes/team.ts) | sessions 2 |
-| POST | `/api/local/:act` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 3 |
-| POST | `/api/local/status` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
+| POST | `/api/local/:act` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 3, edges 2 |
+| POST | `/api/local/status` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 1 |
 | GET | `/api/machines` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | herdr 1 |
-| GET | `/api/machines/:machine/pane/:pane` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | herdr 4 |
+| GET | `/api/machines/:machine/pane/:pane` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | herdr 4, edges 3 |
 | GET | `/api/me` | user | [routes/users.ts](../../server/routes/users.ts) | people 14, signin 9, shell 2, system 1 |
 | GET | `/api/me/passkeys` | user | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| DELETE | `/api/me/passkeys/:id` | user | [routes/users.ts](../../server/routes/users.ts) | people 1 |
+| DELETE | `/api/me/passkeys/:id` | user | [routes/users.ts](../../server/routes/users.ts) | people 1, edges 1 |
 | POST | `/api/me/passkeys/options` | user | [routes/users.ts](../../server/routes/users.ts) | people 3 |
 | POST | `/api/me/passkeys/verify` | user | [routes/users.ts](../../server/routes/users.ts) | people 3 |
 | POST | `/api/me/password` | user | [routes/users.ts](../../server/routes/users.ts) | people 6 |
 | GET | `/api/me/tokens` | user | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| POST | `/api/me/tokens` | user | [routes/users.ts](../../server/routes/users.ts) | people 4 |
-| DELETE | `/api/me/tokens/:id` | user | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| GET | `/api/models` | user | [routes/config.ts](../../server/routes/config.ts) | settings 1 |
+| POST | `/api/me/tokens` | user | [routes/users.ts](../../server/routes/users.ts) | people 4, edges 1 |
+| DELETE | `/api/me/tokens/:id` | user | [routes/users.ts](../../server/routes/users.ts) | people 2, edges 1 |
+| GET | `/api/models` | user | [routes/config.ts](../../server/routes/config.ts) | settings 1, edges 1 |
 | GET | `/api/omp/models` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 1 |
-| POST | `/api/orchestra/reply` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 4 |
-| POST | `/api/orchestra/send` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 7 |
-| POST | `/api/orchestra/sync` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 3 |
+| POST | `/api/orchestra/reply` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 4, edges 1 |
+| POST | `/api/orchestra/send` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 7, edges 3, chains 1 |
+| POST | `/api/orchestra/sync` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 3, edges 2 |
 | GET | `/api/orchestra/sync/:id` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 3 |
 | POST | `/api/orchestra/sync/:id/report` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 3 |
-| GET | `/api/orchestra/tree` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 5 |
+| GET | `/api/orchestra/tree` | admin | [routes/orchestra.ts](../../server/routes/orchestra.ts) | hub 5, edges 3 |
 | GET | `/api/pair` | admin | [routes/system.ts](../../server/routes/system.ts) | system 2 |
 | POST | `/api/pair` | admin | [routes/system.ts](../../server/routes/system.ts) | system 4 |
-| GET | `/api/peer` | admin | [routes/system.ts](../../server/routes/system.ts) | shell 4, system 3 |
+| GET | `/api/peer` | admin | [routes/system.ts](../../server/routes/system.ts) | shell 4, system 3, edges 1 |
 | GET | `/api/peers` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1 |
 | GET | `/api/plugin-library` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 3 |
-| PUT | `/api/plugin-library/:id` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 10, signin 1 |
-| POST | `/api/plugin-library/:id/action/:action` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 5 |
+| PUT | `/api/plugin-library/:id` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 10, edges 3, engine-plugin 2, signin 1 |
+| POST | `/api/plugin-library/:id/action/:action` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 5, edges 1 |
 | GET | `/api/plugins` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 1 |
-| POST | `/api/plugins/:name` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 6 |
+| POST | `/api/plugins/:name` | admin | [routes/plugins.ts](../../server/routes/plugins.ts) | plugins 6, edges 2 |
 | GET | `/api/pool` | admin | [routes/system.ts](../../server/routes/system.ts) | settings 1, system 1 |
-| GET | `/api/pool/omp` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1, omp 1 |
-| POST | `/api/pool/release` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3 |
+| GET | `/api/pool/omp` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1, omp 1, engine-plugin 1 |
+| POST | `/api/pool/release` | admin | [routes/system.ts](../../server/routes/system.ts) | system 3, edges 1 |
 | GET | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 3 |
-| PUT | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 4, shell 1, omp 1 |
-| GET | `/api/proof` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1 |
+| PUT | `/api/prefs` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 4, edges 3, shell 1, omp 1 |
+| GET | `/api/proof` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1, edges 1 |
 | POST | `/api/proof/run` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 1 |
-| GET | `/api/proof/started` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1 |
+| GET | `/api/proof/started` | admin | [routes/chat.ts](../../server/routes/chat.ts) | proof 3, turns 1, edges 1 |
 | GET | `/api/repos` | admin | [routes/system.ts](../../server/routes/system.ts) | system 1 |
 | POST | `/api/reset` | admin | [routes/config.ts](../../server/routes/config.ts) | settings 4 |
 | GET | `/api/roles` | admin | [app.ts](../../server/app.ts) | roles 4 |
 | GET | `/api/rooms` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4 |
-| POST | `/api/rooms` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 6 |
+| POST | `/api/rooms` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 6, edges 2 |
 | GET | `/api/rooms/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4, shell 1 |
-| PUT | `/api/rooms/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4 |
-| POST | `/api/rooms/:id/messages` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 5 |
-| GET | `/api/session-states` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1 |
-| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, claude-code 2, shell 1, turns 1 |
-| GET | `/api/sessions/:id` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, claude-code 4, turns 2, shell 1, omp 1 |
+| PUT | `/api/rooms/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 4, edges 2 |
+| POST | `/api/rooms/:id/messages` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | rooms 5, chains 2 |
+| GET | `/api/session-states` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1, edges 1 |
+| GET | `/api/sessions` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 8, sessions 7, claude-code 2, shell 1, turns 1, engine-plugin 1 |
+| GET | `/api/sessions/:id` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 7, edges 5, claude-code 4, turns 2, engine-plugin 2, shell 1, omp 1 |
 | GET | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 1 |
-| POST | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3 |
-| POST | `/api/sessions/:id/file` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, claude-code 1 |
-| POST | `/api/sessions/:id/fork` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, claude-code 1 |
-| POST | `/api/sessions/:id/fork-herdr` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3 |
-| GET | `/api/sessions/:id/health` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, claude-code 2 |
-| GET | `/api/sessions/:id/keep` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5 |
-| POST | `/api/sessions/:id/keep` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 8 |
-| GET | `/api/sessions/:id/meta` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 10, claude-code 2, turns 1, debug 1 |
-| POST | `/api/sessions/:id/open-herdr` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 1 |
+| POST | `/api/sessions/:id/ask` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2 |
+| POST | `/api/sessions/:id/file` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, edges 4, claude-code 1 |
+| POST | `/api/sessions/:id/fork` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 4, edges 2, claude-code 1, engine-plugin 1 |
+| POST | `/api/sessions/:id/fork-herdr` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | edges 4, sessions 3 |
+| GET | `/api/sessions/:id/health` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, edges 4, claude-code 2 |
+| GET | `/api/sessions/:id/keep` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 1 |
+| POST | `/api/sessions/:id/keep` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 8, edges 7 |
+| GET | `/api/sessions/:id/meta` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 10, claude-code 2, edges 2, turns 1, debug 1 |
+| POST | `/api/sessions/:id/open-herdr` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 1, edges 1 |
 | POST | `/api/sessions/:id/release` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 2 |
-| POST | `/api/sessions/:id/rename` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, claude-code 1 |
-| POST | `/api/sessions/:id/send` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3 |
-| GET | `/api/sessions/:id/status` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 9, proof 2, turns 1, claude-code 1 |
-| POST | `/api/sessions/:id/summon` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3 |
-| GET | `/api/sessions/:id/writer` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, turns 1, omp 1 |
-| GET | `/api/sessions/table` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, turns 1, claude-code 1 |
+| POST | `/api/sessions/:id/rename` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 6, edges 3, claude-code 1 |
+| POST | `/api/sessions/:id/send` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2 |
+| GET | `/api/sessions/:id/status` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 9, proof 2, edges 2, turns 1, claude-code 1, engine-plugin 1 |
+| POST | `/api/sessions/:id/summon` | admin | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 3, engine-plugin 1 |
+| GET | `/api/sessions/:id/writer` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 3, edges 2, turns 1, omp 1 |
+| GET | `/api/sessions/table` | user | [routes/sessions.ts](../../server/routes/sessions.ts) | sessions 5, edges 3, turns 1, claude-code 1 |
 | GET | `/api/spaces` | admin | [routes/herdr.ts](../../server/routes/herdr.ts) | herdr 1 |
 | GET | `/api/tasks` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 3 |
-| POST | `/api/tasks` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 6 |
+| POST | `/api/tasks` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 6, edges 3 |
 | GET | `/api/tasks/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 5 |
-| PUT | `/api/tasks/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 5 |
+| PUT | `/api/tasks/:id` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 5, edges 4 |
 | POST | `/api/tasks/:id/run` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 4 |
 | GET | `/api/tasks/stats` | admin | [routes/rooms.ts](../../server/routes/rooms.ts) | tasks 3 |
-| GET | `/api/teams` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 4 |
+| GET | `/api/teams` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 4, edges 3 |
 | GET | `/api/term` | admin | [routes/term.ts](../../server/routes/term.ts) | term 9 |
-| GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, turns 1 |
-| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, plugins 1 |
-| POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, tasks 1 |
-| POST | `/api/upload` | user | [routes/chat.ts](../../server/routes/chat.ts) | files 6, settings 1 |
+| GET | `/api/timings` | user | [routes/timings.ts](../../server/routes/timings.ts) | proof 5, edges 4, turns 1 |
+| POST | `/api/turn` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 22, omp 9, engine-plugin 6, edges 4, plugins 1, chains 1 |
+| POST | `/api/turn/stop` | user | [routes/chat.ts](../../server/routes/chat.ts) | turns 3, omp 2, edges 2, tasks 1, engine-plugin 1 |
+| POST | `/api/upload` | user | [routes/chat.ts](../../server/routes/chat.ts) | files 6, edges 3, settings 1 |
 | GET | `/api/users` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| DELETE | `/api/users/:id` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2 |
-| PUT | `/api/users/:id` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5 |
-| POST | `/api/users/invite` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, signin 1 |
+| DELETE | `/api/users/:id` | admin | [routes/users.ts](../../server/routes/users.ts) | people 2, edges 1 |
+| PUT | `/api/users/:id` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, edges 5 |
+| POST | `/api/users/invite` | admin | [routes/users.ts](../../server/routes/users.ts) | people 5, edges 2, signin 1 |
 | GET | `/api/users/settings` | admin | [routes/users.ts](../../server/routes/users.ts) | people 1 |
-| PUT | `/api/users/settings` | admin | [routes/users.ts](../../server/routes/users.ts) | people 3 |
+| PUT | `/api/users/settings` | admin | [routes/users.ts](../../server/routes/users.ts) | people 3, edges 1 |
 | GET | `/api/users/signin` | admin | [routes/signin.ts](../../server/routes/signin.ts) | signin 1 |
 | PUT | `/api/users/signin` | admin | [routes/signin.ts](../../server/routes/signin.ts) | signin 6 |
-| GET | `/api/where` | admin | [routes/system.ts](../../server/routes/system.ts) | system 2 |
-| GET | `/api/working` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1 |
-| GET | `/api/workspaces` | user | [routes/team.ts](../../server/routes/team.ts) | teams 2, settings 1, data 1 |
-| DELETE | `/api/workspaces/:ws` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
-| GET | `/api/workspaces/:ws` | user | [routes/team.ts](../../server/routes/team.ts) | teams 6, charter 1 |
-| any | `/api/workspaces/:ws/:what` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 9 |
-| POST | `/api/workspaces/:ws/add` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 7 |
-| PUT | `/api/workspaces/:ws/bots/:bot` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 7 |
-| any | `/api/workspaces/:ws/bots/:bot/:act` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 4 |
+| GET | `/api/where` | admin | [routes/system.ts](../../server/routes/system.ts) | system 2, edges 2 |
+| GET | `/api/working` | user | [routes/system.ts](../../server/routes/system.ts) | system 1, turns 1, omp 1, edges 1 |
+| GET | `/api/workspaces` | user | [routes/team.ts](../../server/routes/team.ts) | teams 2, settings 1, data 1, edges 1 |
+| DELETE | `/api/workspaces/:ws` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, edges 2 |
+| GET | `/api/workspaces/:ws` | user | [routes/team.ts](../../server/routes/team.ts) | teams 6, edges 3, charter 1 |
+| any | `/api/workspaces/:ws/:what` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 9, edges 1 |
+| POST | `/api/workspaces/:ws/add` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 7, edges 3 |
+| PUT | `/api/workspaces/:ws/bots/:bot` | admin | [routes/team.ts](../../server/routes/team.ts) | edges 8, teams 7, chains 1 |
+| any | `/api/workspaces/:ws/bots/:bot/:act` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 4, edges 2 |
 | POST | `/api/workspaces/:ws/bots/:bot/trust` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2 |
 | GET | `/api/workspaces/:ws/charter` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 3, charter 1 |
 | GET | `/api/workspaces/:ws/charter/file` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 2, charter 1 |
 | POST | `/api/workspaces/:ws/charter/members` | admin | [routes/team.ts](../../server/routes/team.ts) | charter 9 |
-| POST | `/api/workspaces/check` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 15 |
-| POST | `/api/workspaces/import` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, charter 7 |
-| POST | `/api/workspaces/new` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 6 |
-| any | `/mcp` | user | [routes/mcp.ts](../../server/routes/mcp.ts) | mcp 14 |
+| POST | `/api/workspaces/check` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 15, edges 4 |
+| POST | `/api/workspaces/import` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 8, charter 7, edges 5 |
+| POST | `/api/workspaces/new` | admin | [routes/team.ts](../../server/routes/team.ts) | teams 6, edges 3 |
+| any | `/mcp` | user | [routes/mcp.ts](../../server/routes/mcp.ts) | edges 23, mcp 14 |
 | GET | `/openapi` | admin | [http/openapi.ts](../../server/http/openapi.ts) | shell 1 |
 | GET | `/openapi/json` | admin | [http/openapi.ts](../../server/http/openapi.ts) | shell 3 |
 

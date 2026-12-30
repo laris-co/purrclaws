@@ -83,7 +83,7 @@ purrbot); `purr.with({ onError: undefined })` the same client without the hook.
 | server | `info` `working` `peer` `peers` `machines` `sessionStates` `pair` `pairLink` `data` `exportData` `proof` `startedFor` `upload` | `/api/info`, `/api/working`, `/api/peer`, `/api/peers`, `/api/machines`, `/api/session-states`, `/api/pair`, `/api/data`, `/api/data/export`, `/api/proof`, `/api/proof/started`, `/api/upload` |
 | turns | `turn` (NDJSON events) `stop` `debug` (Server-Sent Events) `approvals.list` `approvals.answer` | `/api/turn`, `/api/turn/stop`, `/api/debug`, `/api/approvals` |
 | herdr | `herdr.agents` `herdr.move` | `/api/herdr`, `/api/herdr/move` |
-| sessions | `sessions.list` `history` `writer` `send` `keepView` `keep` `keeps` `fork` `file` `summon` `release` | `/api/sessions/...`, `/api/keep` |
+| sessions | `sessions.list` `history` `tail` `meta` `writer` `send` `keepView` `keep` `keeps` `fork` `file` `summon` `release` | `/api/sessions/...`, `/api/keep` |
 | workspaces | `workspaces.list` `get` `create` `add` | `/api/workspaces/...` |
 | rooms, tasks | `rooms.list` `get` `create` `say` · `tasks.list` `create` | `/api/rooms/...`, `/api/tasks` |
 | plugins | `plugins.list` `update` `run` | `/api/plugin-library/...` |

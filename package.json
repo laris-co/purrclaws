@@ -1,11 +1,10 @@
 {
   "name": "purrbot",
-  "version": "26.12.23",
+  "version": "26.12.30",
   "private": true,
   "type": "module",
   "bin": {
-    "purrbot": "bin/purrbot.ts",
-    "purrbot-lite": "bin/purrbot-lite.ts"
+    "purrbot": "bin/purrbot.ts"
   },
   "exports": {
     "./sdk": "./sdk/index.ts",

@@ -14,7 +14,8 @@ use serde::Serialize;
 
 use crate::core::debug::now_ms;
 
-const PATIENCE: Duration = Duration::from_secs(5);
+// a count that takes longer is left out; in the unit tests a machine may stand still for seconds
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct State {
@@ -77,7 +78,7 @@ fn read_state(dir: &Path, stop: Arc<AtomicBool>) -> Option<State> {
     Some(State { changed, ahead, behind, last: last(&repo) })
 }
 
-fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
+pub(crate) fn changed(repo: &gix::Repository, stop: Arc<AtomicBool>) -> Option<usize> {
     // a person may have asked git for every new file by name; "no" is gix's own to see
     let every = repo.config_snapshot().string("status.showUntrackedFiles").is_some_and(|v| v.as_slice() == b"all");
     let all = repo

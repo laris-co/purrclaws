@@ -10,17 +10,23 @@ both on the model GLM, with one key from [Z.ai](https://z.ai). Everything else s
 
 ## Install
 
-You need Docker 28 or newer with `docker compose`, and an API key from Z.ai. Tested on Linux, x86-64 and ARM.
+You need Docker 28 or newer with `docker compose` (before 28, other computers on your network
+[can reach](https://docs.docker.com/engine/network/port-publishing/) a port meant for this one only), and an API key from Z.ai.
+Tested on Linux, x86-64 and ARM; not yet with Docker on a Mac, where it runs [without a container](#without-a-container).
 
 ```bash
 git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
 (umask 077; cat > secrets/glm_key)              # paste the key, press Enter, then Ctrl-D
-docker compose up -d --build --wait             # the first time takes some minutes
+docker compose up -d --build --wait             # the first time compiles: about 10 minutes, 4 GB of memory
 docker compose logs | grep pair= | tail -1      # the link: open it in a browser on this computer
 ```
 
 The link signs that browser in for a year. After that <http://127.0.0.1:4747> is enough. Treat the link like a password:
-whoever opens it is an admin.
+whoever opens it is an admin. This makes a new one, prints it, and signs out every browser that used the old one:
+
+```bash
+docker compose exec purrclaws purrbot pair --new
+```
 
 On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on your own computer, then open the link there.
 
@@ -30,6 +36,7 @@ On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on
 | `port is already allocated`, `address already in use` | `echo PURRCLAWS_PORT=4750 >> .env`, then the third command again |
 | a chat that answers `401` or `no API key found` | the key is wrong or empty: the second command, then `docker compose restart` |
 | "Sign in" in the browser | the fourth command prints the link again |
+| the build ends with `signal: 9, SIGKILL` or `cannot allocate memory` | give Docker more memory, or compile one thing at a time: `docker compose build --build-arg JOBS=1`, then the third command again |
 | anything else | `docker compose logs` |
 
 Every setting is in [`.env.example`](.env.example): copy the lines you want into a file `.env` and run
@@ -50,8 +57,9 @@ The page is there in Thai and in four looks: Settings → This browser.
 ## From a phone
 
 purrclaws listens on this computer only. Other devices come through [Tailscale](https://tailscale.com), a private network of
-your own machines; with it on both, go to **Settings → Pair a phone**. It shows one command to run on this computer and then a
-QR code for the phone. A phone that opened it once stays signed in, and "Add to Home Screen" makes it an app.
+your own machines; with it on both, go to **Settings → Pair a phone**. It shows one command to run on this computer, a
+field for the address that command prints, and then a QR code for the phone. A phone that opened it once stays signed in, and "Add to Home Screen" makes it an app. There is also a
+native app for iPhone and iPad, which you build with Xcode yourself: [`apps/ios`](apps/ios/README.md).
 
 To let your own Tailscale login in without a code, put these two lines into `.env` and run `docker compose up -d`:
 
@@ -98,13 +106,23 @@ A chat sleeps between two messages and costs nothing then. **Run in herdr** keep
 [herdr](https://herdr.dev), also over restarts, and the page still shows it.
 
 More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md), or
-[your own](plugins/README.md); a [command line](docs/cli.md); an [HTTP API](docs/api.md) with MCP.
+[your own](plugins/README.md); an [HTTP API](docs/api.md) with MCP.
+
+## Command line
+
+Everything the page does also works from a terminal, or from another agent: [`docs/cli.md`](docs/cli.md).
+
+```bash
+docker compose exec purrclaws purrclaws doctor            # can a message be answered here?
+docker compose exec purrclaws purrclaws ask siam "hello"  # the answer streams
+```
 
 ## Your files
 
-The agents live in `/home/purr` in the container. That is a Docker volume: chats, settings and the team outlive the
-container. To let them work in a folder of this computer, name it in a file `compose.override.yaml` beside `compose.yaml` and run
-`docker compose up -d`. They read and write there as user id 1000:
+The agents live in `/home/purr` in the container. That is a Docker volume: the chats and the team outlive the container. So do
+your settings, the people and the keys, in a second volume that the agents cannot open. To let them work in a folder of this
+computer, name it in a file `compose.override.yaml` beside `compose.yaml` and run `docker compose up -d`. They read and write
+there as user id 1000:
 
 ```yaml
 services:
@@ -126,13 +144,13 @@ The image from before stays on the disk until `docker image prune`.
 Everything in one file. It holds your sign-ins, so only you may read it:
 
 ```bash
-docker compose stop; (umask 077; docker compose run --rm -T purrclaws tar cz -C /home/purr . > purrclaws-home.tgz < /dev/null); docker compose up -d --wait
+docker compose stop; (umask 077; docker compose run --rm -T purrclaws backup > purrclaws.tgz < /dev/null); docker compose up -d --wait
 ```
 
 Put it back, here or in a new clone on another computer that has its key already:
 
 ```bash
-docker compose stop; docker compose run --rm -T purrclaws tar xz -C /home/purr < purrclaws-home.tgz; docker compose up -d --wait
+docker compose stop; docker compose run --rm -T --cap-add FOWNER purrclaws restore < purrclaws.tgz; docker compose up -d --wait
 ```
 
 ### Uninstall
@@ -183,11 +201,15 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
   `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
   `/home/purr`.
-- The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
-  so such a command can ask it for anything you can do on the page. What holds is the container: only what you mount into
-  it, and the network, are in reach.
-- The key is not in the image, the container's settings or the logs. The engines need it, so a command an agent runs can
-  read it: allow commands only where you trust what the agent reads.
+- A command of an agent is not you: it cannot read your settings, the people or the pairing link, ask purrclaws for what the
+  page can do, or say yes to its own card. It can speak to the other agents of its team, which work with their own
+  permissions. [`docs/security.md`](docs/security.md#inside-the-container) says how, and what is left. What holds in any case
+  is the container: only what you mount into it, and the network, are in reach.
+- The key is not in the image, the container's settings or the logs. In the container no command of an agent can read it: only
+  the server has it, and it passes the engines' calls on to Z.ai. In an engine's own screen (Terminal, herdr) a command finds
+  a ticket instead: with it, it can ask the model while that screen is open, and nothing else
+  ([`docs/rust.md`](docs/rust.md#the-model-key)). Without a container the key's file is yours, and a command you allow may
+  read it. The old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
 
 ## How it is built
 
@@ -195,9 +217,10 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
  browser, phone            the container
 ┌──────────────┐  HTTP    ┌───────────────────────────────────────────────┐
 │ the page     │ ───────▶ │ purrclaws, one program in Rust                │
-│ React, web/  │ ◀─────── │   people, chats, teams, rooms, tasks          │
-└──────────────┘  events  │   ├─ thClaws     a library in it              │       GLM
- purrbot, MCP ──────────▶ │   ├─ omp         one host, with its own SDK ──┼────▶ api.z.ai
+│ React, web/  │ ◀─────── │   people, chats, teams, rooms, tasks          │       GLM
+└──────────────┘  events  │   the model key: only this program has it ────┼────▶ api.z.ai
+ command line,            │   ├─ thClaws     a library inside it          │
+ MCP          ──────────▶ │   ├─ omp         one host, with its own SDK   │
                           │   ├─ herdr       its socket: terminals        │
                           │   └─ plugins     a program for each           │
                           │ /home/purr: chats, folders, the team          │

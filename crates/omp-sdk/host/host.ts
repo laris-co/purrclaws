@@ -1,17 +1,18 @@
 // The omp host: one bun process that runs every omp session of a purrclaws server through omp's own SDK.
 //
 // It speaks JSON lines with the program that started it (crates/omp-sdk/src/wire.rs has the same shapes): orders come on
-// stdin, what happens goes to stdout. Nobody else can read or write that channel, so the model key comes on it too: it
-// lives in this process' memory and in omp's in-memory auth, never in a variable, a file or a log. When stdin closes, the
-// server is gone, and so is this host.
+// stdin, what happens goes to stdout. Nobody else can read or write that channel, so what opens the model comes on it too:
+// it lives in this process' memory and in omp's in-memory auth, never in a variable, a file or a log. In a purrclaws server
+// that is no key but a pass: Z.ai is asked through the server ("door"), which has the key and puts it on. When stdin
+// closes, the server is gone, and so is this host.
 //
 // A turn opens its session from omp's file, runs, and closes it again. Nothing is kept between turns but the loaded SDK
 // (that is what takes a second), so a terminal `omp --resume <id>` and this host can take turns on one session.
 import { mkdirSync } from "node:fs";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { type Answer, type Ask, gate, inside, TOOLS, withoutMentions } from "./gate";
-import { bash, fenced, killGroup, running, textOf } from "./tools";
+import { bash, fenced, killGroup, refusal, running, textOf } from "./tools";
 
 // what the server gave this process, before omp's modules load the person's own .env files (~/.env, ~/.omp/.env) into it
 const GIVEN = { ...process.env } as Record<string, string>;
@@ -22,15 +23,17 @@ type Run = {
   resume: boolean;
   cwd: string;
   prompt: string;
+  before?: { role: "user" | "assistant"; text: string }[]; // what was said so far, in a session omp has no file of
   attachments: { path: string; mediaType: string }[];
   model: string; // provider/id[:thinking]
   plan: boolean;
   append?: string;
   fence?: string;
   env: Record<string, string>;
+  key?: string; // this turn's own Z.ai key, or its pass
 };
 type Order =
-  | { t: "init"; sessions: string; keys: Record<string, string> }
+  | { t: "init"; sessions: string; keys: Record<string, string>; door?: string }
   | { t: "keys"; keys: Record<string, string> }
   | ({ t: "run" } & Run)
   | { t: "answer"; ask: number; ok: boolean; why?: string }
@@ -76,13 +79,42 @@ const agentDir = process.env.PI_CODING_AGENT_DIR!; // our own; omp's settings, c
 let sdk: any, wireUp: any, natives: any, auth: any, registry: any, settings: any;
 let sessionsRoot = ""; // omp's own sessions folder: shared with `omp` in a terminal, on purpose
 let keys: Record<string, string> = {};
+let door: string | undefined; // who is asked in Z.ai's place
+const own = new Map<number, string>(); // the keys of turns that brought one
 
+// a Z.ai key by its shape: with a door this host does not know the key, and a command may still print one that it found
+const KEY = /(?<![0-9a-zA-Z])[0-9a-f]{32}\.[A-Za-z0-9]{16}(?![A-Za-z0-9])/g;
 const clean = (s: string) => {
   let out = s;
-  for (const k of Object.values(keys)) if (k.length >= 8) out = out.replaceAll(k, "<key>");
-  return out;
+  for (const k of [...Object.values(keys), ...own.values()]) if (k.length >= 8) out = out.replaceAll(k, "<key>");
+  return out.replace(KEY, "<key>");
 };
 const words = (e: unknown) => clean((e as Error)?.message || String(e)).trim();
+
+const registryFor = (a: unknown) => {
+  const r = new sdk.ModelRegistry(a, path.join(agentDir, "models.yml"), { settings, cacheDbPath: path.join(agentDir, "models.db") });
+  // one address for both ways omp talks to Z.ai: the end of the path says which
+  if (door) r.registerProvider("zai", { baseUrl: door });
+  return r;
+};
+
+/** The key store of a turn: the host's, or one with that turn's key alone. */
+async function storeOf(m: Run) {
+  if (m.key === undefined) return { auth, registry, close: () => {} };
+  own.set(m.turn, m.key);
+  const a = await sdk.AuthStorage.create(":memory:");
+  if (m.key) a.keys.setRuntime("zai", m.key);
+  const r = registryFor(a);
+  return {
+    auth: a,
+    registry: r,
+    close: () => {
+      own.delete(m.turn);
+      r.dispose();
+      a.close();
+    },
+  };
+}
 
 function setKeys(next: Record<string, string>) {
   for (const p of Object.keys(keys)) if (!(p in next)) auth.keys.removeRuntime(p);
@@ -118,12 +150,13 @@ async function init(m: Extract<Order, { t: "init" }>) {
     "power.sleepPrevention": "off",
     "launch.enabled": false,
   });
-  registry = new sdk.ModelRegistry(auth, path.join(agentDir, "models.yml"), { settings, cacheDbPath: path.join(agentDir, "models.db") });
+  door = m.door;
+  registry = registryFor(auth);
   send({ t: "ready", version: sdk.VERSION, ms: Math.round(performance.now() - started) });
 }
 
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"]);
-function modelOf(selector: string) {
+function modelOf(selector: string, registry: any) {
   const at = selector.lastIndexOf(":");
   const level = at > 0 && LEVELS.has(selector.slice(at + 1)) ? selector.slice(at + 1) : undefined;
   const name = level ? selector.slice(0, at) : selector;
@@ -139,6 +172,8 @@ async function fileOf(id: string): Promise<string | null> {
   for await (const f of new Bun.Glob(`*/*_${id}.jsonl`).scan({ cwd: sessionsRoot, absolute: true })) return f;
   return null;
 }
+/** omp's folder for the sessions of `cwd`. The first time it is asked, omp moves folders it named in an older way: so ask it
+ *  before a file is looked for, a path found earlier leads nowhere afterwards. */
 const folderFor = (cwd: string) => sdk.SessionManager.getDefaultSessionDirAsync(cwd, path.dirname(sessionsRoot)) as Promise<string>;
 
 // ── a turn ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -222,10 +257,11 @@ async function run(m: Run, live: Live): Promise<void> {
     await other.closed;
   }
   open.set(m.session, mine);
-  let session: any, store: any;
+  let session: any, store: any, opened: Awaited<ReturnType<typeof storeOf>> | undefined;
   try {
-    const { model, level } = modelOf(m.model);
-    if (!keys[model.provider] && !(await registry.getApiKey(model))) return end({ stop: "failed", error: `there is no key for ${model.provider}` });
+    const { auth, registry } = (opened = await storeOf(m));
+    const { model, level } = modelOf(m.model, registry);
+    if (!(await registry.getApiKey(model))) return end({ stop: "failed", error: `there is no key for ${model.provider}` });
     const cwd = await realpath(m.cwd).catch(() => {
       throw new Error(`there is no folder ${m.cwd}`);
     });
@@ -233,13 +269,21 @@ async function run(m: Run, live: Live): Promise<void> {
     if (fence && cwd !== fence && !cwd.startsWith(fence + path.sep)) return end({ stop: "failed", error: "the folder of this turn is outside the person's own folder" });
 
     if (m.resume) {
+      await folderFor(cwd);
       const file = await fileOf(m.session);
       if (!file) return end({ stop: "failed", error: `omp has no session ${m.session}` });
       store = await sdk.SessionManager.open(file, undefined, undefined, { initialCwd: cwd, throwIfMissing: true, suppressBreadcrumb: true });
       const home = await realpath(store.getCwd()).catch(() => store.getCwd());
       if (fence && home !== fence && !home.startsWith(fence + path.sep)) return end({ stop: "failed", error: `omp has no session ${m.session} in this folder` });
       if (home !== cwd) await store.moveTo(cwd); // continued in another folder: omp files it there from now on
-    } else store = sdk.SessionManager.create(cwd, await folderFor(cwd), undefined, { sessionId: m.session });
+    } else {
+      store = sdk.SessionManager.create(cwd, await folderFor(cwd), undefined, { sessionId: m.session });
+      const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+      for (const b of m.before ?? []) {
+        const words = { content: [{ type: "text", text: b.text }], timestamp: Date.now() };
+        store.appendMessage(b.role === "user" ? { role: "user", ...words } : { role: "assistant", ...words, api: model.api, provider: model.provider, model: model.id, usage: none, stopReason: "stop" });
+      }
+    }
 
     const images: object[] = [];
     const also: string[] = []; // staged uploads a fenced turn may read although they lie outside its folder
@@ -340,14 +384,18 @@ async function run(m: Run, live: Live): Promise<void> {
     await store.ensureOnDisk();
     await session.prompt(prompt, { ...(images.length ? { images } : {}), expandPromptTemplates: false, runCommands: false, throwOnDrop: true });
     if (live.stop.signal.aborted) end({ stop: "cancelled" });
-    else if (last?.stopReason === "error" || last?.stopReason === "aborted") end({ stop: "failed", error: clean(last.errorMessage || "the model stopped without an answer") });
-    else if (last?.stopReason === "length") end({ stop: "limit" });
+    else if (last?.stopReason === "error" || last?.stopReason === "aborted") {
+      const { text, dump } = refusal(last.errorMessage || "the model stopped without an answer");
+      if (dump && path.basename(path.dirname(dump)) === "http-400-requests") await rm(dump, { force: true }).catch(aside);
+      end({ stop: "failed", error: clean(text) });
+    } else if (last?.stopReason === "length") end({ stop: "limit" });
     else if (!last) end({ stop: "failed", error: "the model gave no answer" });
     else end({ stop: "end" });
   } catch (e) {
     end(live.stop.signal.aborted ? { stop: "cancelled" } : { stop: "failed", error: words(e) });
   } finally {
     await (session ? session.dispose() : store?.close())?.catch?.(aside); // a session closes its file itself
+    opened?.close();
     open.delete(m.session);
     close();
     send({ t: "closed", turn: m.turn });
@@ -378,7 +426,8 @@ async function fork(session: string, to: string) {
   const from = await sdk.SessionManager.open(file, undefined, undefined, { throwIfMissing: true, suppressBreadcrumb: true });
   const cwd = from.getCwd();
   await from.close();
-  const m = await sdk.SessionManager.forkFrom(file, cwd, await folderFor(cwd), undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
+  const folder = await folderFor(cwd);
+  const m = await sdk.SessionManager.forkFrom((await fileOf(session)) ?? file, cwd, folder, undefined, { sessionId: to, suppressBreadcrumb: true, repairInterruptedTail: true });
   await m.ensureOnDisk();
   await m.close();
   return to;

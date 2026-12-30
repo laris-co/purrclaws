@@ -1612,6 +1612,10 @@
     "renew": {
      "description": "true = a new token, which unpairs every device",
      "type": "boolean"
+    },
+    "base": {
+     "description": "the https address other devices open, for a server in a container (this Bun server leaves it alone)",
+     "type": "string"
     }
    },
    "required": []
@@ -2380,6 +2384,21 @@
    "required": []
   },
   "parse": "lenient"
+ },
+ "GET /api/sessions/:id/tail": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "last": {
+     "description": "messages at most, the newest ones (default 25, at most 2000)",
+     "examples": [
+      25
+     ],
+     "type": "number"
+    }
+   },
+   "required": []
+  }
  },
  "GET /api/sessions/:id/writer": {},
  "GET /api/sessions/table": {

@@ -1,7 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { until as wait } from "../../wait";
+
+setDefaultTimeout(60_000);
 
 // Which engine a turn runs on (engines/registry.ts), with a plugin folder of its own: one engine plugin that comes up,
 // one that says it is broken, and one that tries to take a built-in's name. Its own data folder, never this machine's.
@@ -25,10 +28,7 @@ engine("pool", "Not the pool", "on");
 const pm = await import("../../../server/host/plugin-manager");
 const { defaultEngine, engineViews, pickEngine, ownModelEngine } = await import("../../../server/engines/registry");
 await pm.startPlugins({ port: 4792, machine: "testbox" });
-const until = async (ok: () => boolean) => {
-  for (let i = 0; i < 100 && !ok(); i++) await Bun.sleep(50);
-  expect(ok()).toBe(true);
-};
+const until = (ok: () => boolean) => wait("the plugin gets there", ok);
 
 afterAll(async () => {
   await pm.stopPlugins();

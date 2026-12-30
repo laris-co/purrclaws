@@ -23,11 +23,14 @@ use crate::chat::{Claim, fence};
 use crate::core::bus::BusEvent;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::handover;
-use crate::engines;
+use crate::engines::{
+    self,
+    tickets::{self, Ticket},
+};
 use crate::herdr::ask_menu::{self, AskMenu};
 use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::{screen, wezterm};
-use crate::http::Fail;
+use crate::http::{Fail, pass};
 use crate::workspaces::{prefs, store};
 
 /// A pane we woke a session into counts as its writer for so long, though its program has not shown itself yet.
@@ -53,6 +56,8 @@ pub struct Lives {
     moving: Turnstiles,
     /// panes a message is typed into: one at a time, or the second one lands in the work the first one started
     typing: Turnstiles,
+    /// open in a pane or a terminal
+    pub(super) away: catch_up::Away,
 }
 
 /// A lock for each name, there as long as somebody has it.
@@ -98,6 +103,28 @@ impl Lives {
 /// The agent that holds this session in a pane. `fresh`: looked at now, not up to 3 s ago.
 pub async fn agent(app: &App, id: &str, fresh: bool) -> Option<LiveAgent> {
     panes::agents(app, fresh).await.into_iter().find(|a| a.session_id == id)
+}
+
+/// All that hold it: more than one when somebody opened it a second time by hand.
+pub async fn agents_of(app: &App, id: &str, fresh: bool) -> Vec<LiveAgent> {
+    panes::agents(app, fresh).await.into_iter().filter(|a| a.session_id == id).collect()
+}
+
+/// This session was opened in this pane now: the pane counts as its writer before its program shows itself.
+pub fn is_on_its_way(app: &App, id: &str, ran: &panes::Ran) {
+    lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
+}
+
+/// Somebody closed its pane from another page (a team's, the Live page). It goes on in the chat from here, with what was
+/// said in the pane, and it is no long run any more: else the keeper opens it again.
+pub async fn left_its_pane(app: &Arc<App>, id: &str) {
+    lock(&app.lives.woken).remove(id);
+    if let Some(k) = keep::of(app, id).filter(|k| k.sleep == Sleep::Longrun)
+        && let Err(e) = keep::set(app, id, Some(Keep { sleep: Sleep::Adhoc, cwd: k.cwd, ..Default::default() }))
+    {
+        app.log.add("keep.error", Some(id), json!({ "error": e.message }));
+    }
+    catch_up::session(app, id).await;
 }
 
 /// The pane we woke this session into, while its program is still on its way: herdr session and pane.
@@ -197,11 +224,14 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     }
     let row = index::get(app, id).await.filter(|r| !r.cwd.is_empty()).ok_or_else(|| Fail::not_found("no such session"))?;
     let hold = Claim::quiet(app, id).ok_or_else(|| Fail::conflict("a chat turn is running: wake it when it ends"))?;
-    // a terminal that opened between the look and the claim
-    if app.terminals.is_running(id) {
-        return Err(Fail::conflict("the terminal view is writing this session: close it first"));
+    // a terminal or a pane that opened between the look and the claim
+    if let Some(w) = writer::beside_chat(app, id, true).await {
+        return Err(Fail::conflict(match w.pane {
+            Some(p) => format!("this session was just opened in herdr pane {p}"),
+            None => "the terminal view is writing this session: close it first".into(),
+        }));
     }
-    let line = command(app, &row.engine, &row.cwd, id).await?;
+    let Opens { line, ticket } = command(app, &row.engine, &row.cwd, id).await?;
     let hs = place(app, &row.cwd, how.hsession.as_deref()).await?;
     // what the engine keeps warm for this session would go on from an old copy
     for e in app.engines.list() {
@@ -214,7 +244,10 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
             panes::run_in_herdr(app, &hs, &row.cwd, &label, &line).await?
         }
     };
-    lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
+    if let Some(t) = ticket {
+        t.stays(app, &ran.hsession, &ran.pane);
+    }
+    is_on_its_way(app, id, &ran);
     drop(hold);
     app.log.add(
         "session.summon",
@@ -228,16 +261,25 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     Ok(Awake { summoned: "new", hsession: ran.hsession, pane: ran.pane, workspace: Some(ran.workspace) })
 }
 
+/// What opens a session in a pane: the line to type, and the ticket its program asks the model with. The ticket is over when
+/// it is dropped: who types the line says in which pane ([`Ticket::stays`]).
+#[derive(Debug)]
+pub struct Opens {
+    pub line: String,
+    pub ticket: Option<Ticket>,
+}
+
 /// The line that opens a session of this engine in this folder: its own model, the folder's permission, its variables and
-/// its key. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
-pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<String, Fail> {
+/// its way to the model. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
+pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Opens, Fail> {
     let dir = Path::new(cwd);
     if let Some(no) = fence::scratch_refusal(dir) {
         return Err(Fail::new(403, no));
     }
-    let e = engines::pick(app, engine).await?;
     let auth = Auth::parse(env::chosen(app, cwd).as_deref());
+    let e = engines::pick_for(app, engine, &auth).await?;
     let env = env::for_turn(app, dir, &auth).await?;
+    engines::has_a_key(app, engine, env.key.as_ref()).await?;
     // the model it last answered on, else the folder's. Names without a provider (`sonnet`) mean nothing to our engines
     let last = index::transcript_of(app, id).and_then(|t| transcripts::last_model(&t.file));
     let model = last.or_else(|| prefs::read(app).model.get(cwd).cloned()).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
@@ -248,15 +290,16 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Str
     if e.history(id).await.is_none_or(|h| h.is_empty()) {
         return Err(Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label())));
     }
-    // a plugin's program never gets the key of our two engines
-    let key = if ["thclaws", "omp"].contains(&e.id()) {
-        env.key.as_ref().map(|k| k.expose().to_string()).or_else(|| app.glm_key().map(|k| k.expose().to_string()))
-    } else {
-        None
-    };
+    let ticket = tickets::for_pane(app, e.id(), env.key.as_ref(), cwd);
     let mode = Mode::of(&prefs::permission_of(app, cwd));
     let argv = [run.argv, permission(e.id(), mode).iter().map(|a| a.to_string()).collect()].concat();
-    Ok(handover::line(app, &argv, &env, &run.env, key.as_deref().map(|k| (GLM_KEY, k)))?)
+    // its commands find the hub, as this session, for as long as it is in the pane
+    let mut more = run.env;
+    if let Some(pass) = pass::for_pane(app, cwd, id) {
+        more.extend([pass, ("PURRBOT_URL".into(), app.own_url()), ("PURRBOT_SESSION".into(), id.into())]);
+    }
+    let line = handover::line(app, &argv, &env, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+    Ok(Opens { line, ticket })
 }
 
 /// The folder's permission as the program's own flag. Said each time: without it thClaws and omp run every command without a
@@ -325,24 +368,27 @@ pub async fn sleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
 }
 
 async fn asleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
-    let live = agent(app, id, true).await;
-    if let Some(a) = live.as_ref().filter(|a| a.status == "working") {
+    let live = agents_of(app, id, true).await;
+    if let Some(a) = live.iter().find(|a| a.status == "working") {
         return Err(Fail::conflict(format!("herdr pane {} is working: wait for it to finish, or stop it there", a.pane)));
     }
-    let at = match live {
-        Some(a) => Some((a.hsession, a.pane)),
-        None => waking_in(app, id).await,
-    };
-    let Some((hsession, pane)) = at else { return Ok(Released { released: "free", hsession: None, pane: None }) };
-    let done = panes::close(app, &hsession, &pane).await;
-    app.log.add("session.release", Some(id), json!({ "hsession": hsession, "pane": pane, "ok": done.is_ok() }));
-    match done {
-        Ok(()) => {}
-        // somebody closed it in this moment
-        Err(e) if e.status == 404 => {}
-        // it stays the writer
-        Err(e) => return Err(Fail::new(500, e.message)),
+    let mut at: Vec<(String, String)> = live.into_iter().map(|a| (a.hsession, a.pane)).collect();
+    if at.is_empty() {
+        at.extend(waking_in(app, id).await);
     }
+    // all of them: with one left open the next message in the chat would be a second writer
+    for (hsession, pane) in &at {
+        let done = panes::close(app, hsession, pane).await;
+        app.log.add("session.release", Some(id), json!({ "hsession": hsession, "pane": pane, "ok": done.is_ok() }));
+        match done {
+            Ok(()) => {}
+            // somebody closed it in this moment
+            Err(e) if e.status == 404 => {}
+            // it stays the writer
+            Err(e) => return Err(Fail::new(500, e.message)),
+        }
+    }
+    let Some((hsession, pane)) = at.into_iter().next() else { return Ok(Released { released: "free", hsession: None, pane: None }) };
     lock(&app.lives.woken).remove(id);
     // the chat goes on from here: with what was said in the pane
     catch_up::session(app, id).await;
@@ -362,7 +408,10 @@ pub async fn send(app: &App, id: &str, text: &str) -> Result<(bool, String), Fai
             app.log.add("term.type", Some(id), json!({ "text": head }));
             return Ok((app.terminals.type_line(id, text), "terminal".into()));
         }
-        Some(w) => (w.hsession.unwrap_or_default(), w.pane.unwrap_or_default()),
+        Some(w) => {
+            w.alone().map_err(Fail::conflict)?;
+            (w.hsession.unwrap_or_default(), w.pane.unwrap_or_default())
+        }
     };
     // a pane whose program is not there yet is a shell: it would run the message as a command
     let Some(a) = agent(app, id, false).await.filter(|a| a.pane == pane && a.hsession == hsession) else {
@@ -496,13 +545,13 @@ pub fn end_of(app: &App, id: &str, max: u64) -> Option<String> {
 pub async fn last_written(app: &Arc<App>, id: &str) -> Option<u64> {
     let row = index::get(app, id).await?;
     let kept = match app.engines.get(&row.engine) {
-        Some(e) => kept_at(&*e, &row.cwd, id).await,
+        Some(e) => kept_at(app, &*e, &row.cwd, id).await,
         None => None,
     };
     Some(row.last_modified.max(kept.unwrap_or(0)))
 }
-async fn kept_at(e: &dyn Engine, cwd: &str, id: &str) -> Option<u64> {
-    let all = tokio::time::timeout(ENGINE_TIME, e.sessions(Some(Path::new(cwd)), 200)).await.ok()?;
+async fn kept_at(app: &App, e: &dyn Engine, cwd: &str, id: &str) -> Option<u64> {
+    let all = tokio::time::timeout(app.settings.limit(ENGINE_TIME), e.sessions(Some(Path::new(cwd)), 200)).await.ok()?;
     all.into_iter().find(|k| k.id == id).map(|k| k.modified_at)
 }
 

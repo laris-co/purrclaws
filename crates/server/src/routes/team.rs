@@ -1,6 +1,5 @@
 //! Workspaces and teams: the list, new, import, check, a workspace's bots and its charter, new bots and their pictures, the
-//! charter's teams. Waking and sleeping members (`/api/workspaces/:ws/:what`, `/bots/:bot/:act`, `/api/local/*`) and the
-//! live agents of `GET /api/teams?live=1` are issue #11; the keeper's list is issue #9.
+//! charter's teams. Waking and sleeping members is `team_control`'s; the keeper's list is issue #9.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,14 +17,16 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::App;
+use crate::core::den::Place;
 use crate::core::files::read_small;
+use crate::herdr::team_control;
 use crate::http::{B, Fail, P, Q};
 use crate::sessions::bot_memory;
 use crate::workspaces::charter_write::{self, NewMember};
 use crate::workspaces::icons::{self, Identity};
 use crate::workspaces::member::engine_problem;
 use crate::workspaces::store::{self, AddFolder, Import, NewBot, Patch, Workspace, WsBot};
-use crate::workspaces::teams::{self, Charter};
+use crate::workspaces::teams;
 use crate::workspaces::{git, team_check};
 
 type Ctx = State<Arc<App>>;
@@ -298,17 +299,23 @@ async fn add_member(State(app): Ctx, P(p): P<Ws>, B(b): B<MemberBody>) -> Answer
     .map(Json)
 }
 
-/// The teams and members of a charter. `live` (each member's agent, matched on its machine) lights up with issue #11: until
-/// then a member has none, as on a machine without herdr.
-async fn charter_teams(State(app): Ctx, Q(q): Q<FilePath>) -> Answer<Charter> {
-    work(app, move |app| {
+#[derive(Deserialize)]
+struct Teams {
+    path: Option<String>,
+    /// any value: with each member's agent that runs now
+    live: Option<String>,
+}
+/// The teams and members of a charter.
+async fn charter_teams(State(app): Ctx, Q(q): Q<Teams>) -> Answer<Value> {
+    let read = work(app.clone(), move |app| {
         Ok(match q.path.filter(|p| !p.is_empty()) {
             Some(p) => teams::read(app, &teams::tilde(app, &p)),
             None => teams::read_in_use(app),
         })
-    })
-    .await
-    .map(Json)
+    });
+    let charter = read.await?;
+    let live = q.live.is_some_and(|l| !l.is_empty());
+    Ok(Json(if live { team_control::with_live(&app, &charter).await } else { json!(charter) }))
 }
 
 // ── bots ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -377,7 +384,7 @@ impl IconQuery {
 async fn icon(State(app): Ctx, Q(q): Q<IconQuery>) -> Result<Response, Fail> {
     let found = work(app, move |app| {
         let Some(p) = icons::path(app, &q.key, &folder(app, &q.folder)) else { return Ok(None) };
-        Ok(Some((icons::content_type(&p), read_small(&p, icons::SHOWN_MAX)?)))
+        Ok(Some((icons::content_type(p.path()), read_small(&p, icons::SHOWN_MAX)?)))
     })
     .await?;
     let Some((kind, data)) = found else {

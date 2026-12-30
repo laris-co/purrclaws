@@ -67,6 +67,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("GET /api/omp/models", "omp's own list, Z.ai's first. Empty when omp is not in this server."),
     (
+        "GET /api/term",
+        "The terminal's WebSocket: thClaws or omp in a folder or on a session, or a herdr pane attached. Refused before the upgrade with 404 (a session its engine does not have), 403 or 409 (somebody else writes it); the same address without a WebSocket answers with the reason.",
+    ),
+    (
         "GET /api/peers",
         "Asks tailscaled over its local socket which machines are online, tries each one's https address for a server, and says whether the asking page may use it. Kept 15 s per origin.",
     ),
@@ -108,8 +112,12 @@ static PAGE: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-pub async fn page() -> Html<&'static str> {
-    Html(PAGE.as_str())
+/// That one script, and nothing of the page goes anywhere else.
+const PAGE_MAY: &str = "default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@scalar/; style-src 'unsafe-inline'; font-src data:; \
+     img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+pub async fn page() -> Response {
+    ([(header::CONTENT_SECURITY_POLICY, PAGE_MAY)], Html(PAGE.as_str())).into_response()
 }
 
 /// The document. Made once: it does not change while the server runs.
@@ -228,7 +236,7 @@ mod tests {
         let p = Ported::new(&app);
         assert!(p.has("GET", "/api/config").await && p.has("PUT", "/api/config").await && p.has("GET", "/api/engines/{id}/models").await);
         assert!(!p.has("DELETE", "/api/config").await && !p.has("GET", "/api/nothing").await);
-        assert!(!app.settings.data("config.json").exists());
+        assert!(!app.settings.data.join("config.json").exists());
     }
 
     #[test]

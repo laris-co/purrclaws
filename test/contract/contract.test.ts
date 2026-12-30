@@ -8,14 +8,19 @@ import { groups } from "../../scripts/contract/cases/index";
 import { compare, lines } from "../../scripts/contract/diff";
 import { allowed, fits, recordedCase, results, valueAt } from "../../scripts/contract/golden";
 import { contentType, Marks, mask, tidy } from "../../scripts/contract/marks";
+import { startModel } from "../../scripts/contract/model";
 import { ROOT } from "../../scripts/contract/paths";
-import { markdown, same, summary, type GroupResult } from "../../scripts/contract/report";
+import { markdown, parity, same, summary, type GroupResult } from "../../scripts/contract/report";
 import { routeOf, routes } from "../../scripts/contract/routes";
 import type { Case, Ran } from "../../scripts/contract/runner";
 
 setDefaultTimeout(60_000); // some start programs, and the first one on a machine makes the test home
 const at = { home: "/tmp/w/home", dir: "/tmp/w", port: 4790 };
 const plain = { was: (s: string) => s, now: (s: string) => s, at: (s: string) => s };
+
+const ran = (id: string, answer: unknown): Ran => ({ case: { kind: "one", name: id.split("/")[1] } as Case, route: ["GET /x"], recorded: { case: id, answer }, ms: 1, leaks: [] });
+const state = (id: string, answer: unknown) => results(ran(id, answer))[0].state;
+const was = (id: string) => structuredClone(recordedCase(id)!.answer) as Record<string, any>;
 
 describe("marks", () => {
   const m = () => { const x = new Marks(at); x.begin("new"); return x; };
@@ -112,9 +117,6 @@ describe("differences", () => {
 });
 
 describe("a result", () => {
-  const ran = (id: string, answer: unknown): Ran => ({ case: { kind: "one", name: id.split("/")[1] } as Case, route: ["GET /x"], recorded: { case: id, answer }, ms: 1, leaks: [] });
-  const state = (id: string, answer: unknown) => results(ran(id, answer))[0].state;
-  const was = (id: string) => structuredClone(recordedCase(id)!.answer) as Record<string, any>;
   test("the recorded answer is ok, another one differs", () => {
     expect(state("rooms/one", was("rooms/one"))).toBe("ok");
     expect(state("rooms/one", { ...was("rooms/one"), status: 201 })).toBe("differs");
@@ -158,6 +160,65 @@ describe("a result", () => {
     const { instead } = allowed().find((a) => a.case === "system/info-as-user")! as { instead: { body: Record<string, unknown> } };
     const says = (o: object) => state("system/info-as-user", { ...instead, body: { ...instead.body, ...o } });
     expect([says({}), says({ claudeVersion: "thClaws 1.0" }), says({ terminals: { open: 0 } }), says({ configFile: "/x" })]).toEqual(["allowed", "allowed", "differs", "differs"]);
+  });
+});
+
+describe("a server with its engines inside", () => {
+  const turn = () => was("turns/a-turn-that-fails");
+  test("a * in a place stands for every such place, and what is right there still counts", () => {
+    const now = was("turns/new-chat-status");
+    now.body.engine = "thClaws";
+    now.body.creds = ["glm_key"];
+    expect(state("turns/new-chat-status", now)).toBe("allowed");
+    now.body.creds = ["another"];
+    expect(state("turns/new-chat-status", now)).toBe("differs");
+  });
+  test("how an id looks is the server's own; that it is the same one again is not", () => {
+    const now = JSON.parse(JSON.stringify(turn()).replaceAll("<uuid ", "<id "));
+    expect(state("turns/a-turn-that-fails", now)).toBe("ok");
+    now.timing.body[0].trace = "t-<id a-turn-that-fails.2>";
+    expect(state("turns/a-turn-that-fails", now)).toBe("differs");
+  });
+  test("a version only the new server gives does not move the numbers of the ids behind it", () => {
+    const x = new Marks(at), h = new Headers({ etag: '"1"' }), id = crypto.randomUUID();
+    x.begin("kept");
+    x.etagIsNew = true;
+    expect([x.headers(h).etag, x.text(id)]).toEqual(["<etag>", "<uuid kept.1>"]);
+  });
+  test("the scripted model says the recorded words over both of Z.ai's APIs", async () => {
+    const m = startModel();
+    const ask = async (path: string, body: object) => {
+      const r = await fetch(`${m.base}${path}`, { method: "POST", body: JSON.stringify({ model: "glm", stream: true, ...body }) });
+      const said = (await r.text()).split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
+      return { status: r.status, said };
+    };
+    try {
+      const user = (content: unknown) => ({ role: "user", content }), tools = [{ type: "function", function: { name: "Ls" } }];
+      const system = { role: "system", content: "Be kind.\n\n# Working directory\n/home/ann/x\n\nMore." };
+      const text = (r: { said: any[] }) => r.said.map((e) => e.choices?.[0].delta.content ?? e.delta?.text ?? "").join("");
+      const first = await ask("/api/coding/paas/v4/chat/completions", { tools, messages: [system, user("Hello")] });
+      expect(first.said[0].choices[0].delta.tool_calls[0].function).toEqual({ name: "Ls", arguments: '{"path":"/home/ann/x"}' });
+      const call = [{ role: "assistant", content: null, tool_calls: [{}] }, { role: "tool", content: "a.txt" }];
+      const second = await ask("/v4/chat/completions", { tools, messages: [system, user("Hello"), ...call] });
+      expect(text(second)).toBe("สวัสดี first: Hello\n");
+      const used = [first, second].map((r) => r.said.at(-1).usage);
+      expect([used[0].prompt_tokens + used[1].prompt_tokens, used[0].completion_tokens + used[1].completion_tokens]).toEqual([2200, 40]);
+      expect(text(await ask("/v4/chat/completions", { tools, messages: [system, user("Hello"), ...call, { role: "assistant", content: "x" }, user("More"), ...call] }))).toBe("สวัสดี again: More\n");
+      expect((await ask("/v4/chat/completions", { tools, messages: [user("FAIL")] })).status).toBe(401);
+      // omp: Anthropic's way
+      expect(text(await ask("/anthropic/v1/messages", { messages: [user([{ type: "text", text: "<system-reminder>\nToday\n</system-reminder>\nHello omp" }])] }))).toBe("You said: Hello omp");
+      const asked = [user("write a.txt please"), { role: "assistant", content: [{ type: "tool_use", id: "c", name: "write", input: {} }] }];
+      const no = await ask("/v1/messages", { messages: [...asked, user([{ type: "tool_result", tool_use_id: "c", is_error: true, content: "no" }])] });
+      expect(text(no)).toBe("I did not: the person said no.");
+    } finally {
+      m.stop();
+    }
+  });
+  test("parity.md has a line for each wanted difference that was met", () => {
+    const g: GroupResult = { name: "shell", title: "", ms: 1, results: [{ id: "shell/origin-null", route: "GET /x", also: [], state: "allowed", differences: [], leaks: [], ms: 1 }] };
+    const text = parity([g], [{ case: "shell/origin-null", at: "status", instead: 403, why: "another site's page" }]);
+    expect(text).toContain("| `shell` | 1 | 1 | 0 | 1 | 0 | 0 |");
+    expect(text).toContain("### shell\n\n- `shell/origin-null` at `status`, right: `403`: another site's page");
   });
 });
 
@@ -313,7 +374,7 @@ describe("the files", () => {
     // a case, or each row of a table, with what is recorded for it
     const answers = cases.flatMap((id) => { const a = recordedCase(id)!.answer as Record<string, any>; return [[id, a] as const, ...(a.status === undefined ? Object.entries(a).map(([k, v]) => [`${id}#${k}`, v] as const) : [])]; });
     const over = allowed().filter((a) => {
-      const was = "instead" in a ? answers.filter(([id]) => id.includes("#") === a.case.includes("#") && fits(a.case, id)).map(([, v]) => valueAt(v, a.at ?? "")) : [];
+      const was = "instead" in a && !a.at?.includes("*") ? answers.filter(([id]) => id.includes("#") === a.case.includes("#") && fits(a.case, id)).map(([, v]) => valueAt(v, a.at ?? "")) : [];
       return was.length && was.every((v) => !compare(v, a.instead).length);
     });
     expect(over.map((a) => `${a.case} ${a.at ?? ""}`)).toEqual([]);

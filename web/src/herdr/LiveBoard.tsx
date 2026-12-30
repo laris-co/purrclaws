@@ -6,7 +6,7 @@ import { copyText } from "../lib/util";
 import { go } from "../lib/lib";
 import { LOOK } from "../lib/look";
 import { backend, hosted } from "../lib/host";
-import { type Agent, type Space, type Sess, type MapData, cmdOf, toneOf, RANK, count, type Live } from "./model";
+import { type Agent, type Space, type Sess, type MapData, cmdOf, toneOf, RANK, count, type Live, why } from "./model";
 import { LiveCard } from "./LiveCard";
 import { t } from "../lib/i18n";
 
@@ -101,7 +101,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
       </button>
     );
   const empty = data && !shown.length && (
-    <p className={`text-[14px] leading-5 ${P ? "text-soft" : "text-mute"}`}>{cards.length ? t("No agent is live on @machine right now.", { "@machine": pick ?? "" }) : t("No agent is running in herdr right now.")}</p>
+    <p className={`text-[14px] leading-5 ${P ? "text-soft" : "text-mute"}`}>{cards.length ? t("No agent is live on @machine right now.", { "@machine": pick ?? "" }) : data.note ? why(data.note) : t("No agent is running in herdr right now.")}</p>
   );
   const errorBox = error && <p className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">{t("Could not read herdr: @error", { "@error": error })}</p>;
   const stoppedNote = t("Asleep bots, stopped herdr sessions and machines that do not answer.");

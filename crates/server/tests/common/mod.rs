@@ -1,6 +1,8 @@
 //! A whole server on a temporary folder, over real HTTP, with the scripted engine.
 #![allow(dead_code)] // every test file uses its own part of this
 
+pub mod term;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 

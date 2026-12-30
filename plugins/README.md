@@ -104,7 +104,7 @@ definePlugin({
 | `secret(key)` | a `pass` field's value |
 | `status({...})` | what Settings shows: `state` (`starting`, `on`, `error`, `off`), `summary`, `url`, `error`, `facts`, `copy` (a command to copy), `actions` (which buttons make sense now) |
 | `log(line)` | a line in the plugin's log (so is anything it prints) |
-| `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")` |
+| `api(path)` | purrbot's own API as this computer, e.g. `ctx.api("/api/session-states")`. In the container a plugin is not the owner: there it reads that route and no other |
 | `machine`, `port`, `purrbot`, `dataDir` | this machine's name, purrbot's port and address, a folder the plugin may keep files in |
 
 A **sign-in plugin** (`"provides": ["signin"]`) answers who someone is, never what they may do: purrbot's users and

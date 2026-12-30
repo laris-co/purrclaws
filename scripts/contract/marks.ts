@@ -14,14 +14,16 @@ const isNow = (v: unknown) => typeof v === "string" && v.startsWith("<now");
 /** numbers beside a fresh time that say how long something took */
 const DURATION = /^(ms|.*Ms|.*Sec|seconds)$/;
 
-/** `app`: this repo, as a server names it */
-export type Where = { home: string; dir: string; port: number; app?: string };
+/** `app`: this repo, as a server names it. `model`: host and port of the scripted model (model.ts), which stands where Z.ai is */
+export type Where = { home: string; dir: string; port: number; app?: string; model?: string };
 
 export class Marks {
   private readonly names = new Map<string, string>();
   private readonly paths: [RegExp, string][];
   private case = "";
   private seen = 0;
+  /** the recorded answer has no version (etag) and this one may have: it gets a mark without a number, so the ids after it keep theirs */
+  etagIsNew = false;
 
   constructor(private readonly at: Where) {
     const p = at.home;
@@ -61,6 +63,7 @@ export class Marks {
     if (!s) return s;
     for (const [value, mark] of this.names) if (s.includes(value)) s = s.replaceAll(value, mark);
     for (const [path, mark] of this.paths) s = s.replace(path, mark);
+    if (this.at.model) s = s.replaceAll(this.at.model, "api.z.ai");
     const today = [new Date().toISOString().slice(0, 10), new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)];
     return s
       .replace(new RegExp(`(127\\.0\\.0\\.1|localhost):${this.at.port}\\b`, "g"), "$1:<port>")
@@ -111,7 +114,7 @@ export class Marks {
     const type = h.get("content-type");
     if (type) out["content-type"] = contentType(type);
     for (const k of ["cache-control", "location", "content-disposition", "retry-after", "x-accel-buffering"]) if (h.has(k)) out[k] = this.text(h.get(k)!);
-    if (h.has("etag")) out.etag = this.id("etag", h.get("etag")!);
+    if (h.has("etag")) out.etag = this.etagIsNew ? "<etag>" : this.id("etag", h.get("etag")!);
     for (const [k, v] of h) if (k.startsWith("access-control-")) out[k] = v;
     if (h.has("access-control-allow-origin") && h.has("vary")) out.vary = h.get("vary")!;
     const cookies = h.getSetCookie();
@@ -150,13 +153,15 @@ function put(v: unknown, path: string[], word: string): unknown {
   return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, head === "*" || head === k ? put(x, rest, word) : x]));
 }
 
-type Event = { type?: string; text?: string; toolUseId?: string; blocks?: { type?: string; id?: string }[] };
+type Event = { type?: string; text?: string; hits?: unknown[]; toolUseId?: string; blocks?: { type?: string; id?: string }[] };
 /** A stream's lines as they are compared. How an answer is cut into pieces is no part of the contract: pieces of one kind
  *  in a row are one. Nor is it whether a card overtakes the call it is about (it goes out beside the engine's own lines):
- *  it stands behind its call. */
+ *  it stands behind its call. A folder's memory that was asked and had nothing to say is left out: the recorded server had
+ *  no maw, so it never asked. */
 export function tidy(events: unknown[]): unknown[] {
   const out: Event[] = [];
   for (const e of events as Event[]) {
+    if (e.type === "recall" && !e.hits?.length) continue;
     const last = out.at(-1);
     if (last && (e.type === "delta" || e.type === "thinking_delta") && last.type === e.type) last.text += e.text ?? "";
     else out.push({ ...e });
