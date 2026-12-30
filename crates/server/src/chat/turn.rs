@@ -18,6 +18,7 @@ use tokio_util::task::TaskTracker;
 use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, blocks, fence, lock};
 use crate::core::debug::now_ms;
+use crate::core::env::{self, Auth};
 use crate::core::files;
 use crate::http::{Fail, How, Who, roles};
 use crate::sessions::bot_memory::{self, Speaker};
@@ -266,6 +267,8 @@ struct Ready {
     asker: Arc<Asker>,
     engine: Arc<dyn Engine>,
     turn: Turn,
+    /// the name of the key it runs on
+    key: proof::KeyName,
     stop: CancellationToken,
     /// a person's turn ends after this
     limit: Option<Duration>,
@@ -370,6 +373,17 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         )));
     }
 
+    // whose key, and what the folder's .envrc says: the turn's choice, the bot's, the folder's, Settings'. A person's turn
+    // gets the key it runs on, never a variable
+    let bots_login = || bot.as_ref().and_then(|b| b.token.as_ref()).map(|t| format!("token:{t}"));
+    let auth = given(&order.auth).map(String::from).or_else(bots_login).or_else(|| env::chosen(app, &cwd_text));
+    let auth = Auth::parse(auth.as_deref());
+    let mut own_env = env::for_turn(app, &cwd, &auth).await?;
+    if person {
+        own_env.vars.clear();
+    }
+    let key = proof::KeyName::of(app, &auth, own_env.key.is_some());
+
     // the model: this turn's, the bot's, the one the session last answered on, Settings' for a new session, the engine's
     let chosen = given(&order.model).map(String::from).or(model_arg);
     let bots = || bot.as_ref().and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
@@ -460,13 +474,24 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         }),
     );
 
+    let mut turn = Turn {
+        cwd: cwd.clone(),
+        prompt,
+        attachments: along.files,
+        resume: session.clone(),
+        model,
+        mode,
+        append_system: (!system.is_empty()).then(|| system.join("\n\n")),
+        fence: own_folder.clone().map(|root| Fence { root }),
+        ..Default::default()
+    };
+    own_env.give(engine.as_ref(), &mut turn)?;
     // a program the turn starts finds its way back to this server; a person's turn starts none
-    let mut env = std::collections::BTreeMap::new();
     if !person {
-        env.insert("PURRBOT_URL".into(), app.own_url());
-        env.insert("PURRBOT_TURN".into(), turn_id.clone());
-        env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
-        env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
+        turn.env.insert("PURRBOT_URL".into(), app.own_url());
+        turn.env.insert("PURRBOT_TURN".into(), turn_id.clone());
+        turn.env.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
+        turn.env.extend(bot.iter().map(|b| ("PURRBOT_BOT_NAME".to_string(), b.name.clone())));
     }
     let trace = clock.trace.clone();
     let stop = CancellationToken::new();
@@ -479,7 +504,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         cards: TaskTracker::new(),
         mode,
         cwd: cwd.clone(),
-        walls: own_folder.clone().map(|root| Walls { root }),
+        walls: own_folder.map(|root| Walls { root }),
         session: Mutex::new(session.clone()),
         always: Mutex::default(),
         denied: Mutex::default(),
@@ -487,17 +512,8 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64) -> Resu
         more_shown: Notify::new(),
     });
     Ok(Ready {
-        turn: Turn {
-            cwd,
-            prompt,
-            attachments: along.files,
-            resume: session,
-            model,
-            mode,
-            append_system: (!system.is_empty()).then(|| system.join("\n\n")),
-            fence: own_folder.map(|root| Fence { root }),
-            env,
-        },
+        turn,
+        key,
         app: app.clone(),
         out,
         asker,
@@ -742,7 +758,7 @@ impl Ready {
         let (ws, bot) = (self.workspace.clone(), self.bot.as_ref().map(|b| b.id.clone()));
         let (said, before, at) = (std::mem::take(&mut self.said), std::mem::take(&mut self.before), self.at);
         let recall = self.recall.take().filter(|(_, h)| !h.is_empty()).map(|(ms, h)| (ms, hits_for_the_page(&h)));
-        let prompt = self.turn.prompt.clone();
+        let (prompt, key) = (self.turn.prompt.clone(), self.key.clone());
         let init = TurnEvent::Init {
             session_id: id.clone(),
             model: model.clone(),
@@ -761,6 +777,7 @@ impl Ready {
                 cwd: &cwd,
                 asked: asked.as_deref(),
                 trace: &trace,
+                key: &key,
             };
             proof::log(&app, &started);
             origin::note(&app, &sid, human, via.as_deref(), by.as_deref());

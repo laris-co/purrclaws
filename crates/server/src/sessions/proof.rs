@@ -17,8 +17,10 @@ use crate::App;
 use crate::chat::turn::{self, TurnEvent, TurnRequest};
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::core::env::{self, Auth};
 use crate::core::files;
 use crate::http::Who;
+use crate::workspaces::config;
 
 /// Where a model's calls go: its provider's address, as far as the model's name says.
 pub fn dest(model: &str) -> String {
@@ -27,6 +29,28 @@ pub fn dest(model: &str) -> String {
         Some("fake") => "nowhere (a script for tests)".into(),
         Some(p) => format!("{p} (the engine's own provider)"),
         None => "the engine's own provider".into(),
+    }
+}
+
+/// Which key a turn runs on, by name.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct KeyName {
+    /// the server's own, or the variable the engines know another one by
+    name: Option<&'static str>,
+    /// a provider from Settings, and the name of its `pass` entry
+    provider: Option<String>,
+    key_ref: Option<String>,
+}
+
+impl KeyName {
+    /// `own`: the turn brings a key of its own.
+    pub fn of(app: &App, auth: &Auth, own: bool) -> Self {
+        let provider = if let Auth::Provider(id) = auth { config::provider(app, id) } else { None };
+        Self {
+            name: if own { Some(env::GLM_KEY) } else { app.glm_key().map(|_| "glm_key") },
+            key_ref: provider.as_ref().map(|p| p.key_ref.clone()),
+            provider: provider.map(|p| p.id),
+        }
     }
 }
 
@@ -41,14 +65,15 @@ pub struct Started<'a> {
     /// the folder it was asked for, when it is not where it ran
     pub asked: Option<&'a str>,
     pub trace: &'a str,
+    pub key: &'a KeyName,
 }
 
 /// Write a turn's start row, and say so in the log and on the bus.
 pub fn log(app: &App, s: &Started<'_>) {
-    let creds: &[&str] = if s.model.starts_with("zai/") && app.glm_key().is_some() { &["glm_key"] } else { &[] };
+    let creds: Vec<&str> = s.key.name.into_iter().filter(|_| s.model.starts_with("zai/")).collect();
     let mut row = json!({
         "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model),
-        "creds": creds, "model": s.model, "claudeCode": s.version, "provider": null, "keyRef": null, "session": s.session, "cwd": s.cwd,
+        "creds": creds, "model": s.model, "claudeCode": s.version, "provider": s.key.provider, "keyRef": s.key.key_ref, "session": s.session, "cwd": s.cwd,
     });
     if let Some(a) = s.asked {
         row["asked"] = json!(a);
@@ -191,6 +216,7 @@ mod tests {
                     cwd: "/repo",
                     asked: asked.map(|a| a.to_str().unwrap()),
                     trace: "t",
+                    key: &KeyName::default(),
                 },
             );
         };
@@ -226,6 +252,7 @@ mod tests {
             cwd: "/x",
             asked: None,
             trace: "t",
+            key: &KeyName::of(&app, &Auth::Server, false),
         };
         log(&app, &s);
         let text = std::fs::read_to_string(timings::log_file(&app)).unwrap();
