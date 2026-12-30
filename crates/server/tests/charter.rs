@@ -783,6 +783,24 @@ fn another_name_for_the_team_is_the_same_workspace() {
 }
 
 #[test]
+fn a_member_that_is_not_in_the_file_yet_goes_with_the_team_to_its_new_name() {
+    let c = Cats::new();
+    c.start();
+    // "Add a member" commits to a branch, so the file does not name it until somebody merges that
+    let team = store::charter_team(&c.app, &store::get(&c.app, "cats").unwrap()).unwrap();
+    store::join_member(&c.app, "cats", &team, &NewMember { name: "cy".into(), ..Default::default() }).unwrap().unwrap();
+    put(&c.file("cats"), &c.called("Tigers"));
+    c.start();
+    let bots = store::get(&c.app, "cats").unwrap().bots;
+    assert!(bots.len() == 3 && bots.iter().all(|b| b.team.as_deref() == Some("Tigers")), "{bots:?}");
+    assert!(c.agents("cy").contains("## The team: Tigers") && c.agents("cy").contains("- Ada (lead)"), "{}", c.agents("cy"));
+    assert!(c.agents("ada").contains("- cy"), "{}", c.agents("ada"));
+    // and once the file has it, nothing is left to say about its team
+    put(&c.file("cats"), &format!("{}  - name: cy\n", c.called("Tigers")));
+    assert_eq!(c.start(), ["Tigers: 3 members on thclaws, omp, nothing changed"]);
+}
+
+#[test]
 fn another_name_for_the_file_and_for_both_at_once() {
     let c = Cats::new();
     c.start();

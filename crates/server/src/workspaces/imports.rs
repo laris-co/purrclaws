@@ -212,7 +212,14 @@ pub fn merge(prev: &Workspace, next: Workspace, base: &Members) -> Merged {
             // said once: from now on it is a member of the app's own
             changes.push(format!("{} is not in the file any more; it stays, because it was changed in the app", p.name));
         }
-        bots.push(p.clone());
+        let mut p = p.clone();
+        // it is in the team under its new name too: who else is in it (AGENTS.md) goes by that
+        if let (Some(had), Some(has)) = (only(&prev.teams), one_team)
+            && p.team.as_ref() == Some(&had.name)
+        {
+            p.team = Some(has.name.clone());
+        }
+        bots.push(p);
     }
     Merged { ws: Workspace { id: prev.id.clone(), bots, ..next }, changes, members }
 }
