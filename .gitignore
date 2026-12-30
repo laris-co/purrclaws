@@ -12,3 +12,6 @@ site-dist/
 # Serena keeps its index and local settings here; .serena/project.yml (which languages, what to skip) is shared
 .serena/*
 !.serena/project.yml
+
+# docker compose: this machine's settings. The model key has its own rule in secrets/.gitignore
+.env

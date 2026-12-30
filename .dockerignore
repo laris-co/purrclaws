@@ -1,0 +1,24 @@
+# What the build does not need. First of all, nothing private may ever reach an image: the key, and a person's .env.
+secrets
+.env
+.env.*
+
+.git
+.github
+.serena
+.claude
+.impeccable
+ψ
+wt
+**/node_modules
+**/target
+**/dist
+site-dist
+
+apps
+assets
+deploy
+docs
+test
+**/*.test.ts
+**/*.md
