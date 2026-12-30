@@ -1,17 +1,16 @@
 //! The plugin host, with real plugins: small ones made here on the repo's own plugins/sdk.ts, run by bun. Ported from
 //! test/server/host/plugin-manager.test.ts.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{REMOTE, Server, error};
+use crate::common::{REMOTE, Server, error};
 use purrclaws::App;
 use purrclaws::host::manager::{self, View};
 use purrclaws::http::Who;
 use purrclaws::tempdir;
+use purrclaws::testing;
 use purrclaws::workspaces::config;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -39,7 +38,7 @@ const FAKE: &str = r#"{
   actions: {
     echo: () => "echo from " + process.pid,
     crash: () => { setTimeout(() => process.exit(3), 20); return "bye"; },
-    sleep: () => new Promise(() => {}),
+    sleep: () => { console.log("asleep"); return new Promise(() => {}); },
     tell: (ctx) => "x".repeat(495) + ctx.secret("key"),
   },
 }"#;
@@ -82,9 +81,7 @@ fn with_pass(app: &App, dir: &Path) {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let script = "#!/bin/sh\n[ \"$2\" = \"test/key\" ] && echo \"s3cret-value\" && exit 0\necho \"not in the store\" >&2\nexit 1\n";
-    purrclaws::core::files::write(&bin.join("pass"), script.as_bytes(), false).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(bin.join("pass"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    purrclaws::testing::program(&bin.join("pass"), script);
     app.env.set("PATH", &format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
 }
 
@@ -99,14 +96,7 @@ async fn one(app: &Arc<App>, id: &str) -> View {
     manager::views(app).await.into_iter().find(|v| v.manifest.id == id).unwrap()
 }
 async fn until(app: &Arc<App>, id: &str, ok: impl Fn(&View) -> bool) -> View {
-    for _ in 0..300 {
-        let v = one(app, id).await;
-        if ok(&v) {
-            return v;
-        }
-        tokio::time::sleep(Duration::from_millis(30)).await;
-    }
-    panic!("{id} did not get there: {:?}", one(app, id).await)
+    testing::until(id, async || Some(one(app, id).await).filter(&ok)).await
 }
 async fn say(app: &Arc<App>, action: &str) -> Result<String, String> {
     manager::action(app, "fake", action).await.map(|s| s.message).map_err(|e| format!("{} {}", e.status.as_u16(), e.message))
@@ -170,7 +160,7 @@ async fn on_new_settings_a_crash_and_off() {
             async move { say(&app, "sleep").await }
         }),
     );
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    until(&app, "fake", |v| v.log.contains(&"asleep".into())).await;
     assert_eq!(say(&a, "crash").await.unwrap(), "bye");
     let v = until(&app, "fake", |v| v.status.state == "error").await;
     assert!(v.status.error.as_deref().unwrap().starts_with("stopped (exit 3): "), "{:?}", v.status);
@@ -210,15 +200,15 @@ async fn without_bun_it_says_so() {
 async fn a_server_that_stops_does_not_wait_for_a_passphrase() {
     let (app, d) = app();
     // a `pass` that waits for somebody to type
-    std::fs::write(d.path().join("bin/pass"), "#!/bin/sh\nexec sleep 30\n").unwrap();
+    let asked = d.path().join("asked");
+    testing::program(&d.path().join("bin/pass"), &format!("#!/bin/sh\ntouch {}\nexec sleep 600\n", asked.display()));
     let on = {
         let app = app.clone();
         tokio::spawn(async move { set(&app, "fake", json!({ "on": true, "settings": { "key": "test/key" } })).await })
     };
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let t = std::time::Instant::now();
-    manager::stop_all(&app).await;
-    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    testing::until_so("pass is asked", || asked.exists()).await;
+    // the wait for `pass` itself is 30 s
+    tokio::time::timeout(Duration::from_secs(20), manager::stop_all(&app)).await.expect("it stops at once");
     on.await.unwrap().unwrap();
     manager::apply(&app).await;
     assert_eq!(one(&app, "tailnetish").await.since, None, "nothing starts any more");
@@ -237,8 +227,13 @@ async fn many_switches_at_once_end_with_one_process() {
     let v = until(&app, "fake", |v| v.status.state == "on").await;
     assert_eq!(v.status.summary.unwrap(), format!("hello {}", v.settings["name"]), "it runs with what was saved last");
     let entry = d.path().join("root/plugins/fake/index.ts").display().to_string();
-    let ps = std::process::Command::new("ps").args(["-eo", "args"]).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&ps.stdout).lines().filter(|l| l.contains(&entry)).count(), 1);
+    let running = || {
+        let ps = std::process::Command::new("ps").args(["-eo", "args"]).output().unwrap();
+        String::from_utf8_lossy(&ps.stdout).lines().filter(|l| l.contains(&entry)).count()
+    };
+    // the ones before it may still be on their way out
+    testing::until_so("one process is left", || running() <= 1).await;
+    assert_eq!(running(), 1);
     manager::stop_all(&app).await;
 }
 
@@ -250,8 +245,10 @@ async fn one_that_ran_a_while_starts_again_one_that_dies_at_once_does_not() {
     until(&app, "fake", |v| v.status.state == "on").await;
     let before = say(&app, "echo").await.unwrap();
     tokio::time::sleep(Duration::from_millis(250)).await;
+    let restarts = || app.log.since(0, None).iter().filter(|e| e.kind == "plugin.restart").count();
     say(&app, "crash").await.unwrap();
-    until(&app, "fake", |v| v.status.state == "error").await;
+    // its error shows for a twentieth of a second only, too short to be sure to see it
+    testing::until_so("it is started again", || restarts() == 1).await;
     until(&app, "fake", |v| v.status.state == "on").await;
     assert_ne!(say(&app, "echo").await.unwrap(), before);
 
@@ -259,7 +256,7 @@ async fn one_that_ran_a_while_starts_again_one_that_dies_at_once_does_not() {
     say(&app, "crash").await.unwrap();
     until(&app, "fake", |v| v.status.state == "error").await;
     tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(one(&app, "fake").await.status.state, "error");
+    assert_eq!((one(&app, "fake").await.status.state.as_str(), restarts()), ("error", 1));
 }
 
 #[tokio::test]
@@ -295,16 +292,16 @@ async fn a_call_carries_the_person_and_never_their_record() {
             r.map_err(|e| (e.status.as_u16(), e.message))
         }
     };
-    assert_eq!(call("whoami", None, 5000).await.unwrap_err(), (409, "Signer is off".into()));
+    assert_eq!(call("whoami", None, 30_000).await.unwrap_err(), (409, "Signer is off".into()));
     set(&app, "signer", json!({ "on": true })).await.unwrap();
     until(&app, "signer", |v| v.status.state == "on").await;
     let b = app.plugins.signin_buttons();
     assert_eq!(serde_json::to_value(&b).unwrap(), json!([{ "id": "signer", "label": "Sign in with Signer", "provider": "signer" }]));
     let who = json!({ "id": "local", "login": "local", "name": "This computer", "role": "admin", "how": "local" });
-    assert_eq!(call("whoami", Some(Who::local()), 5000).await.unwrap(), json!({ "params": { "x": 1 }, "who": who }));
-    assert_eq!(call("whoami", None, 5000).await.unwrap()["who"], json!(null));
-    assert_eq!(call("nope", None, 5000).await.unwrap_err(), (502, "this plugin has no method \"nope\"".into()));
-    assert_eq!(call("boom", None, 5000).await.unwrap_err(), (502, "the provider said no".into()));
+    assert_eq!(call("whoami", Some(Who::local()), 30_000).await.unwrap(), json!({ "params": { "x": 1 }, "who": who }));
+    assert_eq!(call("whoami", None, 30_000).await.unwrap()["who"], json!(null));
+    assert_eq!(call("nope", None, 30_000).await.unwrap_err(), (502, "this plugin has no method \"nope\"".into()));
+    assert_eq!(call("boom", None, 30_000).await.unwrap_err(), (502, "the provider said no".into()));
     assert_eq!(call("never", None, 1000).await.unwrap_err(), (504, "Signer did not answer in 1 s".into()));
     assert!(manager::signin_plugin(&app, "signer").await.is_some() && manager::signin_plugin(&app, "tailnetish").await.is_none());
     manager::stop_all(&app).await;

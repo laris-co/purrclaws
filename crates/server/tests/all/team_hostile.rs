@@ -1,14 +1,11 @@
 //! What goes wrong around teams at night: files that are no files, words YAML reads in its own way, names that are too
 //! long, two requests at once, a start that was cut off, and what an older server left behind.
 
-mod common;
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
 
-use common::Server;
+use crate::common::Server;
 use purrclaws::App;
 use purrclaws::workspaces::charter_write::{NewMember, add_member_text, member_config};
 use purrclaws::workspaces::store::{self, Import, NewBot};
@@ -37,7 +34,7 @@ fn start(app: &App, from: &Path) -> Vec<String> {
 fn soon<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(f()));
-    rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("{what}: no answer"))
+    rx.recv_timeout(purrclaws::testing::LONG).unwrap_or_else(|_| panic!("{what}: no answer"))
 }
 
 #[test]

@@ -180,7 +180,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         sweep(&app);
         assert!(!old.exists());
-        let out = tokio::time::timeout(Duration::from_secs(5), reader.wait_with_output()).await.unwrap().unwrap();
+        let out = crate::testing::ends("the shell that waits", reader.wait_with_output()).await.unwrap();
         assert!(out.stdout.is_empty() && !out.status.success(), "its program does not start");
         assert!(String::from_utf8_lossy(&out.stderr).contains("wake it again"));
         // nor when it comes too late

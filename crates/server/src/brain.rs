@@ -211,7 +211,7 @@ fn inputs(brain: &Map<String, Value>) -> Vec<String> {
 /// without it.
 pub async fn search(app: &App, cwd: &Path, text: &str, limit: usize) -> anyhow::Result<Vec<Hit>> {
     // the first question after a start reads the index from disk; a turn does not wait longer than this for it
-    let found = tokio::time::timeout(Duration::from_secs(2), find(app, cwd, text, limit)).await;
+    let found = tokio::time::timeout(app.settings.limit(Duration::from_secs(2)), find(app, cwd, text, limit)).await;
     Ok(match found {
         Ok(Ok(f)) => f.hits,
         Ok(Err(e)) => {

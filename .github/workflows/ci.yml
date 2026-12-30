@@ -6,7 +6,8 @@ on:
   pull_request:
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # a newer push of a pull request makes the older run worthless. A run on main that has begun ends: it keeps the cache
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -19,7 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      # thClaws' build script watches this file (its own releases have keys in it). When it is missing, cargo compiles
+      # thClaws again in every run, twice, a minute each; when it is younger than the cache, too
+      - run: mkdir -p ~/.config/thclaws && touch -d 2020-01-01 ~/.config/thclaws/bundled-sso.env
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1
+          # pull requests read what main wrote and write nothing: each writing its own (1.2 GB) pushed the others out
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # plugins are TypeScript programs that bun runs: the tests of the plugin host start some
       - uses: oven-sh/setup-bun@v2
         with:
@@ -43,7 +51,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal --component clippy --target aarch64-apple-darwin && rustup default stable
+      # (the same two as above)
+      - run: mkdir -p ~/.config/thclaws && touch -d 2020-01-01 ~/.config/thclaws/bundled-sso.env
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
   web:
     runs-on: ubuntu-24.04
@@ -55,9 +68,10 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bunx tsc --noEmit -p .
-      - run: bun test test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws crates/omp-sdk/host
+      # (bun gives a test 5 s; a runner that stands still needs more, and nothing in here waits that long by itself)
+      - run: bun test --timeout 60000 test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws crates/omp-sdk/host
       - run: bun --bun vite build
-      - run: bun test test/contract
+      - run: bun test --timeout 60000 test/contract
       - name: "the Bun backend answers as recorded (changed on purpose? bun scripts/contract record)"
         run: bun scripts/contract check bun --brief
   # the Rust server is asked every question the Bun server answered (docs/contract/parity.md). No model and no network:
@@ -71,7 +85,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      # (as in the job "rust": the file thClaws watches, and only main writes the cache)
+      - run: mkdir -p ~/.config/thclaws && touch -d 2020-01-01 ~/.config/thclaws/bundled-sso.env
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: v1
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5

@@ -7,8 +7,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "./test-server";
+import { until } from "../../wait";
 // 20 s a test, set here at the top: see test-server.ts for why a file that starts a test server needs it
-setDefaultTimeout(20_000);
+setDefaultTimeout(60_000);
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 let s: Awaited<ReturnType<typeof startServer>>;
@@ -58,12 +59,7 @@ describe("an engine plugin", () => {
 
   test("on: ready, with its models from the plugin", async () => {
     expect((await s.call("PUT", "/api/plugin-library/thclaws", { on: true })).status).toBe(200);
-    let ready = false;
-    for (let i = 0; i < 80 && !ready; i++) {
-      ready = (await thclaws())?.ready === true;
-      if (!ready) await Bun.sleep(100);
-    }
-    expect(ready).toBe(true);
+    await until("thClaws is ready", async () => (await thclaws())?.ready === true);
     const e = await thclaws();
     expect(e.status).toContain("thclaws 0.0.0-fake");
     // no catalogue in the test HOME: the one model a turn runs on anyway, not an error and not an empty picker

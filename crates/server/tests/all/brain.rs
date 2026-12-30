@@ -1,9 +1,7 @@
 //! /api/brain over real HTTP: the cases of the Bun server's own test (test/server/routes/brain.test.ts), then a build, a
 //! search, the map and what a node says.
 
-mod common;
-
-use common::{Server, error};
+use crate::common::{Server, error};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};

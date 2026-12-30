@@ -447,6 +447,7 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
             env: own,
             data,
             warm,
+            stopping: acp::STOPPING,
         };
         let engine = Arc::new(acp::AcpEngine::new(spec, Arc::new(Behind { app: Arc::downgrade(app), run: Arc::downgrade(&run) })));
         let _ = run.engine.set(engine.clone());
