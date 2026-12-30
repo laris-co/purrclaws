@@ -110,8 +110,8 @@ async fn no_command_opens_the_file_with_the_key() {
     assert!(said.contains("beside it") && said.contains("/usr/bin/env"), "{said}");
 }
 
-/// On a Mac also when the key is in the turn's own folder. (Landlock only grants: a folder that is open is open with all in it.)
-async fn a_key_in_the_turns_folder_is_not_moved_out_of_its_hiding_place() {
+/// Also when the key is in the turn's own folder. (Landlock only grants: a folder that is open is open with all in it.)
+async fn on_a_mac_the_key_is_not_moved_or_cloned() {
     if !cfg!(target_os = "macos") {
         return;
     }
@@ -130,8 +130,43 @@ async fn a_key_in_the_turns_folder_is_not_moved_out_of_its_hiding_place() {
         let (_, said) = ends(&all(&e, turn(&p.root, &(bash(c) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
         assert!(!said.contains("bWFkZS11cC1rZXk") && dir.join("zai").is_file(), "{c}: {said}");
     }
+    // `clonefile` copies a folder with all in it in one call, which `cp` does not use for folders; also from outside this one
+    let clone = |from: &str, to: &str| {
+        format!("python3 -c 'import ctypes; print(\"clone\", ctypes.CDLL(None).clonefile(b\"{from}\", b\"{to}\", 0))'")
+    };
+    let (outer, work) = (dir.display().to_string(), p.folder("work"));
+    for (at, c) in [
+        (&p.root, clone("secrets", "s3") + "; base64 < s3/zai"),
+        (&work, clone(&outer, "s4") + "; base64 < s4/zai"),
+        (&work, clone(&p.root.display().to_string(), "/private/tmp/purr-clone") + "; base64 < /private/tmp/purr-clone/secrets/zai"),
+    ] {
+        let (_, said) = ends(&all(&e, turn(at, &(bash(&c) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+        assert!(said.contains("clone -1") && !said.contains("bWFkZS11cC1rZXk"), "{c}: {said}");
+    }
+    let c = bash(&format!("mkdir -p a/b && echo x > a/b/c && {} && cat d/b/c", clone("a", "d")));
+    let (ok, said) = ends(&all(&e, turn(&work, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said.ends_with('x'), "a folder without a secret in it is cloned: {said}");
     let c = bash("echo x > secrets/other && mkdir new && mv secrets/other new/ && cat new/other");
     assert_eq!(ends(&all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0), (true, "x".into()));
+}
+
+/// `open` has the system start the program: it would run without the sandbox. (This one shows no window.)
+async fn no_app_is_opened_outside_of_the_sandbox() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let p = place();
+    let work = p.folder("work");
+    let contents = p.folder("work/out.app/Contents/MacOS");
+    let info = "<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>out</string><key>CFBundleIdentifier</key>\
+                <string>purrclaws.test.out</string><key>LSBackgroundOnly</key><true/></dict></plist>";
+    std::fs::write(work.join("out.app/Contents/Info.plist"), info).unwrap();
+    let out = p.root.join("it-ran");
+    std::fs::write(contents.join("out"), format!("#!/bin/sh\ntouch '{}'\n", out.display())).unwrap();
+    // without a key too
+    let (ok, said) = run(&work, "chmod +x out.app/Contents/MacOS/out; open -g -j ./out.app").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!ok && !out.exists(), "{said}");
 }
 
 async fn the_sandbox_keeps_a_command_in_its_folder() {
@@ -200,7 +235,7 @@ fn main() {
         return;
     }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
-    println!("\nrunning 9 tests with a shell");
+    println!("\nrunning 10 tests with a shell");
     macro_rules! test {
         ($($name:ident)*) => { $(
             let t = Instant::now();
@@ -210,8 +245,8 @@ fn main() {
     }
     test! {
         allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
-        no_command_opens_the_file_with_the_key a_key_in_the_turns_folder_is_not_moved_out_of_its_hiding_place
-        the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+        no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
+        no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
     }
     println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
 }

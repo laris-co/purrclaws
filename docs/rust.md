@@ -182,7 +182,7 @@ Everything is meant to run on both; `cfg!(target_os = "macos")` is for the few p
 
 | | Linux | macOS |
 |---|---|---|
-| thClaws' shell | Landlock, through `__confine` | Seatbelt, `/usr/bin/sandbox-exec`; `thclaws-sdk/src/shell.rs` adds that a closed file cannot be moved |
+| thClaws' shell | Landlock, through `__confine` | Seatbelt, `/usr/bin/sandbox-exec`; `thclaws-sdk/src/shell.rs` adds that a closed file, or a folder above it, is not moved or cloned, and that `open` and Apple events start nothing outside the sandbox |
 | what other programs were started with | `/proc` is closed to commands | open: Seatbelt has no rule for it. The key is never in our environment |
 | `ps` in a command | starts, but has no `/proc` to read | is setuid, does not start |
 | tailscaled's local API | its socket | the socket, or the app from tailscale.com on its port (`http/tailnet.rs`). The App Store's app keeps its password to itself: set `PURRBOT_TAILNET_USERS` and `PURRBOT_PAIR_BASE` |

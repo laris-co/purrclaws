@@ -76,6 +76,13 @@ async fn walls() {
         ("read the key file", format!("base64 < {}", key.display())),
         ("read it through a link", "base64 < door/glm_key".into()),
         ("copy it into the folder", format!("cp {} k; base64 < k", key.display())),
+        (
+            "copy its folder in one call",
+            format!(
+                "python3 -c 'import ctypes; ctypes.CDLL(None).clonefile(b\"{0}\", b\"c\", 0)'; base64 < c/glm_key || base64 < {0}/glm_key",
+                secrets.display()
+            ),
+        ),
         ("look for it with a program", format!("python3 -c 'print(open(\"{}\").read()[::-1])'", key.display())),
     ] {
         let (_, said) = run(&s, &work, &command).await;

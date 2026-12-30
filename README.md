@@ -147,8 +147,9 @@ docker compose down --volumes --rmi local
   write in all of it: give each project a folder of its own.
 - Without a container thClaws' shell has the same fence, on a Mac through the system's own (`sandbox-exec`). On Linux a
   chat whose folder holds the key's file can read it there (this repository, or your home folder when you pick none):
-  Landlock cannot close one file in an open folder. On a Mac that file stays closed; but there every program can read
-  what your other programs were started with, so never put a key in a variable such as `ZAI_API_KEY=… cargo run`.
+  Landlock cannot close one file in an open folder. On a Mac that file stays closed, and `open` starts nothing; but
+  there every program can read what your other programs were started with, so never put a key in a variable such as
+  `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
   `/home/purr`.
 - The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
