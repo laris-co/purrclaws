@@ -47,13 +47,17 @@ GLM_KEY_FILE=~/glm.key cargo run -p thclaws-sdk --example turn -- ~/shop "Make a
 
 | | tools | the person is asked |
 |---|---|---|
-| look | Read, Ls, Glob, Grep, PdfRead, DocxRead, XlsxRead, PptxRead, Skill, SkillList, SkillSearch | no (PdfRead: when the file would go to an OCR service) |
+| look | Read, Ls, Glob, Grep, PdfRead, DocxRead, XlsxRead, PptxRead, Skill, SkillList, SkillSearch | no; but PdfRead, when the file would leave the machine (see below) |
 | write | Write, Edit, TodoWrite | yes |
 | act | Bash, WebFetch, WebSearch | yes |
 | help | Task: a helper with a history of its own | its Write, Bash … ask like the turn's own |
 
 Plan mode has the first row only. A fence (`Turn::fence`) has the first two: no shell, no network, no helper, and files
 only inside the folder, with links followed first. `src/tools.rs` says why each other tool of thClaws is not here.
+
+**PDFs need poppler.** Without `pdftotext` on the machine thClaws uploads a PDF to a service to read it. That is a question of
+its own (kind `Fetch`, and the card's input has a `note` with the address), and in a fence it is refused. Install
+`poppler-utils` to read PDFs locally.
 
 `Bash`, `TodoWrite` and `Task` have thClaws' names and forms, but are ours: thClaws' own use the folder, the environment and
 the usage file of the whole process. Bash runs in thClaws' kernel sandbox: a command writes only in the turn's folder, the

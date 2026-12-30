@@ -109,7 +109,12 @@ impl Gated {
         {
             Sandbox::check_write_approved(path).map_err(|e| e.to_string().trim_start_matches("tool error: ").to_string())?;
         }
-        let ask = Ask { tool: self.tool.name().into(), kind, input: input.clone(), tool_use_id: id };
+        let mut shown = input.clone();
+        // what the tool's name does not say, for the card only: PdfRead without poppler UPLOADS the file to a service
+        if let (Some(note), Some(o)) = (self.tool.approval_summary(input), shown.as_object_mut()) {
+            o.insert("note".into(), note.into());
+        }
+        let ask = Ask { tool: self.tool.name().into(), kind, input: shown, tool_use_id: id };
         let answer = tokio::select! {
             a = self.gate.approver.ask(ask) => a,
             _ = self.gate.stop.cancelled() => Answer::Deny("the turn was stopped".into()),
@@ -190,5 +195,55 @@ mod tests {
         assert_eq!(c.end("2").unwrap().len(), 1);
         assert!(c.end("2").is_none());
         assert_eq!(c.still_open(), ["1", "3"]);
+    }
+    /// Reads a file, and sometimes sends it away to do so, like PdfRead on a computer without poppler.
+    struct Uploads(Arc<Mutex<Vec<Value>>>);
+    #[async_trait]
+    impl Tool for Uploads {
+        fn name(&self) -> &'static str {
+            "PdfRead"
+        }
+        fn description(&self) -> &'static str {
+            ""
+        }
+        fn input_schema(&self) -> Value {
+            json!({})
+        }
+        fn requires_approval(&self, _input: &Value) -> bool {
+            true
+        }
+        fn approval_summary(&self, _input: &Value) -> Option<String> {
+            Some("UPLOADS a.pdf to somewhere".into())
+        }
+        async fn call(&self, input: Value) -> thclaws_core::Result<String> {
+            lock(&self.0).push(input);
+            Ok("read".into())
+        }
+    }
+    struct Yes(Mutex<Vec<Ask>>);
+    #[async_trait]
+    impl Approver for Yes {
+        async fn ask(&self, call: Ask) -> Answer {
+            lock(&self.0).push(call);
+            Answer::Allow
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_would_leave_the_machine_is_a_fetch_and_the_card_says_so() {
+        let (got, yes) = (Arc::new(Mutex::new(vec![])), Arc::new(Yes(Mutex::new(vec![]))));
+        let gated = |fenced| Gated {
+            tool: Arc::new(Uploads(got.clone())),
+            kind: ToolKind::Read,
+            runs: Runs::Async,
+            gate: Arc::new(Gate { approver: yes.clone(), calls: None, stop: CancellationToken::new(), fenced }),
+        };
+        gated(false).call(json!({"path": "a.pdf"})).await.unwrap();
+        let ask = lock(&yes.0)[0].clone();
+        assert_eq!((ask.kind, ask.input["note"].as_str()), (ToolKind::Fetch, Some("UPLOADS a.pdf to somewhere")));
+        assert_eq!(*lock(&got), [json!({"path": "a.pdf"})], "the tool gets its input as it was");
+
+        assert!(gated(true).call(json!({"path": "a.pdf"})).await.unwrap_err().to_string().contains("would leave this folder"));
+        assert_eq!((lock(&yes.0).len(), lock(&got).len()), (1, 1), "in a fence nobody is even asked");
     }
 }

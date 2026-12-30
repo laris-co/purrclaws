@@ -551,3 +551,24 @@ async fn skills_souls_and_thinking_levels_reach_the_model() {
     let system = req.system.unwrap();
     assert!(system.contains("- **paint** — how we paint here") && system.ends_with("You are Mai, the painter."));
 }
+
+#[tokio::test]
+async fn office_documents_can_be_read() {
+    use thclaws_core::tools::{DocxCreateTool, PptxCreateTool, Tool, XlsxCreateTool};
+    let (e, _) = engine();
+    let p = place();
+    thclaws_core::workdir::scope_workdir(p.root.clone(), async {
+        DocxCreateTool.call(json!({"path": "a.docx", "content": "# Menu\n\nTulip soup"})).await.unwrap();
+        XlsxCreateTool.call(json!({"path": "b.xlsx", "data": "item,price\nsoup,42\n"})).await.unwrap();
+        PptxCreateTool.call(json!({"path": "c.pptx", "content": "# Slide one\n- a tulip"})).await.unwrap();
+    })
+    .await;
+    let calls = [("DocxRead", "a.docx"), ("XlsxRead", "b.xlsx"), ("PptxRead", "c.pptx")].map(|(t, f)| call(t, json!({"path": f})));
+    let who = Person::who_allows(&[]);
+    let ev = all(&e, turn(&p.root, &(calls.join(" ;; ") + "\nsay ok")), who.clone()).await;
+    let ends = ends(&ev);
+    for (end, word) in ends.iter().zip(["Tulip soup", "42", "a tulip"]) {
+        assert!(end.0 && end.1.contains(word), "{word}: {end:?}");
+    }
+    assert_eq!((ends.len(), who.tools().len()), (3, 0));
+}
