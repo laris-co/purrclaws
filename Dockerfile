@@ -50,7 +50,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 # it needs no GTK and no WebKit. Debian 12 has an older C library than "tools": what is linked here starts there.
 FROM rust:1.94-slim-bookworm AS rust
 ARG TARGETARCH
-# how many crates are compiled at once; without a number as many as there are processors, and one for each 1.5 GB of memory
+# how many crates are compiled at once. Without a number: one more than there are times 2.2 GB of memory, at most one per
+# processor. thClaws alone takes 2.9 GB; with three at once a 4 GB machine ran out, with two it built.
 ARG JOBS
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
@@ -63,7 +64,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
     --mount=type=cache,id=purrclaws-target-$TARGETARCH,sharing=locked,target=/build/target \
     set -eu; find crates docs -type f -exec touch {} +; \
     mkdir -p ~/.config/thclaws; touch -d @0 ~/.config/thclaws/bundled-sso.env; \
-    fits=$(awk '/^MemTotal/ { print int($2 / 1500000) + 1 }' /proc/meminfo); [ "$fits" -lt "$(nproc)" ] || fits=$(nproc); \
+    fits=$(awk '/^MemTotal/ { print int($2 / 2200000) + 1 }' /proc/meminfo); [ "$fits" -lt "$(nproc)" ] || fits=$(nproc); \
     cargo build --release --locked --jobs "${JOBS:-$fits}" -p purrclaws --bin purrclaws -p thclaws-core --bin thclaws; \
     mkdir /out; cp target/release/purrclaws target/release/thclaws /out/
 
