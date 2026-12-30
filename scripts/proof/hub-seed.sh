@@ -26,5 +26,5 @@ cat > "$HOME/.config/purrbot/workspaces/demo.json" <<J
  "bots":[{"id":"shop","name":"Shop","title":"Keeps the shop's pages","cwd":"$shop"}]}
 J
 ask "$shop/wt/login-button" "You made the sign-in button bigger and committed it. It still needs a look on a phone. Say that in one short sentence; use no tools."
-ask "$shop/wt/price-list" "You write prices.txt: tea and coffee are in, cake is missing because nobody told you its price. Say that in one short sentence; use no tools."
-ask "$shop" "You are the main session of the shop's repository. Answer with one word: ready"
+ask "$shop/wt/price-list" "Read prices.txt in this folder. Your job here is the price list; cake is not in it yet, because nobody told you its price. Say in one short sentence how far you are."
+ask "$shop" "You are the main session of the shop's repository. Your worktrees report to you, you sum up for Nat. Answer with one word: ready"

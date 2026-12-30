@@ -2190,7 +2190,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23347fa4a29a440eebf045d0bc21da465c0dc70434c2a4bcdfcc658f16c9e27e"
 dependencies = [
  "bstr",
- "hashbrown 0.17.2",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -3860,6 +3860,8 @@ dependencies = [
  "log",
  "mio 1.2.6",
  "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
 ]
@@ -4043,6 +4045,16 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
  "objc2-io-surface",
+]
+
+[[package]]
+name = "objc2-core-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -4578,6 +4590,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_segmenter",
+ "ignore",
  "indexmap",
  "mime_guess",
  "notify 8.2.2",
@@ -4589,6 +4603,7 @@ dependencies = [
  "rand 0.9.5",
  "regex",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml_ng",

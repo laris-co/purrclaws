@@ -17,7 +17,7 @@ pub struct Chat {
     running: Mutex<HashMap<String, CancellationToken>>,
     busy: Mutex<HashSet<String>>,
     /// the session each of the last turns runs in: a program inside a turn knows only the turn (`PURRBOT_TURN`)
-    turns: Mutex<IndexMap<String, String>>,
+    sessions: Mutex<IndexMap<String, String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -43,15 +43,15 @@ impl Chat {
         };
     }
     /// This turn runs in this session: said as soon as the session's id is known. The last 500 are kept.
-    pub fn turn_is_in(&self, turn: &str, session: &str) {
-        let mut t = lock(&self.turns);
+    pub fn note_session(&self, turn: &str, session: &str) {
+        let mut t = lock(&self.sessions);
         t.insert(turn.into(), session.into());
         if t.len() > 500 {
             t.shift_remove_index(0);
         }
     }
     pub fn session_of_turn(&self, turn: &str) -> Option<String> {
-        lock(&self.turns).get(turn).cloned()
+        lock(&self.sessions).get(turn).cloned()
     }
     pub fn register(&self, key: &str, stop: &CancellationToken) {
         lock(&self.running).insert(key.into(), stop.clone());

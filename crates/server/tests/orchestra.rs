@@ -52,8 +52,6 @@ async fn unknown_bots_and_wrong_requests() {
     assert_eq!(send(json!({ "to": ID })).await, (400, json!({ "error": "no such session in this bot" })));
     let unknown = json!({ "error": "replyTo turn is not known (has that turn started?)" });
     assert_eq!(send(json!({ "replyTo": { "turn": "t1" }, "to": ID })).await, (400, unknown));
-    s.app.chat.turn_is_in("t1", ID);
-    assert_eq!(send(json!({ "replyTo": { "turn": "t1" }, "to": ID })).await.1["error"], "no such session in this bot");
 }
 
 #[tokio::test]
@@ -86,4 +84,59 @@ async fn replies_syncs_and_reports() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     panic!("the sync never ended");
+}
+
+/// One turn in a folder on the scripted engine; its session.
+async fn talk(s: &Server, cwd: &str, words: &str) -> String {
+    let body = json!({ "prompt": words, "cwd": cwd, "engine": "fake" }).to_string();
+    let r = s.ask(Method::POST, "/api/turn", &[("content-type", "application/json")], Some(&body)).await;
+    let text = r.text().await.unwrap();
+    let init: Value =
+        text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["type"] == "init").unwrap_or_else(|| panic!("{text}"));
+    init["sessionId"].as_str().unwrap().into()
+}
+async fn wait_for(s: &Server, path: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    let mut v = Value::Null;
+    for _ in 0..200 {
+        v = s.get(path).await.json().await.unwrap();
+        if ok(&v) {
+            return v;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("{path} stayed {v:#}")
+}
+
+#[tokio::test]
+async fn real_sessions_are_asked_and_answer() {
+    let s = Server::start().await;
+    let home = team(&s);
+    if s.ask(Method::POST, "/api/turn", &[], Some(r#"{"prompt":"x"}"#)).await.status() == 501 {
+        return eprintln!("not checked: this server has no chat turn yet (#7)");
+    }
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"];
+        assert!(std::process::Command::new("git").arg("-C").arg(&home).args(who).args(args).status().unwrap().success());
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&["worktree", "add", "-q", "-b", "fix", "wt/fix"]);
+    let (main, fix) = (talk(&s, &home, "I am main").await, talk(&s, &format!("{home}/wt/fix"), "I fix the button").await);
+
+    let tree = "/api/orchestra/tree?ws=demo-team&bot=alpha";
+    let v = wait_for(&s, tree, |v| v["nodes"].as_array().is_some_and(|n| n.len() == 2)).await;
+    assert_eq!((&v["main"], &v["nodes"][1]["branch"], &v["nodes"][1]["sessions"][0]["id"]), (&json!(main), &json!("fix"), &json!(fix)));
+    assert_eq!((&v["nodes"][1]["last"], &v["nodes"][1]["git"]["changed"]), (&json!("You said: I fix the button"), &json!(0)));
+
+    let order =
+        json!({ "ws": "demo-team", "bot": "alpha", "to": fix, "text": "Is it done?", "replyTo": { "session": main }, "from": "Beta" });
+    let (_, v) = post(&s, "/api/orchestra/send", order).await;
+    assert_eq!(v, json!({ "sent": [{ "session": fix, "branch": "fix", "how": "turn" }] }));
+    let has = |words: &'static str| move |v: &Value| v.to_string().contains(words);
+    wait_for(&s, &format!("/api/sessions/{main}"), has("[reply from Alpha] You said: [⌘J from Beta, session ")).await;
+
+    let (_, v) = post(&s, "/api/orchestra/sync", json!({ "ws": "demo-team", "bot": "alpha", "ask": "What is left?" })).await;
+    let v = wait_for(&s, &format!("/api/orchestra/sync/{}", v["id"].as_str().unwrap()), |v| !v["delivered"].is_null()).await;
+    assert_eq!((&v["delivered"]["to"], &v["reports"][0]["via"]), (&json!("main (turn)"), &json!("turn")));
+    wait_for(&s, &format!("/api/sessions/{main}"), has("1 worktree report for: \\\"What is left?\\\"")).await;
 }

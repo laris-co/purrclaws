@@ -1,5 +1,8 @@
 //! What the hub reaches the sessions with.
 
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -11,8 +14,8 @@ use crate::App;
 use crate::chat::turn::{self, TurnRequest};
 use crate::herdr::panes;
 use crate::http::{Fail, Who};
-use crate::sessions::{index, transcripts};
 use crate::sessions::writer::{self, Writer};
+use crate::sessions::{home, index};
 use crate::workspaces::prefs;
 use crate::workspaces::store;
 
@@ -42,7 +45,7 @@ pub trait Hands: Send + Sync {
     /// the folder of a session; `None`: there is no such session (any more)
     async fn folder(&self, id: &str) -> Option<String>;
     /// the last words its agent said
-    async fn last_words(&self, id: &str) -> Option<String>;
+    async fn last_words(&self, id: &str, cwd: &str) -> Option<String>;
     /// who writes it now
     async fn writer(&self, id: &str) -> Option<Writer>;
     /// type a line into the terminal or the pane that holds it; the error says why it could not
@@ -73,26 +76,17 @@ impl Hands for Real {
     async fn folder(&self, id: &str) -> Option<String> {
         Some(index::get(&self.0, id).await?.cwd.clone())
     }
-    async fn last_words(&self, id: &str) -> Option<String> {
-        let (app, sid) = (self.0.clone(), id.to_string());
-        let ours = tokio::task::spawn_blocking(move || {
-            // the end is enough, whatever the size: 200 lines are many turns
-            let lines = transcripts::last_lines(&transcripts::find(&app, &sid)?.file, 200);
-            let words = lines.iter().rev().filter_map(|l| {
-                let l: transcripts::Line = serde_json::from_slice(l).ok()?;
-                (l.kind == "assistant").then(|| words_of(&l.message?.content))
-            });
-            Some(words.into_iter().find(|w| !w.trim().is_empty()))
-        });
-        if let Some(found) = ours.await.ok()? {
-            return found;
+    async fn last_words(&self, id: &str, cwd: &str) -> Option<String> {
+        let ours = home::transcript(&self.0, Path::new(cwd), id);
+        if let Some(found) = tokio::task::spawn_blocking(move || last_in(&ours)).await.ok()? {
+            return Some(found);
         }
         // a talk started in a terminal: its engine keeps it
         for e in self.0.engines.list() {
             if let Some(all) = e.history(id).await {
                 let said = |m: &Message| {
-                    let text = |p: &Part| if let Part::Text(t) = p { Some(t.as_str()) } else { None };
-                    m.parts.iter().filter_map(text).collect::<Vec<_>>().join(" ")
+                    let texts = m.parts.iter().filter_map(|p| if let Part::Text(t) = p { Some(t.as_str()) } else { None });
+                    texts.collect::<Vec<_>>().join(" ")
                 };
                 return all.iter().rev().filter(|m| m.role == Role::Assistant).map(said).find(|w| !w.trim().is_empty());
             }
@@ -124,7 +118,9 @@ impl Hands for Real {
         let herdr = panes::client(app, at).map_err(|f| f.message)?;
         let done = match herdr.prompt(pane, text).await {
             // herdr does not know thClaws. Only where one of our agents sits is it typed in: a shell would run it
-            Err(herdr_sdk::Error::NotFound { .. }) if panes::agents(app, false).await.iter().any(|a| a.pane == pane && a.hsession == at) => {
+            Err(herdr_sdk::Error::NotFound { .. })
+                if panes::agents(app, false).await.iter().any(|a| a.pane == pane && a.hsession == at) =>
+            {
                 let text = text.replace("\r\n", "\n").replace('\x1b', "");
                 // as pasted text, so its line ends do not send it in pieces
                 let text = if text.contains('\n') { format!("\x1b[200~{text}\x1b[201~") } else { text };
@@ -154,6 +150,23 @@ impl Hands for Real {
     }
 }
 
+// the last words an agent said in a transcript of ours, from its end only: a session that lives for weeks is huge
+fn last_in(file: &Path) -> Option<String> {
+    const END: u64 = 1024 * 1024;
+    let mut f = File::open(file).ok()?;
+    let size = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(size.saturating_sub(END))).ok()?;
+    let mut end = Vec::new();
+    // only up to the size it had: it may grow while we read
+    f.take(END).read_to_end(&mut end).ok()?;
+    let said = |line: &[u8]| {
+        // the first piece may be half a line: that is no JSON
+        let l: Value = serde_json::from_slice(line).ok()?;
+        (l["type"] == "assistant").then(|| words_of(&l["message"]["content"])).filter(|w| !w.trim().is_empty())
+    };
+    end.rsplit(|b| *b == b'\n').find_map(said)
+}
+
 // the words of a message as a transcript holds it
 fn words_of(content: &Value) -> String {
     let text = |b: &Value| if b["type"] == "text" { b["text"].as_str().map(String::from) } else { None };
@@ -161,5 +174,29 @@ fn words_of(content: &Value) -> String {
         Value::String(s) => s.clone(),
         Value::Array(a) => a.iter().filter_map(text).collect::<Vec<_>>().join(" "),
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tempdir;
+
+    #[test]
+    fn last_words_come_from_the_end_of_the_file() {
+        let d = tempdir::Dir::new();
+        let f = d.path().join("s.jsonl");
+        assert_eq!(last_in(&f), None);
+        let say = |kind: &str, content: Value| format!("{}\n", json!({ "type": kind, "message": { "content": content } }));
+        let mut text = say("assistant", json!([{ "type": "text", "text": "x".repeat(1_500_000) }]));
+        text += &say(
+            "assistant",
+            json!([{ "type": "text", "text": "It is" }, { "type": "thinking", "thinking": "hm" }, { "type": "text", "text": "done." }]),
+        );
+        text += &say("assistant", json!([{ "type": "tool_use", "id": "t", "name": "Ls", "input": {} }]));
+        text += &say("user", json!("thanks"));
+        text += "{\"type\":\"assist";
+        std::fs::write(&f, &text).unwrap();
+        assert_eq!(last_in(&f).as_deref(), Some("It is done."));
     }
 }

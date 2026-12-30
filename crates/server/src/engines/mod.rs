@@ -1,19 +1,29 @@
 //! The engines a turn can run on: thClaws (first), omp, engine plugins, and the scripted one for tests.
 
+pub mod acp;
 pub mod omp;
 pub mod thclaws;
 
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
-use purr_engine::Engine;
+use purr_engine::{Engine, Model, Status};
 use serde::Serialize;
+use serde_json::json;
 
 use crate::App;
+use crate::host::manager;
 use crate::http::Fail;
 use crate::workspaces::config;
 
 /// The engine of a turn that names none, unless Settings or `PURRBOT_ENGINE` say otherwise.
 pub const FIRST: &str = "thclaws";
+
+/// Names no plugin may take: the engines inside this server, the scripted one, and the Bun server's three on Claude Code
+/// (a folder's settings may still hold them).
+pub fn is_built_in(id: &str) -> bool {
+    ["thclaws", "omp", "fake", "cli", "pool", "oneshot"].contains(&id)
+}
 
 /// The engines this server has, in the order of the pickers.
 #[derive(Default)]
@@ -26,6 +36,10 @@ impl Engines {
         let mut a = self.all.write().unwrap_or_else(|p| p.into_inner());
         a.retain(|x| x.id() != e.id());
         a.push(e);
+    }
+    /// An engine plugin was switched off.
+    pub fn remove(&self, id: &str) {
+        self.all.write().unwrap_or_else(|p| p.into_inner()).retain(|x| x.id() != id);
     }
     pub fn list(&self) -> Vec<Arc<dyn Engine>> {
         self.all.read().unwrap_or_else(|p| p.into_inner()).clone()
@@ -77,7 +91,7 @@ pub fn default_id(app: &App) -> String {
 pub async fn views(app: &App) -> Vec<EngineView> {
     let first = default_id(app);
     let mut out = Vec::new();
-    for e in app.engines.list() {
+    for e in app.engines.list().into_iter().filter(|e| is_built_in(e.id())) {
         let s = e.status().await;
         out.push(EngineView {
             id: e.id().into(),
@@ -91,14 +105,63 @@ pub async fn views(app: &App) -> Vec<EngineView> {
             default: (e.id() == first).then_some(true),
         });
     }
+    // then every engine plugin found, on or off
+    for (p, on) in manager::engine_library(app).await {
+        let (id, Some(e)) = (p.manifest.id, p.manifest.engine) else { continue };
+        let s = match app.engines.get(&id) {
+            Some(e) => e.status().await,
+            None => Status { ready: false, text: "off".into() },
+        };
+        out.push(EngineView {
+            default: (id == first).then_some(true),
+            id,
+            label: e.label,
+            kind: "plugin",
+            ready: s.ready,
+            own_model: e.own_model,
+            note: e.note,
+            on: Some(on),
+            status: Some(s.text),
+        });
+    }
     out.sort_by_key(|e| e.default.is_none());
     out
+}
+
+/// How long an engine may take to list its models.
+const MODELS_WAIT: Duration = Duration::from_secs(15);
+
+/// The models an engine offers. An engine plugin is in the list of engines while it is on: one
+/// that is off is a 409, any other name a 404, in the words the page knows.
+pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
+    let Some(e) = app.engines.get(id) else {
+        // the plugin host knows why: no such plugin, off, or one that brings no engine
+        let none = || Fail::not_found(format!("no plugin \"{id}\""));
+        return manager::call(app, id, "engine/models", json!({}), None, MODELS_WAIT).await.and(Err(none()));
+    };
+    match tokio::time::timeout(MODELS_WAIT, e.models()).await {
+        Ok(Ok(m)) => Ok(m),
+        Ok(Err(why)) => {
+            let key = app.glm_key();
+            let key = key.as_ref().map(|k| k.expose()).unwrap_or_default();
+            Err(Fail::new(502, purr_engine::without_secrets(&why.to_string(), &[key])))
+        }
+        Err(_) => Err(Fail::new(504, format!("{} did not answer in {} s", e.label(), MODELS_WAIT.as_secs()))),
+    }
 }
 
 /// The engine a turn runs on, from the name the turn, its session, its bot, its folder or Settings chose. One that is not
 /// here or not ready refuses (409), so a folder set to an engine never quietly answers on another.
 pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
     let Some(e) = app.engines.get(name) else {
+        if let Some((p, on)) = manager::engine_library(app).await.into_iter().find(|(p, _)| p.manifest.id == name) {
+            let label = p.manifest.engine.map(|e| e.label).unwrap_or_default();
+            return Err(Fail::conflict(if on {
+                format!("engine {label} is not ready (its plugin does not run): see Settings → Plugins")
+            } else {
+                format!("engine {label} is off: turn its plugin on in Settings → Plugins, or pick another engine")
+            }));
+        }
         let known: Vec<_> = app.engines.list().iter().map(|e| e.id().to_string()).collect();
         return Err(Fail::conflict(format!(
             "no engine \"{name}\" here (there is: {}): pick another one in Settings → Engine",
@@ -106,5 +169,9 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
         )));
     };
     let s = e.status().await;
-    if s.ready { Ok(e) } else { Err(Fail::conflict(format!("engine {} is not ready ({})", e.label(), s.text))) }
+    if s.ready {
+        return Ok(e);
+    }
+    let see = if is_built_in(name) { "" } else { ": see Settings → Plugins" };
+    Err(Fail::conflict(format!("engine {} is not ready ({}){see}", e.label(), s.text)))
 }

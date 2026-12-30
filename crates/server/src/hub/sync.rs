@@ -225,7 +225,7 @@ impl Hub {
         let sync = sync.id;
         let live = format!("{header}\nWhen done, run exactly: purrbot report {sync} {} \"<your 3 lines>\"", short(&session));
         let line = Line { typed: Box::new(move |_| live.clone()), asked: format!("{header}\n{TURN_RULE}"), bot };
-        let (via, text) = match self.into_session(&session, Some(&cwd), &line, Some(wait)).await {
+        let (via, text) = match self.deliver(&session, Some(&cwd), &line, Some(wait)).await {
             // its report comes through `purrbot report`
             Ok(Done::Typed) => {
                 self.change(&sync, |s| own(s, &session).map(|r| r.via = Via::Live));
@@ -286,7 +286,7 @@ impl Hub {
                     done(Delivered::To { to: "main (turn)".into(), at: now_ms() });
                     let copy = text.clone();
                     let line = Line { typed: Box::new(move |_| copy.clone()), asked: text, bot: s.bot.of() };
-                    if let Err(why) = self.into_session(&main, Some(&s.main_cwd), &line, None).await {
+                    if let Err(why) = self.deliver(&main, Some(&s.main_cwd), &line, None).await {
                         self.app.log.add("orchestra.failed", Some(&main), json!({ "sync": id, "error": why }));
                         done(Delivered::Error { error: why });
                     }

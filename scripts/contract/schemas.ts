@@ -36,6 +36,11 @@ for (const r of routes) {
   if (parse.length) row.parse = parse[parse.length - 1];
   rows[`${r.method} ${r.path}`] = row;
 }
+// what only the Rust server has: this app cannot say it, and without a row its body would go unchecked
+rows["POST /api/brain/build/stop"] = {
+  body: { type: "object", properties: { cwd: rows["GET /api/brain"].query.properties.cwd }, required: [] },
+  parse: "strict400",
+};
 const sorted = Object.fromEntries(Object.entries(rows).sort(([x], [y]) => x.split(" ")[1].localeCompare(y.split(" ")[1]) || x.localeCompare(y)));
 await Bun.write(out, JSON.stringify(sorted, null, 1) + "\n");
 console.log(`${Object.keys(sorted).length} routes, ${Object.values(sorted).filter((r: any) => r.body).length} with a body schema -> ${out}`);

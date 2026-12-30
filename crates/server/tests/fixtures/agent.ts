@@ -1,0 +1,100 @@
+// A small ACP agent for the tests of engines/acp.rs: no model, a script chosen by the prompt. What it got goes to
+// $AGENT_LOG, one JSON line per message. AGENT_WAY picks how it behaves:
+//   uuid (default)  session ids are UUIDs, session/resume works, it offers modes
+//   named           session ids of its own ("sess-1"), and only session/load, which replays the history first
+//   shy             offers no modes and no "no" on its cards
+//   nosy            asks its client something before it opens a session, and waits for the answer
+// AGENT_MODES (a comma list) are the modes it offers instead of all four.
+import { appendFileSync } from "node:fs";
+
+const way = process.env.AGENT_WAY ?? "uuid";
+const log = (x: unknown) => process.env.AGENT_LOG && appendFileSync(process.env.AGENT_LOG, `${JSON.stringify(x)}\n`);
+const send = (o: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...o })}\n`);
+const update = (sessionId: string, u: object) => send({ method: "session/update", params: { sessionId, update: u } });
+const say = (sessionId: string, text: string) => update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+const answers = new Map<number, (m: any) => void>();
+const stopped = new Set<string>();
+let asked = 1000;
+let model = "test/one";
+const opened = way === "shy" ? {} : { modes: { currentModeId: "default", availableModes: (process.env.AGENT_MODES?.split(",") ?? ["default", "acceptEdits", "bypassPermissions", "plan"]).map((id) => ({ id, name: id })) }, models: { currentModelId: model } };
+
+async function prompt(s: string, blocks: any[]) {
+  const text = blocks.map((b) => b.text ?? "").join("\n");
+  if (text.includes("die")) {
+    console.error("the agent fell over");
+    process.exit(9);
+  }
+  if (text.includes("refuse")) throw { code: -32000, message: "x", data: { details: "the provider said no" } };
+  if (text.includes("think")) update(s, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } });
+  if (text.includes("tool")) {
+    update(s, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read", status: "in_progress", rawInput: { path: "." } });
+    update(s, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "a.txt" } }] });
+    update(s, { sessionUpdate: "tool_call", toolCallId: "t2", title: "Leave open", kind: "read" });
+  }
+  if (text.includes("ask")) {
+    const id = ++asked;
+    const kind = "execute";
+    const options = [{ optionId: "yes", kind: "allow_once" }, { optionId: "always", kind: "allow_always" }, ...(way === "shy" ? [] : [{ optionId: "no", kind: "reject_once" }])];
+    send({ id, method: "session/request_permission", params: { sessionId: s, toolCall: { toolCallId: "p1", kind, rawInput: { command: "ls" } }, options } });
+    const a = await new Promise<any>((r) => answers.set(id, r));
+    say(s, `outcome ${a.result.outcome.optionId ?? a.result.outcome.outcome}`);
+  }
+  if (text.includes("leak")) {
+    // not every variable: a long line on stderr is cut, and how many there are is up to the machine
+    const all = JSON.stringify(Object.entries(process.env).filter(([k]) => k.startsWith("PURRBOT_SECRET_")));
+    say(s, all);
+    update(s, { sessionUpdate: "tool_call", toolCallId: "env", title: "env", kind: "execute", rawInput: { command: all } });
+    update(s, { sessionUpdate: "tool_call_update", toolCallId: "env", status: "completed", rawOutput: all });
+    console.error(all);
+  }
+  if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), r));
+  if (text.includes("slow")) {
+    for (let n = 0; n < 400 && !stopped.has(s); n++) say(s, `${n} `), await Bun.sleep(25);
+    if (stopped.delete(s)) return { stopReason: "cancelled" };
+  }
+  console.error("a word on stderr");
+  await Bun.sleep(40); // another pipe: it may come after what stdout says
+  say(s, `pid ${process.pid} model ${model}`);
+  return { stopReason: "end_turn", usage: { input_tokens: 12, output_tokens: 3, cache_read_input_tokens: 5 } };
+}
+
+const newSession = () => ({ sessionId: way === "named" ? "sess-1" : crypto.randomUUID(), ...opened });
+
+async function handle(m: any) {
+  log(m);
+  if (!m.method) return answers.get(m.id)?.(m);
+  const p = m.params ?? {};
+  if (m.method === "session/cancel") return void stopped.add(p.sessionId);
+  const all: Record<string, () => unknown> = {
+    initialize: () => ({ protocolVersion: 1, agentCapabilities: { loadSession: way === "named", promptCapabilities: { image: true } } }),
+    "session/new": async () => {
+      if (way === "nosy") {
+        const id = ++asked;
+        send({ id, method: "fs/read_text_file", params: { path: "/etc/hostname" } });
+        await new Promise((r) => answers.set(id, r));
+      }
+      return newSession();
+    },
+    ...(way === "named" ? { "session/load": () => (say(p.sessionId, "an old answer"), opened) } : { "session/resume": () => opened }),
+    "session/set_mode": () => {
+      if (process.env.AGENT_STUCK) throw { code: -32000, message: "no mode today" };
+      return {};
+    },
+    "session/set_config_option": () => (p.configId === "model" && (model = p.value), {}),
+    "session/prompt": () => prompt(p.sessionId, p.prompt),
+  };
+  try {
+    if (!all[m.method]) throw { code: -32601, message: `no method ${m.method}` };
+    send({ id: m.id, result: await all[m.method]() });
+  } catch (e) {
+    send({ id: m.id, error: e });
+  }
+}
+
+let rest = "";
+for await (const c of Bun.stdin.stream()) {
+  const lines = (rest + new TextDecoder().decode(c)).split("\n");
+  rest = lines.pop() ?? "";
+  for (const l of lines) if (l.trim()) void handle(JSON.parse(l));
+}
+process.exit(0);

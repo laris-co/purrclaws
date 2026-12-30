@@ -69,7 +69,7 @@ impl Hands for Stage {
     async fn folder(&self, id: &str) -> Option<String> {
         lock(&self.rows).iter().find(|r| r.id == id).and_then(|r| r.cwd.clone())
     }
-    async fn last_words(&self, id: &str) -> Option<String> {
+    async fn last_words(&self, id: &str, _cwd: &str) -> Option<String> {
         (id == FIX).then(|| format!("{} the   button\nis bigger. ", "x".repeat(500)))
     }
     async fn writer(&self, id: &str) -> Option<Writer> {

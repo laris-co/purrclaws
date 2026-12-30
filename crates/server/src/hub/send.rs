@@ -67,7 +67,7 @@ struct Target {
 impl Hub {
     /// Put a line into a session, whatever it is doing: wait while a chat turn writes it, then type it in when it is live,
     /// else run one turn. Lines to one session go in one after the other. `cwd: None`: the session's own folder.
-    pub(super) async fn into_session(&self, id: &str, cwd: Option<&str>, line: &Line, patience: Option<Duration>) -> Result<Done, String> {
+    pub(super) async fn deliver(&self, id: &str, cwd: Option<&str>, line: &Line, patience: Option<Duration>) -> Result<Done, String> {
         let late = || format!("it was still answering something else after {} minutes", patience.unwrap_or_default().as_secs() / 60);
         let until = patience.map(|p| Instant::now() + p);
         let queue = {
@@ -106,7 +106,7 @@ impl Hub {
     /// Bring an answer to whoever asked. False: it could not be brought (the log says why).
     pub async fn reply(&self, to: &ReplyTo, text: &str) -> bool {
         let done = match to {
-            ReplyTo::Session(id) => self.into_session(id, None, &Line::plain(text), Some(PATIENCE)).await.map(drop),
+            ReplyTo::Session(id) => self.deliver(id, None, &Line::plain(text), Some(PATIENCE)).await.map(drop),
             ReplyTo::Pane { hsession, pane } => self.hands.type_into_pane(hsession.as_deref(), pane, cut(text, 12_000)).await,
         };
         let (session, pane) = match to {
@@ -201,7 +201,7 @@ impl Hub {
             let done = if t.id.is_empty() {
                 hub.hands.turn("", &t.cwd, line.asked.clone(), line.bot()).await.map(Done::Said).map_err(|f| f.message)
             } else {
-                hub.into_session(&t.id, Some(&t.cwd), &line, Some(PATIENCE)).await
+                hub.deliver(&t.id, Some(&t.cwd), &line, Some(PATIENCE)).await
             };
             let which = if several { format!(" · {}", t.branch.as_deref().unwrap_or(short(&t.id))) } else { String::new() };
             let back = match done {
