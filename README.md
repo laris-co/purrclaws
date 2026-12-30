@@ -155,11 +155,12 @@ docker compose down --volumes --rmi local
 - The fence stops accidents, not a command that means harm: purrclaws takes every program in the container for its owner,
   so such a command can ask it for anything you can do on the page. What holds is the container: only what you mount into
   it, and the network, are in reach.
-- The key is not in the image, the container's settings or the logs. With the Rust server no command of an agent can read it
-  either: only the server has it, and it passes the engines' calls to Z.ai on. In an engine's own screen (Terminal, herdr) a
-  command finds a ticket instead: with it, it can ask the model while that screen is open, and nothing else
-  ([docs/rust.md](docs/rust.md), "The model key"). The old server (`SERVER=bun`) gives both engines the key, and a command
-  can read it there.
+- The key is not in the image, the container's settings or the logs. In the container, with the Rust server, no command of
+  an agent can read it either: only the server has it, and it passes the engines' calls to Z.ai on. In an engine's own screen
+  (Terminal, herdr) a command finds a ticket instead: with it, it can ask the model while that screen is open, and nothing
+  else ([docs/rust.md](docs/rust.md), "The model key"). That keeps the key in, not the model away: as said above, the server
+  takes such a command for its owner. Without a container the key's file is yours, and a command you allow may read it. The
+  old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
 
 ---
 

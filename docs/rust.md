@@ -161,7 +161,10 @@ POST /api/model/thclaws/chat/completions   ->  the same, or ZAI_BASE_URL of this
   0.8 to 3.7 s). Every debug line `model.call` says for whom a call was, how it ended and how long it took.
 
 **How the key gets here.** In the container the entrypoint reads it as root and gives it to the server on standard input
-(`PURRCLAWS_GLM_KEY_FILE=-`): it is in no file the agents' user can open, and `docker compose restart` takes a changed one. On
+(`PURRCLAWS_GLM_KEY_FILE=-`): it is in no file the agents' user can open, and `docker compose restart` takes a changed one.
+Whatever runs at that start is the image's own: `~/.local/bin`, which an agent can write and which outlives a restart, goes on
+the `PATH` only after the server was found there, and `curl` reads no `~/.curlrc`. A program left there under the server's name
+was handed the key before that (`image.yml` now plants one). On
 Linux the server also closes `/proc/<its pid>` (memory, variables, open files) to other programs of the same user. Without
 the container the key's file belongs to you, and so do the commands you allow: whoever may read your files may read it. There
 too, the key can come from a password store and never be in a file: `pass show glm | PURRCLAWS_GLM_KEY_FILE=- purrclaws`. A

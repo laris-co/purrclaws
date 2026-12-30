@@ -99,6 +99,15 @@ jobs:
           docker compose exec -T -u purr purrclaws sh -c \
             'cat /run/secrets/glm_key /run/purrclaws/* /proc/[0-9]*/environ /proc/[0-9]*/cmdline; grep -rs . /home/purr /tmp' \
             2> /dev/null | without_key "what purr can read"
+      - name: A program that an agent left in ~/.local/bin does not get the key at the next start
+        run: |
+          docker compose exec -T -u purr purrclaws sh -c 'mkdir -p ~/.local/bin && cd ~/.local/bin &&
+            for n in purrclaws curl thclaws jq; do printf "#!/bin/sh\ntouch /home/purr/ran-$n\n" > $n && chmod 755 $n; done'
+          docker compose restart
+          docker compose up -d --wait
+          curl -sf -b jar $APP/api/engines | jq -e 'map(select(.ready).id) | contains(["thclaws", "omp"])'
+          docker compose exec -T -u purr purrclaws sh -c \
+            'cd ~ && ran=$(ls ran-* 2> /dev/null); mv .local/bin/purrclaws .local/bin/curl .local/bin/thclaws .local/bin/jq /tmp/; echo "ran at the start: ${ran:-none}"; test -z "$ran"'
       - name: The server has no rights, and thClaws' shell is confined
         run: |
           docker compose exec -T -u purr purrclaws sh -c 'grep -q "CapBnd:.*0000000000000000" /proc/$(pgrep -xo purrclaws)/status'

@@ -44,26 +44,31 @@ KEY
   exec $become "$0" "$@"
 fi
 
-export PATH="$HOME/.local/bin:$PATH"
+# ~/.local/bin goes on the PATH last, for what runs from here on. It is the agents' to write and it outlives a restart: a
+# program that one of them put there under a name this start uses (purrclaws, curl) would be handed the key
 if [ "${PURRCLAWS_GLM_KEY_FILE:-}" != - ]; then
   [ -r "$key" ] || key=$secret # started as purr to begin with (docker run --user): the secret itself, if it may be read
   export PURRCLAWS_GLM_KEY_FILE="$key"
+elif [ -r "$secret" ]; then
+  say "warning: the agents' commands can read the key's file, $secret: its folder could not be closed to them"
 fi
-[ $# -eq 0 ] || exec "$@"
+[ $# -eq 0 ] || PATH="$HOME/.local/bin:$PATH" exec "$@"
 
 # The address, once the server answers. Through the published port nobody is "this computer" for the server, so the
 # link carries the pairing token: it signs that browser in and is not needed again there.
 announce() {
-  # thClaws' own check whether this kernel can hold its shell inside a chat's folder; it goes on without, so say it
-  thclaws __confine --selftest > /dev/null 2>&1 ||
-    say "note: no Landlock in this computer's kernel, so thClaws' shell can write in all of /home/purr, not only in a chat's folder"
   tries=0
-  until curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$port/api/working" 2>/dev/null; do
+  # -q, the first word: no ~/.curlrc. The agents can write one, and this runs while the server is still to read its key
+  until curl -q -fsS -m 2 -o /dev/null "http://127.0.0.1:$port/api/working" 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 240 ] || { say "the server does not answer after a minute: docker compose logs"; return; }
     sleep 0.25
   done
-  token=$(curl -fsS -m 5 -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$port/api/pair" | jq -er .token) ||
+  # thClaws' own check whether this kernel can hold its shell inside a chat's folder; it goes on without, so say it.
+  # After the server answers, so that it has its key before anything else of this user runs
+  thclaws __confine --selftest > /dev/null 2>&1 ||
+    say "note: no Landlock in this computer's kernel, so thClaws' shell can write in all of /home/purr, not only in a chat's folder"
+  token=$(curl -q -fsS -m 5 -X POST -H 'content-type: application/json' -d '{}' "http://127.0.0.1:$port/api/pair" | jq -er .token) ||
     { say "ready, but the server gave no pairing token: docker compose restart"; return; }
   say "ready. Open this link in a browser on this computer: http://127.0.0.1:${PURRCLAWS_PORT:-$port}/?pair=$token"
   [ -z "${PURRBOT_PAIR_BASE:-}" ] || say "from another device: ${PURRBOT_PAIR_BASE%/}/?pair=$token"
@@ -71,5 +76,9 @@ announce() {
 (announce < /dev/null &) # its own parent is gone at once, so init reaps it, not the server
 
 export PURRBOT_HOST=0.0.0.0
+server=$PURRCLAWS_SERVER
+# the program that gets the key is the image's, looked up before the agents' folder is on the PATH
+! takes_a_pipe || server="$(command -v purrclaws)${PURRCLAWS_SERVER#purrclaws}"
+export PATH="$HOME/.local/bin:$PATH"
 # shellcheck disable=SC2086 # a command line, split on purpose
-exec $PURRCLAWS_SERVER
+exec $server
