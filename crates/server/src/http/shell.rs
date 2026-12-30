@@ -25,12 +25,17 @@ use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
-use super::{Fail, audit, roles};
+use super::{Fail, audit, pair, roles, tailnet};
 use crate::App;
 use crate::core::debug::{ms1, num};
 
 /// The largest JSON body (a data import); an upload reads its own body with its own limit.
 const MAX_JSON: usize = 64 * 1024 * 1024;
+/// Of a person with role user: words for a bot; their files are uploads.
+const MAX_JSON_USER: usize = 4 * 1024 * 1024;
+/// Of somebody who is not in yet: a password, a passkey's answer. JSON takes up to forty times its size in memory, so one
+/// stranger with a large body could end the server.
+const MAX_JSON_STRANGER: usize = 64 * 1024;
 
 /// An allowed site's origin, when this request comes from its page.
 fn site_of(app: &App, h: &HeaderMap) -> Option<HeaderValue> {
@@ -155,6 +160,10 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
         audit::write(&app, audit::Line { action, uri: &uri, headers: &headers, ip: &ip, who, body, status, ms });
     };
     let act = audit::is_action(&method, &uri);
+    // a tailnet login counts when it is the owner's: know who that is before the door asks
+    if pair::tailnet_login(&app, &headers, &ip).is_some() {
+        tailnet::refresh(&app).await;
+    }
     let who = match identify(&app, &method, &uri, &headers, &ip) {
         Door::In(w) => w.map(|w| *w),
         Door::Answer(r) => {
@@ -262,7 +271,12 @@ async fn checked(
     input.query = schema::read_text("query", route.and_then(|r| r.query.as_ref()), given)?;
     let parse = route.map(|r| r.parse).unwrap_or_default();
     if parse != Parse::None {
-        let bytes = to_bytes(body, MAX_JSON).await.map_err(|_| Fail::new(413, "the request is too large"))?;
+        let most = match who {
+            Some(w) if w.is_admin() => MAX_JSON,
+            Some(_) => MAX_JSON_USER,
+            None => MAX_JSON_STRANGER,
+        };
+        let bytes = to_bytes(body, most).await.map_err(|_| Fail::new(413, "the request is too large"))?;
         input.body = match serde_json::from_slice::<Value>(&bytes) {
             Ok(v) => v,
             Err(_) if parse == Parse::Lenient => json!({}),
