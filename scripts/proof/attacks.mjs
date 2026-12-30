@@ -56,6 +56,7 @@ export default async ({ context, page, outDir }) => {
 
   // ── who is there ──
   for (const u of (await here("GET", "/api/users")).json) await here("DELETE", `/api/users/${u.id}`);
+  for (const w of (await here("GET", "/api/workspaces")).json) if (w.id !== "local") await here("DELETE", `/api/workspaces/${w.id}`); // of an earlier run
   const team = (await here("POST", "/api/workspaces/new", { name: "Lab" })).json?.id ?? "lab";
   await here("POST", "/api/bots", { workspace: team, name: "Alpha", id: "alpha", engine: "fake" });
   const bots = (await here("GET", `/api/workspaces/${team}`)).json.bots;

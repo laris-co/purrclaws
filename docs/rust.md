@@ -100,11 +100,28 @@ approval), a public sign-in route, else the sign-in page or a 401. What a header
 People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
 server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
 written over. A connection that stays open asks `users::still_in` now and then (`GET /api/events` does): a block counts there
-too. A check that takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take
-that `User` and look again, so a reset in the meantime wins.
+too, and so does a sign-out or a new password — a `tokio::sync::watch` wakes every open stream of that cookie. A check that
+takes a while (a password) is good for the person as they were: `users::start_session` and `set_password` take that `User` and
+look again, so a reset in the meantime wins.
+
+- **Cookies** are `__Host-purrbot_user` / `__Host-purrbot_pair` / `__Host-purrbot_signin` (Secure, Path=/, no Domain) over
+  HTTPS; a neighbour on `localhost` cannot plant one the server will read. The plain-name cookie is set only over plain
+  loopback, where Safari drops a Secure cookie. The hash of the credential is kept on `Who.key`, so a cookie whose session
+  ended is a 401.
+- **The browser** (`http/browser.rs`): a state-changing call must come from our own page (Origin + `Sec-Fetch-*`); a form
+  content type (`multipart`, `x-www-form-urlencoded`, `text/plain`) cannot stand in for a JSON call (415); every page carries
+  a CSP with `frame-ancestors 'none'`, the sign-in and `/openapi` pages a per-request nonce. So a cross-site fetch, a form in
+  a message, a cross-origin WebSocket, framing and DNS rebinding are all refused.
+- **Limits** (`http/crowd.rs`): a body is read only to a cap by role (413), a body with too many JSON values is refused before
+  it is expanded (413), a person's daily uploads are capped (429), and refused audit lines are capped per address and overall
+  so a stranger cannot push real activity out of the log (`http/audit.rs`).
+
+The whole picture — what the server trusts, what each role may do, and what is **not** protected — is in `docs/security.md`,
+with the attack table in `docs/proof/13-attack-web/`.
 
 Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
-per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled),
+`tests/attacks.rs` (attacks from outside over real HTTP; `scripts/proof/attacks.mjs` does them again in a browser).
 
 ## Programs that embed thClaws
 

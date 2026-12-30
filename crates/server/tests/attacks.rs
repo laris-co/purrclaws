@@ -328,6 +328,37 @@ async fn strangers_do_not_push_the_lines_out_of_sight() {
     assert_eq!(p.audit().len(), all.len() + 2, "another address, and everything somebody really did");
 }
 
+// ── the hub, newly landed (#47): admins only, deny by default ──
+
+// The hub drives other bots' sessions, so every route is admin-only in the role table. A stranger (no key) is turned
+// away at the door (401), a signed-in person at the role check (403); only an admin — here, this computer — gets in.
+#[tokio::test]
+async fn the_hub_is_for_admins_only() {
+    let p = Purr::start().await;
+    let mai = p.person("mai", "user").await;
+    // schema-valid requests, so a user is stopped by the role check (403), not the schema (422) which runs first
+    let uuid = "11111111-2222-3333-4444-555555555555";
+    let routes = [
+        (Method::GET, "/api/orchestra/tree?ws=t&bot=t".to_string(), json!({})),
+        (Method::POST, "/api/orchestra/send".to_string(), json!({ "ws": "t", "bot": "t", "text": "hi" })),
+        (Method::POST, "/api/orchestra/reply".to_string(), json!({ "session": uuid, "text": "hi" })),
+        (Method::POST, "/api/orchestra/sync".to_string(), json!({ "ws": "t", "bot": "t" })),
+        (Method::GET, "/api/orchestra/sync/k3x9qa".to_string(), json!({})),
+        (Method::POST, "/api/orchestra/sync/k3x9qa/report".to_string(), json!({ "session": uuid, "text": "hi" })),
+    ];
+    for (method, path, body) in &routes {
+        let b = Some(body.to_string());
+        let stranger = p.0.ask(method.clone(), path, &[PHONE, ("content-type", "application/json")], b.as_deref()).await;
+        assert_eq!(stranger.status(), 401, "stranger {method} {path}");
+        let user = [PHONE, ("cookie", &mai), ("content-type", "application/json")];
+        let signed_in = p.0.ask(method.clone(), path, &user, b.as_deref()).await;
+        assert_eq!(signed_in.status(), 403, "user {method} {path}");
+    }
+    // this computer is an admin: it passes the door and the role check, and reaches the handler (an unknown team is a 404)
+    let admin = p.post("/api/orchestra/send", &[], json!({ "ws": "t", "bot": "t", "text": "hi" })).await;
+    assert!(![401, 403].contains(&admin.status().as_u16()), "admin reaches the handler, got {}", admin.status());
+}
+
 // ── what one person may use up ──
 
 #[tokio::test]
