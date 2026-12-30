@@ -77,8 +77,8 @@ pub struct Along {
     pub refused: usize,
 }
 
-/// The staged files among `asked`. With `into` (a fenced turn, whose engine sees only that folder) each file that is
-/// not a picture is copied there first. Blocking.
+/// The staged files among `asked`. With `into` (a fenced turn, whose engine sees only that folder) each is copied there
+/// first. Blocking.
 pub fn along(app: &App, asked: &[Attachment], into: Option<&Path>) -> Along {
     let mut out = Along::default();
     let mut named = Vec::new();
@@ -88,6 +88,12 @@ pub fn along(app: &App, asked: &[Attachment], into: Option<&Path>) -> Along {
             continue;
         };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if let Some(d) = into {
+            let to = d.join("uploads").join(&name);
+            if std::fs::create_dir_all(d.join("uploads")).and_then(|()| std::fs::copy(&path, &to)).is_ok() {
+                path = to;
+            }
+        }
         if a.media_type.starts_with("image/") {
             let bytes = std::fs::read(&path).unwrap_or_default();
             out.content.push(
@@ -95,12 +101,6 @@ pub fn along(app: &App, asked: &[Attachment], into: Option<&Path>) -> Along {
                     .unwrap_or_else(|| json!({ "type": "text", "text": format!("[{name}: a picture too large to show]") })),
             );
         } else {
-            if let Some(d) = into {
-                let to = d.join("uploads").join(&name);
-                if std::fs::create_dir_all(d.join("uploads")).and_then(|()| std::fs::copy(&path, &to)).is_ok() {
-                    path = to;
-                }
-            }
             named.push(format!("{} ({name})", path.display()));
         }
         out.files.push(Attachment { path, media_type: a.media_type.clone() });
@@ -161,7 +161,7 @@ mod tests {
         // a fenced turn gets its own copy
         let own = d.path().join("own");
         std::fs::create_dir_all(&own).unwrap();
-        let a = along(&app, &[at(&ok, "text/plain")], Some(&own));
-        assert!(a.files[0].path.starts_with(&own) && a.files[0].path.is_file());
+        let a = along(&app, &[at(&ok, "text/plain"), at(&shot, "image/png")], Some(&own));
+        assert!(a.files.len() == 2 && a.files.iter().all(|f| f.path.starts_with(&own) && f.path.is_file()));
     }
 }
