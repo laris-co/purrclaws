@@ -13,6 +13,8 @@ export default async ({ page, open, shot, idle, api }) => {
     await row.first().waitFor({ timeout: 5000 });
     const s = (await api("/api/sessions?limit=50")).find((x) => x.firstPrompt.startsWith(text));
     console.log(`✓ "${text}" is in the History, tag ${s.tag ?? "none"}, folder ${s.cwd}`);
+    // "Yours" in another browser goes by this, not by what this one has opened
+    if (s.origin !== "human") throw new Error(`"${text}" is recorded as ${s.origin}, not as a person's`);
     return s;
   };
   const chat = async (hash, text) => {
