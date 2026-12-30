@@ -1,0 +1,65 @@
+[package]
+name = "purrclaws"
+description = "The purrclaws server: the web app's API, its engines (thClaws, omp) and its teams"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "purrclaws"
+
+[lib]
+name = "purrclaws"
+path = "src/lib.rs"
+
+[[bin]]
+name = "purrclaws"
+path = "src/main.rs"
+
+[dependencies]
+purr-engine.workspace = true
+thclaws-sdk.workspace = true
+anyhow.workspace = true
+argon2 = { version = "0.5", features = ["std"] }
+async-stream.workspace = true
+async-trait.workspace = true
+axum = { version = "0.8", features = ["ws", "macros", "multipart"] }
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+chrono-tz = "0.10"
+ciborium = "0.2"
+futures.workspace = true
+gethostname = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+indexmap.workspace = true
+mime_guess = "2"
+notify = { version = "8", default-features = false }
+p256 = { version = "0.13", features = ["ecdsa"] }
+portable-pty = "0.9"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand = "0.9"
+regex.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+sha2.workspace = true
+subtle = "2"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tokio-util.workspace = true
+tower = { version = "0.5", features = ["util"] }
+unicode-segmentation = "1"
+url = "2"
+uuid.workspace = true
+walkdir = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

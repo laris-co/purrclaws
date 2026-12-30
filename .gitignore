@@ -12,3 +12,8 @@ site-dist/
 # Serena keeps its index and local settings here; .serena/project.yml (which languages, what to skip) is shared
 .serena/*
 !.serena/project.yml
+
+# Rust
+target/
+# worktrees of parallel work
+wt/

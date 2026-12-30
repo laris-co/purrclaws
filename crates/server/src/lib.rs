@@ -1,0 +1,152 @@
+//! purrclaws' server: the web app's API in Rust.
+//!
+//! - [`http`]: who asks, what a request must look like, and the shell around every route
+//! - [`routes`]: the routes, one file per group
+//! - [`chat`]: turns, permission cards, the fence around a person who is not an admin
+//! - [`engines`]: what runs a turn: thClaws inside this program, omp through its own SDK
+//! - [`sessions`], [`workspaces`], [`herdr`], [`host`], [`brain`], [`hub`]: what the routes work on
+//!
+//! Every function that needs the server takes `&App`. Files are the truth (the same ones the Bun server used); what is in
+//! memory is a cache or belongs to a running turn.
+
+pub mod brain;
+pub mod chat;
+pub mod core;
+pub mod engines;
+pub mod herdr;
+pub mod host;
+pub mod http;
+pub mod hub;
+pub mod routes;
+pub mod sessions;
+pub mod settings;
+pub mod workspaces;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
+
+use anyhow::Context;
+use axum::Router;
+pub use settings::Settings;
+
+/// package.json's version: what the page, the CLI and /api/info compare.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The running server.
+pub struct App {
+    pub settings: Settings,
+    /// the port it really listens on (settings may say 0: any free one)
+    port: AtomicU16,
+    pub bus: core::bus::Bus,
+    pub log: core::debug::Log,
+    pub stats: http::shell::Stats,
+    pub engines: engines::Engines,
+    pub chat: chat::Chat,
+    pub origins: sessions::origin::Origins,
+    pub terminals: herdr::terminals::Terminals,
+    pub plugins: host::manager::Plugins,
+}
+
+impl App {
+    pub fn new(settings: Settings) -> Arc<Self> {
+        let port = AtomicU16::new(settings.port);
+        let app = Arc::new(Self {
+            settings,
+            port,
+            bus: Default::default(),
+            log: Default::default(),
+            stats: Default::default(),
+            engines: Default::default(),
+            chat: Default::default(),
+            origins: Default::default(),
+            terminals: Default::default(),
+            plugins: Default::default(),
+        });
+        if app.settings.fake_engine {
+            app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));
+        }
+        app
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port.load(Ordering::Relaxed)
+    }
+
+    /// This server's own address, for programs it starts (a plugin).
+    pub fn own_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port())
+    }
+
+    /// An app on a fresh temporary folder with the scripted engine. The folder goes when the second value is dropped.
+    pub fn for_test() -> (Arc<Self>, tempdir::Dir) {
+        let d = tempdir::Dir::new();
+        (Self::new(Settings::for_test(d.path())), d)
+    }
+}
+
+/// A temporary folder for tests, without a dependency in the server itself.
+pub mod tempdir {
+    use std::path::{Path, PathBuf};
+
+    pub struct Dir(PathBuf);
+    impl Default for Dir {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+    impl Dir {
+        pub fn new() -> Self {
+            let p = std::env::temp_dir().join(format!("purrclaws-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&p).expect("a temporary folder");
+            Self(std::fs::canonicalize(&p).unwrap_or(p))
+        }
+        pub fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// The whole HTTP app: the routes, with the shell around them.
+pub fn router(app: Arc<App>) -> Router {
+    routes::all()
+        .fallback(http::statics::fallback)
+        .method_not_allowed_fallback(http::statics::fallback)
+        .layer(axum::middleware::from_fn_with_state(app.clone(), http::shell::shell))
+        .with_state(app)
+}
+
+/// Listen, say where, and serve until the program is told to stop.
+pub async fn serve(settings: Settings) -> anyhow::Result<()> {
+    let app = App::new(settings);
+    let address = format!("{}:{}", app.settings.host, app.settings.port);
+    let listener = tokio::net::TcpListener::bind(&address).await.with_context(|| format!("could not listen on {address}"))?;
+    let at = listener.local_addr()?;
+    app.port.store(at.port(), Ordering::Relaxed);
+    println!("purrclaws {VERSION} on http://{at}");
+    let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    for e in app.engines.list() {
+        e.close().await;
+    }
+    Ok(())
+}
+
+async fn stopped() {
+    let int = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(t) => t,
+            Err(_) => return drop(int.await),
+        };
+        tokio::select! { _ = int => {}, _ = term.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    drop(int.await);
+}
