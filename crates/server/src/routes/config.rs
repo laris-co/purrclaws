@@ -30,14 +30,19 @@ pub fn routes() -> Routes {
         .route("/api/omp/models", get(omp_models))
 }
 
+/// Who may sign in is not on this page: it has a way in of its own (/api/users/signin).
+fn page_of(c: Config) -> Json<Config> {
+    Json(Config { signin: None, ..c })
+}
 async fn read_config(State(app): State<Arc<App>>) -> Json<Config> {
-    Json(config::read(&app))
+    page_of(config::read(&app))
 }
 async fn write_config(State(app): State<Arc<App>>, B(body): B<Value>) -> Result<Json<Config>, Fail> {
     let c = config::write(&app, &body)?;
-    app.log.add("app.config", None, json!(c));
+    let c = page_of(c);
+    app.log.add("app.config", None, json!(c.0));
     chat::approvals::settle_skipped(&app);
-    Ok(Json(c))
+    Ok(c)
 }
 async fn read_prefs(State(app): State<Arc<App>>) -> Json<Prefs> {
     Json(prefs::read(&app))

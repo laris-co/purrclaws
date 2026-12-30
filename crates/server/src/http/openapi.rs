@@ -77,13 +77,18 @@ const WORDS: &[(&str, &str)] = &[
     ("GET /api/where", "For each absolute folder asked: is it in git, its branch and its linked worktree, read from .git now."),
 ];
 
+/// The same for the short title of an operation.
+const TITLES: &[(&str, &str)] =
+    &[("GET /api/engines/{id}/models", "List an engine's models"), ("GET /api/models", "List the default engine's models")];
+
 /// The page's script: a pinned file of jsDelivr, checked by its hash, so nobody but this version runs on the page. (The
-/// browser needs the internet once for it.)
+/// browser needs the internet once for it.) Its buttons that send the document to Scalar's own cloud (share, deploy, ask an
+/// AI) and its telemetry are off: the document describes this machine and stays with it.
 const SCALAR: &str = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.88.0/dist/browser/standalone.js";
 const SCALAR_HASH: &str = "sha384-EqxZbpc6fWzLoOtNJjm24j61zNQ6Rx5036TDFn84mI+ScgpUOYBghjuYMGddOviy";
 
 static PAGE: LazyLock<String> = LazyLock::new(|| {
-    let set = json!({ "url": "/openapi/json", "layout": "modern", "theme": "kepler", "hideClientButton": true, "defaultOpenAllTags": false, "metaData": { "title": TITLE } });
+    let set = json!({ "url": "/openapi/json", "layout": "modern", "theme": "kepler", "hideClientButton": true, "defaultOpenAllTags": false, "showDeveloperTools": "never", "agent": { "disabled": true }, "mcp": { "disabled": true }, "telemetry": false, "metaData": { "title": TITLE } });
     let set = set.to_string().replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
     format!(
         r#"<!doctype html>
@@ -137,6 +142,9 @@ async fn build(app: &Arc<App>) -> Value {
             let key = format!("{method} {path}");
             if let Some((_, words)) = WORDS.iter().find(|(k, _)| *k == key) {
                 op["description"] = json!(words);
+            }
+            if let Some((_, title)) = TITLES.iter().find(|(k, _)| *k == key) {
+                op["summary"] = json!(title);
             }
             let pattern = colon(path);
             let rules = schema::route(&method, &pattern).or_else(|| schema::route("*", &pattern));
@@ -226,6 +234,6 @@ mod tests {
     #[test]
     fn the_page_shows_the_document() {
         assert!(PAGE.contains("<title>purrclaws API</title>") && PAGE.contains("&quot;url&quot;:&quot;/openapi/json&quot;"));
-        assert!(PAGE.contains(SCALAR_HASH));
+        assert!(PAGE.contains(SCALAR_HASH) && PAGE.contains("&quot;telemetry&quot;:false"));
     }
 }
