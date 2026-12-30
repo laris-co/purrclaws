@@ -161,7 +161,7 @@ export function useAwakening() {
     setProgress(0.88);
 
     // 4 · the brain is (re)built from its notes: recalled before every chat turn
-    push({ kind: "cmd", text: `maw brain build  (${b.name})` });
+    push({ kind: "cmd", text: `brain build  (${b.name})` });
     try {
       const r = await buildBrain({ cwd: b.folder, name: b.name, title: b.title, model: b.model, workspace: b.workspace !== "local" ? b.workspace : undefined });
       for (const l of r.log) push({ kind: "ok", text: l.slice(0, 110) });

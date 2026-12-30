@@ -55,7 +55,7 @@ export function ApprovalCard({ item }: { item: Extract<Item, { kind: "approval" 
   );
 }
 
-// What the bot remembered for this message: its brain searched by meaning before the turn (maw brain).
+// What the bot remembered for this message: its brain searched before the turn.
 export function Recall({ item }: { item: Extract<Item, { kind: "recall" }> }) {
   const [open, setOpen] = useState(false);
   const n = item.hits.length;

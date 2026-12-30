@@ -1,4 +1,4 @@
-// A bot's brain card: is its ψ/ searchable by meaning (maw brain), is recall on for chat, rebuild it.
+// A bot's brain card: are its notes searchable, is recall on for chat, rebuild it.
 import { BookCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type BrainStatus, getBrain, setBrain } from "../lib/api";
@@ -35,8 +35,8 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
     />
   );
   // The newer looks (Paper bot page): a section of the bot page's right panel in the Claude look (a rule under it, as
-  // workspace.tsx BotBlock draws the others), a white card in Purple. Same calls and controls as Classic below; the
-  // "maw brain" line is the title's tooltip.
+  // workspace.tsx BotBlock draws the others), a white card in Purple. Same calls and controls as Classic below;
+  // the title's tooltip says how it works.
   const P = LOOK === "purple";
   const about =
     st?.here === false
@@ -45,7 +45,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
         ? "…"
         : st.built
           ? [
-              t("@n notes searchable by meaning", { "@n": st.points ?? 0 }),
+              t("@n memories searchable", { "@n": st.points ?? 0 }),
               t("built @when", { "@when": Number.isNaN(builtAt) ? "" : ago(builtAt) }),
               st.on ? t("recalled before every chat turn") : t("recall off"),
             ].join(" · ")
@@ -67,7 +67,7 @@ export function BrainCard({ cwd, name, title, model, workspace }: { cwd: string;
       <span className={`rounded-full bg-white shadow-sm ${P ? "size-4" : "size-3.5"}`} />
     </button>
   );
-  const footnote = t("maw brain · EmbeddingGemma on this machine · nothing leaves it");
+  const footnote = t("A word index on this machine · nothing leaves it");
   if (!P)
     return (
       <section className="flex flex-col gap-3 border-b border-line sp-py-18 first:pt-0 last:border-b-0">
