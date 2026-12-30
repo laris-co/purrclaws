@@ -1,18 +1,18 @@
 #!/bin/zsh
-# Archive purrbot (Release, iOS) and upload it to App Store Connect for TestFlight. No Apple account in Xcode needed.
+# Archive purrclaws (Release, iOS) and upload it to App Store Connect for TestFlight. No Apple account in Xcode needed.
 #   ./testflight.sh                    # archive + upload; build number from the Bangkok clock (YY DOY HHMM)
 #   ARCHIVE_ONLY=1 ./testflight.sh     # archive + checks, no upload
-#   UPLOAD_ARCHIVE=build/release/Purrbot-1.0-263410249.xcarchive ./testflight.sh   # upload an archive made before
+#   UPLOAD_ARCHIVE=build/release/Purrclaws-1.0-263410249.xcarchive ./testflight.sh   # upload an archive made before
 #   BUILD_NUMBER=... / RELEASE_VERSION=... override the numbers.
 #   bun asc.ts status                  # afterwards: processing state of the builds, TestFlight groups
-# After the upload it runs `bun asc.ts internal` (internal group "purrbot", every build, Nat as tester).
+# After the upload it runs `bun asc.ts internal` (internal group "purrclaws", every build, Nat as tester).
 # Needs (docs/ios-testflight.md): `pass apple/asc-api-nsm` (key_id, issuer_id) with its .p8 in
 # ~/.appstoreconnect/private_keys/, the "Apple Distribution: Nat Weerawan" cert in the login keychain, and the
-# App Store profile "purrbot m5 AppStore co.laris.purrbot". Nothing secret is stored in or printed by this script.
+# App Store profile for co.laris.purrclaws. Nothing secret is stored in or printed by this script.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$PATH
 cd "${0:A:h}"
-BID=co.laris.purrbot
+BID=co.laris.purrclaws
 
 KEY_ID=$(pass show apple/asc-api-nsm | awk '$1 == "key_id:" {print $2}')
 ISSUER=$(pass show apple/asc-api-nsm | awk '$1 == "issuer_id:" {print $2}')
@@ -29,17 +29,17 @@ else
   read -r YY DOY HH MI <<< "$(TZ=Asia/Bangkok date '+%y %j %H %M')"
   VERSION=${RELEASE_VERSION:-$(awk -F'"' '/^ *MARKETING_VERSION:/ {print $2; exit}' project.yml)}
   BUILD=${BUILD_NUMBER:-$((10#$YY * 10000000 + 10#$DOY * 10000 + 10#$HH * 100 + 10#$MI))}
-  A=build/release/Purrbot-$VERSION-$BUILD.xcarchive
+  A=build/release/Purrclaws-$VERSION-$BUILD.xcarchive
   [[ ! -e $A ]] || { print -u2 "exists: $A"; exit 65; }
-  print "==> Archive purrbot $VERSION ($BUILD)"
+  print "==> Archive purrclaws $VERSION ($BUILD)"
   xcodegen generate --quiet
   # archive signs for development (automatic, Xcode-managed profile via the API key); export re-signs for the store
-  xcodebuild -project Purrbot.xcodeproj -scheme Purrbot -configuration Release -destination 'generic/platform=iOS' \
+  xcodebuild -project Purrclaws.xcodeproj -scheme Purrclaws -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath build/release-derived -archivePath "$A" "${AUTH[@]}" -quiet \
     MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive
 fi
 
-APP=$A/Products/Applications/Purrbot.app
+APP=$A/Products/Applications/Purrclaws.app
 INFO=$(python3 - "$APP" "$BID" <<'PY'
 import plistlib, sys
 from pathlib import Path
@@ -58,6 +58,6 @@ print "Verified $BID $VERSION ($BUILD)"
 print "==> Export + upload"
 xcodebuild -exportArchive -archivePath "$A" -exportPath "build/release/export-$BUILD" \
   -exportOptionsPlist ExportOptions.plist "${AUTH[@]}"
-print "UPLOAD-DONE purrbot $VERSION ($BUILD)"
+print "UPLOAD-DONE purrclaws $VERSION ($BUILD)"
 # internal testers need no Beta App Review: the group gets the build as soon as Apple has processed it
 bun asc.ts internal || print -u2 "TestFlight internal group not set up; run: bun asc.ts internal"

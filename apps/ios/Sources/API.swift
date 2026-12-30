@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-// purrbot's HTTP API from the phone (Bearer = the pairing token, see pair.ts on the server).
+// purrclaws' HTTP API from the phone (Bearer = the pairing token, see pair.ts on the server).
 struct SessionInfo: Decodable, Identifiable, Hashable {
     let sessionId: String
     let summary: String?
@@ -79,7 +79,8 @@ final class PurrClient {
     private func req(_ path: String, method: String = "GET", body: Any? = nil) -> URLRequest {
         var r = URLRequest(url: URL(string: path, relativeTo: base)!)
         r.httpMethod = method
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // no pairing token (the tailnet login lets the owner in): no header at all, an empty one is refused
+        if !token.isEmpty { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body { r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try? JSONSerialization.data(withJSONObject: body) }
         return r
     }
@@ -99,6 +100,16 @@ final class PurrClient {
     struct MAgent: Decodable, Hashable, Identifiable { let pane: String; let status: String; let title: String; let cwd: String; let agent: String; var session: String? = nil; var id: String { pane } }
     struct Machine: Decodable, Identifiable { let label: String; let host: String; let agents: [MAgent]; let ok: Bool; var id: String { label } }
     func machines() async throws -> [Machine] { try await get("/api/machines") }
+    /// the members of every team on this server, in the order of their file: bots also before their first chat
+    struct Member: Decodable, Hashable { let id: String; let name: String; let title: String?; let cwd: String? }
+    private struct Workspace: Decodable { let id: String; let kind: String? }
+    private struct Team: Decodable { let bots: [Member]? }
+    func members() async -> [Member] {
+        guard let all: [Workspace] = try? await get("/api/workspaces") else { return [] }
+        var out: [Member] = []
+        for w in all where w.kind != "local" { if let t: Team = try? await get("/api/workspaces/\(w.id)") { out += t.bots ?? [] } }
+        return out
+    }
     func paneText(_ label: String, _ pane: String) async -> String {
         let p = pane.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? pane
         guard let (d, _) = try? await URLSession.shared.data(for: req("/api/machines/\(label)/pane/\(p)?lines=80")) else { return "" }
@@ -106,7 +117,7 @@ final class PurrClient {
     }
     struct Waiting: Decodable { let session: String? }
     func waiting() async throws -> [String] { (try await get("/api/approvals") as [Waiting]).compactMap(\.session) }
-    /// the bot's own icon (as in purrbot's web app); nil when it has none (the app then draws its fallback)
+    /// the bot's own icon (as in the web app); nil when it has none (the app then draws its fallback)
     static let iconCache = NSCache<NSString, NSData>()
     func icon(key: String, folder: String) async -> Data? {
         let ck = "\(base.absoluteString)|\(key)" as NSString
@@ -121,7 +132,7 @@ final class PurrClient {
     func stop(_ sessionId: String) async { _ = try? await URLSession.shared.data(for: req("/api/turn/stop", method: "POST", body: ["sessionId": sessionId])) }
     /// a turn, streamed: every NDJSON line as it arrives
     func turn(prompt: String, cwd: String, sessionId: String?) -> AsyncThrowingStream<TurnEvent, Error> {
-        // a person typed it: purrbot files the session as the human's (server/sessions/origin.ts)
+        // a person typed it: the server files the session as the human's (server/sessions/origin.ts)
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd, "origin": "human", "via": "ios"]
         if let sessionId { body["sessionId"] = sessionId }
         let r = req("/api/turn", method: "POST", body: body)
@@ -146,25 +157,25 @@ enum Keychain {
     // (-34018) and the token was silently lost, so the native screens never appeared. There the token falls
     // back to a 0600 file in the app's own Application Support folder.
     static func set(_ v: String, _ k: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"]
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrclaws"]
         SecItemDelete(q as CFDictionary)
         var a = q; a[kSecValueData as String] = Data(v.utf8); a[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         let st = SecItemAdd(a as CFDictionary, nil)
         if st != errSecSuccess { fileSet(v, k) }
     }
     static func get(_ k: String) -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot",
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrclaws",
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return fileGet(k) }
         return String(data: d, encoding: .utf8)
     }
     static func delete(_ k: String) {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrbot"] as CFDictionary)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: k, kSecAttrService as String: "purrclaws"] as CFDictionary)
         if let u = fileURL(k) { try? FileManager.default.removeItem(at: u) }
     }
     private static func fileURL(_ k: String) -> URL? {
-        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("purrbot-tokens") else { return nil }
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("purrclaws-tokens") else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         return dir.appendingPathComponent(k)
     }
