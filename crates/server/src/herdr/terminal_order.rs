@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use purr_engine::Engine;
+use purr_engine::Mode;
 use serde_json::{Value, json};
 
 use super::terminals::{Order, size};
@@ -22,7 +22,7 @@ use crate::App;
 use crate::engines;
 use crate::http::Fail;
 use crate::sessions::{home, writer};
-use crate::workspaces::{prefs, store};
+use crate::workspaces::{config, prefs, store};
 
 pub const CHAT_RUNS: &str = "a chat turn is running on this session; open the terminal when it ends";
 /// The variable both programs read Z.ai's key from.
@@ -150,17 +150,20 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
     }
     env.extend(run.env);
     // the key file; or the server's own variable, where a person started it with one
-    if is_ours(e.as_ref())
+    if is_ours(e.id())
         && let Some(k) = app.glm_key().map(|k| k.expose().to_string()).or_else(|| std::env::var(KEY).ok())
     {
         env.insert(KEY.into(), k);
     }
     let mut argv = run.argv;
     let program = argv.first().map(|p| p.rsplit('/').next().unwrap_or(p).to_string()).unwrap_or_default();
+    let perm = prefs::read(app).perm.and_then(|p| p.get(cwd.to_string_lossy().as_ref()).cloned());
+    let mode = Mode::of(perm.or_else(|| config::read(app).default_permission).as_deref().unwrap_or_default());
+    argv.extend(ask_args(e.id(), mode, &given.argv));
     let label = [&[program], &argv[1.min(argv.len())..], &given.argv].concat().join(" ");
     argv.extend(given.argv);
     if let Some(soul) = bot.and_then(|b| b.soul).filter(|_| session.is_none()) {
-        argv.extend(soul_args(e.as_ref(), soul));
+        argv.extend(soul_args(e.id(), soul));
     }
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = session.map(String::from).unwrap_or_else(|| format!("new:{}", cwd.display()));
@@ -169,12 +172,26 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf) 
 }
 
 /// The two engines that call Z.ai with our key. A plugin's program never gets it.
-fn is_ours(e: &dyn Engine) -> bool {
-    ["thclaws", "omp"].contains(&e.id())
+fn is_ours(engine: &str) -> bool {
+    ["thclaws", "omp"].contains(&engine)
 }
 
-fn soul_args(e: &dyn Engine, soul: String) -> Vec<String> {
-    match e.id() {
+/// The folder's permission as the program's own flag. Said each time: without it thClaws (and omp) run every command
+/// without a question, where the page says "Ask me". A flag the person typed counts more.
+fn ask_args(engine: &str, mode: Mode, given: &[String]) -> Vec<String> {
+    let (flag, all, value) = match (engine, mode) {
+        ("thclaws", Mode::SkipAll) => ("--permission-mode", "--accept-all", "auto"),
+        ("thclaws", _) => ("--permission-mode", "--accept-all", "ask"),
+        ("omp", Mode::SkipAll) => ("--approval-mode", "--auto-approve", "yolo"),
+        ("omp", Mode::AcceptEdits) => ("--approval-mode", "--auto-approve", "write"),
+        ("omp", _) => ("--approval-mode", "--auto-approve", "always-ask"),
+        _ => return vec![],
+    };
+    if given.iter().any(|g| g == flag || g == all) { vec![] } else { vec![flag.into(), value.into()] }
+}
+
+fn soul_args(engine: &str, soul: String) -> Vec<String> {
+    match engine {
         "omp" => vec!["--append-system-prompt".into(), soul],
         _ => vec![],
     }
@@ -256,6 +273,14 @@ mod tests {
         assert!(scratch_refusal(Path::new("/srv/mali/.purrbot-users/ann-1f/x")).unwrap().starts_with("this is ann-1f's chat folder"));
         assert!(scratch_refusal(Path::new("/srv/mali/.purrbot-users")).unwrap().starts_with("this is a person's"));
         assert!(scratch_refusal(Path::new("/srv/mali")).is_none());
+    }
+
+    #[test]
+    fn the_program_asks_as_the_folder_says() {
+        assert_eq!(ask_args("thclaws", Mode::Ask, &[]), ["--permission-mode", "ask"]);
+        assert_eq!(ask_args("thclaws", Mode::SkipAll, &[]), ["--permission-mode", "auto"]);
+        assert_eq!(ask_args("omp", Mode::AcceptEdits, &[]), ["--approval-mode", "write"]);
+        assert!(ask_args("thclaws", Mode::Ask, &["--accept-all".into()]).is_empty());
     }
 
     #[tokio::test]
