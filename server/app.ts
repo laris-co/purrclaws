@@ -217,6 +217,9 @@ async function sessions(q: { limit?: number; dir?: string } = {}) {
     return snap.rows.slice(0, q.limit ?? 50).map((r) => withGone({ ...r, ...originFields(r.sessionId) }));
   });
 }
+// the list's row of a session that is not Claude Code's, read from omp's or the engine plugin's own store ([]: it is)
+const ownRows = (id: string, cwd: string) =>
+  (ompSessionFile(id) ? listOmpSessions(cwd, 50) : engineSessionOf(id) ? listEngineSessions(cwd, 50) : []).filter((r) => r.sessionId === id);
 async function sessionsInner(q: { limit?: number; dir?: string }) {
   const dir = q.dir || undefined;
   const limit = q.limit ?? 50;
@@ -782,6 +785,7 @@ async function turn(req: Request, body: TurnRequest) {
         if (warm) (turnFailed ? closeWarm(warm, "turn failed") : parkWarm(warm));
         if (id) {
           chatBusy.delete(id);
+          sessionIndex.put(ownRows(id, cwd)); // before the page hears of the end: it asks for the list then
           emit({ type: "turn.ended", id });
           emit({ type: "working.changed", ids: [...chatBusy] });
         }

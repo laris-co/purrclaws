@@ -9,6 +9,8 @@
 //   builtAt         when the snapshot was read
 //   touch(ids)      transcripts that were written (sessions/watch.ts, fs.watch on ~/.claude/projects): those rows only
 //                   are read again by id and the list re-sorted; no full rescan
+//   put(rows)       sessions the SDK does not know (omp, an engine plugin), as their own store lists them: no watcher sees
+//                   those files, so the turn that wrote one puts its row in when it ends (app.ts)
 //   listDir(dir)    one folder's sessions, straight from the SDK (one folder is cheap); here so every lookup has one door
 // One rebuild at a time; callers that come while it runs share it. A rebuild is the whole list again (the SDK has no
 // "changed since"): checking 58,000 transcripts' mtimes alone takes ~460 ms on m5, so it is never done on a request.
@@ -126,6 +128,14 @@ export class SessionIndex {
     }
     if (got.length) snap.rows.sort((a, b) => b.lastModified - a.lastModified);
     return got;
+  }
+
+  /** these rows in the list, in place of older ones of the same session, and the list back in order */
+  put(rows: Session[]): void {
+    const snap = this.snapshot();
+    if (!snap || !rows.length) return;
+    const ids = new Set(rows.map((r) => r.sessionId));
+    snap.rows = [...rows, ...snap.rows.filter((r) => !ids.has(r.sessionId))].sort((a, b) => b.lastModified - a.lastModified);
   }
 
   /** one folder's sessions, newest first (the SDK reads only that folder's transcripts) */

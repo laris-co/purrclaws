@@ -114,3 +114,15 @@ test("touch: a written session is read again by id and moved to its place; a new
   expect(l.rows.map((x) => [x.sessionId, x.summary])).toEqual([[B, "two, later"], [C, "brand new"], [A, "one"]]);
   expect(r.builds()).toBe(1); // no rescan
 });
+
+test("put: a session of omp or an engine plugin goes in when its turn ends, or replaces its own older row", async () => {
+  const r = rig();
+  r.setRows([row(A, "one"), row(B, "two")]);
+  await r.ix.list();
+  const C = "33333333-2222-3333-4444-555555555555";
+  r.ix.put([{ ...row(C, "a first thClaws chat"), engine: "thclaws", lastModified: 5 }]);
+  r.ix.put([{ ...row(B, "two, later"), lastModified: 9 }]);
+  r.ix.put([]);
+  expect((await r.ix.list()).rows.map((x) => [x.sessionId, x.summary])).toEqual([[B, "two, later"], [C, "a first thClaws chat"], [A, "one"]]);
+  expect(r.builds()).toBe(1); // no rescan
+});
