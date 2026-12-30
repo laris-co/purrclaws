@@ -1,12 +1,13 @@
 //! A walk through a herdr session of your own: start it, open a space, read a pane, hear an event.
 //!
 //!     cargo run -p herdr-sdk --example tour                 what runs on this computer (it only reads)
-//!     cargo run -p herdr-sdk --example tour -- try <name>   the same, and a space made, used and closed in session <name>
+//!     cargo run -p herdr-sdk --example tour -- try <name>   a space made, used and closed in session <name>
+//!     cargo run -p herdr-sdk --example tour -- ask <name> <pane> <words>   a message to the agent there, and what it does
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use herdr_sdk::{Home, NewWorkspace, Read, Result, Split};
+use herdr_sdk::{Home, NewWorkspace, Read, Result, Split, Status, Watch};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -15,11 +16,8 @@ async fn main() {
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => look(&home).await,
         ["try", name] => try_it(&home, name).await,
-        _ => {
-            return eprintln!(
-                "usage: tour            what runs here\n       tour try <name> a space made, used and closed in session <name>"
-            );
-        }
+        ["ask", name, pane, words] => ask(&home, name, pane, words).await,
+        _ => return eprintln!("usage: tour | tour try <session> | tour ask <session> <pane> <words>"),
     };
     if let Err(e) = done {
         eprintln!("{e}");
@@ -78,5 +76,27 @@ async fn try_it(home: &Home, name: &str) -> Result<()> {
         let e = e?;
         println!("    {:<20} {}", e.kind, e.pane_id.or(e.tab_id).or(e.workspace_id).unwrap_or_default());
     }
-    look(home).await
+    Ok(())
+}
+
+async fn ask(home: &Home, name: &str, pane: &str, words: &str) -> Result<()> {
+    let herdr = home.session(name)?;
+    let mut events = herdr.events([Watch::Status(pane.into())]).await?;
+    let began = Instant::now();
+    herdr.prompt(pane, words).await?;
+    println!("asked the agent in {pane}: {words}");
+    while let Some(e) = events.next().await {
+        let status = e?.status.unwrap_or_default();
+        println!("    {:>5.1} s  {status}", began.elapsed().as_secs_f32());
+        if matches!(status, Status::Idle | Status::Done | Status::Blocked) {
+            break;
+        }
+    }
+    println!("pane {pane} shows:");
+    let text = herdr.read(pane, Read::visible()).await?.text;
+    let lines: Vec<_> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    for l in &lines[lines.len().saturating_sub(8)..] {
+        println!("    {l}");
+    }
+    Ok(())
 }

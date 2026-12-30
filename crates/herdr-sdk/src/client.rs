@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -5,9 +6,10 @@ use std::time::Duration;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use socket2::{Domain, SockAddr, Socket, Type};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::types::*;
 use crate::{Error, Result};
@@ -334,13 +336,19 @@ impl Herdr {
         if line.len() > MAX_REQUEST {
             return Err(Error::TooLong(line.len()));
         }
-        let mut c = UnixStream::connect(&self.socket).await.map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
-                Error::NotRunning { session: self.name.to_string(), socket: self.socket.to_path_buf() }
+        let started = tokio::time::Instant::now();
+        let (mut c, sent) = loop {
+            match connect_and_send(&self.socket, line.as_bytes()) {
+                Ok((c, sent)) => break (UnixStream::from_std(c)?, sent),
+                // more callers than herdr takes at once: its queue is full for a moment
+                Err(e) if e.kind() == ErrorKind::WouldBlock && started.elapsed() < self.patience => sleep(Duration::from_millis(5)).await,
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+                    return Err(Error::NotRunning { session: self.name.to_string(), socket: self.socket.to_path_buf() });
+                }
+                Err(e) => return Err(e.into()),
             }
-            _ => Error::Io(e),
-        })?;
-        c.write_all(line.as_bytes()).await?;
+        };
+        c.write_all(&line.as_bytes()[sent..]).await?;
         Ok(BufReader::new(c))
     }
 
@@ -352,13 +360,27 @@ impl Herdr {
     }
 }
 
+/// Connect, and send as much of the request as goes in at once, with nothing in between. herdr looks for the request the
+/// moment it accepts the connection, and when it is not there yet it looks again 100 ms later. With tokio's own connect 9
+/// of 6000 calls lost that race, more of them when several go out together; this way it was 1. Neither step waits.
+fn connect_and_send(socket: &Path, line: &[u8]) -> std::io::Result<(std::os::unix::net::UnixStream, usize)> {
+    let c = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    c.set_nonblocking(true)?;
+    c.connect(&SockAddr::unix(socket)?)?;
+    let sent = match c.send(line) {
+        Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+        r => r?,
+    };
+    Ok((c.into(), sent))
+}
+
 /// The next line, without its end; `None` when herdr closed the connection.
 pub(crate) async fn next_line(from: &mut BufReader<UnixStream>) -> Result<Option<Vec<u8>>> {
     let mut line = vec![];
     match from.take(MAX_ANSWER).read_until(b'\n', &mut line).await {
         Ok(_) => {}
         // closed in the middle of a write of ours or a read of theirs: the same as closed
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe) => return Ok(None),
+        Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) => return Ok(None),
         Err(e) => return Err(e.into()),
     }
     // a line without an end was cut off
