@@ -195,6 +195,23 @@ environment of this server; what writes needs an admin's yes, or "accept edits" 
 an engine or git are refused in every mode. An admin's turn in such a folder runs in the same walls. Only engines that keep a
 `purr_engine::Fence` may run it (thClaws, omp).
 
+## The terminal
+
+`GET /api/term` is a WebSocket with a program behind it (`herdr/terminals.rs` runs it, `herdr/terminal_order.rs` says what
+runs): the session's engine in its own terminal, a new session in a folder, or a herdr pane attached. For admins and pages of
+ours only.
+
+- One watcher at a time; the last one who opens it has it. The program goes on without one for `orphanSeconds`, and its
+  last 512 KB are drawn again for whoever comes back.
+- A program waits for a watcher that reads slowly, as in any terminal. One that takes nothing for 5 s is dropped.
+- Whoever is blocked, or is no admin any more, is put out of an open terminal within a second (close 4003).
+- A session its engine does not have is refused (404): both programs would start another, empty one.
+- One writer: a chat turn refuses a session with a terminal and the other way round. When a terminal ends, what was said in
+  it is written into our transcript (`sessions/catch_up.rs`, as for a pane), and until then the session still counts as written.
+- The program asks before it runs something, as the folder's permission says (`--permission-mode`, `--approval-mode`).
+- It needs the GLM key itself and gets it in its own environment. Why, and what that means, is at the top of
+  `terminal_order.rs`.
+
 ## Teams
 
 A team comes from a team file, an OpenBot import, a charter (`PURRBOT_CHARTER`, read at every start) or by hand
