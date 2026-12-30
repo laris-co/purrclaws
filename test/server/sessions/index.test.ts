@@ -123,6 +123,10 @@ test("put: a session of omp or an engine plugin goes in when its turn ends, or r
   r.ix.put([{ ...row(C, "a first thClaws chat"), engine: "thclaws", lastModified: 5 }]);
   r.ix.put([{ ...row(B, "two, later"), lastModified: 9 }]);
   r.ix.put([]);
-  expect((await r.ix.list()).rows.map((x) => [x.sessionId, x.summary])).toEqual([[B, "two, later"], [C, "a first thClaws chat"], [A, "one"]]);
+  const want = [[B, "two, later"], [C, "a first thClaws chat"], [A, "one"]];
+  expect((await r.ix.list()).rows.map((x) => [x.sessionId, x.summary])).toEqual(want);
   expect(r.builds()).toBe(1); // no rescan
+  // the next server (a new container) has them in its first answer
+  const next = new SessionIndex(async () => { throw new Error("must not build"); }, { file: () => r.file, now: () => 1_000_000 });
+  expect((await next.list()).rows.map((x) => [x.sessionId, x.summary])).toEqual(want);
 });

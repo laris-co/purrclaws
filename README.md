@@ -23,7 +23,7 @@ are not tested yet.
    (umask 077; cat > secrets/glm_key)
    ```
 
-3. Build and start it. The first time it downloads about 500 MB.
+3. Build and start it. The first time it downloads about 700 MB and takes a minute or two.
 
    ```bash
    docker compose up -d --build --wait

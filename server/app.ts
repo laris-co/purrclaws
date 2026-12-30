@@ -1211,6 +1211,9 @@ if (process.env.PURRBOT_WATCH !== "0") {
   const w = watchSessions(sessionIndex);
   dlog("watch.start", null, { transcripts: w.transcripts });
 }
+// A list from an earlier server is read again now: what was written while none ran, or by a turn that was cut off, is in it
+// from the first page on. With none, the first list() builds it (one built now would be empty, and shown for a while).
+if (sessionIndex.builtAt !== null) void sessionIndex.rebuild().catch((e) => dlog("sessions.rebuild-failed", null, String(e)));
 
 // The whole HTTP app: its type is what the web and sdk clients see through Eden (`import type { App }`), and what
 // /openapi documents. `.listen()` stays separate so the type is the app's, not the listening server's.

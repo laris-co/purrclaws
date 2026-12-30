@@ -130,12 +130,13 @@ export class SessionIndex {
     return got;
   }
 
-  /** these rows in the list, in place of older ones of the same session, and the list back in order */
+  /** these rows in the list, in place of older ones of the same session, and the list back in order; on disk too, so the
+   *  next server shows them from its first answer */
   put(rows: Session[]): void {
     const snap = this.snapshot();
     if (!snap || !rows.length) return;
     const ids = new Set(rows.map((r) => r.sessionId));
-    snap.rows = [...rows, ...snap.rows.filter((r) => !ids.has(r.sessionId))].sort((a, b) => b.lastModified - a.lastModified);
+    this.save({ ...snap, rows: [...rows, ...snap.rows.filter((r) => !ids.has(r.sessionId))].sort((a, b) => b.lastModified - a.lastModified) });
   }
 
   /** one folder's sessions, newest first (the SDK reads only that folder's transcripts) */
