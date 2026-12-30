@@ -49,6 +49,8 @@ export function TeamPage() {
   // chat: the member's newest session in its folder, else a new one there (one turn per message, nothing kept running)
   // a member on another machine: its own purrbot (the turn runs there, in the live bot's session)
   const chat = async (cwd: string, session: string | null, peer?: string | null) => {
+    // a talk thClaws began in a terminal has an id of its own kind (sess-...): the chat cannot open that one
+    if (session && !/^[0-9a-f-]{36}$/.test(session)) session = null;
     // asleep: continue its newest conversation in that folder (it keeps the thread), a new one only when there is none
     if (!session && !peer) {
       const r = await fetch(`/api/sessions?dir=${encodeURIComponent(cwd)}&limit=1`).catch(() => null);

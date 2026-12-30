@@ -19,7 +19,7 @@ python3 - <<'P' > ~/.config/purrbot/workspaces/cafe.json
 import json, os
 home = os.path.expanduser("~")
 bot = lambda id, name, title, engine, **more: {"id": id, "name": name, "title": title, "engine": engine, "cwd": f"{home}/team/{id}", "session": "cafe", **more}
-print(json.dumps({"id": "cafe", "name": "Cafe", "kind": "team", "source": {"type": "charter", "path": ""}, "importedAt": "2026-12-30T00:00:00.000Z", "teams": [{"name": "Cafe"}],
+print(json.dumps({"id": "cafe", "name": "Cafe", "kind": "team", "source": {"type": "manual", "path": ""}, "importedAt": "2026-12-30T00:00:00.000Z", "teams": [{"name": "Cafe"}],
   "bots": [bot("mali", "Mali", "Looks after the menu", "thclaws", chief=True), bot("krit", "Krit", "Counts what it costs", "omp"), bot("bua", "Bua", "Writes the signs", "omp")]}))
 P
 

@@ -6,7 +6,7 @@ export default async ({ page, open, shot, api }) => {
   for (const s of map.sessions) console.log(s.name, s.running ? "runs" : "stopped", s.workspaces.map((w) => `${w.label}@${w.branch}: ${w.agents.map((a) => `${a.kind} ${a.status}`).join(", ") || "-"}`).join(" | "));
   await open("/herdr", 2500);
   if (map.note) return shot("no-herdr", { clip: { x: 260, y: 0, width: 1100, height: 420 } });
-  await page.getByText("herdr sessions").click();
+  await page.getByRole("button", { name: /^herdr sessions/ }).click();
   await page.waitForTimeout(300);
   for (const b of await page.locator("button:has(svg.lucide-chevron-right)").all()) if (/workspace/.test(await b.innerText())) await b.click();
   await page.waitForTimeout(400);

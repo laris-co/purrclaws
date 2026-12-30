@@ -69,6 +69,11 @@ impl From<LiveAgent> for Held {
     }
 }
 
+/// Its session, where the page can open it: a talk thClaws began in a terminal (`sess-...`) has no page.
+fn chat_of(a: &Held) -> Option<&String> {
+    a.session.as_ref().filter(|s| purr_engine::is_session_id(s))
+}
+
 /// One running herdr session.
 #[derive(Debug, Clone, Default)]
 pub struct Part {
@@ -158,7 +163,7 @@ fn spaces_view(spaces: &[Workspace], agents: &[Held], on: Vec<Option<String>>) -
     let view = |(w, branch): (&Workspace, Option<String>)| {
         let agents: Vec<_> = of(w)
             .iter()
-            .map(|a| json!({ "pane": a.pane, "kind": a.kind, "status": a.status, "title": a.title, "cwd": a.cwd, "sessionId": a.session }))
+            .map(|a| json!({ "pane": a.pane, "kind": a.kind, "status": a.status, "title": a.title, "cwd": a.cwd, "sessionId": chat_of(a) }))
             .collect();
         json!({ "id": w.workspace_id, "label": w.label, "status": w.status, "focused": w.focused, "panes": w.pane_count, "branch": branch, "agents": agents })
     };
@@ -224,7 +229,7 @@ pub async fn layout(app: &App, repo: Option<&str>, session: Option<&str>) -> Val
         let view = |((w, cwd), branch): ((&Workspace, &String), Option<String>)| {
             let one = |a: &&Held| {
                 json!({
-                    "pane": a.pane, "kind": a.kind, "status": a.status, "name": a.name, "sessionId": a.session,
+                    "pane": a.pane, "kind": a.kind, "status": a.status, "name": a.name, "sessionId": chat_of(a),
                     "current": session.is_some() && a.session.as_deref() == session,
                 })
             };
