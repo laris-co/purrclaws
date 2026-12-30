@@ -56,7 +56,7 @@ regex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 # checks signatures only (Windows Hello signs with RSA): RUSTSEC-2023-0071 is about private keys, there is none here
 rsa = { version = "0.9", default-features = false, features = ["sha2", "u64_digit"] }
-# stops a program together with everything it started (direnv, pass, a plugin), and says whether the server behind a lock
+# stops a program together with everything it started (direnv, pass, a plugin, a terminal), and says whether the server behind a lock
 # file still runs; safe Rust, already in the tree
 rustix = { version = "1", features = ["process"] }
 serde.workspace = true
@@ -76,6 +76,7 @@ walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+tokio-tungstenite = "0.29"
 tempfile.workspace = true
 # paused clocks
 tokio = { workspace = true, features = ["test-util"] }
