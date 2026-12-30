@@ -16,6 +16,7 @@
         "model": "zai/demo-large",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
         "trace": "t-<uuid a-provider-of-the-settings.2>"
       },
       {
@@ -92,9 +93,9 @@
           "process": null,
           "viaP": false,
           "sdkStdio": null,
-          "dest": "models.example.com",
+          "dest": "api.z.ai (Z.ai)",
           "creds": [
-            "ANTHROPIC_AUTH_TOKEN"
+            "ZAI_API_KEY"
           ],
           "model": "zai/demo-large",
           "claudeCode": "<the engine, in its own words>",

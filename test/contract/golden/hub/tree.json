@@ -125,7 +125,8 @@
         "   path: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
         "",
         "You are main for this bot. Read this as the state of your worktrees: say in a few lines what each one is doing, which are stuck, done or need Nat, and what you would send each one next. Do not change files for this."
-      ]
+      ],
+      "last words in the report": []
     }
   }
 }

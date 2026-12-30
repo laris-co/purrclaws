@@ -13,6 +13,7 @@
       "model": "omp",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
       "trace": "t-<uuid a-chat-of-the-seed-goes-on.1>"
     },
     {

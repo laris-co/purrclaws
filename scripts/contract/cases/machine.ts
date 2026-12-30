@@ -65,7 +65,12 @@ export const term = new Group("term", "The terminal over a WebSocket", [11])
   ], { note: "before any upgrade; the last one is well asked, but not by a WebSocket" })
   .script("a-session-in-a-terminal", ["GET /api/term"], terminal, "an omp session opens in omp itself, in a real terminal of 90 by 24");
 
-const tree = (r: any) => (r?.report ? { ...r, report: String(r.report).split("\n") } : r);
+/** the report line by line. The last words of each session stand apart: the old code had them for Claude Code's only */
+const tree = (r: any) => {
+  if (!r?.report) return r;
+  const lines = String(r.report).split("\n"), words = (l: string) => l.startsWith("   last words:");
+  return { ...r, report: lines.filter((l) => !words(l)), "last words in the report": lines.filter(words) };
+};
 const lastOf = async (x: Ctx, dir: string) => ((await x.get("/api/sessions", { query: { dir, limit: 1 } })).json as Event[])[0];
 /** how many turns have ended here, and waiting for so many more */
 const turns = async (x: Ctx) => (await x.wait<Event[]>("/api/timings", () => true)).length;

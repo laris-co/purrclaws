@@ -18,8 +18,10 @@
         "process": null,
         "viaP": false,
         "sdkStdio": null,
-        "dest": "api.anthropic.com (Claude, default)",
-        "creds": [],
+        "dest": "api.z.ai (Z.ai)",
+        "creds": [
+          "ZAI_API_KEY"
+        ],
         "model": "zai/glm-5.4",
         "claudeCode": "<the engine, in its own words>",
         "provider": null,

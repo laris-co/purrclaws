@@ -41,7 +41,7 @@ export function dropOthers(group: string, cases: string[]): string[] {
 export type Allowed = { case: string; at?: string; instead?: unknown; why: string };
 let list: Allowed[] | null = null;
 export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? readJson<{ allowed: Allowed[] }>(ALLOWED).allowed : []);
-const fits = (pattern: string, id: string) => new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}(#.*)?$`).test(id);
+export const fits = (pattern: string, id: string) => new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}(#.*)?$`).test(id);
 
 /** a path as check prints it, step by step: body.error, body[0].dest, ["the export"], rows[id=x].n */
 const stepsOf = (at: string): string[] => [...at.matchAll(/\["((?:[^"\\]|\\.)*)"\]|\[([^\]]+)\]|([^.[\]]+)/g)].map(([, quoted, inside, name]) => (quoted !== undefined ? (JSON.parse(`"${quoted}"`) as string) : (inside ?? name)));
@@ -50,7 +50,7 @@ const stepInto = (o: any, k: string): any => {
   return Array.isArray(o) && key ? o.find((r) => r?.[key] === value) : o?.[k];
 };
 /** the value at a path ("status", "body.error", "body[0].dest"), and the same thing with that value replaced */
-const valueAt = (v: any, at: string): any => stepsOf(at).reduce(stepInto, v);
+export const valueAt = (v: any, at: string): any => stepsOf(at).reduce(stepInto, v);
 function put(v: any, at: string, x: unknown): any {
   if (!at) return x;
   const steps = stepsOf(at), out = structuredClone(v);

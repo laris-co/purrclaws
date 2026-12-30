@@ -26,6 +26,7 @@
         "git": true,
         "branch": "main",
         "worktree": null,
+        "canOpen": false,
         "sleep": null,
         "keep": null
       },
@@ -44,6 +45,7 @@
         "git": true,
         "branch": "detached",
         "worktree": null,
+        "canOpen": false,
         "sleep": "longrun",
         "keep": {
           "sleep": "longrun",
@@ -77,6 +79,7 @@
         "git": false,
         "branch": null,
         "worktree": null,
+        "canOpen": false,
         "sleep": "short",
         "keep": null
       },
@@ -92,6 +95,7 @@
         "herdr": null,
         "liveSession": null,
         "peer": null,
+        "canOpen": true,
         "sleep": null,
         "keep": null
       },
@@ -110,6 +114,7 @@
         "git": false,
         "branch": null,
         "worktree": null,
+        "canOpen": false,
         "sleep": null,
         "keep": null
       }

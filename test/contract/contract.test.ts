@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groups } from "../../scripts/contract/cases/index";
 import { compare, lines } from "../../scripts/contract/diff";
-import { allowed, recordedCase, results } from "../../scripts/contract/golden";
+import { allowed, fits, recordedCase, results, valueAt } from "../../scripts/contract/golden";
 import { contentType, Marks, mask, tidy } from "../../scripts/contract/marks";
 import { ROOT } from "../../scripts/contract/paths";
 import { markdown, same, summary, type GroupResult } from "../../scripts/contract/report";
@@ -277,6 +277,15 @@ describe("the files", () => {
       const re = new RegExp(`^${a.case.split("#")[0].split("*").map((x) => x.replace(/[/]/g, "\\/")).join(".*")}$`);
       expect([a.case, cases.some((c) => re.test(c)), a.why.length > 20]).toEqual([a.case, true, true]);
     }
+  });
+  test("no difference is wanted that is recorded by now: the row would hide the next one", () => {
+    // a case, or each row of a table, with what is recorded for it
+    const answers = cases.flatMap((id) => { const a = recordedCase(id)!.answer as Record<string, any>; return [[id, a] as const, ...(a.status === undefined ? Object.entries(a).map(([k, v]) => [`${id}#${k}`, v] as const) : [])]; });
+    const over = allowed().filter((a) => {
+      const was = "instead" in a ? answers.filter(([id]) => id.includes("#") === a.case.includes("#") && fits(a.case, id)).map(([, v]) => valueAt(v, a.at ?? "")) : [];
+      return was.length && was.every((v) => !compare(v, a.instead).length);
+    });
+    expect(over.map((a) => `${a.case} ${a.at ?? ""}`)).toEqual([]);
   });
   test("a request finds its route", () => {
     expect(routeOf("GET", "/api/sessions/table?limit=1")).toBe("GET /api/sessions/table");

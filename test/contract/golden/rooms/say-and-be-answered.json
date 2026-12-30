@@ -27,8 +27,9 @@
       "at": "<now>",
       "from": "notes",
       "name": "Notes",
-      "text": "สวัสดี first: You are Notes in the purrbot room \"Quiet talk\". People in the room: you (Notes), the human (named \"you\").\nAnswer as Notes, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {\"workspace\":\"night-notes\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"Notes\",\"run\":true}. Bot ids: Notes=notes.\n\nNew in the room since your last turn:\n\n[you]: Water the plants?",
-      "on": "testbox"
+      "text": "สวัสดี first: You are Notes in the purrbot room \"Quiet talk\". People in the room: you (Notes), the human (named \"you\").\nAnswer as Notes, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {\"workspace\":\"night-notes\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"Notes\",\"run\":true}. Bot ids: Notes=notes.\n\nNew in the room since your last turn:\n\n[you]: Water the plants?",
+      "on": "testbox",
+      "engine": "thclaws"
     },
     "second": {
       "status": 200,
@@ -70,8 +71,9 @@
             "at": "<now>",
             "from": "notes",
             "name": "Notes",
-            "text": "สวัสดี first: You are Notes in the purrbot room \"Quiet talk\". People in the room: you (Notes), the human (named \"you\").\nAnswer as Notes, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {\"workspace\":\"night-notes\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"Notes\",\"run\":true}. Bot ids: Notes=notes.\n\nNew in the room since your last turn:\n\n[you]: Water the plants?",
-            "on": "testbox"
+            "text": "สวัสดี first: You are Notes in the purrbot room \"Quiet talk\". People in the room: you (Notes), the human (named \"you\").\nAnswer as Notes, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {\"workspace\":\"night-notes\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"Notes\",\"run\":true}. Bot ids: Notes=notes.\n\nNew in the room since your last turn:\n\n[you]: Water the plants?",
+            "on": "testbox",
+            "engine": "thclaws"
           },
           {
             "id": "<id say-and-be-answered.2>",
@@ -86,7 +88,8 @@
             "from": "notes",
             "name": "Notes",
             "text": "สวัสดี again: New in the room since your last turn:\n\n[you]: And the cat?",
-            "on": "testbox"
+            "on": "testbox",
+            "engine": "thclaws"
           }
         ]
       }

@@ -15,7 +15,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "error": "no charter repo at <home>/Code/notes"
+      "error": "folder: not a charter: no teams/ in <home>/Code/notes"
     }
   }
 }

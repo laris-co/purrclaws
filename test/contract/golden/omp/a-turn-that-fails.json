@@ -13,7 +13,12 @@
       "model": "omp",
       "cwd": "<home>/Code/notes",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
       "trace": "t-<uuid a-turn-that-fails.2>"
+    },
+    {
+      "type": "error",
+      "message": "the stand-in was told to fail"
     },
     {
       "type": "result",

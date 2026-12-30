@@ -15,6 +15,7 @@
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
         "trace": "t-<uuid the-folders-own-gateway.2>"
       },
       {
@@ -91,9 +92,9 @@
           "process": null,
           "viaP": false,
           "sdkStdio": null,
-          "dest": "gateway.example.com",
+          "dest": "api.z.ai (Z.ai)",
           "creds": [
-            "ANTHROPIC_AUTH_TOKEN"
+            "ZAI_API_KEY"
           ],
           "model": "zai/glm-5.4",
           "claudeCode": "<the engine, in its own words>",

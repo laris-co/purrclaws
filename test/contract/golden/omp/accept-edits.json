@@ -16,6 +16,7 @@
         "model": "omp",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
         "trace": "t-<uuid accept-edits.2>"
       },
       {
@@ -90,6 +91,7 @@
         "model": "omp",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
         "trace": "t-<uuid accept-edits.5>"
       },
       {

@@ -27,7 +27,7 @@
         "git": true,
         "branch": "main",
         "worktree": null,
-        "did": "already asleep"
+        "did": "sleeps by itself after each answer"
       },
       {
         "bot": "beta-app",
@@ -44,7 +44,7 @@
         "git": true,
         "branch": "detached",
         "worktree": null,
-        "did": "already asleep"
+        "did": "sleeps by itself after each answer"
       },
       {
         "bot": "gamma-oracle",
@@ -61,7 +61,7 @@
         "git": false,
         "branch": null,
         "worktree": null,
-        "did": "already asleep"
+        "did": "sleeps by itself after each answer"
       },
       {
         "bot": "delta-oracle",
@@ -92,7 +92,7 @@
         "git": false,
         "branch": null,
         "worktree": null,
-        "did": "already asleep"
+        "did": "sleeps by itself after each answer"
       }
     ]
   }

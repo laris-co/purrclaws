@@ -26,7 +26,7 @@
       "git": true,
       "branch": "main",
       "worktree": null,
-      "did": "already asleep"
+      "did": "sleeps by itself after each answer"
     }
   }
 }

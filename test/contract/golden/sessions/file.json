@@ -9,12 +9,14 @@
     }
   },
   "answer": {
-    "status": 500,
+    "status": 200,
     "headers": {
       "content-type": "application/json"
     },
     "body": {
-      "error": "Session a1000000-0000-4000-8000-000000000001 not found (no projects directory)"
+      "workspace": "demo-team",
+      "bot": "alpha-oracle",
+      "name": "Alpha"
     }
   }
 }

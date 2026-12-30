@@ -13,6 +13,7 @@
       "model": "zai/glm-5.4-air",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "thclaws",
       "trace": "t-<uuid a-model-for-this-turn.1>"
     },
     {

@@ -42,6 +42,7 @@
           "chief": true,
           "soul": "# Alpha · Keeps the login page\n\nYou are Alpha. You look after the login page\nof the demo shop.\n\n## More\n\nNothing here is real.\n",
           "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "member": "alpha-oracle",
           "token": "alpha",
           "machine": null,
           "session": "demo-alpha",
@@ -54,6 +55,7 @@
           "team": "day",
           "chief": false,
           "cwd": "<home>/Code/github.com/demo-org/beta-app",
+          "member": "beta-app",
           "machine": null,
           "session": "demo",
           "tokenRef": "discord/beta-token",
@@ -68,6 +70,7 @@
           "team": "day",
           "chief": false,
           "cwd": "/home/someone/Code/delta-oracle",
+          "member": "delta-oracle",
           "machine": "otherbox",
           "session": "demo",
           "sleep": "adhoc"
@@ -79,6 +82,7 @@
           "team": "night",
           "chief": false,
           "cwd": "<home>/Code/notes",
+          "member": "notes",
           "machine": null
         }
       ]

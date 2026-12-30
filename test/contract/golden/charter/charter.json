@@ -31,6 +31,13 @@
           "path": "oracles/delta-oracle/config.yaml",
           "text": "body: /home/someone/Code/delta-oracle\nmachine: otherbox\nasleep: true\n"
         }
+      ],
+      "check": [
+        {
+          "level": "warning",
+          "where": "oracles/beta-app/config.yaml sleep",
+          "text": "longrun keeps Claude Code open in a herdr pane; on thClaws a member wakes for each message"
+        }
       ]
     }
   }

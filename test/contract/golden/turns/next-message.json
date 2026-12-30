@@ -14,6 +14,7 @@
       "model": "zai/glm-5.4",
       "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "thclaws",
       "trace": "t-<uuid next-message.1>"
     },
     {

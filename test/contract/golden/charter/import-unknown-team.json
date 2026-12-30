@@ -16,7 +16,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "error": "no team \"noon\" in <home>/Code/github.com/demo-org/demo-charter"
+      "error": "teams/: no team \"noon\" in <home>/Code/github.com/demo-org/demo-charter"
     }
   }
 }

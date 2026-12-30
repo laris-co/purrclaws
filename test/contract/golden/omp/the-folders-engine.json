@@ -17,6 +17,7 @@
         "model": "omp",
         "cwd": "<home>/Code/github.com/demo-org/beta-app",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
         "trace": "t-<uuid the-folders-engine.1>"
       },
       {
@@ -63,8 +64,10 @@
           "process": null,
           "viaP": false,
           "sdkStdio": null,
-          "dest": "api.anthropic.com (Claude, default)",
-          "creds": [],
+          "dest": "api.z.ai (Z.ai)",
+          "creds": [
+            "ZAI_API_KEY"
+          ],
           "model": "omp",
           "claudeCode": "<the engine, in its own words>",
           "provider": null,

@@ -13,6 +13,7 @@
       "model": "omp",
       "cwd": "<home>/Code/github.com/demo-org/beta-app",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
       "trace": "t-<uuid next-message.1>"
     },
     {

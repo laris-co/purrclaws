@@ -20,6 +20,7 @@
         "model": "omp",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
         "trace": "t-<uuid deny.2>"
       },
       {

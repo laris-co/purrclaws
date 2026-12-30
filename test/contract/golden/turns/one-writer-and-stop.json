@@ -28,6 +28,7 @@
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
         "trace": "t-<uuid one-writer-and-stop.1>"
       },
       {

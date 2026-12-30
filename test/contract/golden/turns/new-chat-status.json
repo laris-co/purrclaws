@@ -13,9 +13,11 @@
     "body": {
       "kind": "turn",
       "engine": "thClaws · engine plugin (ACP)",
-      "dest": "api.anthropic.com (Claude, default)",
+      "dest": "api.z.ai (Z.ai)",
       "model": "zai/glm-5.4",
-      "creds": [],
+      "creds": [
+        "ZAI_API_KEY"
+      ],
       "ctx": null,
       "at": "<now>"
     }

@@ -15,7 +15,12 @@
         "model": "zai/glm-5.4",
         "cwd": "<home>/Code/notes",
         "claudeCode": "<the engine, in its own words>",
+        "engine": "thclaws",
         "trace": "t-<uuid a-turn-that-fails.1>"
+      },
+      {
+        "type": "error",
+        "message": "error: config error: no API key found for provider 'zai' — set ZAI_API_KEY"
       },
       {
         "type": "result",

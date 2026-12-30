@@ -7,12 +7,65 @@
     "body": {}
   },
   "answer": {
-    "status": 500,
+    "status": 200,
     "headers": {
       "content-type": "application/json"
     },
-    "body": {
-      "error": "Executable not found in $PATH: \"herdr\""
-    }
+    "body": [
+      {
+        "bot": "alpha-file",
+        "name": "Alpha",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "short: wakes for each message, warm 5 min after",
+        "sleep": "short"
+      },
+      {
+        "bot": "beta-file",
+        "name": "เบต้า",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "answers on thClaws, one message at a time: just write to it (only Claude Code stays open in herdr)",
+        "sleep": "longrun"
+      },
+      {
+        "bot": "gamma-ray",
+        "name": "Gamma Ray",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "ad hoc: wakes for each message",
+        "sleep": "adhoc"
+      }
+    ]
   }
 }

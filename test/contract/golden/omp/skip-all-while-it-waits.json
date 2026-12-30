@@ -17,6 +17,7 @@
       "model": "omp",
       "cwd": "<home>/Code/notes",
       "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
       "trace": "t-<uuid skip-all-while-it-waits.2>"
     },
     {
