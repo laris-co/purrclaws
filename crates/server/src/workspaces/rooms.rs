@@ -47,6 +47,9 @@ pub struct RoomMsg {
     /// the machine whose bot wrote it
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
+    /// the engine it answered on
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -399,6 +402,7 @@ fn finish(app: &App, id: &str, t: &Turn, said: Result<Said, Fail>) -> Result<(),
         Ok(s) => {
             reply.text = if s.text.is_empty() { "(no answer)".into() } else { s.text };
             reply.on = Some(app.settings.machine.clone());
+            reply.engine = s.engine;
             if let Some(s) = s.session {
                 r.sessions.insert(who.clone(), s);
             }

@@ -25,12 +25,12 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (pinned.current) end.current?.scrollIntoView({ block: "end" });
   }, [items]);
-  // a picture gets its height only when it is loaded, a box when it has opened: the end stays in view then too
-  const talk = useRef<HTMLDivElement>(null);
+  // a picture gets its height only when it is loaded: the end stays in view then too (`load` does not bubble, so: capture)
   useEffect(() => {
-    const grown = new ResizeObserver(() => pinned.current && end.current?.scrollIntoView({ block: "end" }));
-    if (talk.current) grown.observe(talk.current);
-    return () => grown.disconnect();
+    const el = box.current;
+    const grown = () => pinned.current && end.current?.scrollIntoView({ block: "end" });
+    el?.addEventListener("load", grown, true);
+    return () => el?.removeEventListener("load", grown, true);
   }, []);
 
   // While a turn runs, the newest thinking/tool box is open; a box pushed up by a newer one folds.
@@ -50,7 +50,7 @@ export const Transcript = memo(function Transcript({
       }}
       className="min-h-0 flex-1 overflow-y-auto"
     >
-      <div ref={talk} className={`mx-auto flex flex-col px-6 [&>.tool-row+.tool-row]:-mt-3 ${PURPLE ? "max-w-[836px] gap-4 sp-pt-18 pb-6" : "max-w-[808px] gap-5 pt-8 pb-10"}`}>
+      <div className={`mx-auto flex flex-col px-6 [&>.tool-row+.tool-row]:-mt-3 ${PURPLE ? "max-w-[836px] gap-4 sp-pt-18 pb-6" : "max-w-[808px] gap-5 pt-8 pb-10"}`}>
         {items.map((it, i) => (
           <Row key={it.id} item={it} latest={i === latest} />
         ))}

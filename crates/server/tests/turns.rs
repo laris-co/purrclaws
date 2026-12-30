@@ -245,7 +245,7 @@ async fn a_turn_streams_and_is_kept() {
     let id = session(&ev);
     assert_eq!(
         ev[0],
-        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "trace": "oc-1" })
+        json!({ "type": "init", "sessionId": id, "model": "fake/echo", "cwd": r.dir, "claudeCode": "Fake 1.0", "engine": "fake", "trace": "oc-1" })
     );
     assert_eq!(ev[1], json!({ "type": "phase", "phase": "thinking" }));
     assert_eq!(words(&ev), "You said: think of it");

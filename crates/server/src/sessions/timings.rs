@@ -343,6 +343,7 @@ mod tests {
             asked: None,
         });
         c.see(&TurnEvent::Init {
+            engine: "fake".into(),
             session_id: "s1".into(),
             model: "zai/glm-5.4".into(),
             cwd: "/x".into(),

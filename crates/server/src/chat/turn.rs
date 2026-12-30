@@ -74,6 +74,8 @@ pub enum TurnEvent {
         model: String,
         cwd: String,
         claude_code: String,
+        /// the engine's id: a room writes it beside the answer
+        engine: String,
         trace: String,
     },
     Delta {
@@ -773,6 +775,7 @@ impl Ready {
             model: model.clone(),
             cwd: cwd.clone(),
             claude_code: version.clone(),
+            engine: self.engine.id().into(),
             trace: trace.clone(),
         };
         let (sid, dir, shown) = (id.clone(), self.turn.cwd.clone(), model.clone());
@@ -952,6 +955,8 @@ pub struct Said {
     /// the words after its last tool call, trimmed
     pub text: String,
     pub session: Option<String>,
+    /// the id of the engine that answered
+    pub engine: Option<String>,
 }
 
 /// Run a turn and wait for its words. A turn that failed is an error with its reason.
@@ -961,7 +966,7 @@ pub async fn ask(app: &Arc<App>, order: TurnRequest, who: &Who) -> Result<Said, 
     let (mut words, mut whole, mut err, mut out, mut failed) = (String::new(), String::new(), String::new(), Said::default(), false);
     while let Some(e) = s.next().await {
         match e {
-            TurnEvent::Init { session_id, .. } => out.session = Some(session_id),
+            TurnEvent::Init { session_id, engine, .. } => (out.session, out.engine) = (Some(session_id), Some(engine)),
             TurnEvent::Delta { text } => words.push_str(&text),
             TurnEvent::User { .. } => words.clear(),
             TurnEvent::Assistant { blocks } => {
@@ -996,7 +1001,14 @@ mod tests {
         assert_eq!(v(TurnEvent::ThinkingDelta { text: "x".into() }), json!({ "type": "thinking_delta", "text": "x" }));
         assert_eq!(v(TurnEvent::Phase { phase: "writing", tool: None }), json!({ "type": "phase", "phase": "writing" }));
         assert_eq!(
-            v(TurnEvent::Init { session_id: "s".into(), model: "m".into(), cwd: "/".into(), claude_code: "c".into(), trace: "t".into() })["claudeCode"],
+            v(TurnEvent::Init {
+                session_id: "s".into(),
+                model: "m".into(),
+                cwd: "/".into(),
+                claude_code: "c".into(),
+                engine: "e".into(),
+                trace: "t".into()
+            })["claudeCode"],
             "c"
         );
         let r = TurnEvent::Result {

@@ -33,7 +33,7 @@ impl BotTurn for Script {
         self.asked.lock().unwrap().push((bot.id.clone(), prompt.clone(), session.clone()));
         self.go.acquire().await.unwrap().forget();
         let text = (self.answer)(&bot.id, &prompt).map_err(|e| Fail::new(502, e))?;
-        Ok(Said { text, session: Some(session.unwrap_or_else(|| format!("s-{}", bot.id))) })
+        Ok(Said { text, session: Some(session.unwrap_or_else(|| format!("s-{}", bot.id))), engine: Some("omp".into()) })
     }
 }
 impl Script {
@@ -165,7 +165,7 @@ async fn everybody_answers_in_order_and_each_is_sent_what_is_new() {
     assert_eq!(texts(&r), ["you: Hello all", "beta: beta here", "alpha: alpha here"]);
     assert_eq!(r["sessions"], json!({ "beta": "s-beta", "alpha": "s-alpha" }));
     assert_eq!(r["seen"], json!({ "beta": 1, "alpha": 2 }));
-    assert_eq!(r["messages"][1]["on"], "testbox");
+    assert_eq!((&r["messages"][1]["on"], &r["messages"][1]["engine"]), (&json!("testbox"), &json!("omp")));
     // the native apps know a room's session by these words
     assert!(d.script.prompt(0).starts_with("You are Beta in the purrbot room \"Release room\"."));
     post(&d.s, &format!("/api/rooms/{id}/messages"), json!({ "text": "@Beta and now?" })).await;
@@ -544,7 +544,7 @@ async fn a_bot_of_another_machine_answers_through_its_purrbot() {
     };
     let t = HereOrPeer::default();
     let said = t.turn(&app, "w", &bot, "hello".into(), Some("old".into())).await.unwrap();
-    assert_eq!(said, Said { text: "สวัสดี".into(), session: Some("far-1".into()) });
+    assert_eq!(said, Said { text: "สวัสดี".into(), session: Some("far-1".into()), engine: None });
     let want = json!({ "prompt": "hello", "cwd": "/srv/far", "permissionMode": "default", "sessionId": "old", "auth": "token:far-token" });
     assert_eq!(seen.lock().unwrap()[0], want);
     let e = t.turn(&app, "w", &bot, "refuse".into(), None).await.unwrap_err();
