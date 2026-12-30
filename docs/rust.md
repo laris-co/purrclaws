@@ -1,0 +1,38 @@
+# The Rust backend
+
+The server in `crates/server` answers the same routes as the Bun one in `server/`, with the same JSON, for the same web page
+and the same files on disk. The Bun code stays the specification until every route is ported.
+
+```
+crates/
+  engine/        what an engine is: a Turn goes in, Events come out, an Approver says yes or no. No engine in it, but a
+                 scripted one for tests (PURRCLAWS_FAKE_ENGINE=1)
+  thclaws-sdk/   thClaws as a library: turns run inside the server, no process per turn
+  omp-sdk/       omp through its own TypeScript SDK: one long-lived host, a typed client for it
+  herdr-sdk/     herdr through its socket
+  server/        the server: `purrclaws`
+```
+
+## Three things to know
+
+1. **Every request passes one shell** (`http/shell.rs`): who is this, does it fit the route's schema, may they, does the
+   page that asks belong to us, then the handler, then the person's filter, the log and the audit line. A handler gets a
+   checked request and takes it with `Q` (query), `B` (body), `P` (path), `SessionId` and `Who`.
+2. **The schemas are the Bun server's own.** `docs/contract/schemas.json` is written out of its running app
+   (`scripts/contract/schemas.ts`); `http/schema.rs` checks against it and answers a 422 with the same words. A new route
+   needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
+3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
+
+## Programs that embed thClaws
+
+thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as
+the first argument. `main` must call `thclaws_sdk::maybe_handle_confine_subcommand()` before anything else. Without it every
+shell command would start a second server.
+
+## Working on it
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+PURRBOT_DATA_DIR=/tmp/purr PURRCLAWS_FAKE_ENGINE=1 cargo run -p purrclaws      # http://127.0.0.1:4747, a scripted engine
+```
