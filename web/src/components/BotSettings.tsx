@@ -146,7 +146,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
                   {e.ready ? e.label : t("@engine · @status", { "@engine": e.label, "@status": engineStatus(e) })}
                 </option>
               ))}
-              {form.engine && !engines.some((e) => e.id === form.engine) && <option value={form.engine}>{form.engine}</option>}
+              {form.engine && !engines.some((e) => e.id === form.engine) && <option value={form.engine}>{engineLabel(engines, form.engine)}</option>}
             </select>
             <span className="mt-1 block text-[12px] text-faint">{t("A new chat starts on it; a chat that is there stays on the engine it began with.")}</span>
           </label>

@@ -66,10 +66,10 @@ describe("an engine plugin", () => {
     expect(ready).toBe(true);
     const e = await thclaws();
     expect(e.status).toContain("thclaws 0.0.0-fake");
-    // no catalogue in the test HOME: an empty list, not an error
+    // no catalogue in the test HOME: the one model a turn runs on anyway, not an error and not an empty picker
     const m = await s.call("GET", "/api/engines/thclaws/models");
     expect(m.status).toBe(200);
-    expect(m.body).toEqual([]);
+    expect(m.body).toEqual([{ value: "zai/glm-5.4", displayName: "GLM-5.4", description: "Z.ai" }]);
     expect((await s.call("GET", "/api/engines/nope/models")).status).toBe(404);
   }, 20_000);
 
