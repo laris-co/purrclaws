@@ -35,8 +35,6 @@ pub struct Settings {
     /// `PURRCLAWS_PROXIES`: addresses besides loopback a proxy of ours connects from, so its headers say who asks. Unsaid,
     /// in a container: the gateway, which is where the host's own `tailscale serve` comes from; `none` trusts nobody else
     pub proxies: Vec<String>,
-    /// `TS_SOCKET`, else where tailscaled has it: its local API
-    pub tailscale_socket: PathBuf,
     /// `PURRBOT_PEERS`: the purrbots of other machines, whose bots answer there (`https://<host>...`, no slash at the end)
     pub peers: Vec<String>,
     /// `PURRCLAWS_GLM_KEY_FILE`, else the compose secret: the file with the model key
@@ -100,10 +98,6 @@ impl Settings {
                 Some(_) => list("PURRCLAWS_PROXIES"),
                 None => container_gateway().into_iter().collect(),
             },
-            tailscale_socket: var("TS_SOCKET").map(PathBuf::from).unwrap_or_else(|| {
-                let known = ["/var/run/tailscale/tailscaled.sock", "/run/tailscale/tailscaled.sock", "/var/run/tailscaled.socket"];
-                known.iter().map(PathBuf::from).find(|p| p.exists()).unwrap_or_else(|| known[0].into())
-            }),
             glm_key_file: PathBuf::from(var("PURRCLAWS_GLM_KEY_FILE").unwrap_or_else(|| "/run/secrets/glm_key".into())),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
             real_engines: true,
@@ -131,7 +125,6 @@ impl Settings {
             tailnet_users: vec![],
             signin: None,
             proxies: vec![],
-            tailscale_socket: dir.join("tailscaled.sock"),
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
             fake_engine: true,

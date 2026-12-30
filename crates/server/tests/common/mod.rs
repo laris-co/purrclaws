@@ -24,7 +24,7 @@ impl Server {
         let dir = tempdir::Dir::new();
         let mut settings = Settings::for_test(dir.path());
         change(&mut settings);
-        let app = App::new(settings);
+        let app = App::for_test_with(settings);
         std::fs::create_dir_all(app.settings.dist.join("assets")).unwrap();
         std::fs::write(app.settings.dist.join("index.html"), "<title>purrclaws</title>").unwrap();
         std::fs::write(app.settings.dist.join("assets/a-1.js"), "1").unwrap();

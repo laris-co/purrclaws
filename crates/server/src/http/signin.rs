@@ -237,7 +237,7 @@ mod tests {
         let d = crate::tempdir::Dir::new();
         let mut s = crate::Settings::for_test(d.path());
         s.signin = signin.map(String::from);
-        (App::new(s), d)
+        (App::for_test_with(s), d)
     }
 
     #[test]

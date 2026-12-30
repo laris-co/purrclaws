@@ -281,7 +281,6 @@ async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
     let s = Server::start_with(|_| {}).await;
     let owner = [("x-forwarded-for", "198.51.100.9"), ("tailscale-user-login", "Ann@example.com")];
     assert_eq!(s.ask(Method::GET, "/api/me", &owner, None).await.status(), 401, "no socket: nobody owns anything");
-    assert!(!s.app.settings.tailscale_socket.exists());
 
     let asked: &'static AtomicUsize = Box::leak(Box::default());
     let status = move || async move {
@@ -292,7 +291,7 @@ async fn the_owner_of_this_node_and_the_address_come_from_tailscaled() {
         || async { axum::Json(json!({ "Web": { "box.example.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:0" } } } } })) };
     let tailscaled = axum::Router::new().route("/localapi/v0/status", get(status)).route("/localapi/v0/serve-config", get(serve));
     let s = Server::start_with(|_| {}).await;
-    let l = tokio::net::UnixListener::bind(&s.app.settings.tailscale_socket).unwrap();
+    let l = tokio::net::UnixListener::bind(s.app.env.var("TS_SOCKET").unwrap()).unwrap();
     tokio::spawn(async move { axum::serve(l, tailscaled).await });
     let all = futures::future::join_all((0..10).map(|_| s.ask(Method::GET, "/api/me", &owner, None))).await;
     for r in all {

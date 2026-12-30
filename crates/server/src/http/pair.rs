@@ -190,7 +190,7 @@ mod tests {
         let mut s = crate::Settings::for_test(d.path());
         s.tailnet_users = vec!["owner@example.com".into()];
         s.proxies = vec!["172.19.0.1".into()];
-        let app = App::new(s);
+        let app = App::for_test_with(s);
         let login = h(&[("tailscale-user-login", " Owner@Example.com "), ("x-forwarded-for", "198.51.100.5")]);
         assert_eq!(tailnet_trusted(&app, &login, "127.0.0.1").as_deref(), Some("owner@example.com"));
         assert_eq!(tailnet_trusted(&app, &login, "172.19.0.1").as_deref(), Some("owner@example.com"));

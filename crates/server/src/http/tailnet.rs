@@ -7,6 +7,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use axum::body::{Body, to_bytes};
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
 
@@ -17,7 +18,8 @@ use crate::App;
 const KEEP: Duration = Duration::from_secs(60);
 const SOON: Duration = Duration::from_secs(5);
 /// The largest answer that is read: a status names every machine of the tailnet.
-const MAX: usize = 16 * 1024 * 1024;
+const MAX: usize = 32 * 1024 * 1024;
+const WAIT: Duration = Duration::from_secs(4);
 
 /// An answer and until when it is good.
 #[derive(Default)]
@@ -42,26 +44,34 @@ pub struct Tailnet {
     asking: tokio::sync::Mutex<()>,
 }
 
-/// One GET of tailscaled's local API, `/localapi/v0/<path>`. `None`: no socket, no answer in 2 s, or a refusal.
+/// One GET of tailscaled's local API, `/localapi/v0/<path>`. `None`: no socket, no answer in time, or a refusal.
 pub async fn local_api(app: &App, path: &str) -> Option<Value> {
-    let ask = async {
-        let io = tokio::net::UnixStream::connect(&app.settings.tailscale_socket).await.ok()?;
-        let (mut send, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io)).await.ok()?;
-        let connection = tokio::spawn(connection);
-        let r = hyper::Request::get(format!("/localapi/v0/{path}"))
-            .header("host", "local-tailscaled.sock")
-            .header("sec-tailscale", "localapi")
-            .body(axum::body::Body::empty())
-            .ok()?;
-        let r = send.send_request(r).await.ok().filter(|r| r.status().is_success());
-        let bytes = match r {
-            Some(r) => axum::body::to_bytes(axum::body::Body::new(r.into_body()), MAX).await.ok(),
-            None => None,
-        };
-        connection.abort();
-        serde_json::from_slice(&bytes?).ok()
+    let sockets = match app.env.var("TS_SOCKET") {
+        Some(s) => vec![s],
+        // Linux; the open source tailscaled on macOS
+        None => vec!["/var/run/tailscale/tailscaled.sock".into(), "/var/run/tailscaled.socket".into()],
     };
-    tokio::time::timeout(Duration::from_secs(2), ask).await.ok()?
+    for s in sockets {
+        if let Ok(io) = tokio::net::UnixStream::connect(&s).await {
+            return tokio::time::timeout(WAIT, ask(io, path)).await.ok()?;
+        }
+    }
+    None
+}
+async fn ask(io: tokio::net::UnixStream, path: &str) -> Option<Value> {
+    let (mut send, connection) = hyper::client::conn::http1::handshake(TokioIo::new(io)).await.ok()?;
+    let connection = tokio::spawn(connection);
+    let r = hyper::Request::get(format!("/localapi/v0/{path}"))
+        .header("host", "local-tailscaled.sock")
+        .header("sec-tailscale", "localapi")
+        .body(Body::empty())
+        .ok()?;
+    let bytes = match send.send_request(r).await {
+        Ok(r) if r.status().is_success() => to_bytes(Body::new(r.into_body()), MAX).await.ok(),
+        _ => None,
+    };
+    connection.abort();
+    serde_json::from_slice(&bytes?).ok()
 }
 
 /// The login that owns this machine's tailnet node, lower case; `None` without tailscale. From memory: [`refresh`] asks.

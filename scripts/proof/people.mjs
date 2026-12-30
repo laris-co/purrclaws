@@ -15,9 +15,8 @@ export default async ({ page, context, shot, api, outDir }) => {
   for (const u of await api("/api/users")) await api(`/api/users/${u.id}`, { method: "DELETE" });
   const ada = await invite("ada", "Ada", "admin");
   const mai = await invite("mai", "Mai", "user");
-  await invite("noi@example.com", "Noi", "user");
-  const noi = (await api("/api/users")).find((u) => u.login === "noi@example.com");
-  await api(`/api/users/${noi.id}`, { method: "PUT", body: { status: "pending" } });
+  const noi = await page.request.get(`${base}/api/me`, { headers: { "x-forwarded-for": "198.51.100.7", "tailscale-user-login": "noi@example.com" } });
+  ok("a tailnet login nobody knows waits for approval", (await noi.json()).status === "pending");
 
   // Ada opens her link and sets a password
   await visitor();
@@ -62,6 +61,15 @@ export default async ({ page, context, shot, api, outDir }) => {
   await page.waitForSelector("text=Passkey added");
   const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
   ok(`the device holds a passkey for ${credentials[0]?.rpId}`, credentials.length === 1 && credentials[0].isResidentCredential);
+
+  // her chats, nobody else's (made-up ones: scripts/proof/make-sessions.ts, two of them with "owner": "mai" in origins.json)
+  await page.goto(`${base}/#/`);
+  await page.waitForTimeout(1200);
+  const hers = await (await page.request.get(`${base}/api/sessions`)).json();
+  ok(`Mai's list holds ${hers.length} chats, all hers`, hers.length > 0 && hers.every((x) => x.owner === "mai"));
+  await page.getByText(hers[0].summary).first().click();
+  await page.waitForTimeout(1500);
+  await shot("only-her-chats");
 
   // signs out, and in with the passkey alone
   await page.request.fetch(`${base}/api/auth/logout`, { method: "POST" });

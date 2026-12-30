@@ -1852,9 +1852,10 @@ dependencies = [
  "futures",
  "serde",
  "serde_json",
+ "socket2",
+ "tempfile",
  "thiserror 2.0.27",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -3694,6 +3695,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rsa",
+ "rustix",
  "serde",
  "serde_json",
  "serde_yaml_ng",

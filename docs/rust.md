@@ -23,6 +23,36 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Which key a turn runs on
+
+`core/env.rs` decides it. `env::for_turn(&app, &cwd, &Auth::parse(…))` gives the variables of the folder's `.envrc` (through
+direnv, only when it is allowed), and apart from them the turn's own GLM key when there is one: `ZAI_API_KEY` in that
+`.envrc`, or a provider from Settings on Z.ai whose key is in `pass`. No key of its own means the server's. `TurnEnv::give`
+puts both into the engine's `Turn` and refuses (409) when that engine cannot run on another key (`Engine::takes_key`). A model
+key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
+Claude logins from team files are not in it.
+
+## Who gets in
+
+`http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), the pairing
+token (admin), this computer (admin), a tailnet login that `tailscale serve` names (its owner is admin, anybody else waits for
+approval), a public sign-in route, else the sign-in page or a 401. What a header is worth is decided in `http/pair.rs`:
+
+- **This computer** is a connection from loopback that was asked by a loopback name (`localhost`, `127.0.0.1`), without any
+  sign of a proxy. A page on another site that points its own name at 127.0.0.1 (DNS rebinding) is a stranger.
+- **What a proxy says** (`Tailscale-User-Login`, `X-Forwarded-For`, `Cf-Connecting-Ip`) counts only on a connection from where
+  our proxies are: loopback, and in a container its gateway, because `tailscale serve` of the host comes in there.
+  `PURRCLAWS_PROXIES` (a comma list of addresses, or `none`) says it otherwise. Publish the container's port on 127.0.0.1
+  only: Docker Desktop shows every visitor as the gateway.
+- **A wrong key is a 401**, from this computer too. It never falls through to the next way in.
+
+People, their hashes and passkeys are in `users.json`, sign-in cookies in `user-sessions.json`, both 0600 and both as the Bun
+server writes them. `http/users.rs` says at its top what ends what. A `users.json` that cannot be read lets nobody in and is never
+written over. A connection that stays open asks `users::still_in` now and then: a block counts there too.
+
+Tests: `tests/people.rs` (who gets in, and the attacks), `tests/passkeys.rs` (answers that the Bun server's library took, one
+per kind of key; `bun crates/server/tests/fixtures/passkeys.ts` makes new ones), `tests/signin.rs` (sign-in plugins, tailscaled).
+
 ## Programs that embed thClaws
 
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as
