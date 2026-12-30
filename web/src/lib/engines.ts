@@ -47,7 +47,7 @@ export const defaultEngine = (v: EngineView[], chosen?: string) => chosen || v.f
 /** what a picker offers: every engine that is on, and the folder's own choice even when it is off */
 export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) => e.kind === "builtin" || e.on || e.id === chosen);
 /** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from the others' */
-export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id && e.kind === "plugin")?.ownModel);
+export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id)?.ownModel);
 const NAME: Record<string, string> = { thclaws: "thClaws" }; // before the server's list is here, or for a person who may not ask
 export const engineLabel = (v: EngineView[], id: string) => v.find((e) => e.id === id)?.label ?? NAME[id] ?? id;
 

@@ -6,7 +6,8 @@ const SECTIONS = ["engines", "plugins", "people", "account", "import", "browser"
 const FINE = /\.purrbot(-bots|-users)?\b|config\/purrbot|cache\/purrbot|purrbot (pair|plugins|command)|คำสั่ง purrbot|PURRBOT_\w+|CLAUDE\.md/g;
 export default async ({ page, open, shot, api }) => {
   await open("/", 800);
-  const chats = (await api("/api/sessions")).slice(0, 2).map((s) => `/s/${s.sessionId}`);
+  const all = await api("/api/sessions"); // an error object on a server that has no such route yet
+  const chats = (Array.isArray(all) ? all : []).slice(0, 2).map((s) => `/s/${s.sessionId}`);
   let found = 0;
   for (const lang of ["en", "th"]) {
     await page.evaluate((l) => localStorage.setItem("purrbot-lang", l), lang);

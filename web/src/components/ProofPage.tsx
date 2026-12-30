@@ -49,7 +49,7 @@ const EVENTS: BusEventType[] = ["proof.changed"];
 export function ProofPage() {
   const [rows, setRows] = useState<P[] | null>(null);
   const [run, setRun] = useState<{ busy: boolean; output?: string; ok?: boolean }>({ busy: false });
-  const load = () => fetch("/api/proof?limit=300").then((r) => r.json()).then(setRows).catch(() => setRows([]));
+  const load = () => fetch("/api/proof?limit=300").then((r) => (r.ok ? r.json() : [])).then(setRows).catch(() => setRows([]));
   // a new proof row is told on the bus (sessions/proof.ts logProof); on focus and a slow safety poll too
   useLive(EVENTS, () => void load());
   const check = async () => {

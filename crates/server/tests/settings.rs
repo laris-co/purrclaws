@@ -21,10 +21,7 @@ async fn models_of_each_engine() {
     assert_eq!(s.get("/api/models").await.status(), 404);
     s.ask(Method::PUT, "/api/config", &[], Some(r#"{"engine":"fake"}"#)).await;
     assert_eq!(body(s.get("/api/models?cwd=/tmp&auth=server").await).await, echo);
-    assert_eq!(
-        error(s.get("/api/models?auth=provider:nosuch").await).await,
-        (502, "no provider \"nosuch\" in Settings → Engines".into())
-    );
+    assert_eq!(error(s.get("/api/models?auth=provider:nosuch").await).await, (502, "no provider \"nosuch\" in Settings → Engines".into()));
     assert_eq!(body(s.get("/api/omp/models").await).await, json!([]));
 }
 
