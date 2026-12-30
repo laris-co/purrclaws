@@ -55,7 +55,7 @@ function omp(b: Body, prompt: string, step: number): Say | Refusal {
 }
 
 function answer(b: Body): Say | Refusal {
-  const at = b.messages.findLastIndex(fromPerson);
+  const at = b.messages.map(fromPerson).lastIndexOf(true);
   if (at < 0) return { status: 400, message: "the script got no prompt" };
   const step = b.messages.slice(at + 1).filter((m) => m.role === "assistant").length;
   const asker = b.tools?.some((t) => (t.name ?? t.function?.name) === "Ls") ? thclaws : omp;

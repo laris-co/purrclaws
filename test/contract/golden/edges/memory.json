@@ -1,0 +1,83 @@
+{
+  "case": "edges/memory",
+  "answer": {
+    "POST /api/brain/search {\"cwd\":\"{home}/Code/notes\",\"q\":\"x\"}": {
+      "status": 400,
+      "body": {
+        "error": "Executable not found in $PATH: \"maw\""
+      }
+    },
+    "POST /api/brain/search {\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\",\"q\":\"\"}": {
+      "status": 400,
+      "body": {
+        "error": "Executable not found in $PATH: \"maw\""
+      }
+    },
+    "POST /api/brain/search {\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\"}": {
+      "status": 400,
+      "body": {
+        "error": "Executable not found in $PATH: \"maw\""
+      }
+    },
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=-1": {
+      "status": 400,
+      "body": {
+        "error": "<no such file>"
+      }
+    },
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=1.5": {
+      "status": 200
+    },
+    "GET /api/brain/node?cwd={home}/Code/notes&i=0": {
+      "status": 400,
+      "body": {
+        "error": "<no such file>"
+      }
+    },
+    "PUT /api/brain {\"cwd\":\"{home}/Code/notes\",\"on\":true}": {
+      "status": 200,
+      "body": {
+        "here": true,
+        "project": false,
+        "built": false,
+        "on": false
+      }
+    },
+    "PUT /api/brain {\"cwd\":\"{home}/Code/github.com/demo-org/alpha-oracle\"}": {
+      "status": 200,
+      "body": {
+        "here": true,
+        "project": true,
+        "built": true,
+        "on": false,
+        "points": 12,
+        "builtAt": "2026-12-01T09:30:00+0700",
+        "seconds": 3.4,
+        "port": 4801
+      }
+    },
+    "PUT /api/brain {}": {
+      "status": 200,
+      "body": {
+        "here": true,
+        "project": false,
+        "built": false,
+        "on": false
+      }
+    },
+    "POST /api/brain/build": {
+      "status": 400,
+      "body": "refused"
+    },
+    "GET /api/brain/overview?cwd={home}/not-there": {
+      "status": 200,
+      "body": {}
+    },
+    "GET /api/brain/graph?cwd={home}/not-there": {
+      "status": 400,
+      "body": {
+        "error": "<no such file>"
+      }
+    }
+  }
+}
