@@ -6,7 +6,10 @@ export default async ({ page, open, shot, api }) => {
   await set("mqtt", { on: false });
   await set("cloudflare-tunnel", { on: false });
   await set("signin-google", { on: true });
+  // the page as it is after the switches, not when it hears of them
   await page.waitForTimeout(1500);
+  await page.reload();
+  await page.getByText("Needs a look").waitFor();
   await shot("plugins", { clip: { x: 260, y: 60, width: 1100, height: 630 } });
   const all = (await api("/api/plugin-library")).plugins;
   console.log(all.map((p) => `${p.id}: ${p.on ? "on" : "off"}, ${p.status.state}${p.status.error ? ` (${p.status.error})` : ""}`).join("\n"));
