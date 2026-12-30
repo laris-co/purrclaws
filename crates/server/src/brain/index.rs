@@ -8,8 +8,9 @@ use anyhow::{Context, ensure};
 
 use super::words;
 
-/// one more of a word in a passage says less each time (K1), and a long passage has every word more often (B)
-const K1: f32 = 1.2;
+/// one more of a word in a passage says less each time (K1: low, so finding all that was asked beats one word often), and a
+/// long passage has every word more often (B)
+const K1: f32 = 0.7;
 const B: f32 = 0.6;
 /// A long message is not about all of its words: eight that are found are enough for a full score.
 const ENOUGH: usize = 8;

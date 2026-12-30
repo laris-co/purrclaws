@@ -221,7 +221,8 @@ pub fn topics(x: &Index, near: &Near) -> Topics {
     let mut score: Vec<Vec<(f32, u32)>> = vec![Vec::new(); order.len()];
     let mut inside = vec![0u32; order.len()];
     for w in 0..x.word_count() {
-        if x.word(w).bytes().all(|b| b.is_ascii_digit()) {
+        // numbers and ids (30m, ch19) name nothing
+        if x.word(w).bytes().any(|b| b.is_ascii_digit()) {
             continue;
         }
         inside.fill(0);

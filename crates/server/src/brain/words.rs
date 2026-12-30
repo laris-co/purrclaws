@@ -18,8 +18,8 @@ const EN: &str = "a about again all also am an and any are as at be because been
     so some something still sure tell than thank thanks that the their them then there these they thing things this those to today \
     too up us use ve very want was way we well were what when where which while who why will with would yes yet you your yours";
 const TH: &str = "กว่า กัน กับ การ กำลัง ก็ ก่อน ขอ ของ ขึ้น ครับ คะ ครับผม ค่ะ คือ คุณ ความ ค่อย งั้น จง จะ จัง จาก จึง จ้า จ๊ะ จ้ะ ฉัน \
-    ช่วย ซึ่ง ด้วย ดัง ดู ต้อง ตาม ต่อ ถ้า ถึง ถูก ทั้ง ทำ ทำไม ที่ ที นะ นั่น นั้น นา นี่ นี้ น่ะ นะครับ นะคะ บ้าง บอก แบบ ประมาณ เป็น ไป ผม ผ่าน \
-    พวก พอ พี่ เพราะ เพื่อ มั้ย มัน มา มาก มี เมื่อ แม้ ยัง ยังไง ย่อม เรา แล้ว และ ละ ล่ะ เลย เล่า ว่า ส่วน สิ สำหรับ หน่อย หนู หรือ \
+    ช่วย ซึ่ง ด้วย ดัง ดู ต้อง ตาม ต่อ ถ้า ถึง ถูก ทั้ง ทำ ทำไม ที่ ที นะ นั่น นั้น นา นี่ นี้ น่ะ นะครับ นะคะ บ้าง บอก แบบ ประมาณ วัน เป็น ไป ผม ผ่าน \
+    พวก พอ พี่ เพราะ เพื่อ มั้ย มัน มา มาก มี เมื่อ แม้ ยัง ยังไง ย่อม เรา แล้ว และ ละ ล่ะ เลย เล่า วันนี้ ว่า สวัสดี ส่วน สิ สำหรับ หน่อย หนู หรือ \
     หาก ให้ ใน ได้ ไง ไม่ ไหม ไหน อย่า อย่าง อย่างไร อยู่ อยาก อะ อะไร อัน อาจ อีก เอา โดย เช่น เดี๋ยว เดียว เนี่ย เท่า ใคร ไว้ ใช่ ใช้ แต่ แค่ แห่ง";
 
 static SILENT: LazyLock<HashSet<&str>> = LazyLock::new(|| EN.split_whitespace().chain(TH.split_whitespace()).collect());
