@@ -37,13 +37,15 @@ function walk(root: string, at = ""): File[] {
   });
 }
 
+const room = HOME_LENGTH - "/home".length - WORLDS.length - 1;
+/** why no home of the wanted length fits under WORLDS (a name of 14, a dash, 6 random letters), or null */
+export const noRoom = () => (room >= 21 ? null : `the folder for the test homes has too long a path (${WORLDS.length} characters, ${WORLDS.length - 21 + room} at most): ${WORLDS}\nName a shorter one:\n  CONTRACT_TMP=/var/tmp/contract bun scripts/contract ${process.argv.slice(2).join(" ")}`);
 /** a path of the wanted length under WORLDS, so <path>/home is HOME_LENGTH long */
 function place(name: string): World {
-  const room = HOME_LENGTH - "/home".length - WORLDS.length - 1;
   const random = () => Math.random().toString(36).slice(2);
   let tail = `${name.slice(0, 14)}-${random()}`;
   while (tail.length < room) tail += random();
-  const dir = join(WORLDS, tail.slice(0, Math.max(room, name.length + 7)));
+  const dir = join(WORLDS, tail.slice(0, room));
   return { dir, home: join(dir, "home") };
 }
 
@@ -133,7 +135,6 @@ function template(): Promise<World> {
       utimesSync(join(WORLDS, had), now, now); // in use: sweep() of another checkout leaves it
       return { dir: join(WORLDS, had), home: join(WORLDS, had, "home") };
     }
-    const room = HOME_LENGTH - "/home".length - WORLDS.length - 1;
     const w = place(name);
     w.dir = join(WORLDS, name.padEnd(room, String(process.pid)));
     w.home = join(w.dir, "home");

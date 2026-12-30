@@ -51,7 +51,8 @@ The server is started with these variables and **no others** (`environment()` in
 | `PURRCLAWS_GLM_KEY_FILE`, `THCLAWS_BIN` | a made-up key, the thClaws stand-in |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | an address where nobody listens, so an HTTP client that honours them reaches nothing outside this computer |
 
-More of them for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
+The homes are made in `~/.cache/purrclaws-contract` (`CONTRACT_TMP` names another folder) and are gone when the check ends; `--keep`
+leaves them, with each server's log beside its home. More variables for your server: `--env NAME=value`. A server that says it lives in another home (`configFile` in `GET /api/info`) is
 stopped before anything else is asked.
 
 **The engines are stand-ins**, so no model is asked and every answer is the same each time. A server with an engine built in

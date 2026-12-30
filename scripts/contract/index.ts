@@ -11,7 +11,7 @@ import { ROOT, ROUTES } from "./paths";
 import { groupText, json, markdown, paint, same, summary, type GroupResult } from "./report";
 import { fromServer, routeOf, routes } from "./routes";
 import { runGroup, type Group, type Ran } from "./runner";
-import { sweep } from "./seed";
+import { noRoom, sweep } from "./seed";
 import { byAddress, serve } from "./serve";
 import { BUN, BUN_SERVER, bunBinary, start, stopOnSignals } from "./server";
 
@@ -185,7 +185,11 @@ function show(a: Args): number {
 
 const [what, ...rest] = process.argv.slice(2);
 const args = read(rest);
-sweep();
+if (what === "check" || what === "record" || what === "serve") {
+  const why = noRoom();
+  if (why) fail(why);
+  sweep();
+}
 const commands: Record<string, () => Promise<number> | number> = {
   check: () => check(args), record: () => record(args), list: () => show(args), docs: () => (writeTables(), 0),
   serve: async () => (await serve(args.command.length ? args.command : fail("serve what? bun, or a command:\n  bun scripts/contract serve bun"), { env: args.env, keep: args.keep }), 0),

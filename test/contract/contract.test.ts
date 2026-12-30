@@ -1,6 +1,9 @@
 // The contract's own tools: marks, differences, what counts as wanted or missing. (The recorded answers are checked by
 // `bun scripts/contract check`, which starts servers; nothing here does.)
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { groups } from "../../scripts/contract/cases/index";
 import { compare, lines } from "../../scripts/contract/diff";
 import { allowed, recordedCase, results } from "../../scripts/contract/golden";
@@ -132,11 +135,12 @@ describe("the whole check", () => {
 });
 
 describe("the command line", () => {
-  const run = async (...args: string[]) => {
-    const p = Bun.spawn([process.execPath, "scripts/contract/index.ts", ...args], { cwd: ROOT, env: { ...process.env, FORCE_COLOR: "0" }, stdout: "pipe", stderr: "pipe" });
+  const bun = async (args: string[], env: Record<string, string> = {}) => {
+    const p = Bun.spawn([process.execPath, ...args], { cwd: ROOT, env: { ...process.env, FORCE_COLOR: "0", ...env }, stdout: "pipe", stderr: "pipe" });
     const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
     return { code: await p.exited, out, err };
   };
+  const run = (...args: string[]) => bun(["scripts/contract/index.ts", ...args]);
   /** a stand-in for a server that runs already: what it says of its home, and everything it was asked */
   const running = async (info: unknown) => {
     const asked: string[] = [];
@@ -150,6 +154,20 @@ describe("the command line", () => {
       const r = await running(info);
       expect([r.code, r.asked]).toEqual([2, ["GET /api/info"]]);
       expect(r.err).toContain("nothing was asked of it");
+    }
+  });
+  test("the homes' folder is named by its real path, also one that is not there yet; too long a path is refused", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "contract-"));
+    try {
+      mkdirSync(join(dir, "there"));
+      symlinkSync(join(dir, "there"), join(dir, "link"));
+      const { out } = await bun(["-e", 'console.log((await import("./scripts/contract/paths")).WORLDS)'], { CONTRACT_TMP: join(dir, "link", "a", "b") });
+      expect(out.trim()).toBe(join(realpathSync(join(dir, "there")), "a", "b"));
+      const long = await bun(["scripts/contract/index.ts", "check", "bun"], { CONTRACT_TMP: join(dir, "x".repeat(60)) });
+      expect([long.code, long.out]).toEqual([2, ""]);
+      expect(long.err).toContain("CONTRACT_TMP=/var/tmp/contract bun scripts/contract check bun");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
   test("a name that fits nothing is an error, not a check that passed", async () => {
