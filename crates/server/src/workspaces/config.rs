@@ -96,6 +96,7 @@ pub fn is_engine_name(s: &str) -> bool {
 /// Settings' Save sends the whole page: every field it knows is replaced; plugins and the sign-in mode have their own ways
 /// in, so an old page never undoes a switch.
 pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
+    let _saving = app.saving();
     let was = read(app);
     let text = |k: &str| input[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(1000).collect::<String>());
     let up = if input["userPermission"].is_null() && input.get("userPermission").is_none() {
@@ -129,6 +130,7 @@ pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
 /// One plugin's switch and/or settings. No switch in the patch and none saved: it stays unsaid, so the plugin's default
 /// holds.
 pub fn set_plugin(app: &App, id: &str, patch: PluginConfig) -> Result<Config, Fail> {
+    let _saving = app.saving();
     let mut c = read(app);
     let all = c.plugins.get_or_insert_default();
     let was = all.get(id).cloned().unwrap_or_default();
@@ -137,6 +139,7 @@ pub fn set_plugin(app: &App, id: &str, patch: PluginConfig) -> Result<Config, Fa
 }
 
 pub fn set_signin(app: &App, patch: SigninConfig) -> Result<Config, Fail> {
+    let _saving = app.saving();
     let mut c = read(app);
     let was = c.signin.unwrap_or_default();
     c.signin = Some(SigninConfig { mode: patch.mode.or(was.mode), admins: patch.admins.or(was.admins) });
@@ -149,6 +152,7 @@ pub fn user_permission(app: &App) -> &'static str {
     if read(app).user_permission.as_deref() == Some("acceptEdits") { "acceptEdits" } else { "default" }
 }
 pub fn set_user_permission(app: &App, mode: Option<&str>) -> Result<Config, Fail> {
+    let _saving = app.saving();
     let mut c = read(app);
     c.user_permission = mode.filter(|m| *m == "default" || *m == "acceptEdits").map(String::from);
     save(app, c)
