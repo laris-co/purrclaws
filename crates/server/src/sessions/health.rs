@@ -118,6 +118,18 @@ fn vars(v: Value) -> Map<String, Value> {
     if let Value::Object(m) = v { m } else { Map::new() }
 }
 
+/// An engine that passes the service's answer on as it is: its words, without the JSON around them.
+fn plain(said: &str) -> String {
+    static STATUS: LazyLock<Regex> = LazyLock::new(|| re(r"\b[45]\d\d\b"));
+    let Some(at) = said.find('{') else { return said.into() };
+    let v = serde_json::Deserializer::from_str(&said[at..]).into_iter::<Value>().next().and_then(Result::ok).unwrap_or_default();
+    let Some(words) = v["error"]["message"].as_str() else { return said.into() };
+    match STATUS.find(&said[..at]) {
+        Some(s) => format!("Z.ai says no ({}): {words}", s.as_str()),
+        None => format!("Z.ai says no: {words}"),
+    }
+}
+
 /// `code` is what an old transcript calls the error (`rate_limit`); ours hold its words only.
 fn fault(said: &str, code: Option<&str>) -> Fault {
     // "Usage limit reached for 5 hour. Your limit will reset at 2026-12-31 01:14:35", "... for the past 7 days. ... Resets at ..."
@@ -138,7 +150,8 @@ fn fault(said: &str, code: Option<&str>) -> Fault {
     let limit = |kind: &str, resets: &str| {
         make("quota", Level::Bad, format!("{kind} limit reached · resets {resets}"), json!({ "kind": kind, "resets": resets }))
     };
-    let said = said.trim();
+    let words = plain(said.trim());
+    let said = words.as_str();
     let low = said.to_lowercase();
     if let Some(c) = LIMIT.captures(said) {
         return limit(&format!("{}-{}", &c[1], c[2].to_lowercase()), &c[3]);
@@ -467,7 +480,8 @@ mod tests {
             let c = check(&Input { agent: Some(&a), screen: Some(&s), now: NOW, ..Default::default() });
             let l = get(&c, "login");
             assert_eq!((l.level, l.from), (Level::Bad, "screen"), "{engine}");
-            assert!(l.proof.contains("401") && l.proof.contains("身份验证失败"), "{}", l.proof);
+            assert_eq!(l.text, "Z.ai says no (401): 身份验证失败。");
+            assert!(l.proof.contains("401") && l.proof.contains("\"1000\""), "{}", l.proof);
             assert_eq!(get(&c, "menu").level, Level::Ok);
         }
         // the talk went on
