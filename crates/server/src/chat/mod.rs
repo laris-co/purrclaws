@@ -233,7 +233,7 @@ impl Chat {
 }
 
 // a process with this id that is ours (another user's program that got the number later is not a server of ours)
-fn alive(pid: u32) -> bool {
+pub(crate) fn alive(pid: u32) -> bool {
     i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).is_some_and(|p| rustix::process::test_kill_process(p).is_ok())
 }
 

@@ -23,7 +23,10 @@ use crate::chat::{Claim, fence};
 use crate::core::bus::BusEvent;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::handover;
-use crate::engines;
+use crate::engines::{
+    self,
+    tickets::{self, Ticket},
+};
 use crate::herdr::ask_menu::{self, AskMenu};
 use crate::herdr::panes::{self, LiveAgent};
 use crate::herdr::{screen, wezterm};
@@ -218,7 +221,7 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     if app.terminals.is_running(id) {
         return Err(Fail::conflict("the terminal view is writing this session: close it first"));
     }
-    let line = command(app, &row.engine, &row.cwd, id).await?;
+    let Opens { line, ticket } = command(app, &row.engine, &row.cwd, id).await?;
     let hs = place(app, &row.cwd, how.hsession.as_deref()).await?;
     // what the engine keeps warm for this session would go on from an old copy
     for e in app.engines.list() {
@@ -231,6 +234,9 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
             panes::run_in_herdr(app, &hs, &row.cwd, &label, &line).await?
         }
     };
+    if let Some(t) = ticket {
+        t.stays(app, &ran.hsession, &ran.pane);
+    }
     is_on_its_way(app, id, &ran);
     drop(hold);
     app.log.add(
@@ -245,16 +251,25 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     Ok(Awake { summoned: "new", hsession: ran.hsession, pane: ran.pane, workspace: Some(ran.workspace) })
 }
 
+/// What opens a session in a pane: the line to type, and the ticket its program asks the model with. The ticket is over when
+/// it is dropped: who types the line says in which pane ([`Ticket::stays`]).
+#[derive(Debug)]
+pub struct Opens {
+    pub line: String,
+    pub ticket: Option<Ticket>,
+}
+
 /// The line that opens a session of this engine in this folder: its own model, the folder's permission, its variables and
-/// its key. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
-pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<String, Fail> {
+/// its way to the model. Refused with words when the engine has no terminal, is not ready, or the folder is a person's own.
+pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Opens, Fail> {
     let dir = Path::new(cwd);
     if let Some(no) = fence::scratch_refusal(dir) {
         return Err(Fail::new(403, no));
     }
-    let e = engines::pick(app, engine).await?;
     let auth = Auth::parse(env::chosen(app, cwd).as_deref());
+    let e = engines::pick_for(app, engine, &auth).await?;
     let env = env::for_turn(app, dir, &auth).await?;
+    engines::has_a_key(app, engine, env.key.as_ref()).await?;
     // the model it last answered on, else the folder's. Names without a provider (`sonnet`) mean nothing to our engines
     let last = index::transcript_of(app, id).and_then(|t| transcripts::last_model(&t.file));
     let model = last.or_else(|| prefs::read(app).model.get(cwd).cloned()).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
@@ -265,12 +280,7 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Str
     if e.history(id).await.is_none_or(|h| h.is_empty()) {
         return Err(Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label())));
     }
-    // a plugin's program never gets the key of our two engines
-    let key = if ["thclaws", "omp"].contains(&e.id()) {
-        env.key.as_ref().map(|k| k.expose().to_string()).or_else(|| app.glm_key().map(|k| k.expose().to_string()))
-    } else {
-        None
-    };
+    let ticket = tickets::for_pane(app, e.id(), env.key.as_ref(), cwd);
     let mode = Mode::of(&prefs::permission_of(app, cwd));
     let argv = [run.argv, permission(e.id(), mode).iter().map(|a| a.to_string()).collect()].concat();
     // its commands find the hub, as this session, for as long as it is in the pane
@@ -278,7 +288,8 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Str
     if let Some(pass) = pass::for_pane(app, cwd, id) {
         more.extend([pass, ("PURRBOT_URL".into(), app.own_url()), ("PURRBOT_SESSION".into(), id.into())]);
     }
-    Ok(handover::line(app, &argv, &env, &more, key.as_deref().map(|k| (GLM_KEY, k)))?)
+    let line = handover::line(app, &argv, &env, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+    Ok(Opens { line, ticket })
 }
 
 /// The folder's permission as the program's own flag. Said each time: without it thClaws and omp run every command without a

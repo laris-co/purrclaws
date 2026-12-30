@@ -157,8 +157,11 @@ docker compose down --volumes --rmi local
   page can do, or say yes to its own card. It can speak to the other agents of its team, which work with their own
   permissions. [docs/security.md](docs/security.md#inside-the-container) says how, and what is left. What holds in any
   case is the container: only what you mount into it, and the network, are in reach.
-- The key is not in the image, the container's settings or the logs. The engines need it, so a command an agent runs can
-  read it: allow commands only where you trust what the agent reads.
+- The key is not in the image, the container's settings or the logs. In the container, with the Rust server, no command of
+  an agent can read it either: only the server has it, and it passes the engines' calls to Z.ai on. In an engine's own screen
+  (Terminal, herdr) a command finds a ticket instead: with it, it can ask the model while that screen is open, and nothing
+  else ([docs/rust.md](docs/rust.md), "The model key"). Without a container the key's file is yours, and a command you allow
+  may read it. The old server (`SERVER=bun`) gives both engines the key, and a command can read it there.
 
 ---
 

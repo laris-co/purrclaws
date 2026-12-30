@@ -24,16 +24,18 @@ use crate::chat::Claim;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth, GLM_KEY};
-use crate::core::handover;
-use crate::core::{files, git};
-use crate::engines;
+use crate::core::{files, git, handover};
+use crate::engines::{
+    self,
+    tickets::{self, Ticket},
+};
 use crate::http::Fail;
 use crate::http::pass;
 use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::{home, index, live};
+use crate::workspaces::prefs;
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
-use crate::workspaces::{config, prefs};
 
 /// How long a program may take to show itself in its pane.
 const COMES_UP: Duration = Duration::from_secs(8);
@@ -294,8 +296,8 @@ impl Crew {
         // herdr brings its panes back when a session starts again: never a second one beside it
         let mut shell = None;
         if let Some(there) = who_is_here(app, true).await.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd))) {
-            // brought back by herdr itself, so without its key: that one is closed, and started again on the same talk
-            if !(start.brings_key && panes::is_restored(app, there)) {
+            // brought back by herdr itself, so without its ticket for the model: that one is closed, and started again on the same talk
+            if !(start.ticket.is_some() && panes::is_restored(app, there)) {
                 return Ok(Opened::there(
                     &there.hsession,
                     &there.pane,
@@ -340,6 +342,9 @@ impl Crew {
             Some(pane) => panes::run_in_pane(app, &hs, pane, &start.line).await?,
             None => panes::run_in_herdr(app, &hs, &b.cwd, &b.name, &start.line).await?,
         };
+        if let Some(t) = start.ticket {
+            t.stays(app, &ran.hsession, &ran.pane);
+        }
         if let Some(s) = &start.session {
             live::is_on_its_way(app, s, &ran);
         }
@@ -379,8 +384,8 @@ impl Crew {
         None
     }
 
-    /// The line to type: the engine's terminal command on the member's newest talk, with its key, its permission and, for
-    /// a new talk, who it is.
+    /// The line to type: the engine's terminal command on the member's newest talk, with its way to the model, its permission
+    /// and, for a new talk, who it is.
     async fn command(&self, b: &WsBot, engine: &dyn Engine) -> Result<Start, Fail> {
         let app = &self.app;
         let cwd = Path::new(&b.cwd);
@@ -396,39 +401,22 @@ impl Crew {
             return Err(Fail::conflict(format!("{} has no terminal of its own", engine.label())));
         };
 
-        let mut words: Vec<String> = vec![];
-        let mut brings_key = false;
-        if is_ours(engine.id()) {
-            let key = match &auth {
-                Auth::Provider(id) => config::provider(app, id).map(|p| format!("$(pass show {} | head -1)", quoted(&p.key_ref))),
-                // the folder's own .envrc brings it (direnv, below)
-                _ if turn.key.is_some() => None,
-                _ => app.glm_key().map(|_| format!("$(cat {})", quoted(&app.settings.glm_key_file.to_string_lossy()))),
-            };
-            // the pane's shell reads the key where it is kept: it is in no command line, no log, and herdr never has it
-            if let Some(k) = key {
-                brings_key = true;
-                words.push(format!("{GLM_KEY}=\"{k}\""));
-            }
-        }
-        words.extend(run.env.iter().map(|(k, v)| format!("{k}={}", quoted(v))));
-        // behind the fence its commands reach the hub with a pass, as this member: read from a pipe, so it stands on no
-        // screen and in no shell's history
+        let mut argv = run.argv;
+        argv.extend(permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).map(String::from));
+        // it asks the model with a ticket, never with the key. The ticket and the folder's variables come through a pipe: they
+        // are in no command line, no log, and herdr never has them
+        let ticket = tickets::for_pane(app, engine.id(), turn.key.as_ref(), &b.cwd);
+        // behind the fence its commands reach the hub with a pass, as this member; it goes the same way
+        let mut more = run.env;
         if let Some(token) = pass::for_member(app, &b.cwd, &self.ws.id, b, session.as_deref()) {
-            let pipe = handover::offer(app, token).map_err(|e| Fail::new(500, format!("could not hand over the pass: {e}")))?;
-            words.push(format!("{}=\"$(cat {})\"", pass::VAR, quoted(&pipe.to_string_lossy())));
-            words.push(format!("PURRBOT_URL={}", quoted(&app.own_url())));
-            words.extend(session.iter().map(|s| format!("PURRBOT_SESSION={}", quoted(s))));
+            more.extend([(pass::VAR.to_string(), token), ("PURRBOT_URL".into(), app.own_url())]);
+            more.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         }
-        if auth == Auth::Folder && (turn.key.is_some() || !turn.vars.is_empty()) {
-            words.extend(["direnv", "exec", "."].map(String::from));
-        }
-        words.extend(run.argv.iter().map(|a| quoted(a)));
-        words.extend(permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).map(String::from));
+        let mut line = handover::line(app, &argv, &turn, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
         if session.is_none()
             && let Some(file) = self.soul_file(b, engine.id())?
         {
-            words.push(format!("--append-system-prompt \"$(cat {})\"", quoted(&file)));
+            line.push_str(&format!(" --append-system-prompt \"$(cat {})\"", handover::quoted(&file)));
         }
         // herdr knows omp when it sees it and thClaws not: the line says first who sits in the pane, or nothing can attach to
         // it, the page's Terminal view included (the Bun server's engine-screen.ts types the same)
@@ -437,7 +425,7 @@ impl Crew {
         } else {
             ""
         };
-        let line = format!("{hello}{}", words.join(" "));
+        let line = format!("{hello}{line}");
         // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands
         // behind it is a command of its own. A team file is often somebody else's
         if line.chars().any(char::is_control) {
@@ -445,7 +433,7 @@ impl Crew {
                 "the command that opens it has a control character in it (its folder, its model or its .envrc): not typed",
             ));
         }
-        Ok(Start { line, session, brings_key })
+        Ok(Start { line, session, ticket })
     }
 
     /// Who the member is, where its folder does not say it already (`AGENTS.md`, which both engines read) and its engine
@@ -646,8 +634,8 @@ impl Opened {
 struct Start {
     line: String,
     session: Option<String>,
-    /// herdr could not start this one by itself
-    brings_key: bool,
+    /// what its program asks the model with; herdr could not start this one by itself
+    ticket: Option<Ticket>,
 }
 
 /// The herdr session a member lives in: the one its team file names, else one of the team's own name.
@@ -658,10 +646,6 @@ pub fn session_of(ws: &str, b: &WsBot) -> String {
 
 fn is_local(app: &App, b: &WsBot) -> bool {
     b.machine.as_deref().is_none_or(|m| m.is_empty() || m.eq_ignore_ascii_case(&app.settings.machine))
-}
-/// The two engines that call the model with our key; an engine plugin never gets it.
-fn is_ours(engine: &str) -> bool {
-    ["thclaws", "omp"].contains(&engine)
 }
 fn outside(pids: &[u32]) -> String {
     format!("running outside herdr (pid {})", pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
@@ -679,12 +663,6 @@ fn permission(engine: &str, mode: Mode) -> impl Iterator<Item = &'static str> {
         _ => &[],
     };
     words.iter().copied()
-}
-
-/// A word for a shell, as it is when nothing in it means something there.
-fn quoted(s: &str) -> String {
-    let plain = !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./:=@%+,".contains(&b));
-    if plain { s.into() } else { format!("'{}'", s.replace('\'', r"'\''")) }
 }
 
 /// Wait until the program shows itself in its pane. False: it is not there after some seconds (not installed, or it ended).

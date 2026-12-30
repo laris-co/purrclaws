@@ -46,6 +46,7 @@ use tokio_util::task::TaskTracker;
 use crate::App;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
+use crate::engines::tickets::Ticket;
 use crate::http::{Who, pass, users};
 use crate::sessions::{catch_up, index, live};
 use crate::workspaces::config;
@@ -72,8 +73,8 @@ pub(super) const HISTORY: Duration = Duration::from_secs(10);
 /// From the polite signal to the one no program can ignore.
 const PATIENCE: Duration = Duration::from_secs(3);
 
-/// What a terminal runs. `env` is the program's whole environment and may hold the model key: it goes to the program and
-/// nowhere else, so this type cannot be printed.
+/// What a terminal runs. `env` is the program's whole environment, with a ticket for the model in it: it goes to the program
+/// and nowhere else, so this type cannot be printed.
 pub struct Order {
     /// a session id, `new:<folder>`, or `herdr:<pane>`: what GET /api/info shows
     pub key: String,
@@ -83,6 +84,8 @@ pub struct Order {
     pub cwd: PathBuf,
     pub argv: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// the ticket in `env`: over when the program has ended
+    pub ticket: Option<Ticket>,
     /// what its commands may ask this server; it ends with the program
     pub pass: Option<pass::Held>,
     /// the command as the page shows it
@@ -161,6 +164,7 @@ struct Term {
     /// its process is gone (its last output may still be on the way): the number may belong to another one now
     reaped: AtomicBool,
     exit: watch::Sender<Option<i32>>,
+    ticket: Mutex<Option<Ticket>>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -333,6 +337,7 @@ impl Term {
             state: Mutex::new(State { cols: o.cols, rows: o.rows, ..Default::default() }),
             reaped: AtomicBool::new(false),
             exit: watch::channel(None).0,
+            ticket: Mutex::new(o.ticket),
             runtime,
         });
         t.log(app, "term.spawn", json!({ "command": o.label, "cwd": o.cwd, "cols": o.cols, "rows": o.rows }));
@@ -371,6 +376,8 @@ impl Term {
             let code = child.wait().map(|s| exit_code(&s)).unwrap_or(1);
             drop(pass);
             me.reaped.store(true, Ordering::SeqCst);
+            // what it left running has no more use for it
+            lock(&me.ticket).take();
             // what it wrote last comes before the news that it ended. Something it left running may keep the output open:
             // then the end is when nothing more comes
             let mut seen = me.read.load(Ordering::Relaxed);

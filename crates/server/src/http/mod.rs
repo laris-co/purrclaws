@@ -5,6 +5,7 @@ pub mod crowd;
 pub mod error;
 pub mod identity;
 pub mod input;
+pub mod model;
 pub mod openapi;
 pub mod pages;
 pub mod pair;

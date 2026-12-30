@@ -267,8 +267,9 @@ fn is_secret(name: &str) -> bool {
 
 static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     [
-        // our own: API tokens, the passes and the owner's token, and the two cookies
+        // our own: API tokens, the passes and the owner's token, tickets for the model and the two cookies
         (r"pbt_[A-Za-z0-9_-]{6,}", "pbt_***"),
+        (r"pbm_[A-Za-z0-9_-]{6,}", "pbm_***"),
         // by their shape: a pass is made for every turn, so a list of them would only grow
         (r"pb([ho])_[A-Za-z0-9_-]{16,}", "pb${1}_***"),
         (r"(purrbot_(?:pair|user)=)[^;\s]+", "$1***"),

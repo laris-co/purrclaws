@@ -10,7 +10,7 @@ use tokio::task::JoinSet;
 
 use crate::Inner;
 use crate::host::{Heard, lock};
-use crate::wire::{How, Order, Run, What};
+use crate::wire::{Hidden, How, Order, Run, What};
 
 pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
     async_stream::stream! {
@@ -25,7 +25,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
             let (store, id) = (omp.store.clone(), session.clone());
             match tokio::task::spawn_blocking(move || store.last_model(&id)).await.unwrap_or_default() {
                 // nobody chose one now: it goes on with its own, when that runs on a key we have
-                Some(last) => model = model.or(last.filter(|m| m.split_once('/').is_some_and(|(p, _)| here.keys.0.contains_key(p)))),
+                Some(last) => model = model.or(last.filter(|m| m.starts_with("zai/"))),
                 // its first turn was stopped, or failed, before omp made the file
                 None => resume = !lock(&omp.unborn).contains(&session),
             }
@@ -44,14 +44,22 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
             yield Event::Done(Outcome::failed(format!("not a session id: {session}")));
             return;
         }
-        let keys = here.keys.clone();
+        // a key of its own: the host gets it for this turn, or a pass for it that ends with this turn
+        let own = turn.key.as_ref().map(|k| k.expose().trim()).filter(|k| !k.is_empty()).map(purr_engine::Key::new);
+        let door = omp.launch.door.as_ref();
+        let pass = own.as_ref().and_then(|k| (door?.pass)(Some(k)));
+        let shown = own.as_ref().map(|k| match door {
+            Some(_) => Hidden(pass.as_ref().map(|p| p.token.clone()).unwrap_or_default()), // none: the host says there is no key
+            None => Hidden(k.expose().into()),
+        });
+        let known = here.key.clone();
         let host = tokio::select! {
             biased;
             _ = cancel.cancelled() => {
                 yield Event::Done(Outcome::cancelled());
                 return;
             }
-            h = omp.host(here) => h,
+            h = omp.host(here, own.is_some()) => h,
         };
         let host = match host {
             Ok(h) => h,
@@ -60,7 +68,11 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
                 return;
             }
         };
-        let secrets: Vec<&str> = keys.0.values().map(String::as_str).collect();
+        let secrets: Vec<&str> =
+            [known.as_ref().map(|k| k.0.as_str()), own.as_ref().map(|k| k.expose()), shown.as_ref().map(|k| k.0.as_str())]
+                .into_iter()
+                .flatten()
+                .collect();
         let clean = |s: String| without_secrets(&s, &secrets);
 
         let mut ear = host.listen(&session);
@@ -76,6 +88,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
             append: turn.append_system,
             fence: turn.fence.map(|f| f.root),
             env: turn.env,
+            key: shown.clone(),
         }));
         drop(host);
 
@@ -177,6 +190,7 @@ pub fn run(omp: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: Can
         }
         drop(asks);
         drop(ear);
+        drop(pass);
         yield Event::Done(end);
     }
     .boxed()

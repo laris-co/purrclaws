@@ -245,7 +245,7 @@ leads to nothing of the server's.
 
 | folder | who opens it | what |
 |---|---|---|
-| `/var/lib/purrclaws/data` | the server | people, sign-ins, passkeys, the pairing and the owner's token, settings, teams, rooms, tasks, the audit log, what the bots remember of whom, icons, backups |
+| `/var/lib/purrclaws/data` | the server | people, sign-ins, passkeys, the pairing and the owner's token, the panes' model tickets, settings, teams, rooms, tasks, the audit log, what the bots remember of whom, icons, backups |
 | `/var/lib/purrclaws/plugins` | all read, root writes | plugins you add: `docker compose cp my-plugin purrclaws:/var/lib/purrclaws/plugins/`. Not in the home, where a command could change a program the server starts |
 | `~/charter`, `~/team`, your folders | the agents too | they work there. A charter is read at every start: what an agent changes in it counts then |
 | `~/.purrbot/projects`, `~/.omp`, `<folder>/.thclaws` | the agents too | the talks. The engines write their own, and go on from them |
@@ -267,23 +267,22 @@ makes a new link and signs out every browser that used the old one.
 - **Use another command's pass.** On omp a command can read the environment of other commands, and of a pane's program. What
   it finds there opens the hub of that member's team, until that chat or pane ends (tried: the pass of a member woken into a
   pane answers `orchestra/tree` as that member, and 403 to `config` and `turn`). thClaws' shell cannot look into `/proc`.
-  A pane gets its variables through a named pipe in `~/.config/purrbot/handover`, so a command that reads it first gets
-  them (on either engine; not tried).
+  A pane gets its variables, its pass and its ticket, through a named pipe in `~/.config/purrbot/handover`, so a command
+  that reads it first gets them (on either engine; not tried).
 - **Type into a herdr pane, or open one.** herdr is a program of the same user and asks nobody. A command gets the rights of
   the pane: everything `purr` may do, **also on thClaws, whose folder limit does not hold in a pane** (tried: it wrote a
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
   questions. It does not get the group `den`, so none of the server's files or its API.
 - **Stop things.** It is the same user, so it can end the server, omp's host or another agent's command. The container starts
   again.
-- **Use the network**, and what else it is given: the model key is
-  [another matter](https://github.com/laris-co/purrclaws/issues/52).
+- **Use the network**, and what else it is given. The model key stays in the server ([rust.md](rust.md), "The model key"),
+  but in an engine's own screen (Terminal, a herdr pane) a command finds a ticket, and can ask the model with it while that
+  screen is open.
 - **What an engine plugin's agent starts** in its second message has the pass of the first one, which is over: `purrbot send`
   answers 401 there.
 - **Plugins and engine plugins are only as private as what they start.** A program one of them starts by name is looked up
   on a `PATH` that ends in `~/.local/bin` (an engine agent's also has what the folder's `.envrc` says), and its environment,
   a tunnel's token in it, can be read by any command.
-- **Change what omp reads as settings.** `models.yml` in omp's folder can name another address for the models, for every
-  omp chat (not tried).
 - **Go out and come back** (not tried). The command line above is about requests from inside. A command also has the
   network: if it can reach your own `tailscale serve` of this server and the proxy names it as you, the server believes it.
 

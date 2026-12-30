@@ -289,7 +289,13 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
     let r = b.post("/api/workspaces/clowder/bots/mali/wake", json!({})).await;
     assert_eq!((&r["did"], &r["awake"], &r["pane"]), (&json!("omp is open in demo, on its talk 02b3d7cd"), &json!(true), &json!("w3:p1")));
     let typed = |n: usize| herdr.asked("pane.send_input")[n]["text"].as_str().unwrap().to_string();
-    assert_eq!(typed(0), format!("ZAI_API_KEY=\"$(cat {})\" omp --resume {TALK} --approval-mode always-ask", key.display()));
+    // the key is not typed and not handed over: a ticket is, through a pipe that is read once
+    let line = typed(0);
+    assert!(line.starts_with("sh -c ") && line.ends_with(&format!(" omp --resume {TALK} --approval-mode always-ask")), "{line}");
+    let pipe = line.split(' ').find(|w| w.contains("/handover/")).unwrap().to_string();
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), tokio::fs::read_to_string(pipe)).await.unwrap().unwrap();
+    let ticket = read.strip_prefix("export ZAI_API_KEY=").unwrap().trim_end();
+    assert!(ticket.starts_with("pbm_") && b.0.app.tickets.find(&b.0.app, ticket).await.is_ok(), "{read}");
     assert_eq!(herdr.asked("workspace.create")[0], json!({ "cwd": mali, "label": "mali", "focus": false }));
     let k = &b.get("/api/workspaces/clowder/live").await[0]["keep"];
     assert_eq!(
@@ -646,8 +652,10 @@ async fn a_thclaws_member_is_told_to_herdr() {
     let r = b.post("/api/workspaces/clowder/bots/siam/wake", json!({})).await;
     assert!(!herdr.asked("pane.send_input").is_empty(), "{r}");
     let line = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
-    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; ZAI_API_KEY=";
+    let report = "herdr pane report-agent \"$HERDR_PANE_ID\" --source purrclaws --agent thclaws --state idle; sh -c ";
     assert!(line.starts_with(report) && line.contains(" thclaws --cli"), "{line}");
+    // what it asks the model with comes through the pipe: neither the key nor a ticket is typed
+    assert!(!line.contains("made-up-key-for-a-test") && !line.contains("pbm_"), "{line}");
 }
 
 #[tokio::test]
