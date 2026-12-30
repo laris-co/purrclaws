@@ -46,6 +46,9 @@ pub struct App {
     pub origins: sessions::origin::Origins,
     pub terminals: herdr::terminals::Terminals,
     pub plugins: host::manager::Plugins,
+    /// the server is told to stop: a stream without an end of its own (the debug log) ends then, or stopping would wait for
+    /// the last open page
+    pub stopping: tokio_util::sync::CancellationToken,
 }
 
 impl App {
@@ -62,14 +65,16 @@ impl App {
             origins: Default::default(),
             terminals: Default::default(),
             plugins: Default::default(),
+            stopping: Default::default(),
         });
+        app.glm_key(); // known by heart from the first line on, so the log can mask it
         engines::install(&app);
         app
     }
 
     /// The GLM key, read now (a rotated key counts from the next turn on). `None`: no key was given.
     pub fn glm_key(&self) -> Option<core::secret::Secret> {
-        core::secret::Secret::from_file(&self.settings.glm_key_file)
+        core::secret::Secret::from_file(&self.settings.glm_key_file).inspect(|k| self.log.hide(k.expose()))
     }
 
     pub fn port(&self) -> u16 {
@@ -133,7 +138,12 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     app.port.store(at.port(), Ordering::Relaxed);
     println!("purrclaws {VERSION} on http://{at}");
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).with_graceful_shutdown(stopped()).await?;
+    let stopping = app.stopping.clone();
+    let stop = async move {
+        stopped().await;
+        stopping.cancel();
+    };
+    axum::serve(listener, service).with_graceful_shutdown(stop).await?;
     for e in app.engines.list() {
         e.close().await;
     }

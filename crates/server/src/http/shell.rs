@@ -8,24 +8,26 @@
 //!   6. the handler
 //!   7. a person's filter on the answer, Server-Timing, the log, the audit line, CORS
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{ConnectInfo, MatchedPath, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
+use super::error::Words;
 use super::identity::{Door, identify};
 use super::input::Input;
 use super::schema::{self, Parse};
 use super::who::Who;
 use super::{Fail, audit, roles};
 use crate::App;
+use crate::core::debug::{ms1, num};
 
 /// The largest JSON body (a data import); an upload reads its own body with its own limit.
 const MAX_JSON: usize = 64 * 1024 * 1024;
@@ -80,30 +82,47 @@ pub fn same_origin(app: &App, h: &HeaderMap) -> bool {
     ["host", "x-forwarded-host"].iter().any(|k| h.get(*k).and_then(|v| v.to_str().ok()) == Some(host.as_str()))
 }
 
-/// Times per route since the start (ids become `:id`): GET /api/debug/routes, the slowest first.
+type Times = Mutex<HashMap<String, VecDeque<f64>>>;
+
+/// Times since the start, the newest 500 of each.
 #[derive(Default)]
 pub struct Stats {
-    routes: Mutex<HashMap<String, Vec<f64>>>,
+    /// whole requests by path (ids become `:id`)
+    routes: Times,
+    /// the handlers alone, by the route's pattern
+    handlers: Times,
 }
 impl Stats {
-    fn add(&self, route: String, ms: f64) {
-        let mut m = self.routes.lock().unwrap_or_else(|p| p.into_inner());
+    fn add(times: &Times, route: String, ms: f64) {
+        let mut m = times.lock().unwrap_or_else(|p| p.into_inner());
         let v = m.entry(route).or_default();
-        v.push(ms);
+        v.push_back(ms);
         if v.len() > 500 {
-            v.remove(0);
+            v.pop_front();
         }
     }
+    /// GET /api/debug/routes, the slowest first.
     pub fn view(&self) -> Vec<Value> {
-        let r1 = |n: f64| (n * 10.0).round() / 10.0;
-        let m = self.routes.lock().unwrap_or_else(|p| p.into_inner());
+        Self::rows(&self.routes, true)
+    }
+    /// GET /api/debug/handlers, the slowest first.
+    pub fn handlers(&self) -> Vec<Value> {
+        Self::rows(&self.handlers, false)
+    }
+    fn rows(times: &Times, total: bool) -> Vec<Value> {
+        let m = times.lock().unwrap_or_else(|p| p.into_inner());
         let mut rows: Vec<(f64, Value)> = m
             .iter()
             .map(|(route, xs)| {
-                let mut s = xs.clone();
+                let mut s: Vec<f64> = xs.iter().copied().collect();
                 s.sort_by(f64::total_cmp);
                 let q = |p: f64| s[((p * s.len() as f64) as usize).min(s.len() - 1)];
-                (q(0.95), json!({ "route": route, "count": s.len(), "p50": r1(q(0.5)), "p95": r1(q(0.95)), "max": r1(s[s.len() - 1]), "totalMs": s.iter().sum::<f64>().round() }))
+                let mut row =
+                    json!({ "route": route, "count": s.len(), "p50": ms1(q(0.5)), "p95": ms1(q(0.95)), "max": ms1(s[s.len() - 1]) });
+                if total {
+                    row["totalMs"] = num(s.iter().sum::<f64>().round());
+                }
+                (q(0.95), row)
             })
             .collect();
         rows.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -151,27 +170,52 @@ pub async fn shell(State(app): State<Arc<App>>, req: Request, next: Next) -> Res
     };
     let mut body_seen = None;
     let traced = uri.path().starts_with("/api/") && !["/api/debug", "/api/debug/client"].contains(&uri.path());
+    let pattern = req.extensions().get::<MatchedPath>().map(|m| colon(m.as_str()));
+    let mut handled = None;
     let mut r = match checked(&app, req, who.as_ref(), act, &mut body_seen).await {
         Ok((req, rule, asked)) => {
-            let r = next.run(req).await;
-            match (&who, rule) {
-                (Some(w), Some(rule)) if !w.is_admin() && rule.filter != roles::Filter::None => {
-                    filtered(&app, rule.filter, w, asked, r).await
+            let work = async {
+                let t1 = Instant::now();
+                let r = next.run(req).await;
+                handled = Some(t1.elapsed().as_secs_f64() * 1000.0);
+                match (&who, rule) {
+                    (Some(w), Some(rule)) if !w.is_admin() && rule.filter != roles::Filter::None => {
+                        filtered(&app, rule.filter, w, asked, r).await
+                    }
+                    _ => r,
                 }
-                _ => r,
+            };
+            if traced {
+                // what the handler calls nests under its request in the debug panel
+                let (name, session) = span_of(&uri);
+                let query = uri.query().map(|q| format!("?{q}").chars().take(200).collect::<String>()).unwrap_or_default();
+                let span = app.log.open(&format!("{method} {name}"), json!({ "query": query }), session.as_deref());
+                let r = span.here().within(work).await;
+                span.end(r.extensions().get::<Words>().map(|w| w.0.clone()));
+                r
+            } else {
+                work.await
             }
         }
         Err(f) => f.into_response(),
     };
+    if let Some(ms) = handled {
+        let route = pattern.as_deref().unwrap_or(if uri.path().starts_with("/api/") { "/api/*" } else { "/*" });
+        Stats::add(&app.stats.handlers, format!("{method} {route}"), ms);
+    }
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let status = r.status().as_u16();
     if traced {
-        let path: String =
-            uri.path_and_query().map(|p| if p.as_str().len() < 400 { p.as_str() } else { uri.path() }).unwrap_or_default().into();
-        app.log.add("app.http", None, json!({ "method": method.as_str(), "path": path, "status": status, "ms": ms.round() }));
-        app.stats.add(format!("{method} {}", route_key(uri.path())), ms);
+        let query = uri.query().filter(|q| !q.is_empty() && q.len() < 199).map(|q| format!("?{q}")).unwrap_or_default();
+        app.log.add(
+            "app.http",
+            None,
+            json!({ "method": method.as_str(), "path": format!("{}{query}", uri.path()), "status": status, "ms": num(ms.round()) }),
+        );
+        Stats::add(&app.stats.routes, format!("{method} {}", route_key(uri.path())), ms);
+        let handler = handled.map(|h| format!(", handle;dur={h:.1}")).unwrap_or_default();
         if status != 101
-            && let Ok(v) = HeaderValue::from_str(&format!("app;dur={ms:.1}"))
+            && let Ok(v) = HeaderValue::from_str(&format!("app;dur={ms:.1}{handler}"))
         {
             r.headers_mut().insert("server-timing", v);
         }
@@ -197,6 +241,8 @@ async fn checked(
         // the web page, or an API path nothing answers: for anybody who got in
         return if path.starts_with("/api/") && !same_origin(app, &parts.headers) {
             Err(Fail::new(403, "origin not allowed"))
+        } else if path.starts_with("/otel/") && !who.is_some_and(Who::is_admin) {
+            Err(Fail::new(403, "admins only"))
         } else {
             Ok((Request::from_parts(parts, body), None, None))
         };
@@ -236,7 +282,7 @@ async fn checked(
     if site_of(app, &parts.headers).is_some() && pattern.starts_with("/openapi") {
         return Err(Fail::new(403, "origin not allowed"));
     }
-    if (path.starts_with("/api/") || path == "/mcp") && !same_origin(app, &parts.headers) {
+    if (path.starts_with("/api/") || path.starts_with("/otel/") || path == "/mcp") && !same_origin(app, &parts.headers) {
         return Err(Fail::new(403, "origin not allowed"));
     }
     parts.extensions.insert(input);
@@ -269,6 +315,18 @@ fn decode(s: &str) -> String {
         .unwrap_or_default()
 }
 
+// a request in the call tree: its path with the session's id as ":id", and that session (else the query's)
+fn span_of(uri: &Uri) -> (String, Option<String>) {
+    let path = uri.path();
+    match path.split('/').find(|p| purr_engine::is_session_id(p)) {
+        Some(id) => (path.replacen(id, ":id", 1), Some(id.into())),
+        None => {
+            let mut q = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes());
+            (path.into(), q.find(|(k, v)| k == "session" && !v.is_empty()).map(|(_, v)| v.into_owned()))
+        }
+    }
+}
+
 // ids become ":id" and numbers ":n", so one route is one row
 fn route_key(path: &str) -> String {
     path.split('/')
@@ -294,5 +352,11 @@ mod tests {
         assert_eq!(colon("/api/workspaces/{ws}/bots/{bot}"), "/api/workspaces/:ws/bots/:bot");
         assert_eq!(route_key("/api/sessions/11111111-2222-3333-4444-555555555555/health"), "/api/sessions/:id/health");
         assert_eq!(route_key("/api/x/12"), "/api/x/:n");
+        let id = "11111111-2222-3333-4444-555555555555";
+        assert_eq!(
+            span_of(&format!("/api/sessions/{id}/health?session=x").parse().unwrap()),
+            ("/api/sessions/:id/health".into(), Some(id.into()))
+        );
+        assert_eq!(span_of(&"/api/timings?a=1&session=x".parse().unwrap()), ("/api/timings".into(), Some("x".into())));
     }
 }

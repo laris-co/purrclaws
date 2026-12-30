@@ -226,6 +226,7 @@ const TABLE: &[Row] = &[
     ("POST /api/debug/client", Access::Admin, Guard::None, Filter::None, false, "debug"),
     ("GET /api/debug/handlers", Access::Admin, Guard::None, Filter::None, false, "debug"),
     ("GET /api/debug/routes", Access::Admin, Guard::None, Filter::None, false, "debug"),
+    ("POST /otel/v1/*signal", Access::Admin, Guard::None, Filter::None, false, "OpenTelemetry into the debug log"),
     ("GET /openapi", Access::Admin, Guard::None, Filter::None, false, "API document"),
     ("GET /openapi/json", Access::Admin, Guard::None, Filter::None, false, "API document"),
     ("* /api/*", Access::User, Guard::None, Filter::None, false, "the API's 404"),
