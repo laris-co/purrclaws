@@ -45,7 +45,22 @@ pub struct Lives {
     /// one writer of keep.json at a time
     keep: Mutex<()>,
     /// sessions whose question is being answered: one answer at a time, or the second one would be for the next question
-    answering: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    answering: Turnstiles,
+    /// sessions on their way into a pane or out of it ([`hold`])
+    moving: Turnstiles,
+    /// panes a message is typed into: one at a time, or the second one lands in the work the first one started
+    typing: Turnstiles,
+}
+
+/// A lock for each name, there as long as somebody has it.
+#[derive(Default)]
+struct Turnstiles(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
+impl Turnstiles {
+    fn of(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut all = lock(&self.0);
+        all.retain(|_, m| Arc::strong_count(m) > 1);
+        all.entry(name.into()).or_default().clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,9 +84,11 @@ impl Lives {
     }
     /// Who answers this session's question holds it; who only looks waits for it.
     pub fn answering(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut a = lock(&self.answering);
-        a.retain(|_, m| Arc::strong_count(m) > 1);
-        a.entry(id.into()).or_default().clone()
+        self.answering.of(id)
+    }
+    /// Those whose time to come up is over and that no pane shows (any more) are not ours to follow.
+    pub(super) fn forget_gone(&self, live: impl Fn(&str) -> bool) {
+        lock(&self.woken).retain(|id, w| w.at.elapsed() < COMES_UP || live(id));
     }
 }
 
@@ -93,7 +110,11 @@ pub async fn waking_in(app: &App, id: &str) -> Option<(String, String)> {
             Err(_) => false,
         };
     if !on_its_way {
-        lock(&app.lives.woken).remove(id);
+        // not one that was woken while we looked
+        let mut all = lock(&app.lives.woken);
+        if all.get(id).is_some_and(|now| now.at == w.at) {
+            all.remove(id);
+        }
         return None;
     }
     Some((w.hsession, w.pane))
@@ -109,6 +130,8 @@ pub struct Wake {
     pub show: bool,
     /// where it lived before
     pub pane: Option<String>,
+    /// it is a copy: the name of its space says so
+    pub copy: bool,
 }
 
 /// Where a session is awake now.
@@ -122,11 +145,34 @@ pub struct Awake {
     pub workspace: Option<String>,
 }
 
-/// Open the SAME session in a herdr pane. Live already: that pane. Somebody else writes it: refused.
+/// A session held while it goes into a pane or out of it: one at a time. Two who press Wake get the same pane; one who
+/// puts it to sleep meanwhile waits for that pane, and closes it. Hold it until the choice ([`keep::set`]) is written too.
+pub struct Held {
+    app: Arc<App>,
+    id: String,
+    _one: tokio::sync::OwnedMutexGuard<()>,
+}
+pub async fn hold(app: &Arc<App>, id: &str) -> Held {
+    let one = app.lives.moving.of(id).lock_owned().await;
+    Held { app: app.clone(), id: id.into(), _one: one }
+}
+impl Held {
+    /// Open the SAME session in a herdr pane. Live already: that pane. Somebody else writes it: refused.
+    pub async fn wake(&self, how: Wake) -> Result<Awake, Fail> {
+        woken(&self.app, &self.id, how).await
+    }
+    /// Close the pane that holds the session (what was said stays), so its next message is one turn in the chat again. A
+    /// pane that works is not closed.
+    pub async fn sleep(&self) -> Result<Released, Fail> {
+        asleep(&self.app, &self.id).await
+    }
+}
+
+/// [`Held::wake`], for who has nothing more to do about it.
 pub async fn wake(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
+    let held = hold(app, id).await;
     // on its own: an asker who hangs up in the middle does not leave a pane nobody knows of
-    let (app, id) = (app.clone(), id.to_string());
-    tokio::spawn(async move { woken(&app, &id, how).await }).await.map_err(|e| Fail::new(500, e.to_string()))?
+    tokio::spawn(async move { held.wake(how).await }).await.map_err(|e| Fail::new(500, e.to_string()))?
 }
 
 async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
@@ -156,7 +202,10 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
     }
     let ran = match own_shell(app, &hs, how.pane.as_deref(), &row.cwd).await {
         Some(pane) => panes::run_in_pane(app, &hs, &pane, &line).await?,
-        None => panes::run_in_herdr(app, &hs, &row.cwd, &panes::space_label(&row.cwd), &line).await?,
+        None => {
+            let label = panes::space_label(&row.cwd) + if how.copy { " fork" } else { "" };
+            panes::run_in_herdr(app, &hs, &row.cwd, &label, &line).await?
+        }
     };
     lock(&app.lives.woken).insert(id.into(), Woken { hsession: ran.hsession.clone(), pane: ran.pane.clone(), at: Instant::now() });
     drop(hold);
@@ -263,9 +312,12 @@ pub struct Released {
     pub pane: Option<String>,
 }
 
-/// Close the pane that holds the session (what was said stays), so its next message is one turn in the chat again. A pane
-/// that works is not closed.
+/// [`Held::sleep`], for who has nothing more to do about it.
 pub async fn sleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
+    hold(app, id).await.sleep().await
+}
+
+async fn asleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
     let live = agent(app, id, true).await;
     if let Some(a) = live.as_ref().filter(|a| a.status == "working") {
         return Err(Fail::conflict(format!("herdr pane {} is working: wait for it to finish, or stop it there", a.pane)));
@@ -274,7 +326,6 @@ pub async fn sleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
         Some(a) => Some((a.hsession, a.pane)),
         None => waking_in(app, id).await,
     };
-    lock(&app.lives.woken).remove(id);
     let Some((hsession, pane)) = at else { return Ok(Released { released: "free", hsession: None, pane: None }) };
     let done = panes::close(app, &hsession, &pane).await;
     app.log.add("session.release", Some(id), json!({ "hsession": hsession, "pane": pane, "ok": done.is_ok() }));
@@ -282,8 +333,10 @@ pub async fn sleep(app: &Arc<App>, id: &str) -> Result<Released, Fail> {
         Ok(()) => {}
         // somebody closed it in this moment
         Err(e) if e.status == 404 => {}
+        // it stays the writer
         Err(e) => return Err(Fail::new(500, e.message)),
     }
+    lock(&app.lives.woken).remove(id);
     // the chat goes on from here: with what was said in the pane
     catch_up::session(app, id).await;
     app.bus.emit(BusEvent::Agents { ids: vec![id.into()] });
@@ -313,8 +366,23 @@ pub async fn send(app: &App, id: &str, text: &str) -> Result<(bool, String), Fai
     Ok((true, format!("herdr {pane}")))
 }
 
+/// Words as they may be typed into a pane: a line break is one, and nothing in them is a key (`\r` would send them half
+/// said, ctrl+c would end the program, and the rest would go to its shell).
+pub fn typeable(text: &str) -> String {
+    let lines = text.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n");
+    lines.chars().filter(|c| ['\n', '\t'].contains(c) || !c.is_control()).collect()
+}
+
 /// Type a message into an agent's pane. Never into a question: there it would be the answer.
 pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail> {
+    let text = typeable(text);
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Fail::bad("empty"));
+    }
+    // two messages at once: the second one looks at the pane when the first one is at work there
+    let turnstile = app.lives.typing.of(&format!("{} {}", a.hsession, a.pane));
+    let _one = turnstile.lock().await;
     match panes::pane_status(app, &a.hsession, &a.pane).await?.as_str() {
         "blocked" => return Err(Fail::conflict("it waits at a question in its pane: answer that first")),
         // it reads nothing while it works: the line would lie there and answer its next question
@@ -326,15 +394,25 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
     let herdr = panes::client(app, &a.hsession)?;
     let done = match herdr.prompt(&a.pane, text).await {
         // herdr does not know thClaws
-        Err(herdr_sdk::Error::NotFound { .. }) if text.contains('\n') => {
-            // as pasted text, or every line would be a message of its own
-            let pasted = format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""));
-            match herdr.send_text(&a.pane, &pasted).await {
-                Ok(()) => herdr.send_keys(&a.pane, &["Enter"]).await,
-                no => no,
+        Err(herdr_sdk::Error::NotFound { .. }) => {
+            if !panes::has_engine(&herdr, &a.pane).await {
+                return Err(Fail::conflict(format!("its program in herdr {} has ended: wake it again", a.pane)));
             }
+            let typed = if text.contains('\n') {
+                // as pasted text, or every line would be a message of its own
+                match herdr.send_text(&a.pane, &format!("\x1b[200~{text}\x1b[201~")).await {
+                    Ok(()) => herdr.send_keys(&a.pane, &["Enter"]).await,
+                    no => no,
+                }
+            } else {
+                // a tab is a key at its prompt
+                herdr.run(&a.pane, &text.replace('\t', " ")).await
+            };
+            if typed.is_ok() {
+                begun(app, a).await;
+            }
+            typed
         }
-        Err(herdr_sdk::Error::NotFound { .. }) => herdr.run(&a.pane, text).await,
         r => r.map(drop),
     };
     panes::invalidate(app);
@@ -342,6 +420,17 @@ pub async fn type_into(app: &App, a: &LiveAgent, text: &str) -> Result<(), Fail>
         herdr_sdk::Error::Blocked(_) => Fail::conflict("it waits at a question in its pane: answer that first"),
         e => Fail::new(502, format!("herdr agent prompt failed: {}", e.to_string().chars().take(200).collect::<String>())),
     })
+}
+
+/// Until the pane shows that it took the message: before that it still looks idle, and the next message would be typed
+/// into the work of this one.
+async fn begun(app: &App, a: &LiveAgent) {
+    for _ in 0..30 {
+        if panes::pane_status(app, &a.hsession, &a.pane).await.is_ok_and(|s| s != "idle") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 // ── its pane, read ───────────────────────────────────────────────────────────────────────────────────────────────────

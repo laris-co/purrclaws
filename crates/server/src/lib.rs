@@ -187,7 +187,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     println!("purrclaws {VERSION} on http://{at}");
     sessions::watch::start(&app);
     workspaces::repos::warm(&app);
-    core::handover::sweep(&app);
+    core::handover::start(&app);
     sessions::keeper::start(&app);
     sessions::catch_up::start(&app);
     let service = router(app.clone()).into_make_service_with_connect_info::<SocketAddr>();

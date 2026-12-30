@@ -339,6 +339,11 @@ pub async fn pane_status(app: &App, hsession: &str, pane: &str) -> Result<String
     Ok(status(&herdr, &engine, &p, agent.as_ref()).await.to_string())
 }
 
+/// Does one of our engines run in this pane right now? Without one it is a shell, and what is typed there is a command.
+pub async fn has_engine(herdr: &Herdr, pane: &str) -> bool {
+    herdr.running(pane).await.is_ok_and(|r| r.programs.iter().any(|p| engine_of(p).is_some()))
+}
+
 /// Which of our engines a program is, when it is one that a person can talk to.
 fn engine_of(p: &Program) -> Option<&'static str> {
     let argv = p.argv.as_deref().unwrap_or_default();

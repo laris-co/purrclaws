@@ -7,9 +7,13 @@
 //! so whoever sits at that pane, and what the program runs, can read it.
 
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use nix::fcntl::OFlag;
 use nix::sys::stat::Mode;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -52,7 +56,8 @@ pub fn line(
     }
     let pipe = offer(app, script)?;
     // not `. pipe`: the sh of macOS reads nothing from a pipe that way
-    Ok(format!("sh -c 'eval \"$(cat \"$0\")\"; exec \"$@\"' {} {words}", quoted(&pipe.to_string_lossy())))
+    // without them it does not start: it would run without its key, or with one of this machine's
+    Ok(format!("sh -c 'eval \"$(cat \"$0\" || echo exit 1)\"; exec \"$@\"' {} {words}", quoted(&pipe.to_string_lossy())))
 }
 
 /// A pipe that gives `text` to the first who reads it, and is gone then, or after two minutes.
@@ -84,16 +89,30 @@ fn offer(app: &App, text: String) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Pipes a server left behind that was stopped in between: a shell that waits at one goes on (without the variables, and
-/// its program says what it lacks).
-pub fn sweep(app: &App) {
+/// Pipes a server left behind that was stopped in between: once at the start, and once when the youngest of them is too old,
+/// too.
+pub fn start(app: &Arc<App>) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        for wait in [Duration::ZERO, WAIT + Duration::from_secs(5)] {
+            tokio::time::sleep(wait).await;
+            sweep(&app);
+        }
+    });
+}
+
+/// A shell that waits at an old pipe is told to give up. Its program must not start now: the session may be awake in another
+/// pane since.
+fn sweep(app: &App) {
     let old = |p: &Path| {
         std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|d| d > WAIT))
     };
     let Ok(all) = std::fs::read_dir(folder(app)) else { return };
     let mut n = 0;
     for p in all.flatten().map(|e| e.path()).filter(|p| old(p)) {
-        drop(pipe::OpenOptions::new().open_sender(&p));
+        // it does not wait for a reader: without one it cannot be opened
+        let to = std::fs::OpenOptions::new().write(true).custom_flags(OFlag::O_NONBLOCK.bits()).open(&p);
+        let _ = to.and_then(|mut to| to.write_all(b"echo 'purrclaws was stopped while this started: wake it again' >&2; exit 1\n"));
         n += usize::from(std::fs::remove_file(&p).is_ok());
     }
     if n > 0 {
@@ -144,15 +163,27 @@ mod tests {
         // one of a server that is gone: who waits at it is let go
         let old = folder(&app).join("old");
         nix::unistd::mkfifo(&old, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
-        let reader = tokio::process::Command::new("cat").arg(&old).stdout(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // before anybody waits there: touch opens it, and lets them go
         let long_ago = SystemTime::now() - Duration::from_secs(600);
         let set = std::process::Command::new("touch").args(["-t", "202601010000"]).arg(&old).status().unwrap();
         assert!(set.success() && std::fs::metadata(&old).unwrap().modified().unwrap() < long_ago);
+        let l = line(&app, &["echo".into(), "started".into()], &TurnEnv::default(), &BTreeMap::new(), Some(("K", "v"))).unwrap();
+        let there = l.split(' ').find(|w| w.contains("/handover/")).unwrap();
+        let sh = |l: String| {
+            let mut c = tokio::process::Command::new("sh");
+            c.args(["-c", &l]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+            c.spawn().unwrap()
+        };
+        let reader = sh(l.replace(there, &old.to_string_lossy()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
         sweep(&app);
         assert!(!old.exists());
         let out = tokio::time::timeout(Duration::from_secs(5), reader.wait_with_output()).await.unwrap().unwrap();
-        assert!(out.stdout.is_empty());
+        assert!(out.stdout.is_empty() && !out.status.success(), "its program does not start");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("wake it again"));
+        // nor when it comes too late
+        let out = sh(l.replace(there, "/no/such/pipe")).wait_with_output().await.unwrap();
+        assert!(out.stdout.is_empty() && !out.status.success());
     }
 
     #[test]

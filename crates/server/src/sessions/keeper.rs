@@ -160,7 +160,7 @@ async fn one(app: &App, w: &dyn World, now: u64, id: &str, k: &mut Keep, agents:
         // one that works, or that waits for a person, does not fall asleep over it
         let Some(quiet) = k.quiet_min.filter(|_| a.status != "working" && a.status != "blocked") else { return };
         let cwd = k.cwd.clone().or_else(|| a.cwd.clone()).unwrap_or_default();
-        if w.quiet_ms(sid, &cwd).await.is_none_or(|q| q <= quiet * MIN) {
+        if w.quiet_ms(sid, &cwd).await.is_none_or(|q| q <= quiet.saturating_mul(MIN)) {
             return;
         }
         let r = w.sleep(sid).await;
@@ -288,14 +288,19 @@ pub fn start(app: &Arc<App>) {
     let app = app.clone();
     tokio::spawn(async move {
         let closing = app.closing.clone();
-        let real = Real(app.clone());
         let mut clock = tokio::time::interval_at(tokio::time::Instant::now() + FIRST, EVERY);
         // a pass that took long is not made up for
         clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 () = closing.cancelled() => return,
-                _ = clock.tick() => tick(&app, &real).await,
+                _ = clock.tick() => {
+                    let real = Real(app.clone());
+                    // in a task of its own: a pass that breaks is not the end of the keeper
+                    if let Err(e) = tokio::spawn(async move { tick(&real.0, &real).await }).await {
+                        app.log.add("keep.error", None, json!({ "error": e.to_string() }));
+                    }
+                }
             }
         }
     });
@@ -330,8 +335,13 @@ impl World for Real {
         live::waking_in(&self.0, id).await.is_some()
     }
     async fn wake(&self, id: &str, hsession: &str, pane: Option<&str>) -> Result<Woke, String> {
-        let how = Wake { hsession: Some(hsession.into()), show: false, pane: pane.map(String::from) };
-        let w = live::wake(&self.0, id, how).await.map_err(|e| e.message)?;
+        let how = Wake { hsession: Some(hsession.into()), pane: pane.map(String::from), ..Default::default() };
+        let held = live::hold(&self.0, id).await;
+        // the pass began a while ago: somebody may have put it to sleep since
+        if keep::of(&self.0, id).is_none_or(|k| k.sleep != Sleep::Longrun) {
+            return Err("it is no long run any more".into());
+        }
+        let w = held.wake(how).await.map_err(|e| e.message)?;
         Ok(Woke { hsession: Some(w.hsession), pane: Some(w.pane) })
     }
     async fn sleep(&self, id: &str) -> Result<(), String> {
@@ -673,6 +683,11 @@ mod tests {
             let calls = pass(&app, Fake { agents: vec![agent(status)], quiet: ms * MIN, ..Default::default() }).await;
             assert_eq!(calls.len(), usize::from(sleeps), "{status} {ms}");
         }
+        // more minutes than there are ms: never
+        let long = Keep { quiet_min: Some(u64::MAX), ..long() };
+        keep::set(&app, "22222222-2222-3333-4444-555555555555", Some(long)).unwrap();
+        let other = LiveAgent { session_id: "22222222-2222-3333-4444-555555555555".into(), ..agent("idle") };
+        assert!(pass(&app, Fake { agents: vec![other], quiet: 61 * MIN, ..Default::default() }).await.is_empty());
         let k = keep::of(&app, ID).unwrap();
         assert_eq!((k.sleep, k.state.as_deref()), (Sleep::Adhoc, Some("slept")));
     }

@@ -44,6 +44,12 @@ async fn off<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Resul
     tokio::task::spawn_blocking(f).await.map_err(|e| Fail::new(500, e.to_string()))
 }
 
+// all of it, in a task of its own: a client that hangs up in the middle leaves no message without its Enter, and no pane
+// that nobody wrote down
+async fn whole<T: Send + 'static>(f: impl Future<Output = Result<T, Fail>> + Send + 'static) -> Result<T, Fail> {
+    tokio::spawn(f).await.map_err(|e| Fail::new(500, e.to_string()))?
+}
+
 async fn who_writes(State(app): State<Arc<App>>, SessionId(id): SessionId) -> Json<Value> {
     Json(json!({ "writer": writer::of(&app, &id).await }))
 }
@@ -126,14 +132,16 @@ struct Words {
 }
 
 async fn send(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<Words>) -> Result<Json<Value>, Fail> {
-    let text = b.text.as_deref().unwrap_or_default().trim();
+    let text = live::typeable(b.text.as_deref().unwrap_or_default()).trim().to_string();
     if text.is_empty() {
         return Err(Fail::bad("empty"));
     }
-    let (sent, to) = live::send(&app, &id, text).await?;
-    let at = app.clone();
-    off(move || origin::note(&at, &id, b.origin.as_deref() == Some("human"), b.via.as_deref(), None)).await?;
-    Ok(Json(json!({ "sent": sent, "to": to })))
+    whole(async move {
+        let (sent, to) = live::send(&app, &id, &text).await?;
+        off(move || origin::note(&app, &id, b.origin.as_deref() == Some("human"), b.via.as_deref(), None)).await?;
+        Ok(Json(json!({ "sent": sent, "to": to })))
+    })
+    .await
 }
 
 async fn question(State(app): State<Arc<App>>, SessionId(id): SessionId) -> Json<Value> {
@@ -154,8 +162,7 @@ struct Choice {
 }
 
 async fn answer(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<Choice>) -> Result<Json<Value>, Fail> {
-    // in a task of its own: a client that hangs up does not leave the answer half typed
-    tokio::spawn(async move {
+    whole(async move {
         let turnstile = app.lives.answering(&id);
         let Ok(_mine) = turnstile.try_lock() else { return Err(Fail::conflict("another answer to this menu is on its way")) };
         let Some((agent, menu)) = live::ask_of(&app, &id).await else {
@@ -171,7 +178,7 @@ async fn answer(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<C
             done("esc");
             return Ok(Json(json!({ "did": "cancel", "pane": pane })));
         }
-        let a = Answer { choose: b.choose, several: b.several, text: b.text };
+        let a = Answer { choose: b.choose, several: b.several, text: b.text.map(|t| live::typeable(&t).replace('\t', " ")) };
         let r = ask_answer::answer(&keyboard, &menu, &a, PAUSE).await;
         panes::invalidate(&app);
         let picks = r?;
@@ -182,7 +189,6 @@ async fn answer(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<C
         Ok(Json(json!({ "did": did, "label": label, "pane": pane })))
     })
     .await
-    .map_err(|e| Fail::new(500, e.to_string()))?
 }
 
 /// A real pane to answer in.
@@ -238,18 +244,22 @@ struct Summon {
 
 /// Wake it for a long run: the SAME session in a herdr pane, kept awake from now on.
 async fn summon(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B<Summon>) -> Result<Json<Value>, Fail> {
-    let a = live::wake(&app, &id, Wake { hsession: b.hsession, show: b.show != Some(false), pane: None }).await?;
-    let was = keep::of(&app, &id);
-    let cwd = index::get(&app, &id).await.map(|r| r.cwd.clone()).filter(|c| !c.is_empty());
-    let quiet = match b.quiet_min {
-        Some(n) => minutes(Some(n)),
-        // not said: what was saved stays
-        None => was.as_ref().and_then(|k| k.quiet_min),
-    };
-    keep::set(&app, &id, Some(live::long_run(was, &a, cwd, quiet)))?;
-    let mut out = json!(a);
-    (out["sessionId"], out["sleep"]) = (json!(id), json!("longrun"));
-    Ok(Json(out))
+    whole(async move {
+        let held = live::hold(&app, &id).await;
+        let a = held.wake(Wake { hsession: b.hsession, show: b.show != Some(false), ..Default::default() }).await?;
+        let was = keep::of(&app, &id);
+        let cwd = index::get(&app, &id).await.map(|r| r.cwd.clone()).filter(|c| !c.is_empty());
+        let quiet = match b.quiet_min {
+            Some(n) => minutes(Some(n)),
+            // not said: what was saved stays
+            None => was.as_ref().and_then(|k| k.quiet_min),
+        };
+        keep::set(&app, &id, Some(live::long_run(was, &a, cwd, quiet)))?;
+        let mut out = json!(a);
+        (out["sessionId"], out["sleep"]) = (json!(id), json!("longrun"));
+        Ok(Json(out))
+    })
+    .await
 }
 fn minutes(n: Option<f64>) -> Option<u64> {
     n.filter(|n| *n >= 1.0).map(|n| n.round() as u64)
@@ -289,31 +299,34 @@ async fn fork_into_herdr(State(app): State<Arc<App>>, SessionId(id): SessionId, 
         None if running.is_empty() => return Err(Fail::conflict("no herdr session is running")),
         _ => {}
     }
-    tokio::spawn(async move {
+    whole(async move {
         let title: String = row.title().chars().take(60).collect();
         let title = format!("{} (herdr)", if title.is_empty() { "session" } else { &title });
         let new = fork::copy(&app, &row, Some(&title)).await?;
         let (at, from, to) = (app.clone(), id.clone(), new.clone());
         off(move || origin::copy(&at, &from, &to, b.origin.as_deref() == Some("human"), b.via.as_deref())).await?;
-        let a = live::wake(&app, &new, Wake { hsession, show: b.show != Some(false), pane: None }).await?;
+        let a = live::wake(&app, &new, Wake { hsession, show: b.show != Some(false), pane: None, copy: true }).await?;
         app.log.add("session.fork-herdr", Some(&id), json!({ "to": new, "hsession": a.hsession, "pane": a.pane }));
         Ok(Json(json!({ "sessionId": new, "hsession": a.hsession, "workspace": a.workspace, "pane": a.pane })))
     })
     .await
-    .map_err(|e| Fail::new(500, e.to_string()))?
 }
 
 /// Back to the chat: its pane is closed, and a long run ends with it.
 async fn release(State(app): State<Arc<App>>, SessionId(id): SessionId) -> Result<Json<Value>, Fail> {
-    let r: Released = live::sleep(&app, &id).await?;
-    if keep::of(&app, &id).is_some_and(|k| k.sleep == Sleep::Longrun) {
-        keep::set(&app, &id, None)?;
-    }
-    let mut out = json!(r);
-    if r.released == "free" {
-        out["note"] = json!("no herdr pane holds this session");
-    }
-    Ok(Json(out))
+    whole(async move {
+        let held = live::hold(&app, &id).await;
+        let r: Released = held.sleep().await?;
+        if keep::of(&app, &id).is_some_and(|k| k.sleep == Sleep::Longrun) {
+            keep::set(&app, &id, None)?;
+        }
+        let mut out = json!(r);
+        if r.released == "free" {
+            out["note"] = json!("no herdr pane holds this session");
+        }
+        Ok(Json(out))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -347,19 +360,24 @@ async fn set_keep(State(app): State<Arc<App>>, SessionId(id): SessionId, B(b): B
         Some("longrun") => Some(Sleep::Longrun),
         Some(_) => return Err(Fail::bad("sleep must be one of adhoc, short, longrun, or null")),
     };
-    let was = keep::of(&app, &id);
+    whole(async move { choose(&app, &id, sleep, b).await }).await
+}
+
+async fn choose(app: &Arc<App>, id: &str, sleep: Option<Sleep>, b: SetKeep) -> Result<Json<KeepView>, Fail> {
+    let held = live::hold(app, id).await;
+    let was = keep::of(app, id);
     let cwd = match b.cwd.filter(|c| !c.is_empty()).or_else(|| was.as_ref().and_then(|k| k.cwd.clone())) {
         Some(c) => Some(c),
-        None => index::get(&app, &id).await.map(|r| r.cwd.clone()).filter(|c| !c.is_empty()),
+        None => index::get(app, id).await.map(|r| r.cwd.clone()).filter(|c| !c.is_empty()),
     };
     if sleep == Some(Sleep::Longrun) {
-        let a = live::wake(&app, &id, Wake { hsession: b.hsession, show: false, pane: None }).await?;
-        keep::set(&app, &id, Some(live::long_run(was, &a, cwd.clone(), minutes(b.quiet_min))))?;
-        return Ok(Json(live::keep_view(&app, &id, cwd.as_deref()).await));
+        let a = held.wake(Wake { hsession: b.hsession, ..Default::default() }).await?;
+        keep::set(app, id, Some(live::long_run(was, &a, cwd.clone(), minutes(b.quiet_min))))?;
+        return Ok(Json(live::keep_view(app, id, cwd.as_deref()).await));
     }
     // nothing stays awake in herdr for it
-    live::sleep(&app, &id).await?;
+    held.sleep().await?;
     // how the long run did says nothing about the new choice
-    keep::set(&app, &id, sleep.map(|sleep| Keep { sleep, cwd: cwd.clone(), ..Default::default() }))?;
-    Ok(Json(live::keep_view(&app, &id, cwd.as_deref()).await))
+    keep::set(app, id, sleep.map(|sleep| Keep { sleep, cwd: cwd.clone(), ..Default::default() }))?;
+    Ok(Json(live::keep_view(app, id, cwd.as_deref()).await))
 }

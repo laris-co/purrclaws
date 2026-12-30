@@ -341,6 +341,63 @@ async fn a_message_goes_where_the_session_runs() {
 }
 
 #[tokio::test]
+async fn two_at_once() {
+    let s = stage().await;
+    // two people press Wake: one pane, and both are told of it
+    let wake = || ok(&s, A, "summon", json!({ "show": false }));
+    let (a, b) = tokio::join!(wake(), wake());
+    let mut both = [a["summoned"].as_str().unwrap(), b["summoned"].as_str().unwrap()];
+    both.sort();
+    assert_eq!((both, &a["pane"], s.panes.at().len()), (["already", "new"], &b["pane"], 1));
+    s.panes.screen("w1:p1", PROMPT);
+    ok(&s, A, "release", json!({})).await;
+    // one wakes it, one puts it to sleep: whoever comes last has it, and nothing is awake that nobody knows of
+    for _ in 0..5 {
+        tokio::join!(post(&s, A, "summon", json!({ "show": false })), post(&s, A, "release", json!({})));
+        assert_eq!(s.panes.at().len(), usize::from(keep::of(&s.app, A).is_some()));
+        ok(&s, A, "release", json!({})).await;
+        assert!(s.panes.at().is_empty() && keep::of(&s.app, A).is_none());
+    }
+
+    // two messages: the second one is not typed into the work of the first
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    purrclaws::herdr::panes::invalidate(&s.app);
+    let panes = s.panes.clone();
+    tokio::spawn(async move {
+        while panes.typed("w1:p1").is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        panes.screen("w1:p1", "❯ go\n  ⠙ Thinking (0s)");
+    });
+    let (a, b) = tokio::join!(post(&s, A, "send", json!({ "text": "one" })), post(&s, A, "send", json!({ "text": "two" })));
+    let mut codes = [a.status().as_u16(), b.status().as_u16()];
+    codes.sort();
+    assert_eq!((codes, s.panes.typed("w1:p1").len()), ([200, 409], 1));
+}
+
+#[tokio::test]
+async fn no_key_hides_in_a_message() {
+    let s = stage().await;
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    ok(&s, A, "send", json!({ "text": "a\u{3}\tb\u{1b}[A" })).await;
+    ok(&s, A, "send", json!({ "text": "c\rreboot" })).await;
+    assert_eq!(s.panes.typed("w1:p1"), ["a b[A⏎", "\u{1b}[200~c\nreboot\u{1b}[201~", "[\"Enter\"]"]);
+    assert_eq!(error(post(&s, A, "send", json!({ "text": "\u{3}\u{4}" })).await).await, (400, "empty".into()));
+    s.panes.screen("w1:p1", "[agent asks]: Which?\n  ⠙ AskUserQuestion  5s\n");
+    let answer = tokio::time::timeout(Duration::from_secs(9), post(&s, A, "ask", json!({ "choose": 1, "text": "x\u{3}y" }))).await;
+    assert_eq!(answer.unwrap().status(), 409, "the played pane goes on asking");
+    assert_eq!(s.panes.typed("w1:p1").last().unwrap(), "xy⏎");
+    // its program ended a moment ago: a message would be a command
+    let gone = live::agent(&s.app, A, false).await.unwrap();
+    s.panes.at().get_mut("w1:p1").unwrap().argv.clear();
+    let before = s.panes.typed("w1:p1").len();
+    let e = live::type_into(&s.app, &gone, "reboot").await.unwrap_err();
+    assert_eq!((e.status.as_u16(), e.message.as_str()), (409, "its program in herdr w1:p1 has ended: wake it again"));
+    assert_eq!(s.panes.typed("w1:p1").len(), before);
+}
+
+#[tokio::test]
 async fn a_pane_with_only_a_shell_gets_no_message() {
     let s = stage().await;
     ok(&s, A, "summon", json!({ "show": false })).await;
@@ -448,6 +505,7 @@ async fn a_copy_in_herdr() {
     let new = v["sessionId"].as_str().unwrap();
     assert!(new != B && v["pane"] == "w1:p1");
     assert!(s.panes.typed("w1:p1")[0].contains(&format!("--resume {new} --approval-mode always-ask")));
+    assert_eq!(s.herdr.asked("workspace.create")[0]["label"], "shop fork");
     assert_eq!(get(&s, B, "writer").await["writer"], Value::Null, "the original has no new writer");
     let all: Value = s.get("/api/sessions").await.json().await.unwrap();
     assert!(all.as_array().unwrap().iter().any(|r| r["sessionId"] == new && r["customTitle"] == "Tidy up (herdr)"));
@@ -461,7 +519,7 @@ async fn its_own_pane_again() {
     s.panes.at().insert("w2:p1".into(), shell("/elsewhere"));
     s.panes.put("w3:p1", "omp", B, &s.cwd, "");
     let wake = async |pane: &str| {
-        let how = live::Wake { hsession: Some("demo".into()), show: false, pane: Some(pane.into()) };
+        let how = live::Wake { hsession: Some("demo".into()), pane: Some(pane.into()), ..Default::default() };
         let at = live::wake(&s.app, A, how).await.unwrap().pane;
         live::sleep(&s.app, A).await.unwrap();
         at

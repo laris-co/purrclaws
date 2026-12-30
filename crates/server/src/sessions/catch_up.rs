@@ -56,6 +56,7 @@ async fn follow(app: &Arc<App>) {
                 session(app, id).await;
             }
         }
+        app.lives.forget_gone(|id| now.contains_key(id));
         last = now;
     }
 }
@@ -63,23 +64,26 @@ async fn follow(app: &Arc<App>) {
 /// Add what its engine has and we have not. How many messages that were.
 pub async fn session(app: &Arc<App>, id: &str) -> usize {
     let (at, sid) = (app.clone(), id.to_string());
-    let read = tokio::task::spawn_blocking(move || {
-        let t = index::transcript_of(&at, &sid)?;
-        Some((t.engine.clone(), Known::read(&transcripts::last_lines(&t.file, END))))
-    });
+    let read = tokio::task::spawn_blocking(move || our_end(&at, &sid));
     let Ok(Some((engine, known))) = read.await else { return 0 };
     let Some(e) = app.engines.get(&engine) else { return 0 };
     let Some(all) = e.history(id).await else { return 0 };
-    let new = known.new_of(all);
-    if new.is_empty() {
+    if known.new_of(all.clone()).is_empty() {
         return 0;
     }
     // one writer: a turn holds the session, or we do; an agent in a pane never writes our file
     let Some(_hold) = Claim::quiet(app, id) else { return 0 };
-    let (at, sid, count) = (app.clone(), id.to_string(), new.len());
-    let done = tokio::task::spawn_blocking(move || write(&at, &engine, &sid, new)).await;
+    let (at, sid) = (app.clone(), id.to_string());
+    let done = tokio::task::spawn_blocking(move || {
+        // looked at once more now that nobody else writes: the pane was closed and this looked at it at the same moment
+        let new = our_end(&at, &sid).map(|(_, known)| known.new_of(all)).unwrap_or_default();
+        let count = new.len();
+        write(&at, &engine, &sid, new).map(|()| count)
+    })
+    .await;
     match done.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
-        Ok(()) => {
+        Ok(0) => 0,
+        Ok(count) => {
             app.log.add("session.caught-up", Some(id), json!({ "messages": count }));
             count
         }
@@ -90,7 +94,16 @@ pub async fn session(app: &Arc<App>, id: &str) -> usize {
     }
 }
 
+/// The engine of our transcript, and what it ends with.
+fn our_end(app: &App, id: &str) -> Option<(String, Known)> {
+    let t = index::transcript_of(app, id)?;
+    Some((t.engine.clone(), Known::read(&transcripts::last_lines(&t.file, END))))
+}
+
 fn write(app: &App, engine: &str, id: &str, new: Vec<Message>) -> std::io::Result<()> {
+    if new.is_empty() {
+        return Ok(());
+    }
     let e = transcripts::find(app, id).ok_or_else(|| std::io::Error::other("no transcript"))?;
     let (mut w, _) = transcripts::Writer::open(app, engine, &e.cwd, id)?;
     for m in new {
