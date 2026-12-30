@@ -38,11 +38,11 @@ Tested on Linux, x86-64 and ARM; not yet on a Mac.
    ```
 
 The link signs that browser in for a year; from then on <http://127.0.0.1:4747> is enough. Treat the link like a
-password: whoever opens it is the admin. This makes a new one (step 4 prints it) and signs out every browser that used
-the old one:
+password: whoever opens it is the admin. This makes a new one, prints it, and signs out every browser that used the old
+one (so does **New code** on the page **Pair a phone**, and that keeps the browser you press it in signed in):
 
 ```bash
-docker compose exec -u purr purrclaws purrbot pair --new > /dev/null; docker compose up -d --wait --force-recreate
+docker compose exec -u purr purrclaws purrbot pair --new
 ```
 
 For a server without a screen, open an `ssh -L 4747:127.0.0.1:4747 <server>` first, then the link on your own computer.
@@ -59,20 +59,18 @@ Every setting, the port too, goes into a file `.env`: [`.env.example`](.env.exam
 ## From a phone
 
 purrclaws listens on this computer only (127.0.0.1). Other devices come through
-[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking:
+[`tailscale serve`](https://tailscale.com/kb/1312/serve), which brings HTTPS and says who is asking. **Settings → Pair a
+phone** shows the way: one command to run on this computer, a field for the address it prints, then a QR code for the phone.
 
-```bash
-tailscale serve --bg 4747
-```
-
-Then tell purrclaws who you are, in `.env`, and run `docker compose up -d`:
+Without a code for each device: tell purrclaws who you are, in `.env`, and run `docker compose up -d`. Then open the address
+on the phone.
 
 ```bash
 PURRBOT_TAILNET_USERS=you@example.com                     # your tailscale login: gets in directly, as admin
-PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed
+PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address tailscale serve printed, instead of the field
 ```
 
-Open that address on the phone. Another login on your tailnet sees a waiting page until you approve it in Settings →
+Another login on your tailnet sees a waiting page until you approve it in Settings →
 People. Approve it as admin: a person with the role user cannot chat in purrclaws yet.
 
 ## Files, updates, backup
