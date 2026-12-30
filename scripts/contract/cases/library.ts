@@ -125,7 +125,7 @@ export const debug = new Group("debug", "What happens behind the page", [12])
 const byName = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
 export const data = new Group("data", "Your data: where it is, taking it out, bringing it back", [12])
   .get("map", "/api/data", { mask: { "[].bytes": "bytes" } })
-  .get("export", "/api/data/export", { pick: (d) => ({ ...d, workspaces: d.workspaces.map((w: { id: string; bots: unknown[] }) => ({ id: w.id, bots: w.bots.length })).sort(byName), rooms: d.rooms.map((r: { id: string; messages: unknown[] }) => ({ id: r.id, messages: r.messages.length })), tasks: d.tasks.map((t: { id: string; status: string }) => ({ id: t.id, status: t.status })) }), note: "a download; conversations and keys are not in it" })
+  .get("export", "/api/data/export", { pick: (d) => ({ ...d, workspaces: [...d.workspaces].sort(byName) }), note: "a download, whole: what is not in it cannot be brought back; conversations and keys are not in it" })
   .script("import", ["POST /api/data/import", "GET /api/data/export"], async (x) => {
     const all = x.must(await x.get("/api/data/export")).json as any;
     all.workspaces.sort(byName);
@@ -143,9 +143,9 @@ export const data = new Group("data", "Your data: where it is, taking it out, br
       "its own export again": x.brief(await x.post("/api/data/import", all)),
       "with more in it": x.brief(await x.post("/api/data/import", more)),
       "the room both have": x.brief(await x.get("/api/rooms/0a0b0c01")),
-      "the new room": x.brief(await x.get("/api/rooms/0a0b0c09"), { pick: (r) => ({ sessions: r.sessions, seen: r.seen, busy: r.busy, messages: r.messages.length }) }),
+      "the new room": x.brief(await x.get("/api/rooms/0a0b0c09")),
       "a task that was running there": x.brief(await x.get("/api/tasks/0d0e0f09")),
-      "the new team": x.brief(await x.get("/api/workspaces/from-elsewhere"), { pick: (w) => ({ id: w.id, name: w.name, bots: w.bots.length }) }),
+      "the new team": x.brief(await x.get("/api/workspaces/from-elsewhere")),
     };
   }, "only what is missing is added; nothing here is overwritten")
   .script("a-team-file-that-is-broken", ["GET /api/workspaces", "GET /api/data/export"], async (x) => {

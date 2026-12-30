@@ -17,7 +17,7 @@
       "userPermission": "default",
       "set": false,
       "defaultPermission": "default",
-      "sandbox": "<yes or no, by machine>",
+      "sandbox": "<yes or no, by machine: a boolean>",
       "bypass": false
     }
   }

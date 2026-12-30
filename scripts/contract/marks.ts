@@ -109,7 +109,7 @@ export class Marks {
     const out: Record<string, string | string[]> = {};
     const type = h.get("content-type");
     if (type) out["content-type"] = contentType(type);
-    for (const k of ["cache-control", "location", "content-disposition", "retry-after"]) if (h.has(k)) out[k] = this.text(h.get(k)!);
+    for (const k of ["cache-control", "location", "content-disposition", "retry-after", "x-accel-buffering"]) if (h.has(k)) out[k] = this.text(h.get(k)!);
     if (h.has("etag")) out.etag = this.id("etag", h.get("etag")!);
     for (const [k, v] of h) if (k.startsWith("access-control-")) out[k] = v;
     if (h.has("access-control-allow-origin") && h.has("vary")) out.vary = h.get("vary")!;
@@ -136,13 +136,13 @@ export function contentType(v: string): string {
 /** bytes that are no text: how many, and which */
 export const digest = (b: Uint8Array) => ({ bytes: b.length, sha256: createHash("sha256").update(b).digest("hex") });
 
-/** replace what a path names: "rows[].buildMs", "*.pids", "[].p50" */
+/** replace what a path names: "rows[].buildMs", "*.pids", "[].p50". What it was stays: a number that became a text is a difference */
 export function mask(v: unknown, masks: Record<string, string> | undefined): unknown {
   for (const [path, word] of Object.entries(masks ?? {})) v = put(v, path.replaceAll("[]", ".[]").split(".").filter(Boolean), word);
   return v;
 }
 function put(v: unknown, path: string[], word: string): unknown {
-  if (!path.length) return v === null || v === undefined ? v : `<${word}>`;
+  if (!path.length) return v === null || v === undefined ? v : typeof v === "string" ? `<${word}>` : `<${word}: a ${Array.isArray(v) ? "list" : typeof v}>`;
   const [head, ...rest] = path;
   if (head === "[]") return Array.isArray(v) ? v.map((x) => put(x, rest, word)) : v;
   if (!v || typeof v !== "object" || Array.isArray(v)) return v;

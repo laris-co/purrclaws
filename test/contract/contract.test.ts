@@ -65,7 +65,7 @@ describe("marks", () => {
     expect(m().headers(h)).toEqual({ "content-type": "application/json", etag: "<etag new.1>", "set-cookie": ["purrbot_user=<purrbot_user>; HttpOnly; Path=/"] });
   });
   test("mask names a place in the answer", () => {
-    expect(mask({ rows: [{ a: 1, b: 2 }, { a: null }], top: [1] }, { "rows[].a": "n", top: "x" })).toEqual({ rows: [{ a: "<n>", b: 2 }, { a: null }], top: "<x>" });
+    expect(mask({ rows: [{ a: 1, b: 2 }, { a: null }, { a: "1" }], top: [1] }, { "rows[].a": "n", top: "x" })).toEqual({ rows: [{ a: "<n: a number>", b: 2 }, { a: null }, { a: "<n>" }], top: "<x: a list>" });
   });
   test("a stream: pieces of a kind are one, a card stands behind its call", () => {
     const call = { type: "assistant", blocks: [{ type: "tool_use", id: "c1" }] }, card = { type: "approval", toolUseId: "c1" };

@@ -48,7 +48,7 @@
         "sessionId": "d4000000-0000-4000-8000-000000000001",
         "summary": "Which font does the page use?",
         "lastModified": 1795140009000,
-        "fileSize": "<bytes>",
+        "fileSize": "<bytes: a number>",
         "firstPrompt": "Which font does the page use?",
         "gitBranch": "main",
         "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",

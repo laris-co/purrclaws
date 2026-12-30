@@ -17,7 +17,7 @@
       "userPermission": "acceptEdits",
       "set": true,
       "defaultPermission": "default",
-      "sandbox": "<yes or no, by machine>",
+      "sandbox": "<yes or no, by machine: a boolean>",
       "bypass": false
     }
   }

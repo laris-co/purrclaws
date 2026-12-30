@@ -14,9 +14,9 @@
       "at": "<now>",
       "spaces": [],
       "closed": [],
-      "outside": "<whatever runs on this machine>",
-      "top": "<whatever runs on this machine>",
-      "totalMb": "<this machine's memory>"
+      "outside": "<whatever runs on this machine: a list>",
+      "top": "<whatever runs on this machine: a list>",
+      "totalMb": "<this machine's memory: a number>"
     }
   }
 }
