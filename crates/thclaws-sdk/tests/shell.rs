@@ -1,0 +1,151 @@
+//! Bash for real, on the scripted model. thClaws runs a command in a kernel sandbox by starting this very program again
+//! with `__confine`, which a normal test program does not answer: so this one has a main of its own.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::*;
+use futures::StreamExt;
+use purr_engine::*;
+use serde_json::json;
+use thclaws_sdk::ThClaws;
+use thclaws_sdk::script::Script;
+
+const KEY: &str = "made-up-key-abcdef-987654";
+
+fn bash(command: &str) -> String {
+    call("Bash", json!({ "command": command }))
+}
+
+async fn run(cwd: &std::path::Path, command: &str) -> (bool, String) {
+    let (e, _) = engine();
+    ends(&all(&e, turn(cwd, &(bash(command) + "\nsay ok")), Arc::new(AllowAll)).await).remove(0)
+}
+
+fn alive(mark: &str) -> bool {
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|p| {
+        std::fs::read(p.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains(mark) && !c.starts_with(b"/bin/sh\0-c"))
+    })
+}
+
+async fn allowed_and_denied() {
+    let (e, _) = engine();
+    let p = place();
+    let (a, b) = (p.folder("ann"), p.folder("bob"));
+    let script = bash("pwd > where.txt; cat where.txt") + "\ntell";
+    let (yes, no) = (Person::who_allows(&["Bash"]), Person::who_allows(&[]));
+    let (x, y) = tokio::join!(all(&e, turn(&a, &script), yes), all(&e, turn(&b, &script), no));
+    assert_eq!(ends(&x), [(true, a.display().to_string())]);
+    assert_eq!(std::fs::read_to_string(a.join("where.txt")).unwrap().trim(), a.display().to_string());
+    assert!(!b.join("where.txt").exists() && text(&y).contains("not on a Friday"));
+}
+
+async fn output_and_exit_code() {
+    let p = place();
+    assert_eq!(run(&p.root, "echo out; echo err >&2; exit 3").await, (false, "out\n[stderr]\nerr\n[exit code 3]".into()));
+    assert_eq!(run(&p.root, "true").await, (true, String::new()));
+    let (ok, said) = run(&p.root, "echo started; sleep 60 & echo $! > pid").await;
+    assert!(ok && said.contains("started") && said.contains("still running"), "{said}");
+    let pid = std::fs::read_to_string(p.root.join("pid")).unwrap();
+    std::process::Command::new("kill").arg(pid.trim()).status().unwrap();
+}
+
+async fn a_time_limit() {
+    let (e, _) = engine();
+    let p = place();
+    let c = call("Bash", json!({"command": "echo first; sleep 71.5", "timeout": 400}));
+    let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
+    let (ok, said) = ends(&ev).remove(0);
+    assert!(!ok && said.contains("time limit") && said.contains("first"), "{said}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!alive("71.5"), "it goes on");
+}
+
+async fn the_folders_variables_and_never_the_key() {
+    let script = Arc::new(Script::default());
+    let e = ThClaws::new(|| Some(KEY.into())).provider(move || script.clone());
+    let p = place();
+    let env = BTreeMap::from([("FROM_ENVRC".to_string(), "it's; \"quoted\" && $fine".to_string()), ("MY_MODEL_KEY".into(), KEY.into())]);
+    let t = Turn { env, ..turn(&p.root, &(bash("printf '%s\\n' \"$FROM_ENVRC\"; env") + "\nsay ok")) };
+    let (ok, said) = ends(&all(&e, t, Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said.starts_with("it's; \"quoted\" && $fine\n"), "{said}");
+    assert!(!said.contains(KEY) && !said.contains("MY_MODEL_KEY"), "{said}");
+    assert!(said.contains("THCLAWS_MODEL=zai/glm-5.4"));
+}
+
+async fn the_sandbox_keeps_a_command_in_its_folder() {
+    let p = place();
+    let (a, b) = (p.folder("ann"), p.folder("bob"));
+    // the temporary folder is open for commands, so the other place is one outside it
+    let out = std::env::current_dir().unwrap().join(format!("escape-{}", new_session_id()));
+    let (ok, said) = run(&a, &format!("echo x > {}", out.display())).await;
+    assert!(!ok && !out.exists(), "{said}");
+    assert!(!run(&a, "cat /proc/1/environ /proc/self/environ").await.0, "the environment of other programs");
+    let (ok, _) = run(&a, "echo x > mine.txt").await;
+    assert!(ok && a.join("mine.txt").exists());
+    assert_eq!(std::fs::read_dir(&b).unwrap().count(), 0);
+}
+
+async fn stop_kills_the_command_and_its_children() {
+    for (n, how) in ["cancel", "drop"].into_iter().enumerate() {
+        let (e, _) = engine();
+        let p = place();
+        let mark = format!("{}.25", 9000 + n);
+        // a shell that starts a shell that starts a sleep
+        let c = bash(&format!("echo go > go; sh -c 'sleep {mark}; true'; true"));
+        let stop = CancellationToken::new();
+        let mut s = e.run(turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll), stop.clone());
+        while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
+        // the turn goes on only while it is read
+        let _ = tokio::time::timeout(Duration::from_millis(700), s.next()).await;
+        assert!(p.root.join("go").exists() && alive(&mark), "it runs");
+        let t = Instant::now();
+        if how == "cancel" {
+            stop.cancel();
+            let rest: Vec<Event> = s.collect().await;
+            assert_eq!(outcome(&rest).stop, Stop::Cancelled);
+            assert!(!ends(&rest)[0].0);
+            assert!(t.elapsed() < Duration::from_millis(500), "{:?}", t.elapsed());
+        } else {
+            drop(s);
+        }
+        while alive(&mark) {
+            assert!(t.elapsed() < Duration::from_secs(2), "{how}: the child goes on");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+}
+
+async fn a_server_does_not_hold_the_turn() {
+    let p = place();
+    std::fs::write(p.root.join("server.js"), "").unwrap();
+    // `python -m http.server`, as thClaws knows servers, behind a step that has to be done first
+    let t = Instant::now();
+    let (ok, said) = run(&p.root, "echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1").await;
+    assert!(ok && said.contains("still running"), "{said}");
+    assert!(p.root.join("step").exists() && t.elapsed() < Duration::from_secs(20));
+    let (ok, said) = run(&p.root, "python3 -m http.server 0 --bind 127.0.0.1").await;
+    assert!(ok && said.contains("Server started"), "{said}");
+    let _ = std::process::Command::new("pkill").args(["--full", "http.server 0 --bind 127.0.0.1"]).status();
+}
+
+fn main() {
+    thclaws_sdk::maybe_handle_confine_subcommand();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    println!("\nrunning 7 tests with a shell");
+    macro_rules! test {
+        ($($name:ident)*) => { $(
+            let t = Instant::now();
+            rt.block_on($name());
+            println!("test {} ... ok ({:.1} s)", stringify!($name), t.elapsed().as_secs_f32());
+        )* };
+    }
+    test! {
+        allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
+        the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
+    }
+    println!("sandbox: {:?}", thclaws_sdk::thclaws_core::confine::enforcement_state());
+}
