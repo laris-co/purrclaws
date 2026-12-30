@@ -1,0 +1,18 @@
+{
+  "case": "people/blocked-token",
+  "route": "GET /api/me",
+  "as": "Ada, an admin, by API token",
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that API token is not valid (revoked, or its user is blocked)"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "case": "turns/leaving-is-no-stop",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"I will not wait for you\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"thclaws\",\"trace\":\"t-contract-left\"}",
+    "GET /api/timings?limit=1",
+    "GET /api/sessions/{left-chat}"
+  ],
+  "answer": {
+    "it ended": {
+      "trace": "t-contract-left",
+      "ok": true,
+      "error": null
+    },
+    "all of it is kept": {
+      "status": 200,
+      "body": [
+        {
+          "role": "user",
+          "uuid": "<uuid leaving-is-no-stop.1>",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "I will not wait for you"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "<uuid leaving-is-no-stop.2>",
+          "blocks": [
+            {
+              "type": "tool_use",
+              "id": "tc-1",
+              "name": "Ls",
+              "input": {
+                "path": "<home>/Code/notes"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "uuid": "<uuid leaving-is-no-stop.3>",
+          "blocks": [
+            {
+              "type": "tool_result",
+              "text": "",
+              "toolUseId": "tc-1",
+              "isError": false,
+              "images": []
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "uuid": "<uuid leaving-is-no-stop.4>",
+          "model": "zai/glm-5.4",
+          "blocks": [
+            {
+              "type": "text",
+              "text": "สวัสดี first: I will not wait for you\n"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

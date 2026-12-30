@@ -1,0 +1,22 @@
+{
+  "case": "settings/config-wrong-type",
+  "route": "PUT /api/config",
+  "request": {
+    "method": "PUT",
+    "path": "/api/config",
+    "body": {
+      "defaultModel": 5
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.defaultModel: must be string",
+      "on": "body",
+      "property": "defaultModel"
+    }
+  }
+}

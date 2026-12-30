@@ -1,0 +1,21 @@
+{
+  "case": "files/upload-long-name",
+  "route": "POST /api/upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload?name=../../aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt&type=text/plain",
+    "raw": "hello"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "path": "<a new file in uploads>",
+      "mediaType": "text/plain",
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt",
+      "size": 5
+    }
+  }
+}

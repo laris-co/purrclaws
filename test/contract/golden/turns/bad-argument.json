@@ -1,0 +1,22 @@
+{
+  "case": "turns/bad-argument",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "args": "--resume abc"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "--resume is managed by purrbot"
+    }
+  }
+}

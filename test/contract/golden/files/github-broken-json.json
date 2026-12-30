@@ -1,0 +1,18 @@
+{
+  "case": "files/github-broken-json",
+  "route": "POST /api/github",
+  "request": {
+    "method": "POST",
+    "path": "/api/github",
+    "raw": ""
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

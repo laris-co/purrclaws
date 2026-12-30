@@ -1,0 +1,17 @@
+{
+  "case": "sessions/messages-bad-id",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/not-an-id"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

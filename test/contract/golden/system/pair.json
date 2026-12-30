@@ -1,0 +1,20 @@
+{
+  "case": "system/pair",
+  "route": "GET /api/pair",
+  "request": {
+    "method": "GET",
+    "path": "/api/pair"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "link": "https://testbox.example/?pair=contract-pair-token-made-up-0001",
+      "qr": "<an SVG picture of the link>",
+      "port": "<port>",
+      "here": true
+    }
+  }
+}

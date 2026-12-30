@@ -1,0 +1,18 @@
+{
+  "case": "sessions/summon",
+  "route": "POST /api/sessions/:id/summon",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/summon",
+    "body": {}
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "a thclaws session: only Claude Code sessions run in herdr"
+    }
+  }
+}

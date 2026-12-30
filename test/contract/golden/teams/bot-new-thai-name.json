@@ -1,0 +1,20 @@
+{
+  "case": "teams/bot-new-thai-name",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "ซีต้า"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "give the bot an id in English letters (it names the folder), e.g. fah-fun"
+    }
+  }
+}

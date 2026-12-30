@@ -1,0 +1,21 @@
+{
+  "case": "charter/import-no-charter",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "type": "charter",
+      "path": "{home}/Code/notes"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "folder: not a charter: no teams/ in <home>/Code/notes"
+    }
+  }
+}

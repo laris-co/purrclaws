@@ -1,0 +1,21 @@
+{
+  "case": "hub/sync-unknown-bot",
+  "route": "POST /api/orchestra/sync",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/sync",
+    "body": {
+      "ws": "demo-team",
+      "bot": "nobody"
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such bot in that workspace"
+    }
+  }
+}

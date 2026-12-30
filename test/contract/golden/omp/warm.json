@@ -1,0 +1,37 @@
+{
+  "case": "omp/warm",
+  "route": "GET /api/pool/omp",
+  "request": {
+    "method": "GET",
+    "path": "/api/pool/omp"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "key": "<which process>",
+        "busy": false,
+        "sessions": [
+          "<omp-chat>"
+        ]
+      },
+      {
+        "key": "<which process>",
+        "busy": false,
+        "sessions": [
+          "b2000000-0000-7000-8000-000000000001"
+        ]
+      },
+      {
+        "key": "<which process>",
+        "busy": false,
+        "sessions": [
+          "<uuid thinking.1>"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "case": "settings/workspaces-after-reset",
+  "route": "GET /api/workspaces",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "local",
+        "name": "This computer",
+        "kind": "local"
+      }
+    ]
+  }
+}

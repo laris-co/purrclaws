@@ -1,0 +1,20 @@
+{
+  "case": "teams/add-no-such-folder",
+  "route": "POST /api/workspaces/:ws/add",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/second-team/add",
+    "body": {
+      "cwd": "{home}/not-there"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such folder on this computer: <home>/not-there"
+    }
+  }
+}

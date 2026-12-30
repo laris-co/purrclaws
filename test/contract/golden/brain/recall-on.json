@@ -1,0 +1,28 @@
+{
+  "case": "brain/recall-on",
+  "route": "PUT /api/brain",
+  "request": {
+    "method": "PUT",
+    "path": "/api/brain",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle",
+      "on": true
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "here": true,
+      "project": true,
+      "built": true,
+      "on": true,
+      "points": 12,
+      "builtAt": "2026-12-01T09:30:00+0700",
+      "seconds": 3.4,
+      "port": 4801
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "case": "tasks/new",
+  "note": "the bot by its id or name; a title is cut at 200 characters",
+  "route": "POST /api/tasks",
+  "request": {
+    "method": "POST",
+    "path": "/api/tasks",
+    "body": {
+      "workspace": "night-notes",
+      "bot": "Notes",
+      "title": " Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. ",
+      "detail": " All of it. ",
+      "by": "beta"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<task>",
+      "title": "Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write it down. Write",
+      "detail": "All of it.",
+      "workspace": "night-notes",
+      "bot": "notes",
+      "by": "beta",
+      "status": "todo",
+      "createdAt": "<now>"
+    }
+  }
+}

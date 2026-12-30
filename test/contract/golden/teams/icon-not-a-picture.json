@@ -1,0 +1,21 @@
+{
+  "case": "teams/icon-not-a-picture",
+  "route": "PUT /api/bots/icon",
+  "request": {
+    "method": "PUT",
+    "path": "/api/bots/icon?key=notes&folder={home}/Code/notes",
+    "headers": {
+      "content-type": "text/plain"
+    },
+    "raw": "hello"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "icon must be png, jpeg, webp, gif or svg"
+    }
+  }
+}

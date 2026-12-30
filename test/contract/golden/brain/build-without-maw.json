@@ -1,0 +1,21 @@
+{
+  "case": "brain/build-without-maw",
+  "route": "POST /api/brain/build",
+  "request": {
+    "method": "POST",
+    "path": "/api/brain/build",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle",
+      "name": "alpha"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Executable not found in $PATH: \"maw\""
+    }
+  }
+}

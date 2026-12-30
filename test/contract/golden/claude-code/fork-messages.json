@@ -1,0 +1,66 @@
+{
+  "case": "claude-code/fork-messages",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/{copy}"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "etag": "<etag fork-messages.1>"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "<uuid fork-messages.2>",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Which font does the page use?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid fork-messages.3>",
+        "model": "claude-sonnet-5",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "toolu_1",
+            "name": "Grep",
+            "input": {
+              "pattern": "font"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "<uuid fork-messages.4>",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "no matches",
+            "toolUseId": "toolu_1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "<uuid fork-messages.5>",
+        "model": "claude-sonnet-5",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "None of its own: the browser's."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "case": "teams/trust-nobody-waits",
+  "route": "POST /api/workspaces/:ws/bots/:bot/trust",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/bots/alpha-oracle/trust"
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no pane of this member is waiting at a prompt"
+    }
+  }
+}

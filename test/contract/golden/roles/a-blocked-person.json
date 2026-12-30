@@ -1,0 +1,42 @@
+{
+  "case": "roles/a-blocked-person",
+  "as": "Kit, blocked, by API token",
+  "answer": {
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    }
+  }
+}

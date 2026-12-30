@@ -1,0 +1,23 @@
+{
+  "case": "signin/unknown-name",
+  "note": "the same words as a wrong password",
+  "route": "POST /api/auth/login",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "body": {
+      "login": "nobody-here",
+      "password": "nope"
+    }
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "wrong name or password"
+    }
+  }
+}

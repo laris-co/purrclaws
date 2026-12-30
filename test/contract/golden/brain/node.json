@@ -1,0 +1,44 @@
+{
+  "case": "brain/node",
+  "answer": {
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=0": {
+      "status": 200,
+      "body": {
+        "i": 0,
+        "room": "learnings",
+        "title": "learnings 0",
+        "text": "Memory 0 of learnings.\nIts second part.",
+        "at": "2026-11-20"
+      }
+    },
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=4": {
+      "status": 200,
+      "body": {
+        "i": 4,
+        "room": "retros",
+        "title": "retros 4",
+        "text": "a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. a long memory. ",
+        "at": "2026-11-24"
+      }
+    },
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=5": {
+      "status": 200,
+      "body": {
+        "i": 5,
+        "room": "logs",
+        "title": "logs 5",
+        "text": "Memory 5 of logs.\nIts second part."
+      }
+    },
+    "GET /api/brain/node?cwd={home}/Code/github.com/demo-org/alpha-oracle&i=11": {
+      "status": 200,
+      "body": {
+        "i": 11,
+        "room": "logs",
+        "title": "logs 11",
+        "text": "Memory 11 of logs.\nIts second part.",
+        "at": "2026-12-01"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "case": "shell/document-page",
+  "route": "GET /openapi",
+  "request": {
+    "method": "GET",
+    "path": "/openapi"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "body": "a page that shows the document"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "teams/bot-wrong-type",
+  "route": "PUT /api/workspaces/:ws/bots/:bot",
+  "request": {
+    "method": "PUT",
+    "path": "/api/workspaces/demo-team/bots/alpha-oracle",
+    "body": {
+      "aliases": 5
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.aliases: must be array",
+      "on": "body",
+      "property": "aliases"
+    }
+  }
+}

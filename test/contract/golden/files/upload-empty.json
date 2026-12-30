@@ -1,0 +1,18 @@
+{
+  "case": "files/upload-empty",
+  "route": "POST /api/upload",
+  "request": {
+    "method": "POST",
+    "path": "/api/upload",
+    "raw": ""
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "empty upload"
+    }
+  }
+}

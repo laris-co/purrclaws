@@ -1,0 +1,22 @@
+{
+  "case": "turns/provider-without-a-key",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "auth": "provider:nokey"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "could not read \"providers/missing\" from pass"
+    }
+  }
+}

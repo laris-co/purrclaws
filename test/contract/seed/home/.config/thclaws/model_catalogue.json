@@ -1,0 +1,22 @@
+{
+  "providers": {
+    "zai": {
+      "models": {
+        "zai/glm-5.4": {
+          "context": 200000
+        },
+        "zai/glm-5.4-air": {
+          "context": 128000
+        },
+        "zai/glm-4.9": {}
+      }
+    },
+    "other": {
+      "models": {
+        "other/never-listed": {
+          "context": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "case": "settings/prefs",
+  "route": "GET /api/prefs",
+  "request": {
+    "method": "GET",
+    "path": "/api/prefs"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "pinnedSessions": [
+        "a1000000-0000-4000-8000-000000000001"
+      ],
+      "pinnedFolders": [
+        "<home>/Code/github.com/demo-org/alpha-oracle"
+      ],
+      "auth": {
+        "<home>/Code/github.com/demo-org/beta-app": "folder"
+      },
+      "model": {
+        "<home>/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+        "oracle:alpha-oracle": "zai/glm-5.4"
+      },
+      "args": {
+        "<home>/Code/github.com/demo-org/beta-app": "--demo-flag two"
+      },
+      "bots": {
+        "oracle:beta-oracle": {
+          "name": "Beta (here)",
+          "icon": "<home>/.config/purrbot/icons/beta.png",
+          "color": "#e0a458"
+        },
+        "oracle:nameless": {
+          "name": "No icon"
+        }
+      },
+      "hiddenSessions": [
+        "a1000000-0000-4000-8000-000000000005"
+      ],
+      "archivedSessions": [
+        "b2000000-0000-7000-8000-000000000002"
+      ],
+      "engine": {
+        "<home>/Code/github.com/demo-org/beta-app": "omp"
+      },
+      "perm": {
+        "<home>/Code/github.com/demo-org/beta-app": "acceptEdits"
+      }
+    }
+  }
+}

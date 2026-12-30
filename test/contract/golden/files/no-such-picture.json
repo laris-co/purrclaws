@@ -1,0 +1,17 @@
+{
+  "case": "files/no-such-picture",
+  "route": "GET /api/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/file?path={home}/Pictures/dog.png"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

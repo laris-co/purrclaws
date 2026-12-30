@@ -1,0 +1,34 @@
+{
+  "case": "sessions/table-limit",
+  "route": "GET /api/sessions/table",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/table?limit=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "builtAt": "<now>",
+      "buildMs": "<ms>",
+      "refreshing": false,
+      "rows": [
+        {
+          "sessionId": "b2000000-0000-7000-8000-000000000001",
+          "title": "The button's colour",
+          "who": "owner@example.com",
+          "whoKind": "human",
+          "project": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "projectName": "alpha-oracle",
+          "folder": "(root)",
+          "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+          "engine": "omp",
+          "createdAt": 1796781600000,
+          "lastModified": 1796781621000
+        }
+      ]
+    }
+  }
+}

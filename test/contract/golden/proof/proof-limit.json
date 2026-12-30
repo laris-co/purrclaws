@@ -1,0 +1,53 @@
+{
+  "case": "proof/proof-limit",
+  "route": "GET /api/proof",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof?limit=2"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "at": 1796781601000,
+        "engine": "omp",
+        "engineName": "omp",
+        "process": null,
+        "viaP": false,
+        "sdkStdio": null,
+        "dest": "api.anthropic.com (Claude, default)",
+        "creds": [],
+        "model": "omp",
+        "claudeCode": "omp acp",
+        "provider": null,
+        "keyRef": null,
+        "session": "b2000000-0000-7000-8000-000000000001",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "trace": "t-demo-5",
+        "queuedAt": null,
+        "startedAt": 1796781600000,
+        "firstTokenAt": 1796781605000,
+        "endedAt": 1796781620000,
+        "durationMs": 20000,
+        "apiMs": null,
+        "costUsd": 0.0174,
+        "tokens": {
+          "in": 1200,
+          "out": 40,
+          "cacheRead": 1000,
+          "cacheWrite": 0
+        },
+        "numTurns": 1,
+        "ok": true,
+        "error": null,
+        "origin": "human",
+        "via": "web",
+        "from": null,
+        "login": "local"
+      }
+    ]
+  }
+}

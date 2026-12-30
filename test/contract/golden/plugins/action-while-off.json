@@ -1,0 +1,17 @@
+{
+  "case": "plugins/action-while-off",
+  "route": "POST /api/plugin-library/:id/action/:action",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugin-library/hello/action/greet"
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Hello is off"
+    }
+  }
+}

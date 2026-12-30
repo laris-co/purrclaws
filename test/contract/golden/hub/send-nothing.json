@@ -1,0 +1,22 @@
+{
+  "case": "hub/send-nothing",
+  "route": "POST /api/orchestra/send",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/send",
+    "body": {
+      "ws": "demo-team",
+      "bot": "alpha",
+      "text": " "
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "empty"
+    }
+  }
+}

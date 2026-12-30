@@ -1,0 +1,55 @@
+{
+  "case": "shell/head",
+  "note": "HEAD answers like GET, without the body",
+  "answer": {
+    "HEAD /": {
+      "status": 200,
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-cache"
+      }
+    },
+    "HEAD /api/me": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /api/config": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /api/sessions": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /api/sessions/a1000000-0000-4000-8000-000000000001": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /api/rooms/0a0b0c01": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /api/nope": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      }
+    },
+    "HEAD /openapi/json": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json"
+      }
+    }
+  }
+}

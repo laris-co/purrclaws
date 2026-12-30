@@ -1,0 +1,58 @@
+{
+  "case": "mcp/list-bots",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "list_bots",
+        "arguments": {}
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "workspace": "demo-team",
+        "bot": "alpha-oracle",
+        "name": "Alpha",
+        "title": "Keeps the login page"
+      },
+      {
+        "workspace": "demo-team",
+        "bot": "beta-app",
+        "name": "Beta"
+      },
+      {
+        "workspace": "demo-team",
+        "bot": "gamma-oracle",
+        "name": "Gamma",
+        "title": "Has no folder here"
+      },
+      {
+        "workspace": "demo-team",
+        "bot": "delta-oracle",
+        "name": "Delta",
+        "title": "Lives elsewhere"
+      },
+      {
+        "workspace": "night-notes",
+        "bot": "notes",
+        "name": "Notes",
+        "title": "Writes things down"
+      }
+    ]
+  }
+}

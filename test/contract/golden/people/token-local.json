@@ -1,0 +1,20 @@
+{
+  "case": "people/token-local",
+  "route": "POST /api/me/tokens",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/tokens",
+    "body": {
+      "name": "x"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this sign-in is not a person: invite yourself (purrbot users invite <name> --role admin)"
+    }
+  }
+}

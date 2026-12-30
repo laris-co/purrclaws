@@ -1,0 +1,21 @@
+{
+  "case": "herdr/show-bad-pane",
+  "route": "POST /api/herdr/show",
+  "request": {
+    "method": "POST",
+    "path": "/api/herdr/show",
+    "body": {
+      "hsession": "demo",
+      "pane": "x"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "bad herdr session, workspace or pane"
+    }
+  }
+}

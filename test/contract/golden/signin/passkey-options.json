@@ -1,0 +1,20 @@
+{
+  "case": "signin/passkey-options",
+  "route": "POST /api/auth/passkey/options",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/passkey/options"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "rpId": "testbox.example",
+      "userVerification": "preferred",
+      "a challenge": true
+    }
+  }
+}
