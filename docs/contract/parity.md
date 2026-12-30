@@ -2,15 +2,15 @@
 
 Written by `bun scripts/contract check --parity docs/contract/parity.md ./target/debug/purrclaws`: do not edit it.
 
-Of 1436 questions, 1263 are answered as the Bun server answered them, 173 differ as wanted, 0 differ, 0 are missing.
+Of 1436 questions, 1254 are answered as the Bun server answered them, 182 differ as wanted, 0 differ, 0 are missing.
 [README.md](README.md) says how the answers were recorded and how they are compared.
 
 | group | routes | cases | ok | allowed | differs | missing |
 |---|--:|--:|--:|--:|--:|--:|
-| `shell` | 11 | 39 | 31 | 8 | 0 | 0 |
+| `shell` | 11 | 39 | 30 | 9 | 0 | 0 |
 | `roles` | 156 | 486 | 483 | 3 | 0 | 0 |
-| `people` | 16 | 59 | 58 | 1 | 0 | 0 |
-| `signin` | 13 | 48 | 37 | 11 | 0 | 0 |
+| `people` | 16 | 59 | 56 | 3 | 0 | 0 |
+| `signin` | 13 | 48 | 31 | 17 | 0 | 0 |
 | `settings` | 13 | 38 | 25 | 13 | 0 | 0 |
 | `system` | 15 | 28 | 22 | 6 | 0 | 0 |
 | `turns` | 13 | 39 | 19 | 20 | 0 | 0 |
@@ -35,7 +35,7 @@ Of 1436 questions, 1263 are answered as the Bun server answered them, 173 differ
 | `edges` | 85 | 221 | 194 | 27 | 0 | 0 |
 | `chains` | 5 | 7 | 6 | 1 | 0 | 0 |
 | `engine-plugin` | 11 | 19 | 14 | 5 | 0 | 0 |
-| **all** | 158 | 1436 | 1263 | 173 | 0 | 0 |
+| **all** | 158 | 1436 | 1254 | 182 | 0 | 0 |
 
 ## The differences that are wanted
 
@@ -57,6 +57,11 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `shell/invite-page` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/invite-page` at `body[6]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/invite-page-too-old` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
+- `shell/a-page-on-this-computer` at `status`, right: `403`: a page on another localhost port (its Origin is not the Host it asks) is another program; the old code trusted any 127.0.0.1/localhost origin, which let a neighbour drive and read the API (#13)
+- `shell/a-page-on-this-computer` at `body`, right: `{"error":"origin not allowed"}`: a page on another localhost port is another program; the old code trusted any 127.0.0.1/localhost origin (#13)
+- `shell/sign-in-page` at `body[6]`: the sign-in page's inline script carries a per-request CSP nonce now, so no page can inject one (#13)
+- `shell/waiting-page` at `body[5]`: the waiting page's inline script carries a per-request CSP nonce now (#13)
+- `shell/invite-page` at `body[7]`: the set-password page's inline script carries a per-request CSP nonce now (#13)
 
 ### roles
 
@@ -67,6 +72,8 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 ### people
 
 - `people/passkey-options` at `body.rp.name`, right: `purrclaws`: the app says its own name, purrclaws; the command is still called purrbot (#39)
+- `people/password-change` at `headers.set-cookie[0]`: the sign-in cookie is __Host- now (Secure, Path=/, no Domain) so a neighbour on another loopback port cannot plant one; the old name was purrbot_user (#13)
+- `people/password-changed-old-cookie` at `headers.set-cookie[1]`, right: `__Host-purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: a new password also clears the __Host- cookie (#13)
 
 ### signin
 
@@ -81,6 +88,15 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `signin/no-password#[local] POST /api/users/invite` at `body.error`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `signin/owner-only-page` at `body.says`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `signin/owner-only-page-tailnet` at `body.says`, right: `This purrclaws is for its owner only, and noi@example.com is not its owner.`: the app says its own name, purrclaws; the command is still called purrbot (#39)
+- `signin/invite-accept` at `headers.set-cookie[0]`: the sign-in cookie is __Host- now so a neighbour cannot plant one; the old name was purrbot_user (#13)
+- `signin/password-in-and-out` at `login.headers.set-cookie[0]`: the sign-in cookie is __Host- now so a neighbour cannot plant one; the old name was purrbot_user (#13)
+- `signin/password-in-and-out` at `logout.headers.set-cookie[1]`, right: `__Host-purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: signing out also clears the __Host- cookie (#13)
+- `signin/password-in-and-out` at `["and no longer"].headers.set-cookie[1]`, right: `__Host-purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: signing out also clears the __Host- cookie (#13)
+- `signin/logout-nobody` at `headers.set-cookie[1]`, right: `__Host-purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: logging out clears the __Host- cookie too (#13)
+- `signin/passkey-in` at `["signed in"].headers.set-cookie[0]`: the sign-in cookie is __Host- now so a neighbour cannot plant one; the old name was purrbot_user (#13)
+- `signin/google-start` at `["and a cookie for the way back"][0]`: the sign-in flow cookie is __Host- now, which forbids a Path, so Path=/ not Path=/api/auth/signin; the old name was purrbot_signin (#13)
+- `signin/google-back-without-a-start` at `headers.set-cookie[0]`, right: `__Host-purrbot_signin=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: the sign-in flow cookie is __Host- now, cleared at Path=/; the old name was purrbot_signin at Path=/api/auth/signin (#13)
+- `signin/google-back-stopped` at `headers.set-cookie[0]`, right: `__Host-purrbot_signin=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure`: the sign-in flow cookie is __Host- now, cleared at Path=/; the old name was purrbot_signin at Path=/api/auth/signin (#13)
 
 ### settings
 
@@ -137,6 +153,7 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 ### omp
 
 - `omp/kept` at `headers.etag`: the messages of every engine's session have a version, so the page is told 304; the old code gave one only to Claude Code's (#22)
+- `omp/skip-all` at `it asked`, right: `false`: Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it
 - `omp/kept` at `*.model`, right: `zai/glm-5.4`: a model has its provider's name in front, as the picker and a new turn write it
 - `omp/*` at `*.apiMs`, right: `<ms>`: the engine says how long the model took; the old server did not know
 - `omp/*` at `*.costUsd`: what the tokens cost at the list price; the recorded stand-in cost nothing
@@ -151,7 +168,6 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `omp/one-writer-and-stop` at `stream[4].tokens.out`, right: `0`: a turn that is stopped has no count of its words: the model says it at the end
 - `omp/stopped-while-it-waits` at `stream[6].tokens`: only the call that ended is counted
 - `omp/warm` at `body`, right: `[{"key":"<which process>","busy":false,"sessions":[]}]`: one host runs every omp session and holds none between turns; the old server kept a process per folder (#38)
-- `omp/skip-all` at `it asked`, right: `false`: Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it
 - `omp/skip-all` at `["how it ended"].sessionId`, right: `<uuid skip-all.1>`: Skip all named by the turn counts for omp too; the old code asked unless the folder's prefs said it
 
 ### sessions

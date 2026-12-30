@@ -20,7 +20,7 @@ use super::Routes;
 use crate::App;
 use crate::chat::turn::TurnRequest;
 use crate::chat::{approvals, approver, turn};
-use crate::http::{B, Fail, Q, SessionId, Who};
+use crate::http::{B, Fail, Q, SessionId, Who, users};
 use crate::sessions::{proof, uploads};
 
 pub fn routes() -> Routes {
@@ -37,9 +37,11 @@ pub fn routes() -> Routes {
         .route("/api/proof/run", post(run_proof))
 }
 
-/// One turn, one event per line. Leaving only detaches: the turn runs to its end.
+/// One turn, one event per line. Leaving only detaches: the turn runs to its end. So does signing out, and there the server
+/// ends the answer: what is said from then on is read by who signs in again.
 async fn start(State(app): State<Arc<App>>, who: Who, B(order): B<TurnRequest>) -> Result<Response, Fail> {
     let events = turn::start(&app, order, &who).await?;
+    let events = events.take_until(async move { users::no_longer(&app, &who, users::still_in).await });
     let lines = events.map(|e| {
         let mut l = serde_json::to_vec(&e)?;
         l.push(b'\n');
@@ -152,10 +154,19 @@ struct File {
     kind: Option<String>,
 }
 /// Stage a file for a turn: the raw file is the body.
-async fn upload(State(app): State<Arc<App>>, Q(q): Q<File>, req: Request) -> Result<Json<uploads::Staged>, Fail> {
+async fn upload(State(app): State<Arc<App>>, who: Who, Q(q): Q<File>, req: Request) -> Result<Json<uploads::Staged>, Fail> {
+    let person = (!who.is_admin()).then_some(who.id.as_str());
+    let place = app.crowd.place(person).await;
     // read to the limit and no further, whatever its length says
     let bytes = to_bytes(req.into_body(), uploads::MAX).await.map_err(|_| Fail::new(413, "file over 20 MB"))?;
-    let save = move || uploads::save(&app, q.name.as_deref(), q.kind.as_deref(), &bytes);
+    if let Some(id) = person {
+        let most = app.chat.limits.read().unwrap_or_else(|p| p.into_inner()).disk_mb;
+        app.crowd.stage(id, bytes.len(), most)?;
+    }
+    let save = move || {
+        let _place = place; // the file is in memory until it is written
+        uploads::save(&app, q.name.as_deref(), q.kind.as_deref(), &bytes)
+    };
     Ok(Json(tokio::task::spawn_blocking(save).await.map_err(anyhow::Error::from)??))
 }
 

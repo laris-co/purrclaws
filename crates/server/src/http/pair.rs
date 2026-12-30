@@ -7,8 +7,7 @@
 //!   - any sign of a proxy makes a request remote, a header with nothing or nonsense in it too;
 //!   - what a proxy says about the visitor counts only when the connection comes from where our proxies are.
 
-use axum::http::header::SET_COOKIE;
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderMap;
 use base64::Engine as _;
 use qrcode::{Color, EcLevel, QrCode};
 use rand::RngCore;
@@ -51,6 +50,7 @@ pub fn token(app: &App, renew: bool) -> std::io::Result<String> {
     let t = random(24);
     app.log.hide(&t);
     files::write(&file, format!("{t}\n").as_bytes(), true)?;
+    app.people.say_changed();
     Ok(t)
 }
 
@@ -97,48 +97,38 @@ fn is_loopback(ip: &str) -> bool {
     matches!(ip, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
 }
 
-/// Did this request come from anywhere but this computer itself? A header counts by being there: one that holds no
-/// readable text was still set by somebody.
-pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
-    via_cloudflare(h)
-        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
-        || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
-        || !is_loopback(ip)
+const PROXY: [&str; 4] = ["x-forwarded-for", "forwarded", "x-real-ip", "via"];
+
+/// Any sign of a proxy. A header counts by being there: one that holds no readable text was still set by somebody.
+fn proxied(h: &HeaderMap) -> bool {
+    via_cloudflare(h) || PROXY.iter().any(|k| h.contains_key(*k)) || h.keys().any(|k| k.as_str().starts_with("tailscale-"))
 }
 
-/// A browser that opened `http://127.0.0.1:<port>` itself, no proxy between: this computer, although through a container's
-/// published port the server sees another address. Safari keeps no `Secure` cookie that came over plain http, not even from
-/// there, so the word is left out of these answers: the cookie never touches a network.
-fn plain_loopback(h: &HeaderMap) -> bool {
-    let proxied = via_cloudflare(h)
-        || ["x-forwarded-for", "forwarded", "x-real-ip", "via"].iter().any(|k| h.contains_key(*k))
-        || h.keys().any(|k| k.as_str().starts_with("tailscale-"));
-    let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or_default().to_ascii_lowercase();
-    let name = match host.rsplit_once(':') {
-        Some((name, port)) if !port.is_empty() && port.bytes().all(|c| c.is_ascii_digit()) => name,
-        _ => host.as_str(),
+/// The headers that tell how a request came here: for one this server makes on behalf of another (`/mcp`), so the second is
+/// from where the first was.
+pub fn way_here(h: &HeaderMap) -> HeaderMap {
+    let tells = |k: &str| {
+        PROXY.contains(&k)
+            || ["host", "x-forwarded-host", "cf-ray", "cf-connecting-ip", "cdn-loop"].contains(&k)
+            || k.starts_with("tailscale-")
     };
-    !proxied && matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+    h.iter().filter(|(k, _)| tells(k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+/// Did this request come from anywhere but this computer itself?
+pub fn is_remote(h: &HeaderMap, ip: &str) -> bool {
+    proxied(h) || !is_loopback(ip)
 }
 
-/// Take `Secure` out of the cookies of an answer to such a request (`asked`: the request's headers).
-pub(super) fn keep_cookies(asked: &HeaderMap, answer: &mut HeaderMap) {
-    if !answer.contains_key(SET_COOKIE) || !plain_loopback(asked) {
-        return;
-    }
-    let cookies: Vec<HeaderValue> = answer
-        .get_all(SET_COOKIE)
-        .iter()
-        .map(|v| {
-            let kept =
-                v.to_str().ok().map(|c| c.split(';').filter(|p| !p.trim().eq_ignore_ascii_case("secure")).collect::<Vec<_>>().join(";"));
-            kept.and_then(|c| HeaderValue::from_str(&c).ok()).unwrap_or_else(|| v.clone())
-        })
-        .collect();
-    answer.remove(SET_COOKIE);
-    for c in cookies {
-        answer.append(SET_COOKIE, c);
-    }
+/// A browser that opened http://127.0.0.1:<port> itself: this computer, although through a container's published port its
+/// connection comes from another address (`is_remote` says true, so it pairs). Worth nothing as a proof of who asks.
+pub fn plain_loopback(h: &HeaderMap) -> bool {
+    !proxied(h) && h.contains_key("host") && is_own_name(h)
+}
+/// A cookie of ours. Secure, but not over plain http from this computer itself: Safari keeps none there (Chrome and Firefox
+/// do), so its pairing link ended at the sign-in page. That cookie never touches a network.
+pub fn set_cookie(name: &str, value: &str, seconds: u64, h: &HeaderMap) -> String {
+    let secure = if plain_loopback(h) { "" } else { " Secure;" };
+    format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly;{secure} SameSite=Lax")
 }
 
 /// Was this server asked by a name of this computer? A page on another site can point its own name at 127.0.0.1 (DNS
@@ -204,6 +194,7 @@ pub fn tailnet_trusted(app: &App, h: &HeaderMap, ip: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
 
     fn h(kv: &[(&'static str, &str)]) -> HeaderMap {
         kv.iter().map(|(k, v)| (axum::http::HeaderName::from_static(k), v.parse().unwrap())).collect()
@@ -222,27 +213,6 @@ mod tests {
             assert!(is_remote(&odd, "127.0.0.1"), "{k}, no text");
         }
         assert!(via_cloudflare(&h(&[("cdn-loop", "Cloudflare; loops=1")])));
-    }
-
-    #[test]
-    fn only_a_plain_loopback_answer_loses_secure_from_its_cookies() {
-        let cookies = |asked: &[(&'static str, &str)]| {
-            let mut answer = h(&[("set-cookie", "a=; Path=/; HttpOnly; Secure; SameSite=Lax")]);
-            keep_cookies(&h(asked), &mut answer);
-            answer.get_all(SET_COOKIE).iter().map(|v| v.to_str().unwrap().to_string()).collect::<Vec<_>>()
-        };
-        for host in ["127.0.0.1:4747", "localhost", "[::1]:4747"] {
-            assert_eq!(cookies(&[("host", host)]), ["a=; Path=/; HttpOnly; SameSite=Lax"], "{host}");
-        }
-        for asked in [
-            &[("host", "box.tail.example:4747")][..],
-            &[("host", "127.0.0.1.evil.example")],
-            &[("host", "127.0.0.1:4747"), ("x-forwarded-for", "203.0.113.9")],
-            &[("host", "localhost"), ("tailscale-user-login", "a@b")],
-            &[],
-        ] {
-            assert_eq!(cookies(asked), ["a=; Path=/; HttpOnly; Secure; SameSite=Lax"], "{asked:?}");
-        }
     }
 
     #[test]
