@@ -41,7 +41,14 @@ export function dropOthers(group: string, cases: string[]): string[] {
 export type Allowed = { case: string; at?: string; instead?: unknown; why: string };
 let list: Allowed[] | null = null;
 export const allowed = (): Allowed[] => (list ??= existsSync(ALLOWED) ? readJson<{ allowed: Allowed[] }>(ALLOWED).allowed : []);
-export const fits = (pattern: string, id: string) => new RegExp(`^${pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}(#.*)?$`).test(id);
+/** the rows some answer of this run needed */
+const needed = new Set<Allowed>();
+/** the rows that allowed nothing in a run over everything: the difference is gone, or the row never fitted */
+export const idle = (): Allowed[] => allowed().filter((a) => !needed.has(a));
+/** the rows this run needed, in the order of the file */
+export const used = (): Allowed[] => allowed().filter((a) => needed.has(a));
+const wild = (pattern: string) => pattern.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+export const fits = (pattern: string, id: string) => new RegExp(`^${wild(pattern)}(#.*)?$`).test(id);
 
 /** a path as check prints it, step by step: body.error, body[0].dest, ["the export"], rows[id=x].n */
 const stepsOf = (at: string): string[] => [...at.matchAll(/\["((?:[^"\\]|\\.)*)"\]|\[([^\]]+)\]|([^.[\]]+)/g)].map(([, quoted, inside, name]) => (quoted !== undefined ? (JSON.parse(`"${quoted}"`) as string) : (inside ?? name)));
@@ -82,17 +89,25 @@ function shorter(ds: Difference[], was: unknown, now: unknown): Difference[] {
   });
 }
 
+/** what a server's ids look like is its own business: that one is where one was, and the same one again, is what counts */
+const anyId = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null).replace(/<(?:uuid|id) (?=[\w-]+\.\d+>)/g, "<id ")) as T;
 function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "differences" | "why"> {
+  (was = anyId(was)), (now = anyId(now));
   const plain = compare(was, now);
   if (!plain.length) return { state: "ok", differences: [] };
-  const wanted = allowed().filter((a) => fits(a.case, id));
-  const free = wanted.filter((a) => !("instead" in a));
-  const isFree = (at: string) => free.some((a) => !a.at || at === a.at || at.startsWith(`${a.at}.`) || at.startsWith(`${a.at}[`));
+  const rows = allowed().filter((a) => fits(a.case, id)), wanted = anyId(rows);
+  const many = wanted.filter((a) => a.at?.includes("*")), free = wanted.filter((a) => !("instead" in a) && !many.includes(a));
+  const frees = (a: Allowed, { at, now: came }: Difference) =>
+    many.includes(a) ? new RegExp(`^${wild(a.at!)}$`).test(at) && (!("instead" in a) || !compare(a.instead, came).length)
+      : free.includes(a) && (!a.at || at === a.at || at.startsWith(`${a.at}.`) || at.startsWith(`${a.at}[`));
+  const isFree = (d: Difference) => wanted.some((a) => frees(a, d));
   // where the answer is no longer the old one it has to be what is wanted
-  const changed = (a: Allowed) => "instead" in a && compare(valueAt(was, a.at ?? ""), valueAt(now, a.at ?? "")).length > 0;
-  const against = (right: unknown) => compare(right, now).filter((d) => !isFree(d.at));
+  const changed = (a: Allowed) => "instead" in a && !many.includes(a) && compare(valueAt(was, a.at ?? ""), valueAt(now, a.at ?? "")).length > 0;
+  const against = (right: unknown) => compare(right, now).filter((d) => !isFree(d));
   const old = against(was), left = against(wanted.filter(changed).reduce((r, a) => put(r, a.at ?? "", a.instead), was));
-  if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(wanted.map((a) => a.why))].join("; ") };
+  const used = wanted.filter((a) => changed(a) || plain.some((d) => frees(a, d)));
+  for (const a of used) needed.add(rows[wanted.indexOf(a)]);
+  if (!left.length) return { state: "allowed", differences: plain, why: [...new Set(used.map((a) => a.why))].join("; ") };
   // an answer that is neither is told against the one it is nearer to
   return { state: isMissing(was, now) ? "missing" : "differs", differences: shorter(left.length <= old.length ? left : old, was, now) };
 }
@@ -105,6 +120,9 @@ function each(r: Ran): Result[] {
   const golden = recordedCase(r.recorded.case);
   const base = { leaks: r.leaks, ms: r.ms };
   const [first = "?", ...also] = r.route;
+  // a script that is meant to stop here: allowed.json has it as { "failed": why }
+  const meant = golden && r.failed ? judge(r.recorded.case, golden.answer, r.recorded.answer) : null;
+  if (meant?.state === "allowed") return [{ id: r.recorded.case, route: first, also, ...meant, ...base }];
   if (golden && r.failed) return [{ id: r.recorded.case, route: first, also, state: r.hole ? "missing" : "differs", differences: [{ at: "", say: `not to its end: ${r.failed}` }], ...base }];
   if (!golden) return [{ id: r.recorded.case, route: first, also, state: "new", differences: [], ...base }];
   if (r.case.kind !== "table") return [{ id: r.recorded.case, route: first, also: also.filter((x) => x !== first), ...judge(r.recorded.case, golden.answer, r.recorded.answer), ...base }];

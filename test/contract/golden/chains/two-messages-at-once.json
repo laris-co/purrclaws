@@ -1,0 +1,19 @@
+{
+  "case": "chains/two-messages-at-once",
+  "note": "said while the bot answers: it is asked again when it is done",
+  "routes": [
+    "POST /api/rooms/:id/messages"
+  ],
+  "asked": [
+    "POST /api/rooms {\"workspace\":\"night-notes\",\"members\":[\"notes\"],\"name\":\"Quick\"}",
+    "POST /api/rooms/{quick-room}/messages {\"text\":\"one\"}",
+    "POST /api/rooms/{quick-room}/messages {\"text\":\"two\"}",
+    "GET /api/rooms/{quick-room}"
+  ],
+  "answer": [
+    "you",
+    "you",
+    "notes",
+    "notes"
+  ]
+}

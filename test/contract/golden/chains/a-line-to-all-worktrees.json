@@ -1,0 +1,31 @@
+{
+  "case": "chains/a-line-to-all-worktrees",
+  "note": "every worktree is asked, main is not: each is told how to send its answer to main",
+  "routes": [
+    "POST /api/orchestra/send"
+  ],
+  "asked": [
+    "POST /api/orchestra/send {\"ws\":\"demo-team\",\"bot\":\"alpha\",\"to\":\"all\",\"text\":\"What is left?\"}",
+    "GET /api/working"
+  ],
+  "answer": {
+    "status": 200,
+    "sent": [
+      {
+        "session": "a1000000-0000-4000-8000-000000000003",
+        "branch": "main",
+        "how": "turn"
+      },
+      {
+        "session": "a1000000-0000-4000-8000-000000000004",
+        "branch": "login-fix",
+        "how": "turn"
+      },
+      {
+        "session": "a1000000-0000-4000-8000-000000000005",
+        "branch": null,
+        "how": "turn"
+      }
+    ]
+  }
+}

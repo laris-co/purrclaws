@@ -105,7 +105,7 @@ export const hub = new Group("hub", "One line to a bot's sessions, and a report 
     const before = await turns(x);
     const sent = x.brief(x.must(await x.post("/api/orchestra/send", { ws: "demo-team", bot: "alpha", to: THAI, text: "Is it done?", replyTo: { session: LOGIN }, from: "Beta" })));
     await ended(x, before + 2);
-    const said = async (id: string) => x.marks.json((((await x.get(S(id))).json as { role: string; blocks: { text?: string }[] }[]).filter((m) => m.role === "user" && m.blocks[0]?.text).at(-1)?.blocks[0].text ?? "").split("\n"));
+    const said = async (id: string) => x.marks.json((((await x.get(S(id))).json as { role: string; blocks: { type?: string; text?: string }[] }[]).filter((m) => m.role === "user" && m.blocks[0]?.type === "text" && m.blocks[0].text).at(-1)?.blocks[0].text ?? "").split("\n"));
     return { sent, "what the asked session read": await said(THAI), "what came back to the one who asked": await said(LOGIN) };
   })
   .script("sync", ["POST /api/orchestra/sync", "GET /api/orchestra/sync/:id", "POST /api/orchestra/sync/:id/report"], async (x) => {

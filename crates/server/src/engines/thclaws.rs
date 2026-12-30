@@ -19,6 +19,9 @@ pub fn install(app: &App) {
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);
     }
+    if let Some(at) = &app.settings.zai_base_url {
+        engine = engine.base_url(at.clone());
+    }
     adopt_old(app, &engine);
     app.engines.add(Arc::new(engine));
 }
