@@ -7,8 +7,9 @@
 //! (`~/.config/thclaws/.env`, omp's `agent.db`) would leave it on the disk, where it outlives the terminal and a key that
 //! was changed, and every process can read a command line. What stays true: the commands these programs run inherit their
 //! environment, so whoever sits at the terminal (and the model, in a command it is allowed to run) can read the key. That
-//! person is an admin, who can read the key file as well. It is in no answer, no log and no audit line, and herdr never
-//! gets it.
+//! person is an admin, who can read the key file as well. omp also starts one helper of its own per user (its worker
+//! daemon), which has the same environment and stays until no omp needs it. The key is in no answer, no log and no audit
+//! line, and herdr never gets it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
