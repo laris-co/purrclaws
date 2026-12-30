@@ -1,0 +1,20 @@
+{
+  "case": "brain/status-none",
+  "route": "GET /api/brain",
+  "request": {
+    "method": "GET",
+    "path": "/api/brain?cwd={home}/Code/notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "here": true,
+      "project": false,
+      "built": false,
+      "on": false
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "case": "turns/approval-ask-without-a-turn",
+  "route": "POST /api/approvals/ask",
+  "request": {
+    "method": "POST",
+    "path": "/api/approvals/ask",
+    "body": {
+      "turn": "nope",
+      "tool": "Write",
+      "input": {}
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "behavior": "deny",
+      "message": "that turn is not running in purrbot"
+    }
+  }
+}

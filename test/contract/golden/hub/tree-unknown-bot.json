@@ -1,0 +1,17 @@
+{
+  "case": "hub/tree-unknown-bot",
+  "route": "GET /api/orchestra/tree",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/tree?ws=demo-team&bot=nobody"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such bot in that workspace"
+    }
+  }
+}

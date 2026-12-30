@@ -1,0 +1,36 @@
+{
+  "case": "teams/one-after",
+  "route": "GET /api/workspaces/:ws",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/demo-team"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "alpha-oracle",
+        "title": "Looks after sign-in",
+        "aliases": [
+          "one",
+          "two"
+        ],
+        "mainSession": "a1000000-0000-4000-8000-000000000001"
+      },
+      {
+        "id": "beta-app"
+      },
+      {
+        "id": "gamma-oracle",
+        "title": "Has no folder here"
+      },
+      {
+        "id": "delta-oracle",
+        "title": "Lives elsewhere"
+      }
+    ]
+  }
+}

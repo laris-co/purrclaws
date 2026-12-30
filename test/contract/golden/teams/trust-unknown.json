@@ -1,0 +1,17 @@
+{
+  "case": "teams/trust-unknown",
+  "route": "POST /api/workspaces/:ws/bots/:bot/trust",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/bots/nobody/trust"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such member"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "case": "debug/client",
+  "route": "POST /api/debug/client",
+  "request": {
+    "method": "POST",
+    "path": "/api/debug/client",
+    "body": {
+      "kind": "fetch.failed",
+      "session": null,
+      "data": {
+        "url": "/api/x",
+        "status": 502
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

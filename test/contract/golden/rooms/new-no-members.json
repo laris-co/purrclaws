@@ -1,0 +1,23 @@
+{
+  "case": "rooms/new-no-members",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "body": {
+      "workspace": "demo-team",
+      "members": [
+        "nobody"
+      ]
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "pick at least one bot of this workspace"
+    }
+  }
+}

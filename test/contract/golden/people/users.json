@@ -1,0 +1,156 @@
+{
+  "case": "people/users",
+  "route": "GET /api/users",
+  "request": {
+    "method": "GET",
+    "path": "/api/users"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "u_noi000000004",
+        "login": "noi@example.com",
+        "name": "noi",
+        "role": "user",
+        "status": "pending",
+        "via": "tailnet",
+        "links": [],
+        "createdAt": 1796083200000,
+        "hasPassword": false,
+        "inviteOpen": false,
+        "tokens": [],
+        "passkeys": []
+      },
+      {
+        "id": "u_ada000000001",
+        "login": "ada",
+        "name": "Ada",
+        "role": "admin",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_ada00001",
+            "name": "laptop",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          }
+        ],
+        "passkeys": []
+      },
+      {
+        "id": "u_fay000000005",
+        "login": "fay",
+        "name": "Fay",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": false,
+        "inviteOpen": true,
+        "tokens": [],
+        "passkeys": []
+      },
+      {
+        "id": "u_gus000000007",
+        "login": "gus@example.com",
+        "name": "Gus",
+        "role": "user",
+        "status": "approved",
+        "via": "signin",
+        "links": [
+          {
+            "provider": "google",
+            "email": "gus@example.com",
+            "at": 1796083200000
+          }
+        ],
+        "createdAt": 1796083200000,
+        "hasPassword": false,
+        "inviteOpen": false,
+        "tokens": [],
+        "passkeys": []
+      },
+      {
+        "id": "u_kit000000003",
+        "login": "kit",
+        "name": "Kit",
+        "role": "user",
+        "status": "blocked",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_kit00001",
+            "name": "tablet",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": []
+      },
+      {
+        "id": "u_mai000000002",
+        "login": "mai",
+        "name": "Mai",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": true,
+        "inviteOpen": false,
+        "tokens": [
+          {
+            "id": "t_mai00001",
+            "name": "phone",
+            "createdAt": 1796083200000,
+            "lastUsed": "<now>"
+          },
+          {
+            "id": "t_mai00002",
+            "name": "old laptop",
+            "createdAt": 1796083200000
+          }
+        ],
+        "passkeys": [
+          {
+            "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+            "name": "Mai's phone",
+            "createdAt": 1796083200000
+          }
+        ]
+      },
+      {
+        "id": "u_old000000006",
+        "login": "old",
+        "name": "Old",
+        "role": "user",
+        "status": "approved",
+        "via": "invite",
+        "links": [],
+        "invitedBy": "local",
+        "createdAt": 1796083200000,
+        "hasPassword": false,
+        "inviteOpen": false,
+        "tokens": [],
+        "passkeys": []
+      }
+    ]
+  }
+}

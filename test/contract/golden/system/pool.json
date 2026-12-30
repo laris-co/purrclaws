@@ -1,0 +1,18 @@
+{
+  "case": "system/pool",
+  "route": "GET /api/pool",
+  "request": {
+    "method": "GET",
+    "path": "/api/pool"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "engine": "thclaws",
+      "warm": []
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "system/pool-release-wrong-type",
+  "route": "POST /api/pool/release",
+  "request": {
+    "method": "POST",
+    "path": "/api/pool/release",
+    "body": {
+      "sessions": "all"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.sessions: must be array",
+      "on": "body",
+      "property": "sessions"
+    }
+  }
+}

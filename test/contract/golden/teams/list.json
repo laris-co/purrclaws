@@ -1,0 +1,44 @@
+{
+  "case": "teams/list",
+  "note": "this computer first",
+  "route": "GET /api/workspaces",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "local",
+        "name": "This computer",
+        "kind": "local"
+      },
+      {
+        "id": "demo-team",
+        "name": "Demo team",
+        "kind": "team",
+        "source": {
+          "type": "fleet",
+          "path": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml"
+        },
+        "importedAt": "2026-12-01T02:00:00.000Z",
+        "bots": 4
+      },
+      {
+        "id": "night-notes",
+        "name": "Night notes",
+        "kind": "team",
+        "source": {
+          "type": "manual",
+          "path": ""
+        },
+        "importedAt": "2026-12-02T14:30:00.000Z",
+        "bots": 1
+      }
+    ]
+  }
+}

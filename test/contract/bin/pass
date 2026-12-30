@@ -1,0 +1,6 @@
+#!/bin/sh
+# pass of the test home: `pass show <entry>` prints the entry's file as it is (made-up values, no gpg).
+f="${PASSWORD_STORE_DIR:-$HOME/.password-store}/$2.gpg"
+[ "$1" = show ] && [ -f "$f" ] && exec cat "$f"
+echo "Error: $2 is not in the password store." >&2
+exit 1

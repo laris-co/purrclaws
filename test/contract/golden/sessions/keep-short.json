@@ -1,0 +1,29 @@
+{
+  "case": "sessions/keep-short",
+  "route": "POST /api/sessions/:id/keep",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000002/keep",
+    "body": {
+      "sleep": "short"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "sleep": "short",
+      "chosen": "short",
+      "fallback": "adhoc",
+      "keep": {
+        "sleep": "short",
+        "since": "<now, ISO>",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+      },
+      "team": null,
+      "live": null
+    }
+  }
+}

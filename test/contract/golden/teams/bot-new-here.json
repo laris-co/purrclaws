@@ -1,0 +1,31 @@
+{
+  "case": "teams/bot-new-here",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {
+      "name": "Zeta",
+      "title": "Tries things",
+      "soul": "You are Zeta."
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": {
+        "id": "zeta",
+        "name": "Zeta",
+        "title": "Tries things",
+        "soul": "You are Zeta.",
+        "cwd": "<home>/.purrbot-bots/local/zeta-oracle"
+      },
+      "workspace": "local",
+      "folder": "<home>/.purrbot-bots/local/zeta-oracle",
+      "key": "oracle:zeta-oracle"
+    }
+  }
+}

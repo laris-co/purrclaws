@@ -1,0 +1,22 @@
+{
+  "case": "plugins/unknown-setting",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/hello",
+    "body": {
+      "settings": {
+        "colour": "blue"
+      }
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Hello has no setting \"colour\""
+    }
+  }
+}

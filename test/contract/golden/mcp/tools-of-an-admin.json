@@ -1,0 +1,36 @@
+{
+  "case": "mcp/tools-of-an-admin",
+  "route": "* /mcp",
+  "as": "Ada, an admin, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/list",
+      "params": {}
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      "whoami",
+      "list_bots",
+      "list_chats",
+      "read_chat",
+      "send_message",
+      "list_permission_asks",
+      "answer_permission",
+      "stop_turn",
+      "api_get",
+      "api_call"
+    ]
+  }
+}

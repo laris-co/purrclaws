@@ -1,0 +1,17 @@
+{
+  "case": "files/not-a-picture",
+  "route": "GET /api/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/file?path={home}/Pictures/notes.txt"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "images only"
+    }
+  }
+}

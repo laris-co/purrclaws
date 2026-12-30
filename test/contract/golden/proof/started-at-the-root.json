@@ -1,0 +1,17 @@
+{
+  "case": "proof/started-at-the-root",
+  "route": "GET /api/proof/started",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof/started?dir={home}/Code/github.com/demo-org/alpha-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "sessions": []
+    }
+  }
+}

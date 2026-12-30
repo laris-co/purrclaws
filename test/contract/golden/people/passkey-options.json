@@ -1,0 +1,40 @@
+{
+  "case": "people/passkey-options",
+  "route": "POST /api/me/passkeys/options",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/passkeys/options"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "rp": {
+        "name": "purrbot",
+        "id": "testbox.example"
+      },
+      "user": {
+        "id": "dV9tYWkwMDAwMDAwMDI",
+        "name": "mai",
+        "displayName": "Mai"
+      },
+      "attestation": "none",
+      "authenticatorSelection": {
+        "residentKey": "required",
+        "userVerification": "preferred",
+        "requireResidentKey": true
+      },
+      "excludeCredentials": [
+        {
+          "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+          "type": "public-key"
+        }
+      ],
+      "a challenge": true,
+      "takes ES256": true
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "case": "signin/invite-twice",
+  "route": "POST /api/auth/invite",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "POST",
+    "path": "/api/auth/invite",
+    "body": {
+      "token": "pbi_contract-fay-invite-made-up",
+      "password": "fay-made-up-password"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this invite link is not valid any more: ask for a new one"
+    }
+  }
+}

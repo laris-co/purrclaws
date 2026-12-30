@@ -1,0 +1,19 @@
+{
+  "case": "people/bot-memory-clear-no-bot",
+  "route": "DELETE /api/bot-memory",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/bot-memory?ws=demo-team"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.bot: required",
+      "on": "query",
+      "property": "bot"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "case": "files/too-big",
+  "route": "GET /api/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/file?path={home}/Pictures/huge.png"
+  },
+  "answer": {
+    "status": 413,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "too large"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "case": "teams/icon-of-this-computer",
+  "route": "GET /api/bots/icon",
+  "request": {
+    "method": "GET",
+    "path": "/api/bots/icon?key=oracle:beta-oracle"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/png",
+      "cache-control": "max-age=31536000"
+    },
+    "file": {
+      "bytes": 68,
+      "sha256": "63ef318d96b5d0d0ceba6e04a4e622b1158335cdc67c49e27839132c6f655058"
+    }
+  }
+}

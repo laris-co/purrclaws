@@ -1,0 +1,22 @@
+{
+  "case": "teams/new-wrong-type",
+  "route": "POST /api/workspaces/new",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/new",
+    "body": {
+      "name": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.name: must be string",
+      "on": "body",
+      "property": "name"
+    }
+  }
+}

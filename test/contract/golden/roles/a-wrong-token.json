@@ -1,0 +1,43 @@
+{
+  "case": "roles/a-wrong-token",
+  "note": "a client that sends a token meant to be someone: refused even from this computer",
+  "as": "an API token nobody has",
+  "answer": {
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "that API token is not valid (revoked, or its user is blocked)"
+      }
+    }
+  }
+}

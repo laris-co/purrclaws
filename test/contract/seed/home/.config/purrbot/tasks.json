@@ -1,0 +1,60 @@
+[
+  {
+    "id": "0d0e0f01",
+    "title": "Write the release notes",
+    "detail": "From the commits since the last tag.",
+    "workspace": "demo-team",
+    "bot": "alpha-oracle",
+    "by": "you",
+    "status": "todo",
+    "createdAt": 1796432400000
+  },
+  {
+    "id": "0d0e0f02",
+    "title": "Count the stock",
+    "detail": "",
+    "workspace": "demo-team",
+    "bot": "beta-app",
+    "by": "Alpha",
+    "status": "doing",
+    "createdAt": 1796436000000,
+    "startedAt": 1796436001000
+  },
+  {
+    "id": "0d0e0f03",
+    "title": "Check the links",
+    "detail": "All pages.",
+    "workspace": "demo-team",
+    "bot": "alpha-oracle",
+    "by": "you",
+    "status": "done",
+    "createdAt": 1796346000000,
+    "startedAt": 1796346005000,
+    "finishedAt": 1796346125000,
+    "result": "Checked 12 links, all of them work.",
+    "sessionId": "a1000000-0000-4000-8000-000000000004"
+  },
+  {
+    "id": "0d0e0f04",
+    "title": "Send the newsletter",
+    "detail": "",
+    "workspace": "demo-team",
+    "bot": "beta-app",
+    "by": "you",
+    "status": "failed",
+    "createdAt": 1796259600000,
+    "startedAt": 1796259605000,
+    "finishedAt": 1796259609000,
+    "result": "the engine was away"
+  },
+  {
+    "id": "0d0e0f05",
+    "title": "Tidy the notes",
+    "detail": "",
+    "workspace": "night-notes",
+    "bot": "notes",
+    "by": "you",
+    "status": "todo",
+    "createdAt": 1796223600000
+  }
+]

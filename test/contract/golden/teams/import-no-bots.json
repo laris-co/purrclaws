@@ -1,0 +1,20 @@
+{
+  "case": "teams/import-no-bots",
+  "route": "POST /api/workspaces/import",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/import",
+    "body": {
+      "path": "{home}/Downloads/not-a-map.yaml"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no bots in that source"
+    }
+  }
+}

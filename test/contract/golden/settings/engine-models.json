@@ -1,0 +1,30 @@
+{
+  "case": "settings/engine-models",
+  "route": "GET /api/engines/:id/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines/thclaws/models"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "value": "zai/glm-5.4-air",
+        "displayName": "GLM-5.4-air",
+        "description": "Z.ai, 128k context"
+      },
+      {
+        "value": "zai/glm-5.4",
+        "displayName": "GLM-5.4",
+        "description": "Z.ai, 200k context"
+      },
+      {
+        "value": "zai/glm-4.9",
+        "displayName": "GLM-4.9"
+      }
+    ]
+  }
+}

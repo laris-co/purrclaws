@@ -1,0 +1,19 @@
+{
+  "case": "herdr/agents-wrong-type",
+  "route": "GET /api/agents",
+  "request": {
+    "method": "GET",
+    "path": "/api/agents?minutes=many"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.minutes: must be number",
+      "on": "query",
+      "property": "minutes"
+    }
+  }
+}

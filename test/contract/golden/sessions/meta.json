@@ -1,0 +1,67 @@
+{
+  "case": "sessions/meta",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "title": "Make the login page.\nTwo fields and a button, please."
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000002/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "title": "Go through the shop's pages one by one and say what each of them needs."
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000003/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+        "title": "When does the shop open?"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000004/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+        "title": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ข"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000005/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea",
+        "title": "Try the old idea."
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000006/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "title": "thclaws session"
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle",
+        "title": "The button's colour"
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000002/meta": {
+      "status": 200,
+      "body": {
+        "cwd": "<home>/Code/github.com/demo-org/beta-app",
+        "title": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of the"
+      }
+    },
+    "GET /api/sessions/e5000000-0000-4000-8000-00000000dead/meta": {
+      "status": 404,
+      "body": {
+        "error": "no such session"
+      }
+    }
+  }
+}

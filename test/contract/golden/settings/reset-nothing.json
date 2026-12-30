@@ -1,0 +1,19 @@
+{
+  "case": "settings/reset-nothing",
+  "route": "POST /api/reset",
+  "request": {
+    "method": "POST",
+    "path": "/api/reset",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "backup": null,
+      "moved": []
+    }
+  }
+}

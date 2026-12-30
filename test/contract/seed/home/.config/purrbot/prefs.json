@@ -1,0 +1,40 @@
+{
+  "pinnedSessions": [
+    "a1000000-0000-4000-8000-000000000001"
+  ],
+  "pinnedFolders": [
+    "@HOME@/Code/github.com/demo-org/alpha-oracle"
+  ],
+  "auth": {
+    "@HOME@/Code/github.com/demo-org/beta-app": "folder"
+  },
+  "model": {
+    "@HOME@/Code/github.com/demo-org/alpha-oracle": "zai/glm-5.4",
+    "oracle:alpha-oracle": "zai/glm-5.4"
+  },
+  "args": {
+    "@HOME@/Code/github.com/demo-org/beta-app": "--demo-flag two"
+  },
+  "bots": {
+    "oracle:beta-oracle": {
+      "name": "Beta (here)",
+      "icon": "@HOME@/.config/purrbot/icons/beta.png",
+      "color": "#e0a458"
+    },
+    "oracle:nameless": {
+      "name": "No icon"
+    }
+  },
+  "hiddenSessions": [
+    "a1000000-0000-4000-8000-000000000005"
+  ],
+  "archivedSessions": [
+    "b2000000-0000-7000-8000-000000000002"
+  ],
+  "perm": {
+    "@HOME@/Code/github.com/demo-org/beta-app": "acceptEdits"
+  },
+  "engine": {
+    "@HOME@/Code/github.com/demo-org/beta-app": "omp"
+  }
+}

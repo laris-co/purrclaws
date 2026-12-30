@@ -1,0 +1,20 @@
+{
+  "case": "turns/approval-over",
+  "route": "POST /api/approvals/:id",
+  "request": {
+    "method": "POST",
+    "path": "/api/approvals/a1000000-0000-4000-8000-000000000005",
+    "body": {
+      "allow": true
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that approval is no longer waiting"
+    }
+  }
+}

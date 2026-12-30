@@ -1,0 +1,17 @@
+{
+  "case": "shell/page-as-user",
+  "route": "* /*",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-cache"
+    },
+    "page": "the web page"
+  }
+}

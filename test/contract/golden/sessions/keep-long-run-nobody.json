@@ -1,0 +1,20 @@
+{
+  "case": "sessions/keep-long-run-nobody",
+  "route": "POST /api/sessions/:id/keep",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/e5000000-0000-4000-8000-00000000dead/keep",
+    "body": {
+      "sleep": "longrun"
+    }
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such session"
+    }
+  }
+}

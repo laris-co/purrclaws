@@ -1,0 +1,18 @@
+{
+  "case": "system/peer-this-machine",
+  "route": "GET /api/peer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer?machine=TestBox"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "local": true,
+      "host": "testbox"
+    }
+  }
+}

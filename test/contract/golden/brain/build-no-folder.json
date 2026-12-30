@@ -1,0 +1,20 @@
+{
+  "case": "brain/build-no-folder",
+  "route": "POST /api/brain/build",
+  "request": {
+    "method": "POST",
+    "path": "/api/brain/build",
+    "body": {
+      "cwd": "{home}/not-there"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such folder: <home>/not-there"
+    }
+  }
+}

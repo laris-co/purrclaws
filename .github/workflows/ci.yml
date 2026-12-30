@@ -39,3 +39,6 @@ jobs:
       - run: bunx tsc --noEmit -p .
       - run: bun test test/web test/server/engines test/server/core/glm.test.ts plugins/thclaws crates/omp-sdk/host
       - run: bun --bun vite build
+      - run: bun test test/contract
+      - name: "the Bun backend answers as recorded (changed on purpose? bun scripts/contract record)"
+        run: bun scripts/contract check bun --brief

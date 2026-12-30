@@ -1,0 +1,19 @@
+{
+  "case": "system/info-as-user",
+  "note": "paths, uploads, charter and terminals are left out",
+  "route": "GET /api/info",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "GET",
+    "path": "/api/info"
+  },
+  "answer": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "the server's answer did not fit its schema (response.terminals: must be array)"
+    }
+  }
+}

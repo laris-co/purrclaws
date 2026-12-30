@@ -1,0 +1,57 @@
+{
+  "case": "signin/mode-everything",
+  "route": "PUT /api/users/signin",
+  "request": {
+    "method": "PUT",
+    "path": "/api/users/signin",
+    "body": {
+      "mode": "everything"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "mode": "everything",
+      "from": "config",
+      "admins": [
+        "boss@example.com",
+        "two@example.com"
+      ],
+      "ways": [
+        "password",
+        "invite",
+        "passkey",
+        "signin",
+        "tailnet",
+        "token"
+      ],
+      "plugins": [
+        {
+          "id": "signin-google",
+          "name": "Google sign-in",
+          "label": "Sign in with Google",
+          "kind": "redirect",
+          "on": true,
+          "ready": true,
+          "waysBack": [
+            "http://127.0.0.1:<port>/api/auth/signin/signin-google/callback",
+            "https://testbox.example/api/auth/signin/signin-google/callback",
+            "http://localhost:<port>/api/auth/signin/signin-google/callback"
+          ]
+        },
+        {
+          "id": "signin-tailnet",
+          "name": "Tailnet sign-in",
+          "label": "Tailnet login",
+          "kind": "proxy",
+          "on": true,
+          "ready": true,
+          "waysBack": []
+        }
+      ]
+    }
+  }
+}

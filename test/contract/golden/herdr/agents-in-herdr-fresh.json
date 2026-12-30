@@ -1,0 +1,15 @@
+{
+  "case": "herdr/agents-in-herdr-fresh",
+  "route": "GET /api/herdr",
+  "request": {
+    "method": "GET",
+    "path": "/api/herdr?fresh=1"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

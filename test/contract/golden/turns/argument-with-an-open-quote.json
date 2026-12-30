@@ -1,0 +1,22 @@
+{
+  "case": "turns/argument-with-an-open-quote",
+  "route": "POST /api/turn",
+  "request": {
+    "method": "POST",
+    "path": "/api/turn",
+    "body": {
+      "prompt": "hi",
+      "cwd": "{home}/Code/notes",
+      "args": "--name 'Al"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "unclosed quote in arguments"
+    }
+  }
+}

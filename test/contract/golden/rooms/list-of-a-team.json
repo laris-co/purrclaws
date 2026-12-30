@@ -1,0 +1,30 @@
+{
+  "case": "rooms/list-of-a-team",
+  "route": "GET /api/rooms",
+  "request": {
+    "method": "GET",
+    "path": "/api/rooms?workspace=night-notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "0a0b0c02",
+        "name": "Quiet room",
+        "workspace": "night-notes",
+        "members": [
+          "notes"
+        ],
+        "sessions": {},
+        "seen": {},
+        "busy": null,
+        "createdAt": 1796378400000,
+        "count": 0,
+        "last": null
+      }
+    ]
+  }
+}

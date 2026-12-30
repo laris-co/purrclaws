@@ -1,0 +1,17 @@
+{
+  "case": "sessions/open-herdr",
+  "route": "POST /api/sessions/:id/open-herdr",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000001/open-herdr"
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "this session is not running in herdr (use Fork → run in herdr)"
+    }
+  }
+}

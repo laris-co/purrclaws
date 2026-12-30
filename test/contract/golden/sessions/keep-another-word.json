@@ -1,0 +1,20 @@
+{
+  "case": "sessions/keep-another-word",
+  "route": "POST /api/sessions/:id/keep",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000002/keep",
+    "body": {
+      "sleep": "forever"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "sleep must be one of adhoc, short, longrun, or null"
+    }
+  }
+}

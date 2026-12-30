@@ -1,0 +1,33 @@
+{
+  "case": "rooms/change-nothing",
+  "route": "PUT /api/rooms/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/rooms/{room}",
+    "body": {
+      "name": "  ",
+      "members": [
+        "nobody"
+      ]
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "<room>",
+      "name": "Sign-in",
+      "workspace": "demo-team",
+      "members": [
+        "alpha-oracle"
+      ],
+      "sessions": {},
+      "seen": {},
+      "busy": null,
+      "createdAt": "<now>",
+      "messages": []
+    }
+  }
+}

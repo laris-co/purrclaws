@@ -1,0 +1,15 @@
+{
+  "model": "demo-embedder",
+  "shard": 5,
+  "groups": [
+    {
+      "title": "learnings"
+    },
+    {
+      "title": "retros"
+    },
+    {
+      "title": "logs"
+    }
+  ]
+}

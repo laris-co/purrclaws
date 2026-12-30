@@ -1,0 +1,20 @@
+{
+  "case": "charter/add-a-member-no-charter",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/demo-team/charter/members",
+    "body": {
+      "name": "omega"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not a charter workspace"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "case": "shell/sign-in-page-after-a-stale-cookie",
+  "route": "* /*",
+  "as": "a sign-in cookie that is over",
+  "request": {
+    "method": "GET",
+    "path": "/team"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "set-cookie": [
+        "purrbot_user=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax"
+      ]
+    },
+    "body": "the sign-in page"
+  }
+}

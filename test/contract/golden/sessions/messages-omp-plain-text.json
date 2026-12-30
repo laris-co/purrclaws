@@ -1,0 +1,65 @@
+{
+  "case": "sessions/messages-omp-plain-text",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/b2000000-0000-7000-8000-000000000002"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "0000c001",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of them. Count every box in the back room, then the front room, then the shelves near the door, and tell me the sum of all of them. "
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "0000c002",
+        "model": "glm-5.4",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "call_9",
+            "name": "bash",
+            "input": {
+              "command": "false"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "0000c003",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "exit 1",
+            "toolUseId": "call_9",
+            "isError": true,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "0000c004",
+        "model": "glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "I could not count them."
+          }
+        ]
+      }
+    ]
+  }
+}

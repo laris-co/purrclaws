@@ -1,0 +1,45 @@
+{
+  "defaultModel": "zai/glm-5.4",
+  "defaultArgs": "--verbose-demo",
+  "charterPath": "@HOME@/Code/github.com/demo-org/demo-charter",
+  "teamFilePath": "@HOME@/Code/github.com/demo-org/alpha-oracle/team.yaml",
+  "orphanSeconds": 45,
+  "providers": [
+    {
+      "id": "demo",
+      "name": "Demo models",
+      "baseUrl": "https://models.example.com/anthropic",
+      "keyRef": "providers/demo",
+      "models": {
+        "default": "demo-large",
+        "haiku": "demo-small"
+      }
+    },
+    {
+      "id": "nokey",
+      "name": "No key here",
+      "baseUrl": "https://nokey.example.com/anthropic",
+      "keyRef": "providers/missing",
+      "models": {}
+    }
+  ],
+  "plugins": {
+    "hello": {
+      "on": false,
+      "settings": {
+        "greeting": "Good morning"
+      }
+    },
+    "went-away": {
+      "on": true,
+      "settings": {
+        "a": "b"
+      }
+    }
+  },
+  "signin": {
+    "admins": [
+      "boss@example.com"
+    ]
+  }
+}

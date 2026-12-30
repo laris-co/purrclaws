@@ -1,0 +1,144 @@
+{
+  "users": [
+    {
+      "id": "u_ada000000001",
+      "login": "ada",
+      "name": "Ada",
+      "role": "admin",
+      "status": "approved",
+      "via": "invite",
+      "invitedBy": "local",
+      "createdAt": 1796083200000,
+      "tokens": [
+        {
+          "id": "t_ada00001",
+          "name": "laptop",
+          "hash": "15e1beeb6aeec2004a2075cb8211ad1b5231e2e1c223a759cc74a489802045ab",
+          "createdAt": 1796083200000
+        }
+      ],
+      "passkeys": [],
+      "password": "$argon2id$v=19$m=65536,t=2,p=1$ax6DznhV4xruA7KcDPLQNwCXBUtcrQKzeea588o5XXM$Zjgh1MYhY78MAl0A13JiLuhtTvimmVZzkaLvCkPT1/c"
+    },
+    {
+      "id": "u_mai000000002",
+      "login": "mai",
+      "name": "Mai",
+      "role": "user",
+      "status": "approved",
+      "via": "invite",
+      "invitedBy": "local",
+      "createdAt": 1796083200000,
+      "tokens": [
+        {
+          "id": "t_mai00001",
+          "name": "phone",
+          "hash": "7fc985d1b025a946bdd3c60184ebc94530edb258e80a6bc854c827af293b3320",
+          "createdAt": 1796083200000,
+          "lastUsed": 1796695200000
+        },
+        {
+          "id": "t_mai00002",
+          "name": "old laptop",
+          "hash": "ee2307519766f305a84960a741604a3a16b9d3d7e705c5355025cd62f93d0e69",
+          "createdAt": 1796083200000
+        }
+      ],
+      "passkeys": [
+        {
+          "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+          "publicKey": "pQECAyYgASFYIP6UEwp_7a7fPOmbG6a9S-Q2YJJviAvu70QMRd3S1GHPIlggUX5jzTyyBAi38Gi9VXwEnO1-64D8Puz66URCfuyUpbI",
+          "counter": 0,
+          "transports": [
+            "internal"
+          ],
+          "name": "Mai's phone",
+          "createdAt": 1796083200000
+        }
+      ],
+      "password": "$argon2id$v=19$m=65536,t=2,p=1$THtUh+SnL3lfLni1co+D75VVrPGNMsxgIT9RVbGuTAc$/fNd7NeCh4TjVc9EjpK90y6pebIxUXesGLZNYzCo0yY"
+    },
+    {
+      "id": "u_kit000000003",
+      "login": "kit",
+      "name": "Kit",
+      "role": "user",
+      "status": "blocked",
+      "via": "invite",
+      "invitedBy": "local",
+      "createdAt": 1796083200000,
+      "tokens": [
+        {
+          "id": "t_kit00001",
+          "name": "tablet",
+          "hash": "a8e8ba3e6362ef115a68f026aca837c08b8a1d30fe49f0c10ad135d34c935db6",
+          "createdAt": 1796083200000
+        }
+      ],
+      "passkeys": [],
+      "password": "$argon2id$v=19$m=65536,t=2,p=1$LGoe1ZhOtY0paTeqdIoOrDbEnLsNyiSK+OGfy6nB2Vw$IUxsqyEtubP8v/Hbj4lS0d5gfeAyeJ/01KyZlidkr1o"
+    },
+    {
+      "id": "u_noi000000004",
+      "login": "noi@example.com",
+      "name": "noi",
+      "role": "user",
+      "status": "pending",
+      "via": "tailnet",
+      "createdAt": 1796083200000,
+      "tokens": [],
+      "passkeys": []
+    },
+    {
+      "id": "u_fay000000005",
+      "login": "fay",
+      "name": "Fay",
+      "role": "user",
+      "status": "approved",
+      "via": "invite",
+      "invitedBy": "local",
+      "createdAt": 1796083200000,
+      "tokens": [],
+      "passkeys": [],
+      "invite": {
+        "hash": "4d46b88289a19b14f9899511054097ba6461411e2c04ab61ed8aaf7d87629aa7",
+        "expires": 4070908800000
+      }
+    },
+    {
+      "id": "u_old000000006",
+      "login": "old",
+      "name": "Old",
+      "role": "user",
+      "status": "approved",
+      "via": "invite",
+      "invitedBy": "local",
+      "createdAt": 1796083200000,
+      "tokens": [],
+      "passkeys": [],
+      "invite": {
+        "hash": "d07ddc6e897d670c56de1ce8fb9e553b0b155b9e9f2ed0b3023bd2e59c97fa44",
+        "expires": 1796169600000
+      }
+    },
+    {
+      "id": "u_gus000000007",
+      "login": "gus@example.com",
+      "name": "Gus",
+      "role": "user",
+      "status": "approved",
+      "via": "signin",
+      "createdAt": 1796083200000,
+      "tokens": [],
+      "passkeys": [],
+      "links": [
+        {
+          "provider": "google",
+          "subject": "demo-subject-7",
+          "email": "gus@example.com",
+          "at": 1796083200000
+        }
+      ]
+    }
+  ]
+}

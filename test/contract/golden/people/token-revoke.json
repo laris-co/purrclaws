@@ -1,0 +1,18 @@
+{
+  "case": "people/token-revoke",
+  "route": "DELETE /api/me/tokens/:id",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/me/tokens/{new-token-id}"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": true
+    }
+  }
+}

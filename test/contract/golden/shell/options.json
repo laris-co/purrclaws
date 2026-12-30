@@ -1,0 +1,22 @@
+{
+  "case": "shell/options",
+  "answer": {
+    "OPTIONS /api/config": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "error": "not found"
+      }
+    },
+    "OPTIONS /": {
+      "status": 200,
+      "headers": {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-cache"
+      },
+      "page": "the web page"
+    }
+  }
+}

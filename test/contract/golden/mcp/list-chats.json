@@ -1,0 +1,43 @@
+{
+  "case": "mcp/list-chats",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "list_chats",
+        "arguments": {
+          "limit": 5
+        }
+      }
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "isError": false,
+      "says": [
+        [
+          {
+            "id": "a1000000-0000-4000-8000-000000000003",
+            "title": "When does the shop open?",
+            "folder": "<home>/Code/github.com/demo-org/alpha-oracle/.purrbot-users/mai",
+            "changed": "2026-12-08T02:00:06.000Z",
+            "owner": "mai"
+          }
+        ]
+      ]
+    }
+  }
+}
