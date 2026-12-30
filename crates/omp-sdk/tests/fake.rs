@@ -1,0 +1,447 @@
+//! Every rule of the engine contract against a scripted host (`fake_host.py`): no omp, no model.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use futures::StreamExt;
+use omp_sdk::{Omp, Patience};
+use purr_engine::*;
+
+const KEY: &str = "made-up-key-0123456789-abc";
+
+struct Bed {
+    omp: Omp,
+    dir: tempfile::TempDir,
+    key: Arc<Mutex<String>>,
+}
+
+fn bed_with(mode: &str, patience: Patience) -> Bed {
+    let dir = tempfile::tempdir().unwrap();
+    let key = Arc::new(Mutex::new(KEY.to_string()));
+    let k = key.clone();
+    let host = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake_host.py");
+    let omp = Omp::new(dir.path().join("omp"), move || Some(k.lock().unwrap().clone()))
+        .sessions_in(dir.path().join("home/.omp/agent/sessions"))
+        .patience(patience)
+        .host_command(["python3", "-I", host, mode].iter().filter(|a| !a.is_empty()).map(Into::into).collect());
+    Bed { omp, dir, key }
+}
+fn bed() -> Bed {
+    bed_with("", Patience::default())
+}
+
+impl Bed {
+    fn turn(&self, prompt: &str) -> Turn {
+        Turn { cwd: self.dir.path().into(), prompt: prompt.into(), ..Default::default() }
+    }
+    fn start(&self, prompt: &str) -> Events {
+        self.omp.run(self.turn(prompt), Arc::new(AllowAll), CancellationToken::new())
+    }
+    async fn all(&self, prompt: &str) -> Vec<Event> {
+        told(self.start(prompt).collect().await)
+    }
+    async fn text(&self, prompt: &str) -> String {
+        text(&self.all(prompt).await)
+    }
+}
+
+/// What holds for every turn: the session first and once, the end last and once, every call with its end.
+fn told(ev: Vec<Event>) -> Vec<Event> {
+    assert!(matches!(ev.first(), Some(Event::Session { .. })), "the session comes first: {ev:?}");
+    assert!(matches!(ev.last(), Some(Event::Done(_))), "the end comes last: {ev:?}");
+    let count = |f: fn(&Event) -> bool| ev.iter().filter(|e| f(e)).count();
+    assert_eq!((count(|e| matches!(e, Event::Session { .. })), count(|e| matches!(e, Event::Done(_)))), (1, 1));
+    let mut open = vec![];
+    for e in &ev {
+        match e {
+            Event::ToolStart { id, .. } => open.push(id),
+            Event::ToolEnd { id, .. } => {
+                let n = open.iter().position(|o| *o == id).unwrap_or_else(|| panic!("{id} ended and never started: {ev:?}"));
+                open.remove(n);
+            }
+            _ => {}
+        }
+    }
+    assert!(open.is_empty(), "calls without an end: {open:?}");
+    assert!(!format!("{ev:?}").contains(KEY), "a key in an event");
+    ev
+}
+fn text(ev: &[Event]) -> String {
+    ev.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
+}
+fn end(ev: &[Event]) -> &Outcome {
+    let Some(Event::Done(o)) = ev.last() else { panic!("no end: {ev:?}") };
+    o
+}
+fn result(ev: &[Event]) -> (bool, String) {
+    ev.iter().find_map(|e| if let Event::ToolEnd { ok, output, .. } = e { Some((*ok, output.clone())) } else { None }).expect("a result")
+}
+async fn until(what: &str, mut f: impl FnMut() -> bool) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < Duration::from_secs(10), "{what} did not happen");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+fn running(pid: i64) -> bool {
+    // a zombie waits only for its parent to look: it is gone
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+        || (!Path::new("/proc").exists()
+            && std::process::Command::new("kill").args(["-0", &pid.to_string()]).status().is_ok_and(|s| s.success()))
+}
+
+/// Answers from a list, and remembers what it was asked.
+#[derive(Default)]
+struct Scripted {
+    answers: Mutex<Vec<Answer>>,
+    asked: Mutex<Vec<Ask>>,
+}
+#[async_trait]
+impl Approver for Scripted {
+    async fn ask(&self, call: Ask) -> Answer {
+        self.asked.lock().unwrap().push(call);
+        self.answers.lock().unwrap().remove(0)
+    }
+}
+/// Nobody ever answers.
+struct Silent(Arc<AtomicUsize>);
+#[async_trait]
+impl Approver for Silent {
+    async fn ask(&self, _: Ask) -> Answer {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        std::future::pending().await
+    }
+}
+/// The channel to the person is broken.
+struct Broken;
+#[async_trait]
+impl Approver for Broken {
+    async fn ask(&self, _: Ask) -> Answer {
+        panic!("(this panic belongs to the test)")
+    }
+}
+
+#[tokio::test]
+async fn a_turn_in_order_with_its_usage() {
+    let b = bed();
+    let ev = b.all("hello").await;
+    let Event::Session { id, model, .. } = &ev[0] else { panic!() };
+    assert!(is_session_id(id));
+    assert_eq!(model.as_deref(), Some("zai/glm-5.4"));
+    assert_eq!(ev[1], Event::Thinking("hm".into()));
+    assert_eq!(text(&ev), "Hello there");
+    let o = end(&ev);
+    assert_eq!((o.stop, o.steps, o.cost_usd, o.api_ms), (Stop::End, 2, 0.5, Some(40)));
+    assert_eq!(o.usage, Usage { input: 7, output: 3, cache_read: 2, cache_write: 1 });
+}
+
+#[tokio::test]
+async fn everything_in_a_turn_reaches_the_host() {
+    let b = bed();
+    let id = new_session_id();
+    let turn = Turn {
+        resume: Some(id.clone()),
+        model: Some("zai/glm-4.5:high".into()),
+        mode: Mode::Plan,
+        append_system: Some("be brief".into()),
+        fence: Some(Fence { root: "/fenced".into() }),
+        env: [("COLOR".to_string(), "blue".to_string())].into(),
+        attachments: vec![Attachment { path: "/up/a.png".into(), media_type: "image/png".into() }],
+        ..b.turn("order")
+    };
+    let ev = told(b.omp.run(turn, Arc::new(DenyAll), CancellationToken::new()).collect().await);
+    assert!(matches!(&ev[0], Event::Session { id: i, model: Some(m), .. } if *i == id && m == "zai/glm-4.5"));
+    let o: serde_json::Value = serde_json::from_str(&text(&ev)).unwrap();
+    assert_eq!((o["session"].as_str(), o["resume"].as_bool(), o["plan"].as_bool()), (Some(id.as_str()), Some(true), Some(true)));
+    assert_eq!(
+        (o["model"].as_str(), o["append"].as_str(), o["fence"].as_str()),
+        (Some("zai/glm-4.5:high"), Some("be brief"), Some("/fenced"))
+    );
+    assert_eq!((o["env"]["COLOR"].as_str(), o["attachments"][0]["mediaType"].as_str()), (Some("blue"), Some("image/png")));
+    // a new session: its id is made here and told to the host
+    let ev = b.all("order").await;
+    let o: serde_json::Value = serde_json::from_str(&text(&ev)).unwrap();
+    assert!(matches!(&ev[0], Event::Session { id, .. } if o["session"] == id.as_str() && o["resume"] == false));
+    // a path is not an id: it never gets to a file name
+    let ev = told(
+        b.omp.run(Turn { resume: Some("../../x".into()), ..b.turn("hello") }, Arc::new(AllowAll), CancellationToken::new()).collect().await,
+    );
+    assert_eq!(end(&ev).stop, Stop::Failed);
+}
+
+#[tokio::test]
+async fn it_asks_and_the_answer_counts() {
+    let b = bed();
+    let a = Arc::new(Scripted::default());
+    *a.answers.lock().unwrap() = vec![Answer::Allow, Answer::AllowAlways, Answer::Deny("not on a Tuesday".into())];
+    let mut said = vec![];
+    for call in ["ask bash execute", "ask web_search fetch", "ask write edit"] {
+        let ev = told(b.omp.run(b.turn(call), a.clone(), CancellationToken::new()).collect().await);
+        assert!(matches!(&ev[1], Event::ToolStart { id, .. } if id == "call-1"), "told before it is asked: {ev:?}");
+        said.push(result(&ev));
+    }
+    assert_eq!(said[0], (true, "it ran".to_string()));
+    assert_eq!(said[1], (true, "it ran".to_string()), "always is a yes for this call; the server remembers it");
+    assert_eq!(said[2], (false, "denied: not on a Tuesday".to_string()), "the reason goes along");
+    let asked = a.asked.lock().unwrap();
+    assert_eq!(asked.iter().map(|q| q.kind).collect::<Vec<_>>(), [ToolKind::Execute, ToolKind::Fetch, ToolKind::Edit]);
+    assert_eq!(
+        (asked[0].tool.as_str(), asked[0].tool_use_id.as_deref(), asked[0].input["path"].as_str()),
+        ("bash", Some("call-1"), Some("x"))
+    );
+}
+
+#[tokio::test]
+async fn nobody_there_is_a_no() {
+    let b = bed();
+    let ev = told(b.omp.run(b.turn("ask bash execute"), Arc::new(Broken), CancellationToken::new()).collect().await);
+    assert_eq!(result(&ev), (false, "denied: nobody could answer".to_string()));
+
+    // stopped while the card waits
+    let (asked, stop) = (Arc::new(AtomicUsize::new(0)), CancellationToken::new());
+    let turn = tokio::spawn(b.omp.run(b.turn("ask bash execute"), Arc::new(Silent(asked.clone())), stop.clone()).collect::<Vec<_>>());
+    until("the question", || asked.load(Ordering::SeqCst) == 1).await;
+    stop.cancel();
+    let ev = told(turn.await.unwrap());
+    assert_eq!(end(&ev).stop, Stop::Cancelled);
+    assert!(!result(&ev).0, "the call did not run");
+}
+
+#[tokio::test]
+async fn many_turns_and_each_its_own_stop() {
+    let b = bed();
+    let stop = CancellationToken::new();
+    let long = tokio::spawn(b.omp.run(b.turn("hang"), Arc::new(AllowAll), stop.clone()).collect::<Vec<_>>());
+    let other = tokio::spawn(b.omp.run(b.turn("hang"), Arc::new(AllowAll), CancellationToken::new()).collect::<Vec<_>>());
+    let many = futures::future::join_all((0..20).map(|_| b.text("hello"))).await;
+    assert!(many.iter().all(|t| t == "Hello there"));
+    stop.cancel();
+    assert_eq!(end(&told(long.await.unwrap())).stop, Stop::Cancelled);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!other.is_finished(), "the other one goes on");
+    other.abort();
+
+    let done = CancellationToken::new();
+    done.cancel();
+    let ev = told(b.omp.run(b.turn("hello"), Arc::new(AllowAll), done).collect().await);
+    assert_eq!((ev.len(), end(&ev).stop), (2, Stop::Cancelled), "stopped before it began: nothing runs");
+}
+
+#[tokio::test]
+async fn a_turn_nobody_reads_is_stopped() {
+    let b = bed();
+    let mut s = b.start("hang");
+    while !matches!(s.next().await, Some(Event::ToolStart { .. })) {}
+    drop(s);
+    let t = Instant::now();
+    loop {
+        let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+        if v["cancelled"].as_array().unwrap().len() == 1 {
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+}
+
+#[tokio::test]
+async fn a_host_that_dies_fails_its_turns_and_the_next_one_starts_a_new_host() {
+    let b = bed();
+    let beside = tokio::spawn(b.start("hang").collect::<Vec<_>>());
+    let first: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+    let ev = b.all("die").await;
+    let o = end(&ev);
+    assert_eq!((o.stop, text(&ev).as_str()), (Stop::Failed, "and then "));
+    let why = o.error.clone().unwrap();
+    assert!(why.contains("omp's host stopped") && why.contains("signal: 9") && why.contains("send the message again"), "{why}");
+    assert!(why.contains("out of luck with <key>"), "its last words, without the key: {why}");
+    assert_eq!(end(&told(beside.await.unwrap())).stop, Stop::Failed, "the turn beside it hears it too");
+
+    let again: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+    assert_ne!(first["pid"], again["pid"]);
+    assert_eq!(b.text("hello").await, "Hello there");
+}
+
+#[tokio::test]
+async fn a_host_that_keeps_dying_is_not_started_for_ever() {
+    let b = bed_with("", Patience { starts: 3, ..Default::default() });
+    for _ in 0..3 {
+        assert!(end(&b.all("die").await).error.as_ref().unwrap().contains("stopped"));
+    }
+    let ev = b.all("hello").await;
+    let why = end(&ev).error.clone().unwrap();
+    assert!(why.contains("stopped 3 times in a minute"), "{why}");
+}
+
+#[tokio::test]
+async fn a_host_that_does_not_load_says_why() {
+    for (mode, says) in [("never", "no SDK here"), ("broken", "bad key <key>")] {
+        let b = bed_with(mode, Patience::default());
+        let why = end(&b.all("hello").await).error.clone().unwrap();
+        assert!(why.contains(says) && !why.contains(KEY), "{why}");
+        assert!(b.omp.models().await.is_err());
+    }
+    let b = bed().omp.host_command(vec!["/nothing/here".into()]);
+    let ev: Vec<_> = b.run(Turn::default(), Arc::new(AllowAll), CancellationToken::new()).collect().await;
+    assert!(end(&told(ev)).error.as_ref().unwrap().contains("/nothing/here"));
+}
+
+#[tokio::test]
+async fn a_turn_that_floods_ends_and_the_others_do_not_notice() {
+    let b = bed();
+    let mut flood = b.start("flood");
+    // its reader looks once and goes to sleep
+    while !matches!(flood.next().await, Some(Event::Text(_))) {}
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(700) {
+        assert_eq!(b.text("hello").await, "Hello there");
+    }
+    let mut got = 0;
+    let end = loop {
+        match flood.next().await.expect("an end") {
+            Event::Text(t) => got += t.len(),
+            Event::Done(o) => break o,
+            e => panic!("{e:?}"),
+        }
+    };
+    assert!(got <= 65 << 20, "{got} bytes were kept");
+    assert_eq!(end.stop, Stop::Failed);
+    assert!(end.error.unwrap().contains("more than could be shown"));
+    assert_eq!(b.text("hello").await, "Hello there", "the same host goes on");
+    // a line without an end is no reason to eat all memory: that host is stopped
+    let ev = b.all("endless").await;
+    assert!(end_error(&ev).contains("a line without an end"), "{}", end_error(&ev));
+    assert_eq!(b.text("hello").await, "Hello there");
+}
+fn end_error(ev: &[Event]) -> String {
+    end(ev).error.clone().unwrap_or_default()
+}
+
+#[tokio::test]
+async fn a_host_that_stands_still_is_replaced() {
+    let b = bed_with("", Patience { answer: Duration::from_millis(900), ..Default::default() });
+    let ev = b.all("stuck").await;
+    assert!(end_error(&ev).contains("did not answer"), "{}", end_error(&ev));
+    assert_eq!(b.text("hello").await, "Hello there");
+    // quiet is not stuck: a turn may think for as long as it likes when the host still answers
+    let mut s = b.start("deaf");
+    let quiet = tokio::time::timeout(Duration::from_millis(2500), async { while !matches!(s.next().await, Some(Event::Done(_))) {} }).await;
+    assert!(quiet.is_err());
+}
+
+#[tokio::test]
+async fn stop_ends_a_turn_that_does_not_listen() {
+    let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
+    let stop = CancellationToken::new();
+    let mut s = b.omp.run(b.turn("deaf"), Arc::new(AllowAll), stop.clone());
+    while !matches!(s.next().await, Some(Event::Text(_))) {}
+    let t = Instant::now();
+    stop.cancel();
+    let rest: Vec<_> = s.collect().await;
+    assert_eq!(end(&rest).stop, Stop::Cancelled);
+    assert!(t.elapsed() < Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn disorder_and_noise_come_out_in_order() {
+    let b = bed();
+    let ev = b.all("disorder").await;
+    assert_eq!(ev.iter().filter(|e| matches!(e, Event::ToolStart { .. })).count(), 2);
+    assert!(text(&ev).is_empty(), "nothing after the end");
+    assert_eq!(text(&b.all("garbage").await), "fine");
+    assert_eq!(end(&b.all("limit").await).stop, Stop::Limit);
+}
+
+#[tokio::test]
+async fn the_key_goes_over_the_channel_only() {
+    let b = bed();
+    // SAFETY of the claim, not of memory: the host prints its whole environment and its arguments
+    let env = b.text("env").await;
+    assert!(env.contains("PATH=") && !env.contains(KEY) && !env.contains("API_KEY"), "{env}");
+    assert!(env.contains("PI_CODING_AGENT_DIR=") && env.contains("/omp/agent"), "omp's settings are ours, not the person's");
+    assert_eq!(end_error(&b.all("error").await), "401 for key <key>");
+    let told = |s: String| serde_json::from_str::<serde_json::Value>(&s).unwrap();
+    let v = told(b.text("told").await);
+    assert_eq!((v["zai"].as_str(), v["keys_told"].as_u64()), (Some("abc"), Some(0)));
+    *b.key.lock().unwrap() = "another-made-up-key-xyz".into();
+    let v = told(b.text("told").await);
+    assert_eq!((v["zai"].as_str(), v["keys_told"].as_u64()), (Some("xyz"), Some(1)), "a new key counts from the next turn on");
+    b.text("hello").await;
+    assert_eq!(told(b.text("told").await)["keys_told"], 1, "told once");
+    // nothing of it on disk
+    for f in walk(b.dir.path()) {
+        let bytes = std::fs::read(&f).unwrap_or_default();
+        assert!(!bytes.windows(12).any(|w| w == &KEY.as_bytes()[..12]), "{}", f.display());
+    }
+    *b.key.lock().unwrap() = " \n".into();
+    assert!(end_error(&b.all("hello").await).contains("no GLM key"));
+    let s = b.omp.status().await;
+    assert!(!s.ready && s.text.contains("no GLM key"));
+}
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut v = vec![];
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir()) { v.extend(walk(&e.path())) } else { v.push(e.path()) }
+    }
+    v
+}
+
+#[tokio::test]
+async fn models_are_asked_once_and_ours_come_first() {
+    let b = bed();
+    for _ in 0..3 {
+        let m = b.omp.models().await.unwrap();
+        assert_eq!(m.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(), ["zai/glm-5.4", "zai/glm-4.5", "openai/gpt"]);
+    }
+    let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+    assert_eq!(v["models"], 1);
+}
+
+#[tokio::test]
+async fn sessions_history_and_fork() {
+    let b = bed();
+    let id = new_session_id();
+    let dir = b.dir.path().join("home/.omp/agent/sessions/-x");
+    std::fs::create_dir_all(&dir).unwrap();
+    let lines = [
+        format!(r#"{{"type":"session","version":3,"id":"{id}","timestamp":"2026-12-30T11:45:33.354Z","cwd":"/x"}}"#),
+        r#"{"type":"message","id":"a","parentId":null,"timestamp":"2026-12-30T11:45:34.000Z","message":{"role":"user","content":"hi"}}"#
+            .into(),
+    ];
+    std::fs::write(dir.join(format!("2026_{id}.jsonl")), lines.join("\n")).unwrap();
+    assert_eq!(b.omp.sessions(Some(Path::new("/x")), 5).await[0].first_prompt, "hi");
+    assert_eq!(b.omp.history(&id).await.unwrap().len(), 1);
+    let new = b.omp.fork(&id).await.unwrap();
+    assert!(is_session_id(&new) && new != id);
+    assert_eq!(b.omp.fork(&new_session_id()).await.unwrap_err().to_string().split(':').next(), Some("no such session"));
+    let t = b.omp.terminal(Path::new("/x"), Some(&id), Some("zai/glm-5.4")).unwrap();
+    assert_eq!(t.argv, ["omp", "--resume", &id, "--model", "zai/glm-5.4"]);
+    assert!(t.env.is_empty());
+}
+
+#[tokio::test]
+async fn nothing_is_left_running() {
+    // a command of the agent, when the host dies and cannot stop it itself
+    let b = bed();
+    let pid: i64 = b.text("command").await.parse().unwrap();
+    until("the end of the command", || !running(pid)).await;
+    // the host, when the server closes the engine
+    let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+    let host = v["pid"].as_i64().unwrap();
+    assert!(running(host));
+    let hanging = tokio::spawn(b.start("hang").collect::<Vec<_>>());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    b.omp.close().await;
+    until("the end of the host", || !running(host)).await;
+    assert_ne!(end(&told(hanging.await.unwrap())).stop, Stop::End);
+    assert!(end_error(&b.all("hello").await).contains("going down"));
+    // and when the engine is dropped: its stdin closes
+    let b = bed();
+    let v: serde_json::Value = serde_json::from_str(&b.text("told").await).unwrap();
+    let host = v["pid"].as_i64().unwrap();
+    assert!(running(host));
+    drop(b);
+    until("the end of the host", || !running(host)).await;
+}

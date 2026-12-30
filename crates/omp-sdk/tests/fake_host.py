@@ -1,0 +1,150 @@
+"""A host with no omp in it: it speaks the lines of src/wire.rs and plays what the prompt says. For tests/fake.rs."""
+import json
+import os
+import signal
+import sys
+import threading
+import time
+
+out_lock = threading.Lock()
+state = {"keys": {}, "keys_told": 0, "models": 0, "cancelled": [], "asks": {}, "stop": {}, "seq": 0}
+
+
+def say(o):
+    with out_lock:
+        sys.stdout.write(json.dumps(o) + "\n")
+        sys.stdout.flush()
+
+
+def ev(turn, e, **more):
+    say({"t": "ev", "turn": turn, "e": e, **more})
+
+
+def done(turn, stop="end", **more):
+    say({"t": "done", "turn": turn, "stop": stop, "usage": {"input": 7, "output": 3, "cacheRead": 2, "cacheWrite": 1}, "steps": 2, "cost": 0.5, "apiMs": 40, **more})
+    say({"t": "closed", "turn": turn})
+
+
+def ask(turn, tool, kind, given, call):
+    with out_lock:
+        state["seq"] += 1
+        n = state["seq"]
+    e = threading.Event()
+    state["asks"][n] = [e, None]
+    say({"t": "ask", "turn": turn, "ask": n, "tool": tool, "kind": kind, "input": given, "call": call})
+    e.wait()
+    return state["asks"][n][1]
+
+
+def play(o):
+    t, p = o["turn"], o["prompt"]
+    word = p.split()[0]
+    stop = state["stop"][t]
+    if word == "hello":
+        ev(t, "thinking", text="hm")
+        for w in ("Hello ", "there"):
+            ev(t, "text", text=w)
+        done(t)
+    elif word == "order":  # what it was told, back as text
+        ev(t, "text", text=json.dumps(o))
+        done(t)
+    elif word == "env":
+        ev(t, "text", text="\n".join(f"{k}={v}" for k, v in os.environ.items()) + "\n" + " ".join(sys.argv))
+        done(t)
+    elif word == "ask":  # ask <tool> <kind>
+        _, tool, kind = p.split()
+        a = ask(t, tool, kind, {"path": "x"}, "call-1")
+        ev(t, "result", id="call-1", ok=a["ok"], output="it ran" if a["ok"] else f"denied: {a.get('why')}", images=[{"mediaType": "image/png", "data": "AAAA"}] if a["ok"] else [])
+        done(t)
+    elif word == "hang":
+        ev(t, "tool", id="long", name="bash", input={})
+        stop.wait()
+        done(t, "cancelled")
+    elif word == "deaf":  # Stop does not reach it
+        ev(t, "text", text="on ")
+    elif word == "stuck":  # the whole process stands still
+        ev(t, "text", text="soon ")
+        os.kill(os.getpid(), signal.SIGSTOP)
+    elif word == "die":
+        ev(t, "tool", id="c", name="bash", input={})
+        ev(t, "text", text="and then ")
+        time.sleep(0.2)
+        print(f"out of luck with {state['keys'].get('zai')}", file=sys.stderr, flush=True)
+        os.kill(os.getpid(), signal.SIGKILL)
+    elif word == "flood":
+        ev(t, "text", text="here it comes")
+        while not stop.is_set():
+            ev(t, "text", text="x" * 1_000_000)
+    elif word == "endless":  # one line that never ends
+        with out_lock:
+            while True:
+                sys.stdout.write("x" * 1_000_000)
+    elif word == "garbage":
+        with out_lock:
+            sys.stdout.write("Welcome to omp!\n\n{\"t\":\"tomorrow\"}\n{broken\n")
+        ev(99999, "text", text="for nobody")
+        ev(t, "text", text="fine")
+        done(t)
+    elif word == "disorder":
+        ev(t, "result", id="never-started", ok=True, output="?")
+        ev(t, "tool", id="a", name="read", input={})
+        ev(t, "tool", id="a", name="read", input={})
+        ev(t, "result", id="a", ok=True, output="1")
+        ev(t, "result", id="a", ok=True, output="2")
+        ev(t, "tool", id="b", name="read", input={})
+        done(t)
+        ev(t, "text", text="after the end")
+        done(t)
+    elif word == "error":
+        done(t, "failed", error=f"401 for key {state['keys'].get('zai')}")
+    elif word == "limit":
+        done(t, "limit")
+    elif word == "told":  # what reached it besides this turn
+        ev(t, "text", text=json.dumps({"pid": os.getpid(), "keys_told": state["keys_told"], "models": state["models"], "cancelled": state["cancelled"], "zai": state["keys"].get("zai", "")[-3:]}))
+        done(t)
+    elif word == "command":  # a command of the agent, in its own process group
+        import subprocess
+
+        c = subprocess.Popen(["sleep", "300"], start_new_session=True)
+        say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})
+        ev(t, "text", text=str(c.pid))
+        time.sleep(0.3)
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+mode = sys.argv[1] if len(sys.argv) > 1 else ""
+if mode == "never":
+    print("no SDK here", file=sys.stderr, flush=True)
+    sys.exit(4)
+for line in sys.stdin:
+    o = json.loads(line)
+    t = o["t"]
+    if t == "init":
+        state["keys"] = o["keys"]
+        if mode == "broken":
+            say({"t": "broken", "error": f"omp's SDK did not load: bad key {o['keys']['zai']}"})
+            sys.exit(3)
+        say({"t": "ready", "version": "0.0.1", "ms": 1})
+    elif t == "keys":
+        state["keys"] = o["keys"]
+        state["keys_told"] += 1
+    elif t == "run":
+        state["stop"][o["turn"]] = threading.Event()
+        threading.Thread(target=play, args=(o,), daemon=True).start()
+    elif t == "cancel":
+        state["cancelled"].append(o["turn"])
+        if o["turn"] in state["stop"]:
+            state["stop"][o["turn"]].set()
+    elif t == "answer":
+        w = state["asks"].get(o["ask"])
+        if w:
+            w[1] = o
+            w[0].set()
+    elif t == "ping":
+        say({"t": "reply", "id": o["id"], "ok": True})
+    elif t == "models":
+        state["models"] += 1
+        names = ["openai/gpt", "zai/glm-4.5", "zai/glm-5.4"]
+        say({"t": "reply", "id": o["id"], "ok": [{"value": n, "displayName": n.split("/")[1]} for n in names]})
+    elif t == "fork":
+        say({"t": "reply", "id": o["id"], "ok": o["to"]} if mode != "nofork" else {"t": "reply", "id": o["id"], "error": "no"})
