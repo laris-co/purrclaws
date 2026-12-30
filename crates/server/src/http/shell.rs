@@ -84,6 +84,9 @@ pub fn same_origin(app: &App, h: &HeaderMap) -> bool {
 
 type Times = Mutex<HashMap<String, VecDeque<f64>>>;
 
+/// A row of its own for so many routes; a path is what the client says, so the others share one.
+const ROWS: usize = 1000;
+
 /// Times since the start, the newest 500 of each.
 #[derive(Default)]
 pub struct Stats {
@@ -95,6 +98,7 @@ pub struct Stats {
 impl Stats {
     fn add(times: &Times, route: String, ms: f64) {
         let mut m = times.lock().unwrap_or_else(|p| p.into_inner());
+        let route = if m.len() < ROWS || m.contains_key(&route) { route } else { "(other)".into() };
         let v = m.entry(route).or_default();
         v.push_back(ms);
         if v.len() > 500 {
@@ -110,11 +114,12 @@ impl Stats {
         Self::rows(&self.handlers, false)
     }
     fn rows(times: &Times, total: bool) -> Vec<Value> {
-        let m = times.lock().unwrap_or_else(|p| p.into_inner());
-        let mut rows: Vec<(f64, Value)> = m
-            .iter()
+        // copied, then sorted: every request writes here and must not wait for that
+        let copy = times.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let mut rows: Vec<(f64, Value)> = copy
+            .into_iter()
             .map(|(route, xs)| {
-                let mut s: Vec<f64> = xs.iter().copied().collect();
+                let mut s = Vec::from(xs);
                 s.sort_by(f64::total_cmp);
                 let q = |p: f64| s[((p * s.len() as f64) as usize).min(s.len() - 1)];
                 let mut row =
@@ -348,6 +353,18 @@ fn route_key(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn made_up_paths_do_not_fill_the_time_tables() {
+        let s = Stats::default();
+        for n in 0..ROWS + 50 {
+            Stats::add(&s.routes, format!("GET /api/x{n}"), 1.0);
+        }
+        Stats::add(&s.routes, "GET /api/x1".into(), 1.0);
+        let rows = s.view();
+        let count = |r: &str| rows.iter().find(|x| x["route"] == r).map(|x| x["count"].clone());
+        assert_eq!((rows.len(), count("(other)"), count("GET /api/x1")), (ROWS + 1, Some(json!(50)), Some(json!(2))));
+    }
 
     #[test]
     fn patterns_and_route_keys() {

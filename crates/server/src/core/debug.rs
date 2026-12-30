@@ -43,10 +43,21 @@ pub struct DebugEvent {
     pub data: Value,
 }
 
+/// The log keeps the newest events: so many, and together so large (roughly, in bytes).
 const KEEP: usize = 4000;
+const ALL: usize = 64 * 1024 * 1024;
+/// The largest event, and the longest kind and session: a client says all three.
+const HEAVY: usize = 256 * 1024;
+const NAME: usize = 200;
+
+#[derive(Default)]
+struct Kept {
+    events: VecDeque<(usize, Arc<DebugEvent>)>,
+    weight: usize,
+}
 
 pub struct Log {
-    kept: Mutex<VecDeque<Arc<DebugEvent>>>,
+    kept: Mutex<Kept>,
     /// the number of the newest event: a reader waits here, then reads what it has not seen
     newest: watch::Sender<u64>,
     spans: AtomicU64,
@@ -56,28 +67,32 @@ pub struct Log {
 
 impl Default for Log {
     fn default() -> Self {
-        Self {
-            kept: Mutex::new(VecDeque::with_capacity(256)),
-            newest: watch::channel(0).0,
-            spans: AtomicU64::new(0),
-            hidden: Default::default(),
-        }
+        Self { kept: Default::default(), newest: watch::channel(0).0, spans: AtomicU64::new(0), hidden: Default::default() }
     }
 }
 
 impl Log {
-    fn kept(&self) -> MutexGuard<'_, VecDeque<Arc<DebugEvent>>> {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
         self.kept.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    pub fn add(&self, kind: &str, session: Option<&str>, mut data: Value) {
-        scrub(&mut data, false, &self.hidden.read().unwrap_or_else(|p| p.into_inner()));
+    pub fn add(&self, kind: &str, session: Option<&str>, data: Value) {
+        let mut data = not_too_heavy(data);
+        let (kind, session) = {
+            let hidden = self.hidden.read().unwrap_or_else(|p| p.into_inner());
+            scrub(&mut data, false, &hidden);
+            let name = |s: &str| clean(s, &hidden).chars().take(NAME).collect::<String>();
+            (name(kind), session.map(name))
+        };
+        let weight = weigh(&data, usize::MAX);
         let mut kept = self.kept();
         let seq = *self.newest.borrow() + 1;
-        if kept.len() >= KEEP {
-            kept.pop_front();
+        kept.weight += weight;
+        kept.events.push_back((weight, Arc::new(DebugEvent { seq, t: now_ms(), session, kind, data })));
+        while kept.events.len() > KEEP || kept.weight > ALL {
+            let Some((gone, _)) = kept.events.pop_front() else { break };
+            kept.weight -= gone;
         }
-        kept.push_back(Arc::new(DebugEvent { seq, t: now_ms(), session: session.map(String::from), kind: kind.into(), data }));
         // still under the lock, so numbers and order agree
         self.newest.send_replace(seq);
     }
@@ -93,9 +108,15 @@ impl Log {
     /// What is kept after event number `seq`: of one session (and what belongs to none), or everything.
     pub fn since(&self, seq: u64, session: Option<&str>) -> Vec<Arc<DebugEvent>> {
         let kept = self.kept();
-        let first = kept.front().map_or(0, |e| e.seq);
+        let first = kept.events.front().map_or(0, |(_, e)| e.seq);
         let skip = (seq + 1).saturating_sub(first) as usize;
-        kept.iter().skip(skip).filter(|e| session.is_none_or(|s| e.session.as_deref().is_none_or(|x| x == s))).cloned().collect()
+        kept.events
+            .iter()
+            .skip(skip)
+            .map(|(_, e)| e)
+            .filter(|e| session.is_none_or(|s| e.session.as_deref().is_none_or(|x| x == s)))
+            .cloned()
+            .collect()
     }
     /// Changes when something was written; its value is the newest event's number.
     pub fn newest(&self) -> watch::Receiver<u64> {
@@ -225,7 +246,23 @@ const LONG: usize = 20_000;
 /// Does a field with this name hold a secret? (`tokenName`, `input_tokens` and `tokens` do not.)
 fn is_secret(name: &str) -> bool {
     let n: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
-    ["password", "passwd", "secret", "token", "apikey", "authorization", "cookie", "privatekey", "accesskey"].iter().any(|s| n.ends_with(s))
+    [
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "token",
+        "apikey",
+        "authorization",
+        "cookie",
+        "cookies",
+        "privatekey",
+        "accesskey",
+        "secretkey",
+        "glmkey",
+    ]
+    .iter()
+    .any(|s| n.ends_with(s))
 }
 
 static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
@@ -237,7 +274,12 @@ static SHAPES: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
         (r"(?i)\b(bearer )[A-Za-z0-9._~+/=-]{8,}", "$1***"),
         (r#"(?i)([?&#](?:pair|invite|code|state|key|[a-z_-]*(?:token|secret|password|api_?key))=)[^&\s"'#]+"#, "$1***"),
         // a variable in a command line
-        (r"\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_?KEY|ACCESS_KEY)=)(?:'[^']*'|\S+)", "$1***"),
+        (r#"\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|_KEY)=)(?:'[^']*'|"[^"]*"|\S+)"#, "$1***"),
+        // the same as an option, as JSON inside a text (also JSON inside JSON), as a header, and in an address
+        (r"(?i)(--[a-z-]*(?:token|secret|password|api-?key)[= ])\S+", "$1***"),
+        (r#"(?i)("[a-z_-]*(?:token|secret|password|api_?key|private_?key)\\*"\s*:\s*\\*")[^"\\]+"#, "$1***"),
+        (r"(?i)\b(authorization\W{1,4}basic )\S+", "$1***"),
+        (r"(://)[^/\s:@]*:[^/\s@]+@", "$1***@"),
         // well known keys: Z.ai, `sk-`, GitHub, Slack, AWS, Google, a JWT, a private key
         (r"\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b", "***"),
         (r"\bsk-[A-Za-z0-9_-]{16,}", "sk-***"),
@@ -279,17 +321,54 @@ fn clean<'a>(text: &'a str, hidden: &HashSet<String>) -> Cow<'a, str> {
     out
 }
 
+/// About how many bytes this takes, a text counted up to `most`.
+fn weigh(v: &Value, most: usize) -> usize {
+    32 + match v {
+        Value::String(s) => s.len().min(most),
+        Value::Array(a) => a.iter().map(|x| weigh(x, most)).sum(),
+        Value::Object(o) => o.iter().map(|(k, x)| 32 + k.len() + weigh(x, most)).sum(),
+        _ => 0,
+    }
+}
+
+/// An event that would fill the log by itself keeps its small fields and says how large the others were.
+fn not_too_heavy(mut v: Value) -> Value {
+    let told = |n: usize| json!(format!("… ({n} bytes)"));
+    let all = weigh(&v, LONG);
+    if all <= HEAVY {
+        return v;
+    }
+    if let Value::Object(o) = &mut v {
+        for x in o.values_mut() {
+            let n = weigh(x, LONG);
+            if n > LONG + 32 {
+                *x = told(n);
+            }
+        }
+        if weigh(&v, LONG) <= HEAVY {
+            return v;
+        }
+    }
+    json!({ "tooLarge": told(all) })
+}
+
 /// Mask what must not be read in the panel. `all`: this value stands under a secret's name.
 fn scrub(v: &mut Value, all: bool, hidden: &HashSet<String>) {
     match v {
         Value::String(s) if all && !s.is_empty() => *s = "***".into(),
+        Value::Number(_) if all => *v = "***".into(),
         Value::String(s) => {
             if let Cow::Owned(x) = clean(s, hidden) {
                 *s = x;
             }
         }
         Value::Array(a) => a.iter_mut().for_each(|x| scrub(x, all, hidden)),
-        Value::Object(o) => o.iter_mut().for_each(|(k, x)| scrub(x, all || is_secret(k), hidden)),
+        Value::Object(o) => {
+            if o.keys().any(|k| matches!(clean(k, hidden), Cow::Owned(_))) {
+                *o = std::mem::take(o).into_iter().map(|(k, x)| (clean(&k, hidden).into_owned(), x)).collect();
+            }
+            o.iter_mut().for_each(|(k, x)| scrub(x, all || is_secret(k), hidden));
+        }
         _ => {}
     }
 }
@@ -399,6 +478,56 @@ mod tests {
             assert!(!t.contains(s), "{s} in {t}");
         }
         assert!(t.contains("&x=1") && t.contains("ANTHROPIC_AUTH_TOKEN=***") && t.contains("see *** there"), "{t}");
+    }
+
+    #[test]
+    fn no_secret_stays_in_a_name_or_in_a_text() {
+        let l = Log::default();
+        l.hide("Zq9-by-heart_77");
+        for t in [
+            r#"DB_PASSWORD="two words" run"#,
+            "GLM_KEY=words run",
+            "https://nat:words@example.com/x.git",
+            "Authorization: Basic d29yZHM6d29yZHM=",
+            r#"it sent {"password": "two words", "a": 1}"#,
+            r#"{\"access_token\":\"words\"}"#,
+            "tool --api-key words --x",
+            "tool --password=words",
+        ] {
+            l.add("x", None, json!({ "text": t }));
+        }
+        l.add("x", None, json!({ "password": 123456 }));
+        l.add("x", None, json!({ "Zq9-by-heart_77": 1 }));
+        l.add("otel.it said Zq9-by-heart_77", Some("pbt_abcdef123456"), json!({}));
+        let t = serde_json::to_string(&l.since(0, None)).unwrap();
+        for s in ["words", "d29y", "123456", "by-heart", "abcdef"] {
+            assert!(!t.contains(s), "{s} in {t}");
+        }
+        l.add(&"k".repeat(5000), Some(&"s".repeat(5000)), json!({}));
+        let e = l.since(11, None);
+        assert_eq!((e[0].kind.len(), e[0].session.as_ref().unwrap().len()), (NAME, NAME));
+    }
+
+    // 4000 events of any size would fill the memory: /api/debug/client takes 64 MB, /otel 16 MB
+    #[test]
+    fn the_log_has_a_largest_size() {
+        let l = Log::default();
+        let many = |n: usize| (0..n).map(|i| json!(format!("{i:0>1000}"))).collect::<Value>();
+        l.add("big", None, json!({ "url": "/x", "list": many(2000) }));
+        assert_eq!(data(&l)[0]["url"], "/x");
+        assert!(data(&l)[0]["list"].as_str().unwrap().starts_with("… ("), "{}", data(&l)[0]);
+        l.add("big", None, many(2000));
+        assert!(data(&l)[1].to_string().len() < 100);
+        l.add("picture", None, json!({ "type": "image", "data": "a".repeat(5_000_000) }));
+        assert_eq!(data(&l)[2]["type"], "image");
+        for _ in 0..1000 {
+            l.add("x", None, many(200));
+        }
+        let all = l.since(0, None);
+        let bytes: usize = all.iter().map(|e| e.data.to_string().len()).sum();
+        assert!(bytes <= ALL && all.len() > 200, "{bytes} bytes in {} events", all.len());
+        assert_eq!(all.last().unwrap().seq, 1003);
+        assert_eq!(l.since(1002, None).len(), 1, "the numbers still fit");
     }
 
     #[test]

@@ -88,7 +88,9 @@ async fn handler_times(State(app): State<Arc<App>>) -> Json<Vec<Value>> {
 
 /// OTLP as JSON. A body that is not JSON is no records, as the exporter wants to hear nothing about it.
 async fn otel(State(app): State<Arc<App>>, uri: Uri, body: Bytes) -> Json<Value> {
-    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
-    let n = otel_ingest(&app.log, !uri.path().ends_with("/logs"), &v);
+    let metrics = !uri.path().ends_with("/logs");
+    let read = move || otel_ingest(&app.log, metrics, &serde_json::from_slice(&body).unwrap_or_default());
+    // 16 MB of records are read and masked for a while
+    let n = tokio::task::spawn_blocking(read).await.unwrap_or_default();
     Json(json!({ "partialSuccess": {}, "accepted": n }))
 }
