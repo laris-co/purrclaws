@@ -10,7 +10,7 @@ use futures::SinkExt;
 use purrclaws::http::who::Role as Rank;
 use purrclaws::http::{Who, roles};
 use purrclaws::sessions::{transcripts, writer};
-use purrclaws::testing::until_so;
+use purrclaws::testing::{LONG, until_so};
 use reqwest::Method;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -62,7 +62,9 @@ async fn coming_back_taking_over_and_nobody() {
     // a reload: gone and back in time, the same program with its last screen
     let (mut away, mut late) = (b, 0);
     let kills = || s.app.log.follow(None).0.iter().filter(|e| e.kind == "term.orphan-kill").count();
+    let began = Instant::now();
     let c = loop {
+        assert!(began.elapsed() < LONG * 4, "every reload came too late: {} ended by the timer", kills());
         let t = Instant::now();
         drop(away);
         tokio::time::sleep(Duration::from_millis(300)).await;

@@ -201,7 +201,7 @@ async fn a_server_that_stops_does_not_wait_for_a_passphrase() {
     let (app, d) = app();
     // a `pass` that waits for somebody to type
     let asked = d.path().join("asked");
-    std::fs::write(d.path().join("bin/pass"), format!("#!/bin/sh\ntouch {}\nexec sleep 600\n", asked.display())).unwrap();
+    testing::program(&d.path().join("bin/pass"), &format!("#!/bin/sh\ntouch {}\nexec sleep 600\n", asked.display()));
     let on = {
         let app = app.clone();
         tokio::spawn(async move { set(&app, "fake", json!({ "on": true, "settings": { "key": "test/key" } })).await })

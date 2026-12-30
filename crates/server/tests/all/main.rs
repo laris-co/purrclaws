@@ -1,5 +1,5 @@
 //! The server's tests over real HTTP, as one program: each program of its own would link the whole server once more
-//! (17 of them took longer to link than to run), and they would run one after the other.
+//! (21 of them took longer to link than to run), and they would run one after the other.
 //!
 //! One part of it: `cargo test -p purrclaws --test all rooms::`. A file beside this folder is a program of its own as
 //! always; that is for a test that needs the whole process for itself, like `turn_memory.rs` (it measures

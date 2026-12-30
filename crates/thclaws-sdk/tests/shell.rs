@@ -219,12 +219,12 @@ async fn stop_kills_the_command_and_its_children() {
         } else {
             drop(s);
         }
-        let told = t.elapsed();
         until_so(&format!("{how}: the end of the child"), async || !alive(&mark)).await;
-        told
+        // from Stop until the turn is over and the child is gone
+        t.elapsed()
     };
     at_once("Stop", async || one("cancel").await).await;
-    one("drop").await;
+    at_once("letting go", async || one("drop").await).await;
 }
 
 async fn a_server_does_not_hold_the_turn() {

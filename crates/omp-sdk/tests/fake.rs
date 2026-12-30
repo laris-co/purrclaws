@@ -411,10 +411,15 @@ async fn a_host_that_answers_may_think_for_long() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
-        tokio::select! {
-            // stopped. When the machine stood still for that long, more patience helps; when it is wrong, none does
-            _ = s.next() => continue,
-            () = asked => return,
+        let first = async {
+            tokio::select! {
+                _ = s.next() => false,
+                () = asked => true,
+            }
+        };
+        // stopped: when the machine stood still for that long, more patience helps; when it is wrong, none does
+        if ends(first).await {
+            return;
         }
     }
     panic!("a host that answers is stopped however patient we are");
@@ -422,13 +427,24 @@ async fn a_host_that_answers_may_think_for_long() {
 
 #[tokio::test]
 async fn stop_ends_a_turn_that_does_not_listen() {
-    let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
-    let stop = CancellationToken::new();
-    let mut s = b.omp.run(b.turn("deaf"), Arc::new(AllowAll), stop.clone());
-    while !matches!(s.next().await, Some(Event::Text(_))) {}
-    stop.cancel();
-    let rest: Vec<_> = ends(s.collect()).await;
-    assert_eq!(end(&rest).stop, Stop::Cancelled);
+    // the patience set here is what is tested: a third of a second, not the eight that are usual. The quickest of some
+    // tries counts, since a busy machine only makes some of them slower
+    let mut quickest = Duration::MAX;
+    for _ in 0..5 {
+        let b = bed_with("", Patience { stop: Duration::from_millis(300), ..Default::default() });
+        let stop = CancellationToken::new();
+        let mut s = b.omp.run(b.turn("deaf"), Arc::new(AllowAll), stop.clone());
+        while !matches!(s.next().await, Some(Event::Text(_))) {}
+        let t = Instant::now();
+        stop.cancel();
+        let rest: Vec<_> = ends(s.collect()).await;
+        assert_eq!(end(&rest).stop, Stop::Cancelled);
+        quickest = quickest.min(t.elapsed());
+        if quickest < Duration::from_secs(4) {
+            return;
+        }
+    }
+    panic!("it waited longer than the patience it was given: {quickest:?}");
 }
 
 #[tokio::test]

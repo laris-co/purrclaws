@@ -837,7 +837,9 @@ fn slow_direnv(r: &Rig) -> SlowDirenv {
     let bin = r.app().settings.home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let d = SlowDirenv { asked: bin.join("asked"), go: bin.join("go") };
-    let wait = format!("touch {}\nwhile [ ! -e {} ]; do sleep 0.02; done", d.asked.display(), d.go.display());
+    // it also ends when the test's folder is gone, so that a test that fails leaves nothing that runs
+    let (asked, go) = (d.asked.display(), d.go.display());
+    let wait = format!("touch {asked}\nwhile [ -e {asked} ] && [ ! -e {go} ]; do sleep 0.02; done");
     testing::program(&bin.join("direnv"), &format!("#!/bin/sh\n{wait}\necho '{{}}'\n"));
     r.app().env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
     std::fs::write(r.dir.join(".envrc"), "").unwrap();
