@@ -169,10 +169,14 @@ fn transcript(s: &Server, id: &str, engine: &str, last: Value) -> String {
 fn answered() -> Value {
     json!({ "type": "assistant", "uuid": "a1", "at": 2000, "message": { "role": "assistant", "model": "zai/glm-5.3", "content": [{ "type": "text", "text": "yes" }] } })
 }
+fn say(role: Role, text: &str) -> Message {
+    Message { id: String::new(), role, model: Some("zai/glm-5.4".into()), at: Some(3000), parts: vec![Part::Text(text.into())] }
+}
 async fn alone() -> (Server, String) {
     let s = Server::start().await;
-    s.app.engines.add(Arc::new(Terminal("thclaws", Arc::default())));
-    s.app.engines.add(Arc::new(Terminal("omp", Arc::default())));
+    let said = || Arc::new(Mutex::new(vec![say(Role::User, "Tidy up"), say(Role::Assistant, "yes")]));
+    s.app.engines.add(Arc::new(Terminal("thclaws", said())));
+    s.app.engines.add(Arc::new(Terminal("omp", said())));
     transcript(&s, B, "omp", answered());
     let cwd = transcript(&s, A, "thclaws", answered());
     (s, cwd)
@@ -286,6 +290,9 @@ async fn what_waking_refuses() {
     // an engine that is not here, or has no terminal
     transcript(&s, NOBODY, "fake", answered());
     assert!(no(NOBODY, json!({})).await.1.ends_with("has no terminal of its own: this session goes on in the chat only"));
+    // a session whose first turn failed: the engine has nothing to open
+    s.app.engines.add(Arc::new(Terminal("omp", Arc::default())));
+    assert_eq!(no(B, json!({})).await, (409, "omp has nothing of this session yet: write to it here first".into()));
     // the folder is gone
     std::fs::remove_dir_all(&s.cwd).unwrap();
     assert_eq!(no(A, json!({})).await, (404, format!("no such folder: {}", s.cwd)));
@@ -390,13 +397,6 @@ async fn what_was_said_in_the_pane_is_in_the_chat() {
     let s = stage().await;
     let there: Arc<Mutex<Vec<Message>>> = Arc::default();
     s.app.engines.add(Arc::new(Terminal("thclaws", there.clone())));
-    let say = |role, text: &str| Message {
-        id: String::new(),
-        role,
-        model: Some("zai/glm-5.4".into()),
-        at: Some(3000),
-        parts: vec![Part::Text(text.into())],
-    };
     *there.lock().unwrap() =
         vec![say(Role::User, "Tidy up"), say(Role::Assistant, "yes"), say(Role::User, "And the shelves?"), say(Role::Assistant, "Done.")];
     s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);

@@ -19,7 +19,7 @@ const ENGINE_LABEL: Record<string, string> = { "": t("Engine: default"), pool: t
 // (omp, an engine plugin) is named, since the session continues on it
 const CLAUDE_ENGINES = new Set(["", "pool", "oneshot", "cli"]);
 
-export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
+export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFolder, model, busy, disabledReason, placeholder, onStop, auth, authOptions, onAuth, models, modelChoice, onModel, args, onArgs, attach, queued, onUnqueue, permission, onPermission, footer, status, engine, onEngine, engineNote, head, headNote, aside, machine, terminal, showArgs, setShowArgs, text, setText, files, setFiles, uploading, uploadError, picker, ta, addFiles, send }: ComposerView) {
   const engines = useEngines();
   return (
     <div className="@container shrink-0 px-6 pb-5">
@@ -189,7 +189,7 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
             ) : !CLAUDE_ENGINES.has(engine) ? (
               <span
                 className="flex items-center gap-1.5 pl-1 text-faint"
-                title={engine === "omp" ? t("This session belongs to omp, so it continues with omp") : t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) })}
+                title={engineNote ?? (engine === "omp" ? t("This session belongs to omp, so it continues with omp") : t("This session belongs to @engine, so it continues with @engine", { "@engine": engineLabel(engines, engine) }))}
               >
                 <Workflow size={13} /> {engine === "omp" ? t("omp") : engineLabel(engines, engine)}
               </span>

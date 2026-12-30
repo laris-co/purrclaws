@@ -57,7 +57,7 @@ const OfficePage = lazy(() =>
 
 type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInject" | "setNewCwd" | "model" | "info" | "loading" | "items" | "busy" | "phase" | "authOpts" | "models" | "queue" | "setQueue" | "turn" | "abort" | "herdr" | "prefs" | "listError"> &
   Pick<ReturnType<typeof useSessionLive>, "live" | "liveWriter" | "remoteTurn" | "remoteSince" | "forkHere"> &
-  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "args" | "permission" | "engineChoice" | "setEngine" | "setPermission" | "setModelChoice" | "setArgs"> & {
+  Pick<ReturnType<typeof useTurnSettings>, "auth" | "setAuth" | "modelChoice" | "args" | "permission" | "engineChoice" | "engineOwner" | "setEngine" | "setPermission" | "setModelChoice" | "setArgs"> & {
     route: Route;
     ws: ReturnType<typeof useWorkspace>["ws"];
     wsId: string;
@@ -78,7 +78,7 @@ type Props = Pick<AppState, "dark" | "setDark" | "view" | "inject" | "clearInjec
 
 export function AppRoutes(p: Props) {
   const { route, ws, wsId, wsBot, wsSessions, visible, listError, prefs, herdr, togglePin, dark, setDark, view, sessionId, cwd, inject, clearInject, live, auth, modelChoice, args, setNewCwd, model, info, send } = p;
-  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, setArgs, queue, setQueue, permission, setPermission, engineChoice, setEngine, turn, abort } = p;
+  const { loading, items, busy, remoteTurn, remoteSince, phase, liveWriter, forkHere, current, setHerdrPick, onView, canTerminal, authOpts, setAuth, models, setModelChoice, setArgs, queue, setQueue, permission, setPermission, engineChoice, engineOwner, setEngine, turn, abort } = p;
   const siteLook = NEW_FRAME;
   // thClaws and omp have a terminal of their own, so their sessions can be opened in herdr and copied
   const opens = !current?.engine || ["thclaws", "omp"].includes(current.engine);
@@ -324,9 +324,11 @@ export function AppRoutes(p: Props) {
             onUnqueue={(i) => setQueue((q) => q.filter((_, j) => j !== i))}
             permission={permission}
             onPermission={setPermission}
-            // a session that belongs to an engine (omp, an engine plugin) continues on it: shown, not picked
-            engine={current?.engine || engineChoice}
-            onEngine={current?.engine || liveWriter ? undefined : setEngine}
+            // a session that belongs to an engine (omp, an engine plugin) continues on it, and a team member answers on
+            // its own: shown, not picked
+            engine={current?.engine || engineOwner?.engine || engineChoice}
+            engineNote={engineOwner ? t("@name answers on this engine: its Bot settings or its team file change it", { "@name": engineOwner.name }) : undefined}
+            onEngine={current?.engine || engineOwner || liveWriter ? undefined : setEngine}
             onStop={() => {
               const cur = turn.current;
               if (cur) stopTurn({ turnId: cur.id, sessionId: cur.sessionId }).catch(() => {});
