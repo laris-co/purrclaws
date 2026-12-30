@@ -52,14 +52,22 @@ fn started(pid: i32) -> Option<String> {
     Some(format!("{} {}", stat.rsplit_once(") ")?.1.split_whitespace().nth(19)?, boot.trim()))
 }
 
+/// Which of the written ones still are what they were. The file may stand where a command of an agent writes, so no line
+/// of it may name 1: a signal to "the group of 1" goes to every process this user has.
+fn left_over(text: &str) -> Vec<i32> {
+    let lines = text.lines().filter_map(|l| l.split_once(' '));
+    let ours = lines.filter_map(|(p, at)| Some((p.parse::<i32>().ok()?, at)));
+    ours.filter(|(pid, at)| *pid > 1 && started(*pid).as_deref() == Some(*at)).map(|(pid, _)| pid).collect()
+}
+
 fn end_all(file: &Path) {
-    let left = std::fs::read_to_string(file).unwrap_or_default();
-    for (pid, at) in left.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, at)| Some((p.parse().ok()?, at))) {
-        if started(pid).as_deref() == Some(at) {
-            #[cfg(unix)]
-            if let Some(p) = rustix::process::Pid::from_raw(pid) {
-                let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
-            }
+    // only a plain file is read: a pipe in its place would hold the start of the server for ever
+    let plain = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file());
+    let text = plain.then(|| std::fs::read_to_string(file).ok()).flatten().unwrap_or_default();
+    for pid in left_over(&text) {
+        #[cfg(unix)]
+        if let Some(p) = rustix::process::Pid::from_raw(pid) {
+            let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
         }
     }
     let _ = std::fs::remove_file(file);
@@ -94,5 +102,12 @@ mod tests {
             let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(c), rustix::process::Signal::KILL);
             c.wait().unwrap();
         }
+    }
+
+    #[test]
+    fn no_line_names_everybody() {
+        let me = std::process::id() as i32;
+        let line = |pid: i32| format!("{pid} {}\n", started(pid).unwrap());
+        assert_eq!(left_over(&(line(1) + &line(me))), [me], "read only: nothing is signalled here");
     }
 }

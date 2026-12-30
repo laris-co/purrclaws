@@ -129,6 +129,9 @@ async function init(m: Extract<Order, { t: "init" }>) {
   sdk = await import(path.join(pkg, "src/index.ts"));
   wireUp = (await import(path.join(pkg, "src/modes/runtime-init.ts"))).initializeExtensions; // the SDK's index leaves it out
   imports = await import(path.join(pkg, "src/discovery/at-imports.ts"));
+  // A value of models.yml that starts with `!` is a command, and omp runs it in this process, beside the gate and the
+  // tickets. The file is one that a command of an agent can write, so it would run at every later turn with no card.
+  (await import(path.join(pkg, "src/config/resolve-config-value.ts"))).setCommandConfigValuesEnabled(false);
   const of = (f: string) => import(path.join(pkg, "src/capability", f));
   prompts = { load: (await of("index.ts")).loadCapability, ids: [(await of("system-prompt.ts")).systemPromptCapability.id, (await of("model-instruction.ts")).modelInstructionCapability.id] };
   natives = await import(path.join(pkg, "../pi-natives/native/index.js"));
