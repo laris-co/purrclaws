@@ -21,8 +21,9 @@ const PAGES = [
 ];
 const BAD = [/\bundefined\b/, /\[object Object\]/, /\bNaN\b/, /not ported/i, /Could not \w+/i, /Unexpected token/i, /\bHTTP [45]\d\d\b/, /Invalid Date/, /(^|\s)@[a-z]+ (session|bot|repo)/m];
 const OLD = [/Claude Code/i, /\bclaude -p\b/, /Agent SDK/i, /purrbot/i];
-// files, folders and variables keep the old name on purpose, and so does the command
-const FINE = /\.purrbot(-bots|-users)?\b|(config|cache|share|lib)\/purrbot|\bpurrbot (pair|plugins|command)|คำสั่ง purrbot|PURRBOT_\w+/g;
+// files, folders and variables keep the old name on purpose, and so does the command. The first line of a room's brief
+// keeps it too: it is how the server and the native apps know a room's session (workspaces/rooms.rs)
+const FINE = /\.purrbot(-bots|-users)?\b|(config|cache|share|lib)\/purrbot|\bpurrbot (pair|plugins|command)|คำสั่ง purrbot|PURRBOT_\w+|in the purrbot room "/g;
 
 // runs in the page
 function look_at() {
@@ -175,7 +176,7 @@ export default async ({ page, context, open, api, outDir, base }) => {
     await page.waitForTimeout(500);
     const text = await page.evaluate(() => [document.title, document.body.innerText, ...[...document.querySelectorAll("[title],[aria-label],[placeholder]")].flatMap((e) => ["title", "aria-label", "placeholder"].map((a) => e.getAttribute(a) ?? ""))].join("\n"));
     const main = await page.evaluate(() => (document.querySelector("main") ?? document.body).innerText);
-    const talk = await page.evaluate(() => [...document.querySelectorAll(".md")].map((e) => e.innerText).join("\n")); // what was said in a chat is nobody's label
+    const talk = await page.evaluate(() => [...document.querySelectorAll(".md, [data-said]")].map((e) => e.innerText).join("\n")); // what was said in a chat is nobody's label
     now.words = BAD.flatMap((r) => text.match(r)?.[0].trim() ?? []);
     const said = new Set(talk.split("\n"));
     const ours = text.split("\n").filter((l) => !said.has(l)).join("\n").replace(FINE, "");

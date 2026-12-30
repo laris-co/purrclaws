@@ -132,9 +132,10 @@ export function SiteSidebar({
           <div className="flex items-center justify-between gap-2">
             <button type="button" disabled={!hosted} onClick={changeMachine} title={machineTitle} className="-m-1 flex min-w-0 items-center sp-gap-9 rounded-md p-1 text-left enabled:hover:bg-select/60">
               <span className="size-2 shrink-0 rounded-full bg-[#198154]" />
-              <span className="truncate text-[14px] leading-[18px] font-medium">
-                <span className="font-semibold">{name}</span>
-                <span className="text-soft"> · {where}</span>
+              {/* wraps only when a look's font does not fit: "this computer" must not end in "…" */}
+              <span className="flex min-w-0 flex-wrap text-[14px] leading-[18px] font-medium">
+                <span className="max-w-full truncate font-semibold">{name}</span>
+                <span className="max-w-full truncate whitespace-pre text-soft"> · {where}</span>
               </span>
             </button>
             <a href="#/settings" aria-label={NAV.settings.label} title={NAV.settings.label} aria-current={SETTINGS_ON.includes(page) ? "page" : undefined} className={`-m-1.5 grid size-[30px] shrink-0 place-items-center rounded-full hover:bg-select/60 ${SETTINGS_ON.includes(page) ? "bg-select text-ginger" : "text-soft"}`}>
