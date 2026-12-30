@@ -56,12 +56,14 @@ async fn output_and_exit_code() {
 async fn a_time_limit() {
     let (e, _) = engine();
     let p = place();
-    let c = call("Bash", json!({"command": "echo first; sleep 71.5", "timeout": 400}));
+    // a number of this run only: the test may run twice at once on a computer
+    let mark = format!("71.{}", std::process::id());
+    let c = call("Bash", json!({"command": format!("echo first; sleep {mark}"), "timeout": 400}));
     let ev = all(&e, turn(&p.root, &(c + "\nsay ok")), Arc::new(AllowAll)).await;
     let (ok, said) = ends(&ev).remove(0);
     assert!(!ok && said.contains("time limit") && said.contains("first"), "{said}");
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!alive("71.5"), "it goes on");
+    assert!(!alive(&mark), "it goes on");
 }
 
 async fn the_folders_variables_and_never_the_key() {
@@ -93,7 +95,7 @@ async fn stop_kills_the_command_and_its_children() {
     for (n, how) in ["cancel", "drop"].into_iter().enumerate() {
         let (e, _) = engine();
         let p = place();
-        let mark = format!("{}.25", 9000 + n);
+        let mark = format!("{}.{}", 9000 + n, std::process::id());
         // a shell that starts a shell that starts a sleep
         let c = bash(&format!("echo go > go; sh -c 'sleep {mark}; true'; true"));
         let stop = CancellationToken::new();
@@ -121,19 +123,24 @@ async fn stop_kills_the_command_and_its_children() {
 
 async fn a_server_does_not_hold_the_turn() {
     let p = place();
-    std::fs::write(p.root.join("server.js"), "").unwrap();
+    // the folder of this run, on the command line of both servers, to find and end them by
+    let mark = format!("--directory {}", p.root.display());
     // `python -m http.server`, as thClaws knows servers, behind a step that has to be done first
     let t = Instant::now();
-    let (ok, said) = run(&p.root, "echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1").await;
+    let (ok, said) = run(&p.root, &format!("echo prepared > step && python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
     assert!(ok && said.contains("still running"), "{said}");
     assert!(p.root.join("step").exists() && t.elapsed() < Duration::from_secs(20));
-    let (ok, said) = run(&p.root, "python3 -m http.server 0 --bind 127.0.0.1").await;
+    let (ok, said) = run(&p.root, &format!("python3 -m http.server 0 --bind 127.0.0.1 {mark}")).await;
     assert!(ok && said.contains("Server started"), "{said}");
-    let _ = std::process::Command::new("pkill").args(["--full", "http.server 0 --bind 127.0.0.1"]).status();
+    let _ = std::process::Command::new("pkill").args(["--full", "--", &mark]).status();
 }
 
 fn main() {
     thclaws_sdk::maybe_handle_confine_subcommand();
+    if !cfg!(target_os = "linux") {
+        println!("the tests with a shell look into /proc: only on Linux");
+        return;
+    }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
     println!("\nrunning 7 tests with a shell");
     macro_rules! test {

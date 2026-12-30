@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use purr_engine::{Answer, Approver, Ask, CancellationToken, Image, ToolKind};
 use serde_json::Value;
+use thclaws_core::sandbox::Sandbox;
 use thclaws_core::tools::Tool;
 use thclaws_core::types::ToolResultContent;
 use thclaws_core::{Error, workdir};
@@ -101,6 +102,12 @@ impl Gated {
         }
         if self.gate.fenced && matches!(kind, ToolKind::Fetch | ToolKind::Execute) {
             return Err(format!("{} would leave this folder, and this chat may not.", self.tool.name()));
+        }
+        // a write that cannot happen (outside the folder, a protected file) is no question for a person
+        if kind == ToolKind::Edit
+            && let Some(path) = input["path"].as_str()
+        {
+            Sandbox::check_write_approved(path).map_err(|e| e.to_string().trim_start_matches("tool error: ").to_string())?;
         }
         let ask = Ask { tool: self.tool.name().into(), kind, input: input.clone(), tool_use_id: id };
         let answer = tokio::select! {

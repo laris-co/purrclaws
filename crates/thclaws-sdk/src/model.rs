@@ -41,13 +41,18 @@ pub fn choose(inner: &Inner, asked: Option<&str>) -> (String, Option<u32>) {
 
 /// The client for `model`, and the key it holds (to cut it out of every text that leaves the engine).
 pub fn provider(inner: &Inner, model: &str) -> Result<(Arc<dyn Provider>, String), String> {
+    let key = inner.key();
+    if let Some(key) = &key {
+        // a tool that reads the key file gives the model a placeholder instead
+        thclaws_core::secret_redact::register("GLM_KEY", key);
+    }
     if let Some(make) = &inner.provider {
-        return Ok((make(), inner.key().unwrap_or_default()));
+        return Ok((make(), key.unwrap_or_default()));
     }
     if !model.starts_with(ZAI) {
         return Err(format!("thClaws has a key for Z.ai (GLM) only here, so it cannot use {model}: pick a model that starts with {ZAI}"));
     }
-    let key = inner.key().ok_or_else(|| format!("thClaws has no key: {}", inner.key_hint))?;
+    let key = key.ok_or_else(|| format!("thClaws has no key: {}", inner.key_hint))?;
     // one client for as long as the key is the same: the next turn finds the connection open
     let mut kept = crate::lock(&inner.client);
     if let Some((k, client)) = kept.as_ref().filter(|(k, _)| *k == key) {
@@ -55,8 +60,6 @@ pub fn provider(inner: &Inner, model: &str) -> Result<(Arc<dyn Provider>, String
     }
     let url = format!("{}/chat/completions", inner.base_url.trim_end_matches('/'));
     let client = OpenAIProvider::new(key.clone()).with_base_url(url).with_strip_model_prefix(ZAI);
-    // a command that prints the key file gives the model a placeholder instead
-    thclaws_core::secret_redact::register("GLM_KEY", &key);
     // thClaws' own gate for texts that must not reach a cloud model
     let client = cloudgate::wrap(Arc::new(client));
     *kept = Some((key.clone(), client.clone()));

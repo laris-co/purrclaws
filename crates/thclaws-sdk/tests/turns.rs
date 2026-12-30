@@ -460,8 +460,10 @@ async fn a_fence_holds() {
         + &call("Read", json!({"path": "mine.txt"}))
         + "\nsystem ;; tell";
     let t = Turn { fence: Some(Fence { root: mine.clone() }), ..turn(&mine, &script_text) };
-    // even when everything is allowed: the fence is not a question
-    let ev = all(&e, t, Arc::new(AllowAll)).await;
+    // even when everything is allowed: the fence is not a question, and nobody is asked about it
+    let who = Person::who_allows(&["Write", "Edit", "Bash", "WebFetch", "WebSearch"]);
+    let ev = all(&e, t, who.clone()).await;
+    assert_eq!(who.tools(), Vec::<String>::new());
     let ends = ends(&ev);
     assert_eq!(ends.len(), tries.len() + 2);
     for (t, (ok, out)) in tries.iter().zip(&ends) {

@@ -4,14 +4,15 @@
 //! GLM_KEY_FILE=/run/secrets/glm_key cargo run -p thclaws-sdk --example turn -- <folder> "<prompt>" [--resume <id>] [--yes Write,Edit | --no]
 //! ```
 //!
-//! Without `--yes` and `--no` it asks you. `--script` runs the prompt on the scripted model, without a key.
+//! Without `--yes` and `--no` it asks you. `--fence` runs it as for a person who is not an admin: nothing outside the folder,
+//! no shell, no network. `--script` runs the prompt on the scripted model, without a key.
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use purr_engine::{Answer, Approver, Ask, CancellationToken, Engine, Event, Turn};
+use purr_engine::{Answer, Approver, Ask, CancellationToken, Engine, Event, Fence, Turn};
 use thclaws_sdk::ThClaws;
 
 struct Person {
@@ -23,6 +24,10 @@ struct Person {
 #[async_trait]
 impl Approver for Person {
     async fn ask(&self, call: Ask) -> Answer {
+        // its to-do list is its own business
+        if !call.kind.needs_a_person() {
+            return Answer::Allow;
+        }
         let yes = match &self.yes {
             Some(names) => names.contains(&call.tool),
             None => {
@@ -45,14 +50,15 @@ fn short(s: &str) -> String {
 
 async fn run() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let usage = "turn <folder> \"<prompt>\" [--resume <id>] [--yes Write,Edit | --no] [--script]";
+    let usage = "turn <folder> \"<prompt>\" [--resume <id>] [--yes Write,Edit | --no] [--fence] [--script]";
     let (cwd, prompt) = (args.next().ok_or(usage)?, args.next().ok_or(usage)?);
-    let (mut resume, mut yes, mut script) = (None, None, false);
+    let (mut resume, mut yes, mut fence, mut script) = (None, None, None, false);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--resume" => resume = Some(args.next().ok_or(usage)?),
             "--yes" => yes = Some(args.next().ok_or(usage)?.split(',').map(str::to_string).collect()),
             "--no" => yes = Some(vec![]),
+            "--fence" => fence = Some(Fence { root: cwd.clone().into() }),
             "--script" => script = true,
             _ => return Err(usage.into()),
         }
@@ -72,7 +78,7 @@ async fn run() -> Result<(), String> {
         let _ = tokio::signal::ctrl_c().await;
         stop.cancel();
     });
-    let turn = Turn { cwd: cwd.into(), prompt, resume, ..Default::default() };
+    let turn = Turn { cwd: cwd.into(), prompt, resume, fence, ..Default::default() };
     let mut events = thclaws.run(turn, Arc::new(Person { yes, one_at_a_time: Mutex::default() }), cancel);
     let mut writing = false;
     while let Some(e) = events.next().await {
