@@ -1,0 +1,36 @@
+{
+  "case": "plugins/gone-can-be-switched-off",
+  "route": "PUT /api/plugin-library/:id",
+  "request": {
+    "method": "PUT",
+    "path": "/api/plugin-library/went-away",
+    "body": {
+      "on": false
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "went-away",
+      "name": "went-away",
+      "fields": [],
+      "actions": [],
+      "provides": [],
+      "roles": [
+        "admin"
+      ],
+      "from": "missing",
+      "dir": null,
+      "on": false,
+      "settings": {},
+      "status": {
+        "state": "off"
+      },
+      "log": [],
+      "since": null
+    }
+  }
+}

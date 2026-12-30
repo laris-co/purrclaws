@@ -1,0 +1,100 @@
+{
+  "case": "mcp/tools-of-a-user",
+  "route": "* /mcp",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/mcp",
+    "headers": {
+      "accept": "application/json, text/event-stream"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/list",
+      "params": {}
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "name": "whoami",
+        "description": "Who this token is in purrbot: name, login, role (admin or user).",
+        "takes": [],
+        "needs": []
+      },
+      {
+        "name": "list_bots",
+        "description": "The team bots you can talk to, by workspace: { workspace, bot, name, title }.",
+        "takes": [],
+        "needs": []
+      },
+      {
+        "name": "list_chats",
+        "description": "Your chats (sessions), newest first: id, title, folder, last change.",
+        "takes": [
+          "limit"
+        ],
+        "needs": []
+      },
+      {
+        "name": "read_chat",
+        "description": "The last messages of one of your chats, as text.",
+        "takes": [
+          "session_id",
+          "last"
+        ],
+        "needs": [
+          "session_id"
+        ]
+      },
+      {
+        "name": "send_message",
+        "description": "Talk to a team bot: continue one of your chats (session_id), or start a new chat (workspace + bot, from list_bots). Waits up to wait_seconds (default 120) for the answer; a turn that waits for your permission says so (list_permission_asks, answer_permission), and a slow one keeps running: read_chat later.",
+        "takes": [
+          "text",
+          "session_id",
+          "workspace",
+          "bot",
+          "wait_seconds"
+        ],
+        "needs": [
+          "text"
+        ]
+      },
+      {
+        "name": "list_permission_asks",
+        "description": "Tool calls in your chats waiting for Allow / Deny.",
+        "takes": [],
+        "needs": []
+      },
+      {
+        "name": "answer_permission",
+        "description": "Allow or deny one waiting tool call in your chat (id from list_permission_asks).",
+        "takes": [
+          "id",
+          "allow",
+          "reason"
+        ],
+        "needs": [
+          "id",
+          "allow"
+        ]
+      },
+      {
+        "name": "stop_turn",
+        "description": "Stop the turn running in one of your chats.",
+        "takes": [
+          "session_id"
+        ],
+        "needs": [
+          "session_id"
+        ]
+      }
+    ]
+  }
+}

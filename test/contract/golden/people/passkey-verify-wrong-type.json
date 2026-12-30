@@ -1,0 +1,23 @@
+{
+  "case": "people/passkey-verify-wrong-type",
+  "route": "POST /api/me/passkeys/verify",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/passkeys/verify",
+    "body": {
+      "credential": "x"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.credential: must be object",
+      "on": "body",
+      "property": "credential"
+    }
+  }
+}

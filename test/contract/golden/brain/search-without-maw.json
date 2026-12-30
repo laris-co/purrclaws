@@ -1,0 +1,21 @@
+{
+  "case": "brain/search-without-maw",
+  "route": "POST /api/brain/search",
+  "request": {
+    "method": "POST",
+    "path": "/api/brain/search",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle",
+      "q": "how do we roll back?"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Executable not found in $PATH: \"maw\""
+    }
+  }
+}

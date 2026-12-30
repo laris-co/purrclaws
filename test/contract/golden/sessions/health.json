@@ -1,0 +1,74 @@
+{
+  "case": "sessions/health",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health": {
+      "status": 200,
+      "body": {
+        "level": "ok",
+        "checks": [
+          {
+            "key": "quota",
+            "level": "ok",
+            "text": "no limit hit",
+            "from": "transcript",
+            "proof": "no rate_limit line after the last answer"
+          },
+          {
+            "key": "login",
+            "level": "ok",
+            "text": "logged in",
+            "from": "transcript",
+            "proof": "no authentication_failed line"
+          }
+        ],
+        "at": "<now, ISO>"
+      }
+    },
+    "GET /api/sessions/b2000000-0000-7000-8000-000000000001/health": {
+      "status": 200,
+      "body": {
+        "level": "ok",
+        "checks": [
+          {
+            "key": "quota",
+            "level": "ok",
+            "text": "no limit hit",
+            "from": "transcript",
+            "proof": "no rate_limit line after the last answer"
+          },
+          {
+            "key": "login",
+            "level": "ok",
+            "text": "logged in",
+            "from": "transcript",
+            "proof": "no authentication_failed line"
+          }
+        ],
+        "at": "<now, ISO>"
+      }
+    },
+    "GET /api/sessions/e5000000-0000-4000-8000-00000000dead/health": {
+      "status": 200,
+      "body": {
+        "level": "ok",
+        "checks": [
+          {
+            "key": "quota",
+            "level": "ok",
+            "text": "no limit hit",
+            "from": "transcript",
+            "proof": "no rate_limit line after the last answer"
+          },
+          {
+            "key": "login",
+            "level": "ok",
+            "text": "logged in",
+            "from": "transcript",
+            "proof": "no authentication_failed line"
+          }
+        ],
+        "at": "<now, ISO>"
+      }
+    }
+  }
+}

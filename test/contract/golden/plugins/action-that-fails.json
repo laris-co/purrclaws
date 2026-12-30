@@ -1,0 +1,18 @@
+{
+  "case": "plugins/action-that-fails",
+  "route": "POST /api/plugin-library/:id/action/:action",
+  "request": {
+    "method": "POST",
+    "path": "/api/plugin-library/hello/action/break"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "ok": false,
+      "message": "told to fail"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "case": "herdr/agents",
+  "note": "every agent on this machine: panes, background sessions, headless turns",
+  "route": "GET /api/agents",
+  "request": {
+    "method": "GET",
+    "path": "/api/agents"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "at": "<now>",
+      "daemon": false,
+      "rows": [],
+      "throwaway": {}
+    }
+  }
+}

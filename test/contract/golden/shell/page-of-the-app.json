@@ -1,0 +1,17 @@
+{
+  "case": "shell/page-of-the-app",
+  "note": "any other path is the page too: the app reads the address itself",
+  "route": "* /*",
+  "request": {
+    "method": "GET",
+    "path": "/team/demo-team"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-cache"
+    },
+    "page": "the web page"
+  }
+}

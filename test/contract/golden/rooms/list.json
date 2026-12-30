@@ -1,0 +1,58 @@
+{
+  "case": "rooms/list",
+  "note": "newest activity first, no messages; whoever was answering when the server stopped is not busy any more",
+  "route": "GET /api/rooms",
+  "request": {
+    "method": "GET",
+    "path": "/api/rooms"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "0a0b0c02",
+        "name": "Quiet room",
+        "workspace": "night-notes",
+        "members": [
+          "notes"
+        ],
+        "sessions": {},
+        "seen": {},
+        "busy": null,
+        "createdAt": 1796378400000,
+        "count": 0,
+        "last": null
+      },
+      {
+        "id": "0a0b0c01",
+        "name": "Release room",
+        "workspace": "demo-team",
+        "members": [
+          "alpha-oracle",
+          "beta-app"
+        ],
+        "sessions": {
+          "alpha-oracle": "a1000000-0000-4000-8000-000000000001"
+        },
+        "seen": {
+          "alpha-oracle": 1,
+          "beta-app": 2
+        },
+        "busy": null,
+        "createdAt": 1796266740000,
+        "count": 3,
+        "last": {
+          "id": "00000003",
+          "at": 1796266860000,
+          "from": "beta-app",
+          "name": "Beta",
+          "text": "could not answer: the engine was away",
+          "error": true
+        }
+      }
+    ]
+  }
+}

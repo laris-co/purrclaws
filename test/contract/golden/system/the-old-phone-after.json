@@ -1,0 +1,18 @@
+{
+  "case": "system/the-old-phone-after",
+  "route": "GET /api/me",
+  "as": "a paired phone",
+  "request": {
+    "method": "GET",
+    "path": "/api/me"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "that Authorization is not valid: send a purrbot API token (Bearer pbt_...) or the pair token"
+    }
+  }
+}

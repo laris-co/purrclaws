@@ -1,0 +1,35 @@
+{
+  "case": "settings/engines",
+  "route": "GET /api/engines",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "id": "thclaws",
+        "label": "thClaws",
+        "kind": "plugin",
+        "ready": true,
+        "ownModel": true,
+        "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools.",
+        "on": true,
+        "status": "thclaws 0.0.0-fake",
+        "default": true
+      },
+      {
+        "id": "omp",
+        "label": "omp",
+        "kind": "builtin",
+        "ready": true,
+        "ownModel": true,
+        "note": "oh-my-pi over ACP: approval cards, warm 5 min, its own sessions and models"
+      }
+    ]
+  }
+}

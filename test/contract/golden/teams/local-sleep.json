@@ -1,0 +1,35 @@
+{
+  "case": "teams/local-sleep",
+  "route": "POST /api/local/:act",
+  "request": {
+    "method": "POST",
+    "path": "/api/local/sleep",
+    "body": {
+      "name": "Alpha",
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": "m",
+      "name": "Alpha",
+      "machine": "testbox",
+      "local": true,
+      "awake": false,
+      "pane": null,
+      "status": null,
+      "session": null,
+      "herdr": null,
+      "liveSession": null,
+      "ws": null,
+      "git": true,
+      "branch": "main",
+      "worktree": null,
+      "did": "sleeps by itself after each answer"
+    }
+  }
+}

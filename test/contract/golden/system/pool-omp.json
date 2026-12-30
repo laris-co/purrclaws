@@ -1,0 +1,15 @@
+{
+  "case": "system/pool-omp",
+  "route": "GET /api/pool/omp",
+  "request": {
+    "method": "GET",
+    "path": "/api/pool/omp"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": []
+  }
+}

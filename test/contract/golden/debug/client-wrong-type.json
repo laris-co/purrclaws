@@ -1,0 +1,22 @@
+{
+  "case": "debug/client-wrong-type",
+  "route": "POST /api/debug/client",
+  "request": {
+    "method": "POST",
+    "path": "/api/debug/client",
+    "body": {
+      "kind": 1
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.kind: must be string",
+      "on": "body",
+      "property": "kind"
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "case": "settings/engine-models-plugin-off",
+  "route": "GET /api/engines/:id/models",
+  "request": {
+    "method": "GET",
+    "path": "/api/engines/hello/models"
+  },
+  "answer": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "Hello is off"
+    }
+  }
+}

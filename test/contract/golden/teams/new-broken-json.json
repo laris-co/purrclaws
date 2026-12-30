@@ -1,0 +1,18 @@
+{
+  "case": "teams/new-broken-json",
+  "route": "POST /api/workspaces/new",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/new",
+    "raw": "name"
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

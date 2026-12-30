@@ -1,0 +1,17 @@
+{
+  "case": "shell/api-wrong-method-delete",
+  "route": "* /api/*",
+  "request": {
+    "method": "DELETE",
+    "path": "/api/sessions"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}

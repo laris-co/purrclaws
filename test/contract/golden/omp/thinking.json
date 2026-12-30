@@ -1,0 +1,65 @@
+{
+  "case": "omp/thinking",
+  "routes": [
+    "POST /api/turn"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"think about it\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\"}"
+  ],
+  "answer": [
+    {
+      "type": "init",
+      "sessionId": "<uuid thinking.1>",
+      "model": "omp",
+      "cwd": "<home>/Code/notes",
+      "claudeCode": "<the engine, in its own words>",
+      "engine": "omp",
+      "trace": "t-<uuid thinking.2>"
+    },
+    {
+      "type": "phase",
+      "phase": "thinking"
+    },
+    {
+      "type": "thinking_delta",
+      "text": "Let me think. Done."
+    },
+    {
+      "type": "phase",
+      "phase": "writing"
+    },
+    {
+      "type": "delta",
+      "text": "You said: think about it"
+    },
+    {
+      "type": "assistant",
+      "blocks": [
+        {
+          "type": "thinking",
+          "text": "Let me think. Done."
+        },
+        {
+          "type": "text",
+          "text": "You said: think about it"
+        }
+      ]
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "isError": false,
+      "sessionId": "<uuid thinking.1>",
+      "ms": "<ms>",
+      "turns": 1,
+      "costUsd": 0,
+      "denied": [],
+      "tokens": {
+        "in": 100,
+        "out": 7,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    }
+  ]
+}

@@ -281,7 +281,8 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
     let (engine, session, cwd) = match pane.agent.as_deref() {
         Some("omp") if told.is_some() => ("omp", told, None),
         // herdr does not know thClaws, and omp's session only from its integration: the program's arguments tell
-        Some("omp") | None => {
+        // (it knows one that was reported to it, as the Bun server does: a name, and no more than that)
+        Some("omp" | "thclaws") | None => {
             let running = herdr.running(&pane.pane_id).await.ok()?;
             match running.programs.iter().find_map(|p| Some((engine_of(p)?, p))) {
                 Some(("thclaws", p)) => {
@@ -292,7 +293,7 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
                     ("thclaws", id, p.cwd.clone())
                 }
                 Some((_, p)) => ("omp", resumed(p), p.cwd.clone()),
-                None if pane.agent.is_some() => ("omp", None, None),
+                None if pane.agent.as_deref() == Some("omp") => ("omp", None, None),
                 None => return None,
             }
         }
@@ -324,7 +325,8 @@ async fn in_pane(app: &App, herdr: &Herdr, pane: Pane, agent: Option<&Agent>, sp
 /// waits for a person is `blocked` in every list, and nothing types a message into its question.
 async fn status(herdr: &Herdr, engine: &str, pane: &Pane, agent: Option<&Agent>) -> Status {
     let word = agent.map_or(pane.status, |a| a.status);
-    if word == Status::Blocked || agent.is_some_and(|a| a.screen_detection_skipped) {
+    // thClaws tells herdr nothing itself: a word about it was somebody's when it began
+    if word == Status::Blocked || (engine != "thclaws" && agent.is_some_and(|a| a.screen_detection_skipped)) {
         return word;
     }
     match herdr.read(&pane.pane_id, Read::visible()).await {
@@ -604,6 +606,23 @@ mod tests {
         invalidate(&app);
         agents(&app, false).await;
         assert_eq!(herdr.asked("pane.list").len(), looks + 2);
+    }
+
+    #[tokio::test]
+    async fn a_thclaws_that_was_reported_to_herdr() {
+        let (app, _d, herdr) = demo();
+        let named = |id: &str| json!({ "pane_id": id, "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/x", "agent": "thclaws", "agent_status": "idle" });
+        // its program ended in the second one
+        herdr.on("pane.list", move |_| fake::result(json!({ "panes": [named("w1:p1"), named("w1:p2")] })));
+        let told = json!({ "pane_id": "w1:p1", "agent": "thclaws", "agent_status": "idle", "screen_detection_skipped": true });
+        herdr.on("agent.list", move |_| fake::result(json!({ "agents": [told] })));
+        herdr.on("pane.read", |p| {
+            screen_of(if p["source"] == "visible" { "[approval] Bash input={}\n  ⠸ Bash (touch x)   1s" } else { THCLAWS })
+        });
+        let live = agents(&app, true).await;
+        let brief: Vec<_> = live.iter().map(|a| (a.engine.as_str(), a.pane.as_str(), a.status.as_str())).collect();
+        assert_eq!(brief, [("thclaws", "w1:p1", "blocked")], "what its screen says, not what was said when it began");
+        assert!(waiting(&app).await.is_empty());
     }
 
     #[tokio::test]

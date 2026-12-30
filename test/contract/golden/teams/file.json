@@ -1,0 +1,24 @@
+{
+  "case": "teams/file",
+  "route": "GET /api/workspaces/:ws/charter",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/demo-team/charter"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "repo": "<home>/Code/github.com/demo-org/alpha-oracle/team.yaml",
+      "head": "team file",
+      "files": [
+        {
+          "path": "team.yaml",
+          "text": "# The demo team, as a team file\ndefaults:\n  team: Day shift\n  session: demo\n  sleep: adhoc\nteams:\n  - name: Day shift\n    brief: Keeps the demo shop open\n  - name: Night shift\nbots:\n  - name: Alpha\n    title: Keeps the login page\n    chief: true\n    model: claude/claude-sonnet-5\n    soul: You are Alpha. You look after the login page of the demo shop, short and kind.\n    cwd: ~/bots/alpha-file\n    sleep: short\n  - name: เบต้า\n    team: Night shift\n    soul: You count the stock.\n    model: codex/gpt-demo\n    cwd: ~/bots/beta-file\n    sleep: longrun\n    quiet: 4h\n  - name: Gamma Ray\n"
+        }
+      ]
+    }
+  }
+}

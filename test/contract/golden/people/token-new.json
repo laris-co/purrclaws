@@ -1,0 +1,27 @@
+{
+  "case": "people/token-new",
+  "note": "the token is shown once",
+  "route": "POST /api/me/tokens",
+  "as": "Mai, role user, by API token",
+  "request": {
+    "method": "POST",
+    "path": "/api/me/tokens",
+    "body": {
+      "name": "  the CLI on my laptop "
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "token": "<new-token>",
+      "meta": {
+        "id": "<new-token-id>",
+        "name": "the CLI on my laptop",
+        "createdAt": "<now>"
+      }
+    }
+  }
+}

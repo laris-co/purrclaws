@@ -1,0 +1,78 @@
+{
+  "case": "roles/a-user-and-sessions-of-others",
+  "as": "Mai, role user, by API token",
+  "answer": {
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/meta": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/writer": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/status": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "GET /api/sessions/a1000000-0000-4000-8000-000000000001/health": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "POST /api/sessions/a1000000-0000-4000-8000-000000000001/rename": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "GET /api/approvals?session=a1000000-0000-4000-8000-000000000001": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "POST /api/approvals/a1000000-0000-4000-8000-000000000002": {
+      "status": 403,
+      "body": {
+        "error": "not your session's card"
+      }
+    },
+    "POST /api/turn/stop": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "POST /api/turn {\"prompt\":\"hello\",\"sessionId\":\"a1000000-0000-4000-8000-000000000001\"}": {
+      "status": 403,
+      "body": {
+        "error": "not your session"
+      }
+    },
+    "POST /api/turn {\"prompt\":\"hello\",\"cwd\":\"{home}\"}": {
+      "status": 403,
+      "body": {
+        "error": "start a chat with one of the team's bots (workspace + bot)"
+      }
+    },
+    "POST /api/turn {\"prompt\":\"hello\",\"workspace\":\"demo-team\",\"bot\":\"nobody\"}": {
+      "status": 403,
+      "body": {
+        "error": "start a chat with one of the team's bots (workspace + bot)"
+      }
+    }
+  }
+}

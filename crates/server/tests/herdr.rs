@@ -144,9 +144,11 @@ async fn without_herdr_every_route_answers_and_says_why() {
         (&json!(false), &json!(false), &Value::Null, &json!(false))
     );
     let start = b.post("/api/workspaces/clowder/start", json!({})).await;
-    assert_eq!((&start[0]["did"], &start[1]["did"]), (&json!(NOT_INSTALLED), &json!("no sleep: in its team file, left as it is")));
+    let chat = "answers on omp, one message at a time: just write to it (nothing here keeps it open in herdr)";
+    assert_eq!((&start[0]["did"], &start[1]["did"]), (&json!(chat), &json!("no sleep: in its team file, left as it is")));
     assert_eq!(b.get("/api/workspaces/clowder/live").await[0]["keep"], Value::Null, "nothing is kept awake where nothing can be");
-    assert_eq!(b.post("/api/workspaces/clowder/sleep-all", json!({})).await[1]["did"], "already asleep");
+    let slept = b.post("/api/workspaces/clowder/sleep-all", json!({})).await;
+    assert_eq!((&slept[0]["did"], &slept[1]["did"]), (&json!("already asleep"), &json!("sleeps by itself after each answer")));
     assert_eq!(b.post("/api/workspaces/clowder/room-in", json!({})).await, json!([{ "did": "no awake member on this machine" }]));
 }
 
@@ -323,7 +325,7 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
         result(json!({ "agent": { "pane_id": "w2:p1", "agent": "omp", "agent_status": "idle", "screen_detection_skipped": true } }))
     });
     let r = b.post(sleep, json!({})).await;
-    assert_eq!((&r["did"], &r["awake"]), (&json!("asleep (pane closed, the talk stays)"), &json!(false)));
+    assert_eq!((&r["did"], &r["awake"]), (&json!("asleep (pane closed, transcript kept)"), &json!(false)));
     assert_eq!(herdr.asked("pane.close"), [json!({ "pane_id": "w2:p1" })]);
     let slept: Value = serde_json::from_slice(&std::fs::read(b.0.app.settings.data("slept.json")).unwrap()).unwrap();
     assert_eq!(slept, json!({ "/home/purr/demo/web": "demo" }));
@@ -391,7 +393,7 @@ async fn two_who_open_a_member_at_once_get_one() {
     let (x, y) = tokio::join!(b.post(sleep, json!({})), b.post(sleep, json!({})));
     let mut both = [said(x), said(y)];
     both.sort();
-    assert_eq!(both, ["already asleep", "asleep (pane closed, the talk stays)"]);
+    assert_eq!(both, ["asleep (pane closed, transcript kept)", "sleeps by itself after each answer"]);
 }
 
 #[tokio::test]
@@ -427,7 +429,7 @@ async fn asked_by_another_machine() {
         ])
     );
     let r = b.post("/api/local/sleep", json!({ "name": "Ann", "cwd": "/nowhere/ann", "token": "t2" })).await;
-    assert_eq!((&r["bot"], &r["did"]), (&json!("m"), &json!("already asleep")));
+    assert_eq!((&r["bot"], &r["did"]), (&json!("m"), &json!("sleeps by itself after each answer")));
 
     // and asking one: a second server is that machine
     let far = Box_::new().await;
@@ -450,7 +452,7 @@ async fn asked_by_another_machine() {
     assert_eq!(r[2]["did"], "on nobody: no purrbot peer for that machine (PURRBOT_PEERS), ask its agent");
     // the folder has another path over there: Close finds the one that is shown as awake
     let r = b.post("/api/workspaces/clowder/bots/web/sleep", json!({})).await;
-    assert_eq!(r["did"], "127 (its purrbot): asleep (pane closed, the talk stays)");
+    assert_eq!(r["did"], "127 (its purrbot): asleep (pane closed, transcript kept)");
     let m = b.get("/api/machines").await;
     let theirs = m.as_array().unwrap().iter().find(|m| m["label"] == "127__local").unwrap();
     assert_eq!((&theirs["host"], &theirs["via"], &theirs["ok"]), (&json!("127 (peer)"), &json!(far.0.base), &json!(true)));

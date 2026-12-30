@@ -1,0 +1,21 @@
+{
+  "case": "hub/reply-nothing",
+  "route": "POST /api/orchestra/reply",
+  "request": {
+    "method": "POST",
+    "path": "/api/orchestra/reply",
+    "body": {
+      "session": "a1000000-0000-4000-8000-000000000001",
+      "text": " "
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "reply needs {session, text}"
+    }
+  }
+}

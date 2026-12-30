@@ -1,0 +1,16 @@
+{
+  "case": "shell/out-of-the-folder",
+  "route": "* /*",
+  "request": {
+    "method": "GET",
+    "path": "/..%2f..%2fpackage.json"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-cache"
+    },
+    "page": "the web page"
+  }
+}

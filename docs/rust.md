@@ -88,6 +88,13 @@ puts both into the engine's `Turn` and refuses (409) when that engine cannot run
 key is never in `Turn::env`: the commands an agent runs could print it. GET /api/auth offers only what an engine here takes, so
 Claude logins from team files are not in it.
 
+## The hub
+
+`hub.rs` and `hub/`: a bot's checkouts as a tree, a line to its sessions (`send`), and a report from all its worktrees
+(`start_sync`). It reaches sessions only through the trait `Hands` (`hub/hands.rs`), so a new way to write into a session goes
+there, and the tests play every session themselves (`hub/tests.rs`). Lines to one session wait for each other and for a turn
+that runs, at most 15 minutes. `hub/git.rs` reads a checkout with gix: `git::state` gives what `git status --porcelain` counts.
+
 ## Who gets in
 
 `http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), the pairing

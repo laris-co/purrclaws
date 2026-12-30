@@ -1,0 +1,26 @@
+{
+  "case": "sessions/list-of-a-home-path",
+  "route": "GET /api/sessions",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions?dir=~/Code/github.com/demo-org/alpha-oracle/wt/login-fix"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "sessionId": "a1000000-0000-4000-8000-000000000004",
+        "summary": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ข",
+        "lastModified": 1796436030000,
+        "firstPrompt": "ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่มใหญ่ขึ้นหน่อย ช่วยแก้หน้าเข้าสู่ระบบให้ปุ่",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix",
+        "createdAt": 1796436000000,
+        "engine": "thclaws",
+        "origin": "agent"
+      }
+    ]
+  }
+}

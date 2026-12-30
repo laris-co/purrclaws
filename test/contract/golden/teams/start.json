@@ -1,0 +1,54 @@
+{
+  "case": "teams/start",
+  "note": "ad hoc and short members stay asleep and wake for each message",
+  "route": "* /api/workspaces/:ws/:what",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/calm/start",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "bot": "calm-one",
+        "name": "Wakes for each message",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "ad hoc: wakes for each message",
+        "sleep": "adhoc"
+      },
+      {
+        "bot": "calm-two",
+        "name": "Stays warm a while",
+        "machine": "testbox",
+        "local": true,
+        "awake": false,
+        "pane": null,
+        "status": null,
+        "session": null,
+        "herdr": null,
+        "liveSession": null,
+        "ws": null,
+        "git": false,
+        "branch": null,
+        "worktree": null,
+        "did": "short: wakes for each message, warm 5 min after",
+        "sleep": "short"
+      }
+    ]
+  }
+}

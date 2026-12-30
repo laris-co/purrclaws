@@ -1,0 +1,22 @@
+{
+  "case": "shell/own-address",
+  "route": "GET /api/peer",
+  "request": {
+    "method": "GET",
+    "path": "/api/peer",
+    "headers": {
+      "origin": "https://testbox.example",
+      "x-forwarded-host": "testbox.example"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "local": true,
+      "host": "testbox"
+    }
+  }
+}

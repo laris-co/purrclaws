@@ -1,0 +1,30 @@
+{
+  "case": "sessions/keep-adhoc-with-folder",
+  "route": "POST /api/sessions/:id/keep",
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/a1000000-0000-4000-8000-000000000002/keep",
+    "body": {
+      "sleep": "adhoc",
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle/wt/login-fix"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "sleep": "adhoc",
+      "chosen": "adhoc",
+      "fallback": "adhoc",
+      "keep": {
+        "sleep": "adhoc",
+        "since": "<now, ISO>",
+        "cwd": "<home>/Code/github.com/demo-org/alpha-oracle/wt/login-fix"
+      },
+      "team": null,
+      "live": null
+    }
+  }
+}

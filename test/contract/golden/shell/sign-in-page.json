@@ -1,0 +1,32 @@
+{
+  "case": "shell/sign-in-page",
+  "route": "* /*",
+  "as": "somebody on another computer, not signed in",
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "answer": {
+    "status": 401,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "body": [
+      "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>purrbot · Sign in</title>",
+      "<style>body{font:16px/1.5 system-ui;background:#16130f;color:#f4ead8;display:grid;place-items:center;min-height:100vh;margin:0}",
+      ".c{max-width:360px;width:100%;padding:24px;box-sizing:border-box;text-align:center}input{width:100%;box-sizing:border-box;margin:6px 0;padding:10px 12px;border-radius:10px;border:1px solid #4a4033;background:#221d17;color:inherit;font:inherit}",
+      "button,a.b{display:block;box-sizing:border-box;width:100%;margin:8px 0 0;padding:10px;border-radius:10px;border:0;background:#e0a458;color:#1d1b2e;font:600 16px system-ui;cursor:pointer;text-decoration:none}button.alt,a.b{background:#2a241c;color:#f4ead8;border:1px solid #4a4033}",
+      "code{background:#2a241c;padding:2px 6px;border-radius:6px}.e{color:#ff9b8a;min-height:1.5em}hr{border:0;border-top:1px solid #3a3229;margin:20px 0}small{opacity:.7}</style>",
+      "<body><div class=c><div style=\"font-size:44px\">🐱</div><h2 style=\"margin:.3em 0\">Sign in</h2><form id=f><input name=login autocomplete=username placeholder=\"Name\" required autocapitalize=none><input name=password type=password autocomplete=current-password placeholder=\"Password\" required><div class=e id=e></div><button>Sign in</button></form><button class=alt id=pk type=button>Sign in with a passkey</button><hr><small>The computer's owner: open purrbot there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.</small>",
+      "<script>const b2u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');",
+      "const u2b=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));",
+      "async function post(p,b){const r=await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d}",
+      "async function passkey(){const o=await post('/api/auth/passkey/options',{});const c=await navigator.credentials.get({publicKey:{...o,challenge:u2b(o.challenge),allowCredentials:(o.allowCredentials||[]).map(x=>({...x,id:u2b(x.id)}))}});",
+      "const r=c.response;await post('/api/auth/passkey/verify',{id:c.id,rawId:b2u(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment,response:{clientDataJSON:b2u(r.clientDataJSON),authenticatorData:b2u(r.authenticatorData),signature:b2u(r.signature),userHandle:r.userHandle?b2u(r.userHandle):undefined}})}",
+      "const err=e=>document.getElementById('e').textContent=e.message||String(e);",
+      "const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{ev.preventDefault();const d=new FormData(ev.target);try{await post('/api/auth/login',{login:d.get('login'),password:d.get('password')});location.reload()}catch(e){err(e)}};",
+      "const pk=document.getElementById('pk');if(pk){if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{try{await passkey();location.reload()}catch(e){err(e)}}};</script></div>"
+    ]
+  }
+}

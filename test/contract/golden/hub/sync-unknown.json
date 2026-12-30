@@ -1,0 +1,17 @@
+{
+  "case": "hub/sync-unknown",
+  "route": "GET /api/orchestra/sync/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/sync/abc123"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "no such sync"
+    }
+  }
+}

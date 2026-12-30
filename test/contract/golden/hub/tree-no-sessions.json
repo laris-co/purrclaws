@@ -1,0 +1,31 @@
+{
+  "case": "hub/tree-no-sessions",
+  "route": "GET /api/orchestra/tree",
+  "request": {
+    "method": "GET",
+    "path": "/api/orchestra/tree?ws=night-notes&bot=notes"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "bot": {
+        "id": "notes",
+        "name": "Notes",
+        "cwd": "<home>/Code/notes"
+      },
+      "main": null,
+      "nodes": [],
+      "report": [
+        "[purrbot sync → Notes main] <today, now> · 0 worktrees",
+        "",
+        "No worktree sessions right now.",
+        "",
+        "You are main for this bot. Read this as the state of your worktrees: say in a few lines what each one is doing, which are stuck, done or need Nat, and what you would send each one next. Do not change files for this."
+      ],
+      "last words in the report": []
+    }
+  }
+}

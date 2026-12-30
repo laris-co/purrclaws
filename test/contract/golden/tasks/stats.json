@@ -1,0 +1,20 @@
+{
+  "case": "tasks/stats",
+  "route": "GET /api/tasks/stats",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks/stats"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "todo": 2,
+      "doing": 0,
+      "done": 1,
+      "failed": 2
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "case": "roles/through-a-tunnel",
+  "note": "a Cloudflare tunnel passes any header on: a tailnet login in it counts for nothing",
+  "as": "a visitor through a Cloudflare tunnel who claims to be the owner",
+  "answer": {
+    "GET /api/me": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/config": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/sessions": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "POST /api/rooms": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /api/nothing-here": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    },
+    "GET /openapi/json": {
+      "status": 401,
+      "body": {
+        "error": "not paired: run `purrbot pair` on the computer, or sign in"
+      }
+    }
+  }
+}

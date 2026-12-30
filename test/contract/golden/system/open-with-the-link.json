@@ -1,0 +1,21 @@
+{
+  "case": "system/open-with-the-link",
+  "note": "the token goes into a cookie and out of the address",
+  "route": "* /*",
+  "request": {
+    "method": "GET",
+    "path": "/?pair=contract-pair-token-made-up-0001&look=claude",
+    "headers": {
+      "x-forwarded-for": "203.0.113.9"
+    }
+  },
+  "answer": {
+    "status": 302,
+    "headers": {
+      "location": "/?look=claude",
+      "set-cookie": [
+        "purrbot_pair=<purrbot_pair>; HttpOnly; Max-Age=31536000; Path=/; SameSite=Lax; Secure"
+      ]
+    }
+  }
+}

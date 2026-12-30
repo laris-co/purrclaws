@@ -1,0 +1,26 @@
+{
+  "case": "teams/add-a-folder",
+  "note": "it brings its own name, title and soul (.purrbot/bot.json, CLAUDE.md)",
+  "route": "POST /api/workspaces/:ws/add",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/second-team/add",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "alpha-oracle",
+      "name": "Alpha of the repo",
+      "title": "Keeps the login page",
+      "team": "Second Team!",
+      "soul": "You are Alpha. You look after the login page of the demo shop.",
+      "cwd": "<home>/Code/github.com/demo-org/alpha-oracle"
+    }
+  }
+}

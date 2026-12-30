@@ -1,0 +1,18 @@
+{
+  "case": "rooms/new-broken-json",
+  "route": "POST /api/rooms",
+  "request": {
+    "method": "POST",
+    "path": "/api/rooms",
+    "raw": ""
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "<what the JSON parser says>"
+    }
+  }
+}

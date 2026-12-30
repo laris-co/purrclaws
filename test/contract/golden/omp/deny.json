@@ -1,0 +1,157 @@
+{
+  "case": "omp/deny",
+  "routes": [
+    "POST /api/approvals/:id",
+    "GET /api/approvals"
+  ],
+  "asked": [
+    "POST /api/turn {\"prompt\":\"write denied.txt please\",\"cwd\":\"{home}/Code/notes\",\"engine\":\"omp\",\"permissionMode\":\"default\"}",
+    "GET /api/approvals",
+    "[mai] GET /api/approvals",
+    "GET /api/session-states",
+    "[mai] POST /api/approvals/{card} {\"allow\":true}",
+    "POST /api/approvals/{card} {\"allow\":false,\"reason\":\"not now\"}"
+  ],
+  "answer": {
+    "stream": [
+      {
+        "type": "init",
+        "sessionId": "<uuid deny.1>",
+        "model": "omp",
+        "cwd": "<home>/Code/notes",
+        "claudeCode": "<the engine, in its own words>",
+        "engine": "omp",
+        "trace": "t-<uuid deny.2>"
+      },
+      {
+        "type": "phase",
+        "phase": "tool",
+        "tool": "write"
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "tool_use",
+            "id": "<call deny.3>",
+            "name": "write",
+            "input": {
+              "path": "denied.txt",
+              "content": "made by the stand-in\n"
+            }
+          }
+        ]
+      },
+      {
+        "type": "approval",
+        "id": "<card>",
+        "tool": "write",
+        "input": {
+          "path": "denied.txt",
+          "content": "made by the stand-in\n"
+        },
+        "toolUseId": "<call deny.3>"
+      },
+      {
+        "type": "approval_done",
+        "id": "<card>",
+        "allow": false
+      },
+      {
+        "type": "user",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "toolUseId": "<call deny.3>",
+            "isError": true,
+            "text": "the person said no",
+            "images": []
+          }
+        ]
+      },
+      {
+        "type": "phase",
+        "phase": "writing"
+      },
+      {
+        "type": "delta",
+        "text": "I did not: the person said no."
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "I did not: the person said no."
+          }
+        ]
+      },
+      {
+        "type": "result",
+        "subtype": "success",
+        "isError": false,
+        "sessionId": "<uuid deny.1>",
+        "ms": "<ms>",
+        "turns": 1,
+        "costUsd": 0,
+        "denied": [],
+        "tokens": {
+          "in": 100,
+          "out": 7,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        }
+      }
+    ],
+    "while it waits": {
+      "GET /api/approvals": {
+        "status": 200,
+        "body": [
+          {
+            "id": "<card>",
+            "session": "<uuid deny.1>",
+            "cwd": "<home>/Code/notes",
+            "tool": "write",
+            "input": {
+              "path": "denied.txt",
+              "content": "made by the stand-in\n"
+            },
+            "at": "<now>"
+          }
+        ]
+      },
+      "and for a user": {
+        "status": 200,
+        "body": []
+      },
+      "a user answers it": {
+        "status": 403,
+        "body": {
+          "error": "not your session's card"
+        }
+      },
+      "GET /api/session-states": {
+        "status": 200,
+        "body": [
+          {
+            "session": "<uuid deny.1>",
+            "state": "need"
+          }
+        ]
+      }
+    },
+    "the answer": {
+      "status": 200,
+      "body": {
+        "ok": true
+      }
+    },
+    "answered again": {
+      "status": 404,
+      "body": {
+        "error": "that approval is no longer waiting"
+      }
+    },
+    "the file is there": false
+  }
+}

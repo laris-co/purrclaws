@@ -1,0 +1,23 @@
+{
+  "case": "brain/recall-wrong-type",
+  "route": "PUT /api/brain",
+  "request": {
+    "method": "PUT",
+    "path": "/api/brain",
+    "body": {
+      "cwd": "{home}/Code/github.com/demo-org/alpha-oracle",
+      "on": "yes"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.on: must be boolean",
+      "on": "body",
+      "property": "on"
+    }
+  }
+}

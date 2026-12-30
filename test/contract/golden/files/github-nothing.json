@@ -1,0 +1,16 @@
+{
+  "case": "files/github-nothing",
+  "route": "POST /api/github",
+  "request": {
+    "method": "POST",
+    "path": "/api/github",
+    "body": {}
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {}
+  }
+}

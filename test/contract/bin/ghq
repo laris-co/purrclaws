@@ -1,0 +1,8 @@
+#!/bin/sh
+# ghq of the test home: `ghq root`, and `ghq list -p` (every git checkout at <host>/<owner>/<repo>).
+root=${GHQ_ROOT:-$HOME/Code}
+case "$1" in
+  root) echo "$root" ;;
+  list) for d in "$root"/*/*/*/; do [ -e "${d}.git" ] && echo "${d%/}"; done ;;
+esac
+exit 0

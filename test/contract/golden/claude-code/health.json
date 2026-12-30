@@ -1,0 +1,50 @@
+{
+  "case": "claude-code/health",
+  "note": "how full its context is, from its last answer",
+  "route": "GET /api/sessions/:id/health",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/d4000000-0000-4000-8000-000000000001/health"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "level": "ok",
+      "checks": [
+        {
+          "key": "quota",
+          "level": "ok",
+          "text": "no limit hit",
+          "from": "transcript",
+          "proof": "no rate_limit line after the last answer",
+          "at": "2026-11-20T02:00:09.000Z"
+        },
+        {
+          "key": "login",
+          "level": "ok",
+          "text": "logged in",
+          "from": "transcript",
+          "proof": "last answer ok at 2026-11-20T02:00:09.000Z",
+          "at": "2026-11-20T02:00:09.000Z"
+        },
+        {
+          "key": "context",
+          "level": "ok",
+          "text": "15% (152k of 1000k)",
+          "vars": {
+            "pct": "15",
+            "used": "151500",
+            "window": "1000000"
+          },
+          "from": "transcript",
+          "proof": "usage: input 1000 + cache read 150000 + cache write 500 = 151500 / 1000000",
+          "at": "2026-11-20T02:00:09.000Z"
+        }
+      ],
+      "at": "<now, ISO>"
+    }
+  }
+}

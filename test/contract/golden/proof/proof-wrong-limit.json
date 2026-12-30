@@ -1,0 +1,19 @@
+{
+  "case": "proof/proof-wrong-limit",
+  "route": "GET /api/proof",
+  "request": {
+    "method": "GET",
+    "path": "/api/proof?limit=all"
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "query.limit: must be number",
+      "on": "query",
+      "property": "limit"
+    }
+  }
+}

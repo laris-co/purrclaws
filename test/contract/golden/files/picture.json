@@ -1,0 +1,19 @@
+{
+  "case": "files/picture",
+  "route": "GET /api/file",
+  "request": {
+    "method": "GET",
+    "path": "/api/file?path={home}/Pictures/cat.png"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/png",
+      "cache-control": "no-store"
+    },
+    "file": {
+      "bytes": 70,
+      "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0"
+    }
+  }
+}

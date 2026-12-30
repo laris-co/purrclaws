@@ -1,0 +1,53 @@
+{
+  "case": "people/token-new-works",
+  "route": "GET /api/me",
+  "request": {
+    "method": "GET",
+    "path": "/api/me",
+    "headers": {
+      "authorization": "Bearer {new-token}"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "id": "u_mai000000002",
+      "login": "mai",
+      "name": "Mai",
+      "role": "user",
+      "how": "token",
+      "status": "approved",
+      "person": true,
+      "hasPassword": true,
+      "tokens": [
+        {
+          "id": "t_mai00001",
+          "name": "phone",
+          "createdAt": 1796083200000,
+          "lastUsed": "<now>"
+        },
+        {
+          "id": "t_mai00002",
+          "name": "old laptop",
+          "createdAt": 1796083200000
+        },
+        {
+          "id": "<new-token-id>",
+          "name": "the CLI on my laptop",
+          "createdAt": "<now>",
+          "lastUsed": "<now>"
+        }
+      ],
+      "passkeys": [
+        {
+          "id": "TD7Kvzb00gsYoJFqOBeL1Q",
+          "name": "Mai's phone",
+          "createdAt": 1796083200000
+        }
+      ]
+    }
+  }
+}

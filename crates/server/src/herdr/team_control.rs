@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::machines::{self, Machine};
 use super::panes::{self, LiveAgent};
-use super::{map, procs, rooms};
+use super::{procs, rooms};
 use crate::App;
 use crate::chat::Claim;
 use crate::core::bus::BusEvent;
@@ -282,21 +282,21 @@ impl Crew {
 
     async fn open(&self, b: &WsBot) -> Result<Opened, Fail> {
         let app = &self.app;
-        if panes::program(app).is_none() && panes::sessions(app).await.is_empty() {
-            return Err(Fail::conflict(map::NOT_INSTALLED));
-        }
+        let running = panes::sessions(app).await;
         let engine = engines::pick(app, &self.engine_id(b)).await?;
-        if engine.terminal(Path::new(&b.cwd), None, None).is_none() {
+        let no_herdr = panes::program(app).is_none() && running.is_empty();
+        if no_herdr || engine.terminal(Path::new(&b.cwd), None, None).is_none() {
             let name = engine.label();
-            return Err(Fail::conflict(format!("{name} has no terminal of its own: just write to it, it answers each message")));
+            return Err(Fail::conflict(format!(
+                "answers on {name}, one message at a time: just write to it (nothing here keeps it open in herdr)"
+            )));
         }
 
         // where it slept from, else the session its team file names (started when it is down, never swapped for another
-        // team's), else one that runs, else one of the team's own
-        let running = panes::sessions(app).await;
+        // team's), else one of the team's own name
         let slept = slept_in(app).remove(&b.cwd).filter(|s| running.contains(s));
         let own = || if self.ws.id == LOCAL { herdr_sdk::DEFAULT.into() } else { slug(&self.ws.id, "team") };
-        let hs = slept.or(b.session.clone().filter(|s| !s.is_empty())).or(running.first().cloned()).unwrap_or_else(own);
+        let hs = slept.or(b.session.clone().filter(|s| !s.is_empty())).unwrap_or_else(own);
         if !panes::ensure_session(app, &hs).await {
             return Err(Fail::conflict(format!("herdr session {hs} would not start")));
         }
@@ -447,6 +447,9 @@ impl Crew {
         let row = self.row(b);
         // the server on its machine may see one that nobody sees from here
         let asks = !is_local(&self.app, b) && !row["peer"].is_null();
+        if is_local(&self.app, b) && self.agent(b).is_none() {
+            return did(row, if b.sleep == Some(Sleep::Longrun) { "already asleep" } else { "sleeps by itself after each answer" });
+        }
         if row["awake"] != true && !asks {
             return did(row, "already asleep");
         }
@@ -454,7 +457,7 @@ impl Crew {
             let said = self.ask_peer(b, Act::Sleep).await;
             return did(row, said);
         }
-        let Some(a) = self.agent(b) else { return did(row, "sleeps by itself after each answer") };
+        let Some(a) = self.agent(b) else { return did(row, "already asleep") };
         // looked at now: the list may be seconds old, and closing ends what runs in the pane
         let now = match panes::pane_status(&self.app, &a.hsession, &a.pane).await {
             Ok(s) => s,
@@ -474,7 +477,7 @@ impl Crew {
         }
         remember_slept(&self.app, &b.cwd, &a.hsession);
         self.app.bus.emit(BusEvent::Agents { ids: Some(a.session_id.clone()).filter(|s| !s.is_empty()).into_iter().collect() });
-        with(row, json!({ "did": "asleep (pane closed, the talk stays)", "awake": false, "pane": null, "status": null }))
+        with(row, json!({ "did": "asleep (pane closed, transcript kept)", "awake": false, "pane": null, "status": null }))
     }
 
     // ── what the routes ask for ──────────────────────────────────────────────────────────────────────────────────

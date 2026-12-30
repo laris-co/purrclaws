@@ -1,0 +1,18 @@
+{
+  "case": "teams/bot-new-no-name",
+  "route": "POST /api/bots",
+  "request": {
+    "method": "POST",
+    "path": "/api/bots",
+    "body": {}
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "a bot needs a name"
+    }
+  }
+}

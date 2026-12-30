@@ -1,0 +1,22 @@
+{
+  "case": "settings/config-wrong-provider",
+  "route": "PUT /api/config",
+  "request": {
+    "method": "PUT",
+    "path": "/api/config",
+    "body": {
+      "providers": "none"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "body.providers: must be array",
+      "on": "body",
+      "property": "providers"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "case": "charter/add-a-member-twice",
+  "route": "POST /api/workspaces/:ws/charter/members",
+  "request": {
+    "method": "POST",
+    "path": "/api/workspaces/day/charter/members",
+    "body": {
+      "name": "beta-app"
+    }
+  },
+  "answer": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "beta-app is already a member"
+    }
+  }
+}

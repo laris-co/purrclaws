@@ -1,0 +1,69 @@
+{
+  "case": "sessions/messages-omp",
+  "route": "GET /api/sessions/:id",
+  "request": {
+    "method": "GET",
+    "path": "/api/sessions/b2000000-0000-7000-8000-000000000001"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": [
+      {
+        "role": "user",
+        "uuid": "0000b001",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "Which colour is the button?"
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "0000b002",
+        "model": "glm-5.4",
+        "blocks": [
+          {
+            "type": "thinking",
+            "text": "Read the page."
+          },
+          {
+            "type": "tool_use",
+            "id": "call_1",
+            "name": "read",
+            "input": {
+              "path": "web/index.html"
+            }
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "uuid": "0000b003",
+        "blocks": [
+          {
+            "type": "tool_result",
+            "text": "<button>Sign in</button>",
+            "toolUseId": "call_1",
+            "isError": false,
+            "images": []
+          }
+        ]
+      },
+      {
+        "role": "assistant",
+        "uuid": "0000b004",
+        "model": "glm-5.4",
+        "blocks": [
+          {
+            "type": "text",
+            "text": "It has no colour of its own."
+          }
+        ]
+      }
+    ]
+  }
+}

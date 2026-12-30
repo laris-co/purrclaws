@@ -1,0 +1,17 @@
+{
+  "case": "teams/bad-id",
+  "route": "GET /api/workspaces/:ws",
+  "request": {
+    "method": "GET",
+    "path": "/api/workspaces/..%2fconfig"
+  },
+  "answer": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "error": "not found"
+    }
+  }
+}
