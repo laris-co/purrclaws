@@ -444,19 +444,22 @@ async fn a_program_that_is_not_there() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_key_goes_to_the_program_and_nowhere_else() {
-    let s = server("printf %s \"$ZAI_API_KEY\" | sha256sum; env | grep -c GLM_KEY_FILE; echo done").await;
+async fn the_program_gets_a_ticket_and_nobody_gets_the_key() {
+    let s = server("echo \"$ZAI_API_KEY.\"; env | grep -c GLM_KEY_FILE; read x; echo done").await;
     let key = "made-up-key-0123456789";
     std::fs::write(&s.app.settings.glm_key_file, format!("{key}\n")).unwrap();
     let mut w = Ws::open(&s, "", &[]).await.unwrap();
+    w.shows(".\r\n0\r\n").await;
+    let ticket = format!("pbm_{}", w.text().split("pbm_").nth(1).unwrap().split('.').next().unwrap());
+    // good for as long as the program runs
+    assert!(s.app.tickets.find(&s.app, &ticket).await.is_ok());
+    w.type_in("\r").await;
     w.ended().await;
-    let sum: String = <sha2::Sha256 as sha2::Digest>::digest(key).iter().map(|b| format!("{b:02x}")).collect();
-    w.shows(&sum).await;
-    w.shows("0\r\ndone").await;
+    assert!(s.app.tickets.find(&s.app, &ticket).await.is_err());
     let (log, _) = s.app.log.follow(None);
     let all = format!("{:?} {} {}", w.told, serde_json::to_string(&log).unwrap(), info(&s).await);
-    assert!(log.iter().any(|e| e.kind == "term.request" && e.data["modelKey"] == true));
-    assert!(!all.contains(key));
+    assert!(log.iter().any(|e| e.kind == "term.request" && e.data["ticket"] == true));
+    assert!(!all.contains(key) && !all.contains(&ticket) && !w.text().contains(key));
     assert!(!std::fs::read_to_string(s.app.settings.data("audit.jsonl")).unwrap_or_default().contains(key));
     // an engine that is not ours does not get it
     s.app.engines.add(Arc::new(purr_engine::fake::FakeEngine::default()));

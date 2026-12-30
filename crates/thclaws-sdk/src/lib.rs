@@ -59,6 +59,7 @@ pub const CODING_PLAN: &str = "https://api.z.ai/api/coding/paas/v4";
 pub const DEFAULT_MODEL: &str = "zai/glm-5.4";
 
 type Key = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+type Address = Arc<dyn Fn() -> String + Send + Sync>;
 type MakeProvider = Arc<dyn Fn() -> Arc<dyn Provider> + Send + Sync>;
 
 /// thClaws, ready to run turns. Cheap to clone; the clones are one engine.
@@ -73,6 +74,8 @@ struct Inner {
     key_file: Option<PathBuf>,
     default_model: String,
     base_url: String,
+    /// where thClaws' own program asks for the model, when that is not [`CODING_PLAN`]
+    screen_asks: Option<Address>,
     /// the model behind the turns, in tests
     provider: Option<MakeProvider>,
     /// the clients of the keys used last, the newest first, for the next turns
@@ -101,6 +104,7 @@ impl ThClaws {
                 key_file: None,
                 default_model: DEFAULT_MODEL.into(),
                 base_url: CODING_PLAN.into(),
+                screen_asks: None,
                 provider: None,
                 clients: Mutex::default(),
                 store: store::Store::default(),
@@ -122,6 +126,7 @@ impl ThClaws {
                 key_file: shared.key_file.clone(),
                 default_model: shared.default_model.clone(),
                 base_url: shared.base_url.clone(),
+                screen_asks: shared.screen_asks.clone(),
                 provider: shared.provider.clone(),
                 clients: Mutex::default(),
                 store: shared.store.clone(),
@@ -154,6 +159,11 @@ impl ThClaws {
     /// Another address than [`CODING_PLAN`].
     pub fn base_url(self, url: impl Into<String>) -> Self {
         self.with(|i| i.base_url = url.into())
+    }
+    /// thClaws' own program ([`Engine::terminal`]) asks for the model here instead of [`CODING_PLAN`]: at whoever started
+    /// it, so that program needs no key of the service. Asked for each terminal.
+    pub fn screen_asks(self, address: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        self.with(|i| i.screen_asks = Some(Arc::new(address)))
     }
     /// A file that remembers the folders turns ran in, so sessions are found again after a restart by their id alone.
     /// Without it only the folders of this run are known.
@@ -225,6 +235,10 @@ impl Engine for ThClaws {
         true
     }
 
+    async fn lacks_only_a_key(&self) -> bool {
+        !self.status().await.ready
+    }
+
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
         turn::run(self.inner.clone(), turn, approver, cancel)
     }
@@ -257,7 +271,8 @@ impl Engine for ThClaws {
         if let Some(s) = session {
             argv.extend(["--resume".into(), s.into()]);
         }
-        Some(TerminalCommand { argv, env: BTreeMap::new() })
+        let env: BTreeMap<_, _> = self.inner.screen_asks.iter().map(|a| ("ZAI_BASE_URL".to_string(), a())).collect();
+        Some(TerminalCommand { argv, env })
     }
 
     async fn close(&self) {

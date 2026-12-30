@@ -383,6 +383,10 @@ pub trait Engine: Send + Sync {
     fn takes_key(&self) -> bool {
         false
     }
+    /// Not ready, and a key is all that is missing: a turn that brings its own ([`Turn::key`]) can run.
+    async fn lacks_only_a_key(&self) -> bool {
+        false
+    }
     /// What it keeps warm now.
     async fn warm(&self) -> Vec<Warm> {
         Vec::new()

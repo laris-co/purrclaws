@@ -1,10 +1,11 @@
-//! Hands a program in a herdr pane its environment, the model key in it, without writing it down anywhere.
+//! Hands a program in a herdr pane its environment, its ticket for the model in it (`engines::tickets`), without writing it
+//! down anywhere.
 //!
 //! A pane's program is started by a line typed into the pane's shell: what stands in that line is on the screen, in the
 //! shell's history and in the process list. So the line names a named pipe that only this user can open, and the server
 //! writes the variables into it for the first reader, once. Nothing touches the disk, herdr never sees a value, and the
-//! next start gets the key as it is then. What stays true, as for a terminal: the program has the key in its environment,
-//! so whoever sits at that pane, and what the program runs, can read it.
+//! next start gets a ticket of its own. What stays true, as for a terminal: the program has the ticket in its environment,
+//! so whoever sits at that pane, and what the program runs, can read it, and ask the model with it while the pane is open.
 
 use std::collections::BTreeMap;
 use std::io::Write;

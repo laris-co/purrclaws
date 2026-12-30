@@ -6,6 +6,12 @@
 
 fn main() -> std::process::ExitCode {
     thclaws_sdk::maybe_handle_confine_subcommand();
+    // the model key will be in this program's memory: before that, shut it to other programs of the same user. The commands
+    // an agent runs are such programs
+    #[cfg(target_os = "linux")]
+    if let Err(e) = rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable) {
+        eprintln!("purrclaws: other programs of this user can read this one's memory, and the model key in it: {e}");
+    }
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         None | Some("serve") => {}
@@ -25,7 +31,12 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
-    let served = runtime.block_on(purrclaws::serve(purrclaws::Settings::from_env()));
+    let mut settings = purrclaws::Settings::from_env();
+    if settings.key_on_stdin() {
+        // once, before anything is started that would share this input
+        settings.glm_key = purrclaws::core::secret::Secret::from_reader(std::io::stdin());
+    }
+    let served = runtime.block_on(purrclaws::serve(settings));
     // a walk over a slow disk must not hold the end of the program
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
     match served {

@@ -25,7 +25,7 @@ services:
     secrets:
       - glm_key
     tmpfs:
-      - /run/purrclaws:size=64k,mode=711 # the entrypoint's copy of the key, in memory
+      - /run/purrclaws:size=64k,mode=711 # in memory: a copy of the key only for the old server (build-arg SERVER=bun)
     # everything that must outlive the container: chats, settings, teams, the folders the agents work in
     volumes:
       - home:/home/purr
@@ -39,7 +39,7 @@ services:
     mem_limit: ${PURRCLAWS_MEMORY:-4g}
     pids_limit: ${PURRCLAWS_PIDS:-2048}
     # Nothing in here can gain a right it was not started with. The entrypoint is root for a moment and needs these six:
-    # read a key file of any owner, give the copy to uid 1000, become uid 1000 and drop the rest; KILL is for init, which
+    # read a key file of any owner, give /home/purr (and the old server its copy) to uid 1000, become uid 1000 and drop the rest; KILL is for init, which
     # stays root and passes `docker compose stop` on to the server. The server and the agents have none.
     security_opt:
       - no-new-privileges:true

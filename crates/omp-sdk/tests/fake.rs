@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use omp_sdk::{Omp, Patience};
+use omp_sdk::{Door, Omp, Pass, Patience};
 use purr_engine::*;
 
 const KEY: &str = "made-up-key-0123456789-abc";
@@ -457,6 +457,70 @@ async fn the_key_goes_over_the_channel_only() {
     assert!(end_error(&b.all("hello").await).contains("no GLM key"));
     let s = b.omp.status().await;
     assert!(!s.ready && s.text.contains("no GLM key"));
+}
+
+/// Takes note when it is dropped.
+struct Ends(Arc<Mutex<Vec<String>>>, String);
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().push(self.1.clone());
+    }
+}
+
+#[tokio::test]
+async fn with_a_door_the_host_gets_a_pass_and_never_the_key() {
+    let b = bed();
+    let (made, ended) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::new())));
+    let (n, over) = (made.clone(), ended.clone());
+    let pass = move |own: Option<&Key>| {
+        let token = format!("pass-{}-{}", n.fetch_add(1, Ordering::SeqCst), own.map_or("server", |k| k.expose()));
+        Some(Pass { hold: Box::new(Ends(over.clone(), token.clone())), token })
+    };
+    let omp = b.omp.clone().through(Door { address: Arc::new(|| "http://127.0.0.1:1/model".into()), pass: Arc::new(pass) });
+    let told = async |key: Option<Key>| {
+        let mut t = b.turn("told");
+        t.key = key;
+        let ev = told(omp.run(t, Arc::new(AllowAll), CancellationToken::new()).collect().await);
+        serde_json::from_str::<serde_json::Value>(&text(&ev)).unwrap()
+    };
+    let v = told(None).await;
+    assert_eq!(
+        (v["zai_is"].as_str(), v["door"].as_str(), v["own"].as_str()),
+        (Some("pass-0-server"), Some("http://127.0.0.1:1/model"), None)
+    );
+    // a key that was changed is nothing the host has to hear of
+    *b.key.lock().unwrap() = "another-made-up-key-xyz".into();
+    let v = told(None).await;
+    assert_eq!((v["zai_is"].as_str(), v["keys_told"].as_u64()), (Some("pass-0-server"), Some(0)), "one pass for the host's life");
+    assert!(ended.lock().unwrap().is_empty());
+
+    // a turn with a key of its own brings a pass for that, which ends with it
+    let v = told(Some(Key::new("of-ann\n"))).await;
+    assert_eq!((v["zai_is"].as_str(), v["own"].as_str()), (Some("pass-0-server"), Some("<key>")), "and it is cut out as a key is");
+    assert_eq!(*ended.lock().unwrap(), ["pass-1-of-ann"]);
+    // also when the server has none itself
+    *b.key.lock().unwrap() = String::new();
+    assert_eq!(told(Some(Key::new("of-ann"))).await["own"], "<key>");
+    assert_eq!(*ended.lock().unwrap(), ["pass-1-of-ann", "pass-2-of-ann"]);
+
+    // omp's own screen: the address, and no pass (who opens it gives one)
+    let t = omp.terminal(b.dir.path(), None, None).unwrap();
+    let file = t.argv.iter().skip_while(|a| *a != "--extension").nth(1).expect("our extension");
+    assert!(std::fs::read_to_string(file).unwrap().contains("ZAI_BASE_URL"));
+    assert_eq!(t.env, [("ZAI_BASE_URL".to_string(), "http://127.0.0.1:1/model".to_string())].into());
+
+    omp.close().await;
+    assert!(ended.lock().unwrap().contains(&"pass-0-server".to_string()), "the host's pass ends with the host");
+}
+#[tokio::test]
+async fn without_a_door_a_turn_brings_its_key_itself() {
+    let b = bed();
+    let mut t = b.turn("told");
+    t.key = Some(Key::new("made-up-key-of-ann"));
+    let ev = told(b.omp.run(t, Arc::new(AllowAll), CancellationToken::new()).collect().await);
+    let said = text(&ev);
+    assert!(said.contains(r#""own": "<key>""#) && said.contains(r#""zai": "abc""#), "{said}");
+    assert!(b.omp.takes_key() && b.omp.terminal(b.dir.path(), None, None).unwrap().env.is_empty());
 }
 fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut v = vec![];
