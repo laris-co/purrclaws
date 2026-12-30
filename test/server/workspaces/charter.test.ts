@@ -195,6 +195,18 @@ describe("homes", () => {
     expect(readFileSync(join(home("ada"), ".purrbot", "icon.jpg"), "utf8")).toBe("a face");
   });
 
+  test("on a disk that knows no links CLAUDE.md is a copy, and follows a new soul like AGENTS.md", () => {
+    const read = () => importWorkspace({ type: "charter", path: charter, team: "Cats", save: true });
+    const claude = join(home("bo"), "CLAUDE.md");
+    read();
+    rmSync(claude);
+    writeFileSync(claude, agents("bo"));
+    config("bo", "engine: omp\nsoul: You are Bo, and you test.\n");
+    read();
+    expect(agents("bo")).toContain("and you test");
+    expect(readFileSync(claude, "utf8")).toBe(agents("bo"));
+  });
+
   test("a folder that has an AGENTS.md or a CLAUDE.md of its own keeps it, and gets nothing beside it", () => {
     put(join(home("ada"), "AGENTS.md"), "mine\n");
     put(join(home("bo"), "CLAUDE.md"), "mine too\n");
@@ -483,6 +495,21 @@ describe("a new member", () => {
     }
   });
 
+  test("the list as people write it; a list the edit does not understand is not committed, and the next try can use the name", () => {
+    const at = (text: string) => (Bun.YAML.parse(addMemberText(text, { name: "cy", role: "New" })) as { members: unknown[] }).members;
+    expect(at("name: Cats\nmembers:\n- name: ada\n  role: Leads\nlead: ada\n")).toEqual([{ name: "ada", role: "Leads" }, { name: "cy", role: "New" }]);
+    expect(at("members:\n      - name: ada\n        role: Leads\n\n# the end\n")).toEqual([{ name: "ada", role: "Leads" }, { name: "cy", role: "New" }]);
+    expect(() => addMemberText("members: [{ name: ada }]\n", { name: "cy" })).toThrow("no members: block");
+    writeFileSync(join(charter, "teams", "cats.yaml"), `name: Cats\nmembers:\n  ada: Leads\n`);
+    git(charter, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "a map, not a list");
+    expect(() => add({ name: "cy" })).toThrow("could not add cy to members: in the team file: write it in by hand");
+    expect(git(charter, "branch", "--list", "purrbot/*")).toBe("");
+    expect(git(charter, "worktree", "list").split("\n")).toHaveLength(1);
+    writeFileSync(join(charter, "teams", "cats.yaml"), TWO());
+    git(charter, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "mended");
+    expect(add({ name: "cy" }).files).toEqual(["teams/cats.yaml", "oracles/cy/config.yaml"]);
+  });
+
   test("a place that is taken is refused before anything is written", () => {
     const [t] = readTeams(charter).teams;
     expect(() => placeFor("cats", t, { name: "bo" })).toThrow(`Cats already has a member in ${home("bo")}: bo`);
@@ -490,6 +517,12 @@ describe("a new member", () => {
     expect(placeFor("cats", t, { name: "cy", machine: "elsewhere" })).toBeNull();
     expect(placeFor("cats", t, { name: "cy", body: join(root, "not-here") })).toBeNull();
     expect(joinMember("cats", t, { name: "cy" })).toMatchObject({ id: "cats-cy", cwd: home("cy") });
+  });
+
+  test("a team file with a new name that is not committed yet says what to do", () => {
+    renameSync(join(charter, "teams", "cats.yaml"), join(charter, "teams", "gang.yaml"));
+    expect(() => charterAddMember(charter, "gang.yaml", { name: "cy" })).toThrow(`teams/gang.yaml is not in the last commit of ${charter}, where a new member starts from: git -C ${charter} add -A && git -C ${charter} commit -m`);
+    expect(git(charter, "branch", "--list", "purrbot/*")).toBe("");
   });
 
   test("a charter without a commit says what to do", () => {

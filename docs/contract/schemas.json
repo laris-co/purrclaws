@@ -321,9 +321,17 @@
      ],
      "type": "string"
     },
-    "model": {
+    "engine": {
+     "description": "The engine that answers for it (GET /api/engines); one this server does not have is a 400. Empty: its folder's choice, then Settings'.",
      "examples": [
-      "sonnet"
+      "thclaws"
+     ],
+     "type": "string"
+    },
+    "model": {
+     "description": "That engine's model: provider/id for thClaws and omp.",
+     "examples": [
+      "zai/glm-5.4"
      ],
      "type": "string"
     },
@@ -2653,7 +2661,7 @@
      "nullable": true,
      "anyOf": [
       {
-       "description": "the folder (\"~\" expanded, default home); not a folder is a 400. A subfolder's new session runs at its repo root",
+       "description": "the folder (\"~\" expanded; none: the named bot's folder, else home); not a folder is a 400. A subfolder's new session runs at its repo root",
        "examples": [
         "/home/you/Code/demo-app"
        ],
@@ -2781,7 +2789,7 @@
      "nullable": true,
      "anyOf": [
       {
-       "description": "with bot: that workspace bot's soul, model, token and hub note",
+       "description": "with bot: that workspace bot's soul, engine, model, token and hub note",
        "examples": [
         "demo-app"
        ],
@@ -2845,9 +2853,9 @@
      "nullable": true,
      "anyOf": [
       {
-       "description": "cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the folder's, Settings', cli",
+       "description": "cli | pool | oneshot | omp, or an engine plugin's id (GET /api/engines; one that is off answers 409). Any other name is pool. None: the session's, the team member's, the folder's, Settings', thclaws",
        "examples": [
-        "cli"
+        "thclaws"
        ],
        "type": "string"
       },
@@ -3296,9 +3304,17 @@
      ],
      "type": "string"
     },
-    "model": {
+    "engine": {
+     "description": "The engine that answers for it (GET /api/engines); one this server does not have is a 400. Empty: its folder's choice, then Settings'.",
      "examples": [
-      "sonnet"
+      "thclaws"
+     ],
+     "type": "string"
+    },
+    "model": {
+     "description": "That engine's model: provider/id for thClaws and omp.",
+     "examples": [
+      "zai/glm-5.4"
      ],
      "type": "string"
     },
@@ -3361,9 +3377,17 @@
      ],
      "type": "string"
     },
-    "model": {
+    "engine": {
+     "description": "The engine that answers for it (GET /api/engines); one this server does not have is a 400. Empty: its folder's choice, then Settings'.",
      "examples": [
-      "sonnet"
+      "thclaws"
+     ],
+     "type": "string"
+    },
+    "model": {
+     "description": "That engine's model: provider/id for thClaws and omp.",
+     "examples": [
+      "zai/glm-5.4"
      ],
      "type": "string"
     },
@@ -3566,6 +3590,26 @@
      ],
      "type": "string"
     },
+    "engine": {
+     "description": "The engine that answers for it (400 for one this server does not have).",
+     "examples": [
+      "omp"
+     ],
+     "type": "string"
+    },
+    "model": {
+     "examples": [
+      "zai/glm-5.4"
+     ],
+     "type": "string"
+    },
+    "soul": {
+     "description": "Who it is, in a few sentences.",
+     "examples": [
+      "You are Alpha. You read a change before you judge it."
+     ],
+     "type": "string"
+    },
     "token": {
      "description": "A Claude token NAME.",
      "type": "string"
@@ -3636,6 +3680,13 @@
      "description": "A charter: import only this team.",
      "examples": [
       "demo"
+     ],
+     "type": "string"
+    },
+    "workspace": {
+     "description": "Read it again into this workspace, which came from the same path: its team, whatever it is called there now (400 for another source).",
+     "examples": [
+      "demo-team"
      ],
      "type": "string"
     }

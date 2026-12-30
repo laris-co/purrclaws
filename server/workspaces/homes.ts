@@ -63,12 +63,14 @@ export function writeSoul(cwd: string, text: string, o: { make?: boolean } = {})
   if (!same && !oursIn(cwd)) {
     if (o.make === false || there(agents) || (there(claude) && read(claude) !== null)) return false;
   }
+  const twin = there(claude) && !lstatSync(claude).isSymbolicLink() && read(claude) === now;
   if (!same) (mkdirSync(cwd, { recursive: true }), replace(agents, text));
-  if (!there(claude))
+  if (twin) replace(claude, text); // a copy, on a disk that knows no links: the two stay one text
+  else if (!there(claude))
     try {
       symlinkSync("AGENTS.md", claude);
     } catch {
-      writeFileSync(claude, text); // a disk that knows no links
+      writeFileSync(claude, text);
     }
   writeBotJson(cwd, { agentsMd: hash(text) });
   return true;

@@ -39,9 +39,20 @@ export function addMemberText(yaml: string, m: NewMember): string {
     else if (lines[i].trim() === "" || /^\s*#/.test(lines[i])) continue;
     else break;
   }
-  const add = [`  - name: ${scalar(m.name)}`, ...(m.role ? [`    role: ${JSON.stringify(m.role)}`] : [])];
-  lines.splice(end + 1, 0, ...add);
-  return lines.join("\n");
+  // as far in as the others stand: people write "- name" at the margin too
+  const dash = lines.slice(at + 1, end + 1).find((l) => /^\s*-\s/.test(l))?.match(/^\s*/)?.[0] ?? "  ";
+  lines.splice(end + 1, 0, `${dash}- name: ${scalar(m.name)}`, ...(m.role ? [`${dash}  role: ${JSON.stringify(m.role)}`] : []));
+  const text = lines.join("\n");
+  // never commit a file nobody can read: a list this simple edit does not understand is left to the person
+  const list = (() => {
+    try {
+      return (Bun.YAML.parse(text) as { members?: unknown }).members;
+    } catch {
+      return null;
+    }
+  })();
+  if (!Array.isArray(list) || !list.some((x) => x?.name === m.name)) throw new Error(`could not add ${m.name} to members: in the team file: write it in by hand`);
+  return text;
 }
 
 export function charterAddMember(charter: string, teamFile: string, m: NewMember, by = "purrbot") {
@@ -56,8 +67,10 @@ export function charterAddMember(charter: string, teamFile: string, m: NewMember
   const branch = `purrbot/add-${m.name}-${date}`;
   const wt = join(homedir(), ".cache", "purrbot", `charter-${m.name}-${Date.now()}`);
   git(repo, ["worktree", "add", "-q", "-b", branch, wt, "HEAD"]);
+  let done = false;
   try {
     const teamPath = join(wt, rel);
+    if (!existsSync(teamPath)) throw new Error(`${rel} is not in the last commit of ${repo}, where a new member starts from: git -C ${repo} add -A && git -C ${repo} commit -m "Our team"`);
     writeFileSync(teamPath, addMemberText(readFileSync(teamPath, "utf8"), m));
     const files = [rel];
     // the member's own config: in the charter repo's oracles/ (laris-team convention), only when we are in that repo
@@ -71,10 +84,12 @@ export function charterAddMember(charter: string, teamFile: string, m: NewMember
     }
     git(wt, ["add", ...files]);
     git(wt, [...identity(wt), "commit", "-q", "-m", `charter: add ${m.name}${m.role ? ` (${m.role})` : ""}\n\nAdded from purrbot (${by}). Push this branch and open a PR to make it part of the charter.`]);
+    done = true;
     const sha = git(wt, ["rev-parse", "--short", "HEAD"]);
     const diff = git(wt, ["show", "--stat", "--format=", "HEAD"]);
     return { repo, branch, commit: sha, files, diff };
   } finally {
     Bun.spawnSync(["git", "-C", repo, "worktree", "remove", "--force", wt]);
+    if (!done) Bun.spawnSync(["git", "-C", repo, "branch", "-d", branch]); // nothing is on it, and the next try needs its name
   }
 }
