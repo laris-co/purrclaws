@@ -23,6 +23,22 @@ crates/
    needs a row there and one in the role table (`http/roles.rs`); a route without a rule is for admins only.
 3. **A route that is not ported answers 501**, an unknown one 404. So a page that misses something says what.
 
+## Sessions
+
+- **What is a session here**: a transcript in `~/.purrbot/projects/<folder>/<session>.jsonl` (every turn is written there,
+  whatever its engine), or a talk an engine keeps itself (`Engine::sessions`, `Engine::history`: started in a terminal).
+  A session both know is listed and shown from our transcript. **Claude Code's own `~/.claude` is not read**: no engine here
+  could continue those sessions.
+- **The list** (`sessions/index.rs`) is in memory. Ask it, never the disk: `index::list` (all), `list_dir` (one folder, read
+  now), `get` (one session, read now), `by_prefix`. The watcher (`sessions/watch.rs`) reads a written transcript again and
+  tells `sessions.changed`; without it (`PURRBOT_WATCH=0`) a list older than 30 s is read again behind its answer.
+  `sessions-list.json` in the data folder is only for a fast start and may be deleted.
+- **The messages** (`sessions/history.rs`): the ETag is the transcript's size and time. Of a transcript over 64 MB the
+  newest 16 MB are read, so its first messages are missing on the page.
+- **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
+  are in `session-names.json`.
+- To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
+
 ## Programs that embed thClaws
 
 thClaws runs shell commands in a kernel sandbox (Landlock) by starting the program it lives in again, with `__confine` as

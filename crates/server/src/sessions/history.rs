@@ -19,8 +19,9 @@ use serde_json::{Map, Value, json};
 use super::{cut, index};
 use crate::App;
 
-/// Up to this size a transcript is read whole; of a larger one, this much of its end.
+/// Up to this size a transcript is read whole; of a larger one, [`END`] of its end.
 pub const WHOLE: u64 = 64 * 1024 * 1024;
+pub const END: u64 = 16 * 1024 * 1024;
 /// Sessions kept read, and how much of them in all.
 const KEEP: usize = 8;
 const KEEP_BYTES: usize = 256 * 1024 * 1024;
@@ -236,7 +237,7 @@ fn bytes_before(f: &mut File, end: u64) -> std::io::Result<Vec<u8>> {
     Ok(b)
 }
 
-fn read(file: &Path, was: Option<&Loaded>, whole: u64) -> std::io::Result<Loaded> {
+fn read(file: &Path, was: Option<&Loaded>, whole: u64, end: u64) -> std::io::Result<Loaded> {
     let mut f = File::open(file)?;
     let m = f.metadata()?;
     let version = (m.len(), index::modified_ms(&m));
@@ -249,7 +250,7 @@ fn read(file: &Path, was: Option<&Loaded>, whole: u64) -> std::io::Result<Loaded
     let mut skip = false;
     if size - at > whole {
         // too much: what was read before goes too, or there would be a hole in the talk
-        (at, rows, bytes, skip) = (size - whole, Vec::new(), 0, true);
+        (at, rows, bytes, skip) = (size - end.min(whole), Vec::new(), 0, true);
     }
     f.seek(SeekFrom::Start(at))?;
     // only up to the size this version has: what is written meanwhile belongs to the next one
@@ -274,6 +275,9 @@ fn read(file: &Path, was: Option<&Loaded>, whole: u64) -> std::io::Result<Loaded
         }
     }
     drop(r);
+    if rows.is_empty() && last.is_none() && size > whole && end < whole {
+        return read(file, None, whole, whole); // one message longer than the end that was read
+    }
     let before = bytes_before(&mut f, at)?;
     Ok(Loaded { file: file.into(), version, end: at, before, rows, last, bytes })
 }
@@ -344,9 +348,9 @@ pub async fn of(app: &Arc<App>, id: &str, if_none_match: Option<&str>) -> std::i
                 let was = slot.clone();
                 let (app2, sid) = (app.clone(), id.to_string());
                 let l = tokio::task::spawn_blocking(move || {
-                    let l = read(&file, was.as_deref(), WHOLE)?;
+                    let l = read(&file, was.as_deref(), WHOLE, END)?;
                     if l.version.0 > WHOLE && was.is_none() {
-                        app2.log.add("transcript.tail", Some(&sid), json!({ "size": l.version.0, "read": WHOLE }));
+                        app2.log.add("transcript.tail", Some(&sid), json!({ "size": l.version.0, "read": END }));
                     }
                     std::io::Result::Ok(Arc::new(l))
                 });
@@ -439,16 +443,19 @@ mod tests {
         let (app, _d) = App::for_test();
         let many: Vec<Value> = (0..500).map(|n| user(&format!("u{n}"), "some words")).collect();
         let f = transcript(&app, &id(1), "/x", "thclaws", &many);
-        let l = read(&f, None, WHOLE).unwrap();
+        let l = read(&f, None, WHOLE, END).unwrap();
         assert_eq!((l.rows.len(), l.end), (500, l.version.0));
         add(&f, &[user("last", "x")]);
-        let l2 = read(&f, Some(&l), WHOLE).unwrap();
+        let l2 = read(&f, Some(&l), WHOLE, END).unwrap();
         assert_eq!(l2.rows.len(), 501);
         assert!(Arc::ptr_eq(&l.rows[7], &l2.rows[7]), "not parsed again");
-        let end = read(&f, None, 1000).unwrap();
+        let end = read(&f, None, 2000, 1000).unwrap();
         assert!(end.rows.len() > 3 && end.rows.len() < 15);
         assert!(end.rows.last().unwrap().json.contains("\"last\""));
-        assert!(Arc::ptr_eq(&end.rows[0], &read(&f, Some(&end), 1000).unwrap().rows[0]));
+        assert!(Arc::ptr_eq(&end.rows[0], &read(&f, Some(&end), 2000, 1000).unwrap().rows[0]));
+        add(&f, &[user("long", &"x".repeat(1500))]);
+        let long = read(&f, None, 2000, 1000).unwrap();
+        assert!(long.rows.last().unwrap().json.contains("\"long\""), "a message longer than the end is still shown");
     }
 
     #[tokio::test]
