@@ -31,10 +31,15 @@ crates/
   could continue those sessions.
 - **The list** (`sessions/index.rs`) is in memory. Ask it, never the disk: `index::list` (all), `list_dir` (one folder, read
   now), `get` (one session, read now), `by_prefix`. The watcher (`sessions/watch.rs`) reads a written transcript again and
-  tells `sessions.changed`; without it (`PURRBOT_WATCH=0`) a list older than 30 s is read again behind its answer.
+  tells `sessions.changed`; when the watch ends it looks every 5 s and tries again every minute. Without it
+  (`PURRBOT_WATCH=0`) a list older than 30 s is read again behind its answer.
   `sessions-list.json` in the data folder is only for a fast start and may be deleted.
 - **The messages** (`sessions/history.rs`): the ETag is the transcript's size and time. Of a transcript over 64 MB the
   newest 16 MB are read, so its first messages are missing on the page.
+  What was read is kept (8 talks) and every answer is written out of it. One read at a time per session, and it goes on when
+  the asker leaves: the lock goes into `spawn_blocking` with it. Do the same wherever a request starts slow work under a lock.
+- **Lines** are read with `sessions::from_line`, not `serde_json` alone: Bun wrote texts cut in the middle of an emoji, and
+  serde_json refuses the whole line then.
 - **Names and tags** (`sessions/names.rs`) are lines at the end of the transcript; for a talk only its engine keeps, they
   are in `session-names.json`.
 - To see it with made-up sessions, or with thousands: `scripts/proof/make-sessions.ts`, `scripts/proof/measure-sessions.ts`.
