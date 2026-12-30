@@ -115,10 +115,10 @@ def play(o):
         done(t)
     elif word == "spin":  # a command of the agent, and a host that stands still: neither sees that the server is gone
         # before that one: a command that ended and left a program in the background (`server > log 2>&1 &`)
-        done = subprocess.Popen(["sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $! > omp-left.pid"], start_new_session=True, cwd=o["cwd"])
-        say({"t": "cmd", "turn": t, "pid": done.pid, "on": True})
-        done.wait()
-        say({"t": "cmd", "turn": t, "pid": done.pid, "on": False})
+        ended = subprocess.Popen(["sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $! > omp-left.pid"], start_new_session=True, cwd=o["cwd"])
+        say({"t": "cmd", "turn": t, "pid": ended.pid, "on": True})
+        ended.wait()
+        say({"t": "cmd", "turn": t, "pid": ended.pid, "on": False})
         c = subprocess.Popen(["sleep", "300"], start_new_session=True, cwd=o["cwd"])
         say({"t": "cmd", "turn": t, "pid": c.pid, "on": True})
         for name, pid in (("omp-command", c.pid), ("omp-host", os.getpid())):
