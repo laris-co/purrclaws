@@ -15,5 +15,9 @@ export default async ({ page, open, shot, say, idle, api }) => {
     await shot(`terminal-${engine}`);
     const t = (await api("/api/info")).terminals.find((t) => t.running);
     console.log(engine, JSON.stringify(t));
+    // back in the chat: what was said in the terminal is there
+    await page.getByText("Chat", { exact: true }).first().click();
+    await page.waitForTimeout(6000);
+    await shot(`chat-again-${engine}`);
   }
 };
