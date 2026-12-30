@@ -33,8 +33,9 @@ ciborium = "0.2"
 ed25519-dalek = { version = "3", default-features = false }
 futures.workspace = true
 gethostname = "1"
-# git for the charter (a commit on a branch, a repository made from a folder): no git program is started
-gix = { version = "0.90", default-features = false, features = ["sha1", "index"] }
+# git, without starting it: the charter (a commit on a branch, a repository made from a folder) and what the hub shows of a
+# checkout. 0.90 is the last one for our rust-version
+gix = { version = "0.90", default-features = false, features = ["index", "parallel", "revision", "sha1", "status"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -74,6 +75,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# paused clocks
+tokio = { workspace = true, features = ["test-util"] }
 
 # thClaws starts this program again for a sandboxed command (`__confine`): a main of its own
 [[test]]
