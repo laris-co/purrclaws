@@ -205,7 +205,7 @@ async fn a_persons_chat_is_no_checkout_of_the_bot() {
     lock(&r.stage.rows).last_mut().unwrap().tag = Some(store::session_tag("demo", "shop-oracle"));
     let tree = r.tree().await;
     assert!(tree.all.iter().all(|p| p.id != theirs), "{:?}", tree.all);
-    assert!(!report(&tree).contains("say to main"));
+    assert!(!report(&tree, "Ann").contains("say to main"));
     r.send("all", "the salary list is in the drawer", None, None).await.unwrap();
     assert!(r.send(theirs, "hello", None, None).await.is_err());
     tokio::time::sleep(Duration::from_secs(60)).await;
