@@ -168,6 +168,37 @@ describe.skipIf(!there || !rust)("the command line on the real server", () => {
     expect(await said("release", session)).toContain("no herdr pane holds this session");
   });
 
+  test("the SDK: every reading call it has is there, and answers", async () => {
+    const purr = new Purr({ url: server.base });
+    const ws = "demo-team";
+    const { session } = await json("ask", folder(), "for the sdk", "--new");
+    const calls: Record<string, () => Promise<unknown>> = {
+      info: () => purr.info(), working: () => purr.working(), peer: () => purr.peer("testbox"), peers: () => purr.peers(), machines: () => purr.machines(), sessionStates: () => purr.sessionStates(),
+      pairLink: () => purr.pairLink(), data: () => purr.data(), exportData: () => purr.exportData(), proof: () => purr.proof(), timings: () => purr.timings(), startedFor: () => purr.startedFor(folder()),
+      "approvals.list": () => purr.approvals.list(), "herdr.agents": () => purr.herdr.agents({ fresh: true }), "agents.list": () => purr.agents.list({ sdk: false }), "spaces.list": () => purr.spaces.list(),
+      "sessions.list": () => purr.sessions.list({ dir: folder() }), "sessions.history": () => purr.sessions.history(session), "sessions.tail": () => purr.sessions.tail(session), "sessions.meta": () => purr.sessions.meta(session),
+      "sessions.writer": () => purr.sessions.writer(session), "sessions.keepView": () => purr.sessions.keepView(session), "sessions.keeps": () => purr.sessions.keeps(),
+      "workspaces.list": () => purr.workspaces.list(), "workspaces.get": () => purr.workspaces.get(ws), "rooms.list": () => purr.rooms.list(ws), "tasks.list": () => purr.tasks.list(ws), "plugins.list": () => purr.plugins.list(),
+      me: () => purr.me(), "tokens.list": () => purr.tokens.list(), "users.list": () => purr.users.list(), "users.settings": () => purr.users.settings(), "signin.get": () => purr.signin.get(),
+      "engines.list": () => purr.engines.list(), "engines.models": () => purr.engines.models("fake"), "brain.status": () => purr.brain.status(folder()), "orchestra.tree": () => purr.orchestra.tree(ws, "alpha-oracle"),
+    };
+    const failed: string[] = [];
+    for (const [name, call] of Object.entries(calls)) await call().catch((e: Error) => failed.push(`${name}: ${e.message}`));
+    expect(failed).toEqual([]);
+    const up = await purr.upload(new TextEncoder().encode("hello"), { name: "a.txt", type: "text/plain" });
+    expect(up).toMatchObject({ name: "a.txt", size: 5 });
+    // the log of one session, live
+    const stop = new AbortController();
+    const kinds: string[] = [];
+    const log = (async () => {
+      for await (const e of purr.debug(session, { signal: stop.signal })) if (kinds.push(e.kind), e.kind === "engine.done") break;
+    })().catch(() => {});
+    await json("ask", folder(), "once more", "--session", session);
+    await Promise.race([log, Bun.sleep(5000)]);
+    stop.abort();
+    expect(kinds).toContain("engine.done");
+  });
+
   test("doctor and status: what answers here; a server that lets nobody in is not one that is down", async () => {
     const d = JSON.parse((await run("doctor", "--json")).out);
     const of = (n: string) => d.checks.find((c: { name: string }) => c.name === n);
