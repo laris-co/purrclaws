@@ -41,7 +41,7 @@
     "GET /api/term?auth=provider:nosuch&cwd={home}/Code/notes": {
       "status": 400,
       "body": {
-        "error": "no provider \"nosuch\" in Settings → Providers"
+        "error": "no provider \"nosuch\" in Settings → Engines"
       }
     },
     "GET /api/term?session=b2000000-0000-7000-8000-000000000001&cwd={home}/Code/github.com/demo-org/alpha-oracle": {

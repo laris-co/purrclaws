@@ -97,7 +97,7 @@ async function ask(a: Args, groups: Group[], each: (g: Group, r: Ran) => void, d
   const want = wanted(a);
   const run = async (g: Group, server: Parameters<typeof runGroup>[1]) => {
     // a single case still needs the ones before it: they are asked, and not shown
-    const last = g.cases.findLast((c) => want(c.name));
+    const last = g.cases.filter((c) => want(c.name)).at(-1);
     await runGroup(g, server, routeOf, (r) => want(r.case.name) && each(g, r), (c) => c === last);
   };
   if (url) {

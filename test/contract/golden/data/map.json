@@ -36,9 +36,9 @@
         "bytes": "<bytes: a number>"
       },
       {
-        "what": "Every conversation (Claude Code transcripts, JSONL)",
-        "path": "<home>/.claude/projects",
-        "files": 0,
+        "what": "Every conversation (thClaws and omp transcripts, JSONL)",
+        "path": "<home>/.purrbot/projects",
+        "files": 7,
         "bytes": "<bytes: a number>"
       }
     ]

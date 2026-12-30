@@ -24,6 +24,10 @@
       "charter": "<home>/Code/github.com/demo-org/demo-charter",
       "uploads": "<home>/.cache/purrbot/uploads",
       "gateway": null,
+      "glm": {
+        "from": "file",
+        "file": "<home>/.config/purrclaws/glm.key"
+      },
       "terminals": []
     }
   }

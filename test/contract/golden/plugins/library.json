@@ -169,7 +169,7 @@
           "settings": {},
           "status": {
             "state": "on",
-            "summary": "thclaws 0.0.0-fake: pick thClaws in Settings → Engine, or per folder in the composer",
+            "summary": "thclaws 0.0.0-fake",
             "facts": [
               {
                 "label": "Binary",

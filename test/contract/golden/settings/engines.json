@@ -19,7 +19,7 @@
         "ownModel": true,
         "note": "thclaws -p over ACP: streams, tool calls, its own sessions and models. The permission mode picks its tools.",
         "on": true,
-        "status": "thclaws 0.0.0-fake: pick thClaws in Settings → Engine, or per folder in the composer",
+        "status": "thclaws 0.0.0-fake",
         "default": true
       },
       {

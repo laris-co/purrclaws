@@ -16,7 +16,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "error": "no provider \"nosuch\" in Settings → Providers"
+      "error": "no provider \"nosuch\" in Settings → Engines"
     }
   }
 }

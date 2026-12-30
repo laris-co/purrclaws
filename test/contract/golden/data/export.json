@@ -14,7 +14,7 @@
     },
     "body": {
       "exportedAt": "<now, ISO>",
-      "note": "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.claude/projects. API keys are not here (pass).",
+      "note": "purrbot data: workspaces, bots, rooms, tasks. Conversations are the JSONL files under ~/.purrbot/projects. API keys are not here.",
       "workspaces": [
         {
           "id": "demo-team",
