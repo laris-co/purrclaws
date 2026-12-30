@@ -19,6 +19,7 @@
 //! Without it (`cargo run`, a Mac) nothing changes: [`inside`] just runs its closure.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
 use std::sync::OnceLock;
 
 #[cfg(target_os = "linux")]
