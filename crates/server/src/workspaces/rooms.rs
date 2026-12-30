@@ -325,13 +325,17 @@ pub fn post(app: &Arc<App>, id: &str, from: Option<&str>, text: &str) -> Result<
         chains.insert(id.into(), Chain { queue: next.into(), handoffs: 0 });
         // what the first bot is asked is taken now, as the old server did: taken by the task, a second message could get
         // in first on a busy machine, and both would be answered as one
-        let first = begin(app, &mut chains, id);
-        tokio::spawn(run_chain(app.clone(), id.to_string(), first));
+        // nobody to ask (they left the team): begin has put the chain away, and no task may look for it, or it would find
+        // the next message's chain and run it beside that one's own task
+        if let Some(first) = begin(app, &mut chains, id) {
+            tokio::spawn(run_chain(app.clone(), id.to_string(), first));
+        }
     }
     Ok(msg)
 }
 
-async fn run_chain(app: Arc<App>, room: String, mut first: Option<Turn>) {
+async fn run_chain(app: Arc<App>, room: String, first: Turn) {
+    let mut first = Some(first);
     loop {
         let id = room.clone();
         let next = match first.take() {
