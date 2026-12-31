@@ -135,8 +135,14 @@ impl Ready {
 
         let skills = tools::skills(&root, fenced);
         let names = tools::names(turn.mode == Mode::Plan, fenced, !skills.skills.is_empty());
-        let mut system =
-            prompt::build(&prompt::Parts { cwd: &root, fenced, skills: &skills, tools: &names, append: turn.append_system.as_deref() });
+        let mut system = prompt::build(&prompt::Parts {
+            cwd: &root,
+            fenced,
+            skills: &skills,
+            tools: &names,
+            append: turn.append_system.as_deref(),
+            context: service.and_then(|s| s.context),
+        });
         if turn.mode == Mode::Plan {
             system.push_str(
                 "\n\n# Read only\nThis turn may only look: find out what is needed and answer with a plan. Nothing can be changed or run.",

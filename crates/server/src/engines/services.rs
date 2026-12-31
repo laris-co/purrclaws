@@ -18,6 +18,7 @@ use futures::StreamExt;
 use purr_engine::{Engine, Key, Model, Service, Wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::is_built_in;
 use crate::App;
@@ -213,7 +214,17 @@ fn offers_in(list: &Value) -> Option<Vec<Offer>> {
         let name = ["display_name", "name"].iter().find_map(|k| m[*k].as_str()).map(str::trim).filter(|n| !n.is_empty() && *n != id);
         Some(Offer { name: name.map(|n| n.chars().take(80).collect()), context: size(m), id })
     };
-    Some(list["data"].as_array()?.iter().filter_map(one).take(500).collect())
+    let mut all: Vec<&Value> = list["data"].as_array()?.iter().collect();
+    // the newest first, where the service says when each was made (OpenAI: in no order at all)
+    all.sort_by_key(|m| std::cmp::Reverse((m["created"].as_u64(), m["created_at"].as_str())));
+    Some(all.into_iter().filter_map(one).take(500).collect())
+}
+
+/// Of all a maker lists, what a turn can run on; a build with a date only where nothing newer has its name.
+fn to_talk_with(all: Vec<Offer>) -> Vec<Offer> {
+    let names: std::collections::HashSet<String> = all.iter().map(|o| o.id.clone()).collect();
+    let old = |id: &str| thclaws_sdk::undated(id) != id && names.contains(thclaws_sdk::undated(id));
+    all.into_iter().filter(|o| thclaws_sdk::can_chat(&o.id) && !old(&o.id)).collect()
 }
 
 /// A model's name as services have them: `Qwen/Qwen3-8B`, `qwen3:8b`, `gpt-5.5`.
@@ -241,18 +252,17 @@ async fn ask(row: &Row, key: Option<&Secret>) -> Asked {
             all[0].context = n.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
         }
     }
-    // the makers list what paints, listens and embeds as well
     if ["https://api.openai.com", "https://api.anthropic.com"].iter().any(|m| row.base_url.starts_with(m)) {
-        all.retain(|o| thclaws_sdk::can_chat(&o.id));
+        all = to_talk_with(all);
     }
     Ok(all)
 }
 
 async fn offers(app: &App, row: &Row, again: bool) -> Asked {
     let key = key_of(app, &row.base_url);
-    // the key's length and end tell a new one from the old, and nobody a key: this name stays in memory
-    let mark = key.as_ref().map(|k| k.expose()).unwrap_or_default();
-    let name = format!("{:?} {} {mark}", row.wire, row.base_url);
+    // another key is another question; what is kept of it is a hash
+    let mark = Sha256::digest(key.as_ref().map(|k| k.expose()).unwrap_or_default());
+    let name = format!("{:?} {} {mark:x}", row.wire, row.base_url);
     let kept = |l: &Lists| l.0.lock().unwrap_or_else(|p| p.into_inner()).get(&name).cloned();
     if let Some((at, got)) = kept(&app.services).filter(|_| !again)
         && at.elapsed() < if got.is_ok() { FRESH } else { AGAIN }
@@ -283,6 +293,17 @@ pub fn whose(app: &App, model: &str) -> Option<Row> {
 pub fn any_for(app: &App, e: &dyn Engine) -> bool {
     let speaks = e.speaks();
     !speaks.is_empty() && rows(app).iter().any(|r| speaks.contains(&r.wire))
+}
+
+/// The names of the services that answer now and that this engine can ask.
+pub async fn ready_for(app: &App, e: &dyn Engine) -> Vec<String> {
+    let speaks = e.speaks();
+    let ask = |r: Row| async move {
+        let there = tokio::time::timeout(PICKER_WAIT, offers(app, &r, false)).await.is_ok_and(|o| o.is_ok());
+        there.then_some(r.name)
+    };
+    let all = rows(app).into_iter().filter(|r| speaks.contains(&r.wire));
+    futures::future::join_all(all.map(ask)).await.into_iter().flatten().collect()
 }
 
 /// What a turn on this model gets to know of its service. `None`: it is Z.ai's, or a name of the engine's own. Refused in
@@ -495,6 +516,10 @@ mod tests {
             ]
         );
         assert_eq!(offers_in(&json!({ "error": "no" })), None);
+        let made = |id: &str, at: u64| json!({ "id": id, "created": at });
+        let list = json!({ "data": [made("gpt-4o", 1), made("gpt-5.5-2026-04-23", 7), made("gpt-5.5", 7), made("whisper-1", 9), made("gpt-6.1-sol", 9), made("gpt-6-sol-2026-09-01", 8)] });
+        let ids: Vec<_> = to_talk_with(offers_in(&list).unwrap()).into_iter().map(|o| o.id).collect();
+        assert_eq!(ids, ["gpt-6.1-sol", "gpt-6-sol-2026-09-01", "gpt-5.5", "gpt-4o"]);
     }
 
     #[tokio::test]

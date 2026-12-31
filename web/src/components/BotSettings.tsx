@@ -3,7 +3,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type WsBot } from "../lib/api";
-import { defaultEngine, engineChoices, engineLabel, engineStatus, ownModel, useEngines, useModelsOf } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineStatus, ownModel, useEngines, useModelsOf, modelInALine } from "../lib/engines";
 import { useWorkspace } from "./workspace";
 import { LOOK, NEW_FRAME } from "../lib/look";
 import { t } from "../lib/i18n";
@@ -162,7 +162,7 @@ export function BotSettings({ bot, onClose }: { bot: WsBot; onClose: () => void 
               <option value="">{t("The model of @engine in Settings", { "@engine": engineLabel(engines, runsOn) })}</option>
               {models.map((m) => (
                 <option key={m.value} value={m.value}>
-                  {m.displayName === m.value ? m.value : `${m.displayName} · ${m.value}`}
+                  {modelInALine(m)}
                 </option>
               ))}
               {form.model && !models.some((m) => m.value === form.model) && <option value={form.model}>{form.model}</option>}

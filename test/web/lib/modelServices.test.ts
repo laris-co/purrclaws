@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { modelInALine, saysTheSame } from "../../../web/src/lib/engines";
 import { idFor, MAKERS, size } from "../../../web/src/lib/modelServices";
 
 describe("a model service", () => {
@@ -14,5 +15,9 @@ describe("a model service", () => {
   });
   test("says a model's size as people do", () => {
     expect([size(1_000_000), size(262_144), size(8192)]).toEqual(["1M", "262k", "8k"]);
+  });
+  test("has models whose whole name is told once", () => {
+    expect([saysTheSame("up/qwen3-8b", "qwen3-8b"), saysTheSame("up/Qwen/Qwen3-8B", "Qwen/Qwen3-8B"), saysTheSame("zai/glm-5.4", "GLM-5.4")]).toEqual([true, true, false]);
+    expect([modelInALine({ value: "up/qwen3-8b", displayName: "qwen3-8b" }), modelInALine({ value: "zai/glm-5.4", displayName: "GLM-5.4" })]).toEqual(["up/qwen3-8b", "GLM-5.4 · zai/glm-5.4"]);
   });
 });

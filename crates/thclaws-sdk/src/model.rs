@@ -14,7 +14,7 @@ use thclaws_core::cloudgate;
 use thclaws_core::model_catalogue::{EffectiveCatalogue, TokenUsage};
 use thclaws_core::providers::anthropic::AnthropicProvider;
 use thclaws_core::providers::openai::OpenAIProvider;
-use thclaws_core::providers::{EventStream, Provider, StreamRequest, ThinkingLevel};
+use thclaws_core::providers::{EventStream, Provider, ProviderKind, StreamRequest, ThinkingLevel};
 
 use crate::{Inner, prompt};
 
@@ -145,12 +145,20 @@ pub fn catalogue(first: &str) -> Vec<Model> {
         .collect()
 }
 
-/// Is this a model one can talk with, as far as thClaws' catalogue knows? A maker lists what paints, listens and embeds as
-/// well; what the catalogue has not heard of yet passes.
+/// Can a turn run on this model of OpenAI's or Anthropic's? They list what paints, listens and embeds as well, and OpenAI
+/// some that answer at another route only (`…-pro`, `…-codex`): thClaws knows them by their names.
 pub fn can_chat(id: &str) -> bool {
+    const OTHER_WORK: [&str; 9] = ["audio", "realtime", "transcribe", "tts", "image", "search", "instruct", "embedding", "moderation"];
     let c = EffectiveCatalogue::load();
     let known = c.cache.as_ref().and_then(|c| c.find_entry(id)).or_else(|| c.baseline.find_entry(id));
-    known.is_none_or(|m| m.chat != Some(false))
+    matches!(ProviderKind::detect(id), Some(ProviderKind::OpenAI | ProviderKind::Anthropic))
+        && known.is_none_or(|m| m.chat != Some(false))
+        && !id.split('-').any(|w| OTHER_WORK.contains(&w))
+}
+
+/// `gpt-5.4-2026-03-05` → `gpt-5.4`: the name a maker gives the newest build of a model.
+pub fn undated(id: &str) -> &str {
+    thclaws_core::model_catalogue::undated(id)
 }
 
 /// `zai/glm-5.4-flash` → (5, 4)
@@ -341,6 +349,29 @@ mod tests {
         assert!(!Arc::ptr_eq(&chat, &of(&service(Wire::Messages, Some("made-up-key-of-own"))).0));
         let no = provider(&e.inner, "own/tiny", None, None).err().unwrap();
         assert!(no.contains("no model service \"own\"") && no.contains("zai/"), "{no}");
+    }
+
+    #[test]
+    fn what_a_maker_lists_and_one_can_talk_with() {
+        for yes in ["gpt-6.1-sol", "gpt-5.5", "gpt-4o-mini", "o4-mini", "claude-opus-5-6", "claude-haiku-5-5", "gpt-99"] {
+            assert!(can_chat(yes), "{yes}");
+        }
+        for no in [
+            "gpt-5.5-pro",
+            "gpt-5.3-codex",
+            "gpt-image-2",
+            "gpt-4o-mini-tts",
+            "gpt-4o-realtime-preview",
+            "gpt-5-search-api",
+            "gpt-3.5-turbo-instruct",
+            "text-embedding-3-small",
+            "whisper-1",
+            "omni-moderation-latest",
+            "sora-2",
+        ] {
+            assert!(!can_chat(no), "{no}");
+        }
+        assert_eq!((undated("gpt-5.4-2026-03-05"), undated("gpt-5.4")), ("gpt-5.4", "gpt-5.4"));
     }
 
     #[test]

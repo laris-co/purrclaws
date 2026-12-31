@@ -148,9 +148,12 @@ pub async fn views(app: &App) -> Vec<EngineView> {
     for e in app.engines.list().into_iter().filter(|e| is_built_in(e.id())) {
         let is_off = off.iter().any(|o| o == e.id());
         let mut s = if is_off { Status { ready: false, text: "off".into() } } else { e.status().await };
-        // without a GLM key it still answers on another service
-        if !is_off && !s.ready && services::any_for(app, e.as_ref()) && e.lacks_only_a_key().await {
-            s = Status { ready: true, text: format!("{}, without a GLM key", e.label()) };
+        // without a GLM key it still answers on another service, when one of them does
+        if !is_off && !s.ready && e.lacks_only_a_key().await {
+            let there = services::ready_for(app, e.as_ref()).await;
+            if !there.is_empty() {
+                s = Status { ready: true, text: there.join(", ") };
+            }
         }
         out.push(EngineView {
             id: e.id().into(),

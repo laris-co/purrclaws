@@ -1,7 +1,7 @@
 // Settings > Engines > Model services: where models besides GLM are asked. Another maker's (Anthropic, OpenAI), or a server
 // of one's own. A row says where it is; its key is a file on the computer that runs purrclaws, named by the address it
 // belongs to, so this page never sees one: it shows where the file goes. Everything counts at once, nothing waits for Save.
-import { Check, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { loadEngines } from "../lib/engines";
 import { t } from "../lib/i18n";
@@ -122,7 +122,7 @@ function ServiceRow({ s, busy, onChange, onRemove }: { s: Service; busy: boolean
           <span className={`mt-[6px] size-[7px] shrink-0 rounded-full ${ok ? "bg-[#4cae6a]" : "bg-[#d98a1c]"}`} />
           <span className="min-w-0 break-words">
             {SAYS[s.state]}
-            {s.state === "ready" && ` · ${picked.length ? t("@n of @all models", { "@n": picked.length, "@all": s.offers.length }) : t("@all models", { "@all": s.offers.length })}`}
+            {s.state === "ready" && ` · ${picked.length ? t("@n of @all models", { "@n": picked.length, "@all": s.offers.length }) : s.offers.length === 1 ? t("one model") : t("@all models", { "@all": s.offers.length })}`}
           </span>
         </span>
         {sure ? (
@@ -158,7 +158,7 @@ function KeyHow({ s }: { s: Service }) {
     <div className="flex w-full flex-col gap-1.5">
       <p className="text-[13px] leading-[18px] text-mute">{t("Put the key in its file, in a terminal on the computer that runs purrclaws, in its folder. It goes to this address only, and is never shown here.")}</p>
       <div className="relative w-full rounded-[10px] border border-select bg-field">
-        <pre className="overflow-x-auto py-2.5 pr-11 pl-3 font-mono text-[12.5px] leading-[18px]">{s.keyHow}</pre>
+        <pre className="py-2.5 pr-11 pl-3 font-mono text-[12.5px] leading-[18px] [overflow-wrap:anywhere] whitespace-pre-wrap">{s.keyHow}</pre>
         <button type="button" aria-label={t("Copy the commands")} title={t("Copy the commands")} onClick={copy} className="hit absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-md bg-field text-soft hover:bg-raise hover:text-ink">
           {done ? <Check size={14} /> : <Copy size={14} />}
         </button>
@@ -182,7 +182,8 @@ function Models({ s, busy, onPick }: { s: Service; busy: boolean; onPick: (m: st
   };
   return (
     <div className="flex w-full flex-col gap-2">
-      <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)} className="hit self-start text-[13px] leading-[18px] text-soft underline-offset-2 hover:text-ink hover:underline">
+      <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)} className="hit flex items-center gap-1 self-start text-[13px] leading-[18px] text-soft hover:text-ink">
+        <ChevronRight size={14} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         {open ? t("Close the list") : t("Choose which models are offered")}
       </button>
       {open && (

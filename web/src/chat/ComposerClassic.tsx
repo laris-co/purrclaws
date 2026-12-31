@@ -1,7 +1,7 @@
 // The Composer in the Classic look.
 import { ArrowUp, Cpu, FileText, FolderOpen, Lock, Paperclip, ShieldOff, Square, Workflow, X } from "lucide-react";
 import { type ModelOption, type Permission } from "../lib/api";
-import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines, saysTheSame } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { shortPath } from "../lib/util";
 import { Picker } from "../components/ui";
@@ -196,10 +196,10 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
                   .map((m) => ({
                     value: m.value,
                     label: modelLabel(m.value, models),
-                    hint: modelLabel(m.value, models) === m.value ? undefined : m.value,
+                    hint: saysTheSame(m.value, modelLabel(m.value, models)) ? undefined : m.value,
                     note: m.description,
                   })),
-                ...(modelChoice && !(models ?? []).some((m) => m.value === modelChoice) ? [{ value: modelChoice, label: modelLabel(modelChoice, models), note: t("Not in this engine's list") }] : []),
+                ...(modelChoice && !(models ?? []).some((m) => m.value === modelChoice) ? [{ value: modelChoice, label: modelLabel(modelChoice, models), note: models ? t("Not in this engine's list") : undefined }] : []), // (the list may still be on its way)
               ]}
             />
           ) : (

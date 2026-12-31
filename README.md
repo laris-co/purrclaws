@@ -115,6 +115,9 @@ Change them there and press **Read it again** under **Live → Team**, press **A
 Both use GLM through your Z.ai key; without a choice it is `zai/glm-5.4`. Pick the engine and the model for one folder in the box
 under a chat, for a member in its settings, for everything in Settings → Engines. A chat stays on the engine it began with.
 
+thClaws can also answer on **models of other makers, or on a server of your own** (vLLM, llama.cpp, Ollama), and then needs no Z.ai
+key: Settings → Engines → Model services, and [`docs/models.md`](docs/models.md).
+
 A chat sleeps between two messages and costs nothing then. **Run in herdr** keeps one awake in a terminal of
 [herdr](https://herdr.dev), and the page still shows it. A restart of purrclaws or of the computer ends that terminal; the
 chat stays, and **Run in herdr** opens it again. A member set to run long is woken again by itself.

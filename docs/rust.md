@@ -239,6 +239,13 @@ may open the same file.
 
 A folder or a provider may bring the only key there is: `engines::pick_for` lets an engine pass that lacks nothing else.
 
+**The keys of other model services** (`engines::services`, [models.md](models.md)) come in behind it, a line each: `<address>
+<key>`, from the files in `secrets/keys`. A file is named by the address its key belongs to, and the key is looked up by the
+address a row in Settings has: so whoever changes a row cannot send a key to another place. The turn gets the address, the way
+the service talks and the key as one thing (`purr_engine::Service`), so the engine knows no service by itself, and one that cannot
+talk that way is refused before anything is sent (`Engine::speaks`). Without the container the files lie in
+`secrets/keys` and are closed to thClaws' shell like the GLM key's.
+
 ## Who gets in
 
 `http/identity.rs` decides it for every request, in this order: an API token or a sign-in cookie (that person), a pass (what a

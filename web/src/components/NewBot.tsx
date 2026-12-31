@@ -2,7 +2,7 @@
 // writes .purrbot/bot.json, and adds it to the current workspace (or to This computer). Then its page opens,
 // where the icon can be set and the first session started.
 import { useEffect, useMemo, useState } from "react";
-import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines, useModelsOf } from "../lib/engines";
+import { defaultEngine, engineChoices, engineLabel, engineNote, engineStatus, useEngines, useModelsOf, saysTheSame } from "../lib/engines";
 import { useAwakening } from "../lib/awakening";
 import { useIdentities } from "./identity";
 import { go } from "../lib/lib";
@@ -94,7 +94,7 @@ export function NewBotPage() {
   ];
   const modelOptions = [
     { value: "", label: t("Default"), note: t("The model of @engine in Settings", { "@engine": engineLabel(engines, runsOn) }) },
-    ...models.map((m) => ({ value: m.value, label: m.displayName, hint: m.displayName === m.value ? undefined : m.value, note: m.description })),
+    ...models.map((m) => ({ value: m.value, label: m.displayName, hint: saysTheSame(m.value, m.displayName) ? undefined : m.value, note: m.description })),
   ];
 
   // One New bot form in every look (Nat 2026-12-08): one quiet column of fields, then Awaken or Create quietly.

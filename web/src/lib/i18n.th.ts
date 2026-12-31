@@ -1342,6 +1342,7 @@ export const TH: Record<string, string> = {
   "its models are called @id/…": "ชื่อโมเดลขึ้นต้นด้วย @id/",
   "@n of @all models": "@n จาก @all โมเดล",
   "@all models": "@all โมเดล",
+  "one model": "1 โมเดล",
   "Keep": "เก็บไว้",
   "Invited people may use it too": "คนที่คุณเชิญมาใช้ได้ด้วย",
   "Invited people may use @name too": "ให้คนที่คุณเชิญมาใช้ @name ได้ด้วย",

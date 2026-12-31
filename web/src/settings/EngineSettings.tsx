@@ -3,7 +3,7 @@
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { type EngineView, type Provider } from "../lib/api";
-import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, switchEngine, useEngines, useModelsOf } from "../lib/engines";
+import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, switchEngine, useEngines, useModelsOf, modelInALine } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { CCard, CRow, cBox, type Info, SelectBox } from "./parts";
 import { ModelServices } from "./ModelServices";
@@ -165,7 +165,7 @@ function EngineRow({ e, state, own, model, dot, onModel }: { e: EngineView; stat
           <option value="">{t("Default model")}</option>
           {(models ?? []).map((m) => (
             <option key={m.value} value={m.value}>
-              {m.displayName === m.value ? m.value : `${m.displayName} · ${m.value}`}
+              {modelInALine(m)}
             </option>
           ))}
           {model && !models?.some((m) => m.value === model) && <option value={model}>{model}</option>}

@@ -205,9 +205,12 @@ async fn without_a_glm_key_it_runs_on_what_there_is() {
     let (r, up) = (Rig::start(false).await, Upstairs::start(None).await);
     let of = |v: Value| v.as_array().unwrap().iter().find(|e| e["id"] == "thclaws").cloned().unwrap();
     assert_eq!(of(r.json("/api/engines").await)["ready"], false);
+    // a service that does not answer makes nothing ready
+    r.put("gone", "http://127.0.0.1:9/v1", false).await;
+    assert_eq!(of(r.json("/api/engines").await)["ready"], false);
     r.put("own", &up.base, false).await;
     let e = of(r.json("/api/engines").await);
-    assert_eq!((e["ready"].as_bool(), e["status"].as_str()), (Some(true), Some("thClaws, without a GLM key")));
+    assert_eq!((e["ready"].as_bool(), e["status"].as_str()), (Some(true), Some("The box upstairs")));
     // GLM's models would answer nobody
     let models = r.json("/api/engines/thclaws/models").await;
     assert_eq!(models.as_array().unwrap().iter().map(|m| m["value"].as_str().unwrap()).collect::<Vec<_>>(), ["own/tiny", "own/large"]);

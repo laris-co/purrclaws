@@ -47,7 +47,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use async_trait::async_trait;
-pub use model::can_chat;
+pub use model::{can_chat, undated};
 use purr_engine::{
     Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn, Wire,
 };
