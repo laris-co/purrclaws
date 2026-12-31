@@ -340,6 +340,7 @@ pub async fn models(app: &App, e: &dyn Engine) -> Vec<Model> {
             value: format!("{}/{}", row.id, o.id),
             display_name: o.name.clone().unwrap_or_else(|| o.id.clone()),
             description: Some(o.context.map_or(row.name.clone(), |c| format!("{} · {}", row.name, purr_engine::context_in_words(c)))),
+            context: o.context,
         };
         if row.models.is_empty() {
             return all.iter().map(of).collect();

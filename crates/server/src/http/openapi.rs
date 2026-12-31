@@ -150,6 +150,19 @@ fn unrecorded(paths: &mut Value) {
         "parameters": [which], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["on"], "properties": { "on": { "type": "boolean" } } } } }, "required": true },
         "responses": ok("The engine as GET /api/engines shows it.")
     });
+    let chat = |name: &str, must: bool, words: &str| json!({ "name": name, "in": "query", "required": must, "schema": { "type": "string", "description": words } });
+    paths["/api/model-choice"]["get"] = json!({
+        "tags": ["Settings"], "summary": "Which model answers in a chat", "operationId": "getApiModelChoice",
+        "description": "What answers the next message in this chat (now), whether it was chosen for this bot, and every other model it could be.",
+        "parameters": [chat("cwd", true, "the chat's folder"), chat("session", false, "the chat; without it a new one in that folder")],
+        "responses": ok("The engine, the model and the choice.")
+    });
+    paths["/api/model-choice"]["put"] = json!({
+        "tags": ["Settings"], "summary": "Choose the model of a bot", "operationId": "putApiModelChoice",
+        "description": "{ cwd, session?, model? }: for all chats of the bot of this folder on this engine, from the next message on. Without model it is again what it would be by itself.",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["cwd"], "properties": { "cwd": { "type": "string" }, "session": { "type": "string" }, "model": { "type": "string" } } } } }, "required": true },
+        "responses": ok("The choice as GET /api/model-choice shows it.")
+    });
     let services = "A model service is where models besides Z.ai's are asked: another maker's (Anthropic, OpenAI) or a server of your own (vLLM, llama.cpp, Ollama). Its models are named <service>/<model>.";
     paths["/api/model-services"]["get"] = json!({
         "tags": ["Settings"], "summary": "List the model services", "operationId": "getApiModelServices",

@@ -282,6 +282,15 @@ public final class PurrReach: @unchecked Sendable {
     try await approve(a.id, allow: !cancel && (option == 1 || option == 2), always: option == 2, reason: option == 4 ? why : nil)
   }
 
+  // ── which model answers ──
+  public func model(_ s: String) async throws -> WireChoice { let (cwd, id) = try chat(s); return try await line.choice(cwd, id) }
+  /// nil: again what it would be by itself
+  public func choose(model: String?, for s: String) async throws -> WireChoice { let (cwd, id) = try chat(s); return try await line.choose(model, cwd, id) }
+  private func chat(_ s: String) throws -> (cwd: String, session: String?) {
+    guard let b = body(s), b.space != CatHouse.rooms else { throw PurrError(status: 410, message: PurrError.gone) }
+    return (b.cwd, b.changed == 0 ? nil : b.id)
+  }
+
   // ── a new chat ──
   public func folders(of space: String) async throws -> [Folder] {
     let all = lock.withLock { herd.values.filter { $0.space == space } }
