@@ -21,7 +21,7 @@ struct SettingsView: View {
         } header: { Text(L("เซิร์ฟเวอร์", "Server")) }
         Section {
           ForEach(desk.workspaces) { m in
-            LabeledContent { Text(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats")) } label: { Label(m.name, systemImage: m.symbol) }
+            LabeledContent { Text(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แหมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats")) } label: { Label(m.name, systemImage: m.symbol) }
           }
         } header: { Text(L("ใครอยู่ที่นั่น", "Who is there")) } footer: { Text(L("ทีมมาจากไฟล์ charter บนเซิร์ฟเวอร์", "The teams come from the charter on the server")) }
         Section {

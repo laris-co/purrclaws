@@ -140,7 +140,7 @@ import OracleCore
     case PurrError.unpaired: L("เซิร์ฟเวอร์ไม่รู้จักเครื่องนี้ สั่ง purrclaws pair บนนั้น แล้วใส่ลิงก์ที่ได้ในตั้งค่า", "The server does not know this device. Run purrclaws pair there, and open the link it gives you.")
     case PurrError.shut: L("เครื่องเปิดอยู่ แต่ purrclaws บนนั้นยังไม่ทำงาน", "The computer is on, but purrclaws does not run there.")
     case PurrError.gone: L("แชตนี้ไม่อยู่แล้ว", "This chat is not there any more.")
-    case PurrError.noPlace: L("ไม่มีแมวตัวนี้ในทีมแล้ว เลือกใหม่", "This cat is not in the team any more. Choose another one.")
+    case PurrError.noPlace: L("ไม่มีแหมวตัวนี้ในทีมแล้ว เลือกใหม่", "This cat is not in the team any more. Choose another one.")
     case PurrError.asks: L("กำลังถามคุณอยู่ ตอบก่อน แล้วค่อยส่ง", "It is asking you something. Answer that first, then send this.")
     case PurrError.late.message: L("ตอบไปแล้ว หรือรอนานเกินไป คำตอบนี้ไม่มีผลอะไร", "It was answered already, or it waited too long. This answer changed nothing.")
     case PurrError.another.message: L("ตอนนี้ถามเรื่องอื่นแล้ว คำตอบนี้ยังไม่ได้ส่ง อ่านคำถามใหม่ก่อน", "It asks something else by now. Your answer was not sent. Read the new question first.")

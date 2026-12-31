@@ -428,32 +428,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         own_env.vars.clear();
     }
 
-    // the model: this turn's, the composer's choice for this bot, the bot's own, the engine's in Settings > Engines, the one
-    // the session last answered on, Settings' old default for a new session, the engine's. The page shows the same order
-    // (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the command line do not
-    let kept = prefs::models_of(app, engine.id(), &cwd_text);
-    let chosen = given(&order.model).map(String::from).or(model_arg).or(kept.bot);
-    // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
-    let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
-    // the member the turn names, else the one who lives in this folder (a room, the hub and the command line name none)
-    let lives_here = || store::member_at(app, &asked.to_string_lossy()).or_else(|| store::member_at(app, &cwd_text)).map(|f| f.bot);
-    let at_home = bot.clone().or_else(lives_here);
-    let bots = || at_home.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
-    // (an engine plugin has models of its own, which Settings' default is none of)
-    let settings = || {
-        let ours = session.is_none() && engines::is_built_in(engine.id());
-        config::read(app).default_model.filter(|m| ours && !is_claudes(m))
-    };
-    let model = match (chosen.or_else(bots).or(kept.engine), known.as_ref().map(|k| k.file.clone())) {
-        (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
-        (m, _) => m.or_else(settings),
-    }
-    .filter(|m| m != "default");
-    let no_glm = own_env.key.is_none() && app.glm_key().is_none();
-    let model = match model {
-        None if no_glm && services::any_for(app, engine.as_ref()) => services::first(app, engine.as_ref()).await,
-        m => m,
-    };
+    let named = given(&order.model).map(String::from).or(model_arg);
+    let here =
+        Here { cwd: &cwd_text, asked: &asked.to_string_lossy(), bot: bot.as_ref(), transcript: known.as_ref().map(|k| k.file.clone()) };
+    let model = model_of(app, engine.as_ref(), named, here, own_env.key.is_some()).await?;
     // where that model is asked: another service than Z.ai has a key of its own, and the GLM key stays here
     let service = services::for_turn(app, engine.as_ref(), model.as_deref(), who.is_admin()).await?;
     let key = match &service {
@@ -638,9 +616,55 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     })
 }
 
+/// Where a turn runs, and whose it is: what its model depends on.
+pub struct Here<'a> {
+    /// the folder it runs in, and the one it was asked for
+    pub cwd: &'a str,
+    pub asked: &'a str,
+    pub bot: Option<&'a store::WsBot>,
+    /// what was said in this session so far; `None`: it is a new one
+    pub transcript: Option<std::path::PathBuf>,
+}
+
+/// The model of a turn: the one it names, the composer's choice for this bot, the bot's own, the engine's in Settings >
+/// Engines, the one the session last answered on, Settings' old default for a new session. `None`: the engine's own default.
+/// The page shows the same order (web/src/app/useTurnSettings.ts) and names its model by itself; a room, the hub and the
+/// command line do not, and the app asks which it is (`chat::choice`). `own_key`: the turn brings a GLM key.
+pub async fn model_of(
+    app: &App,
+    engine: &dyn Engine,
+    named: Option<String>,
+    here: Here<'_>,
+    own_key: bool,
+) -> Result<Option<String>, Fail> {
+    let kept = prefs::models_of(app, engine.id(), here.cwd);
+    // (a member's model belongs to the member's own engine: a turn that names another one runs on that one's)
+    let its_own = |b: &&store::WsBot| b.engine.as_deref().is_none_or(|e| e == engine.id());
+    // the member the turn names, else the one who lives in this folder (a room, the hub and the command line name none)
+    let lives_here = || store::member_at(app, here.asked).or_else(|| store::member_at(app, here.cwd)).map(|f| f.bot);
+    let at_home = here.bot.cloned().or_else(lives_here);
+    let bots = || at_home.as_ref().filter(its_own).and_then(|b| b.model.clone()).filter(|m| !is_claudes(m));
+    // (an engine plugin has models of its own, which Settings' default is none of)
+    let is_new = here.transcript.is_none();
+    let settings = || {
+        let ours = is_new && engines::is_built_in(engine.id());
+        config::read(app).default_model.filter(|m| ours && !is_claudes(m))
+    };
+    let model = match (named.or(kept.bot).or_else(bots).or(kept.engine), here.transcript) {
+        (None, Some(file)) => off_thread(move || transcripts::last_model(&file)).await?,
+        (m, _) => m.or_else(settings),
+    }
+    .filter(|m| m != "default");
+    let no_glm = !own_key && app.glm_key().is_none();
+    Ok(match model {
+        None if no_glm && services::any_for(app, engine) => services::first(app, engine).await,
+        m => m,
+    })
+}
+
 /// The engine a session belongs to: its transcript names it. A talk that was started in a terminal has none of ours: then
 /// the engine that knows it, and what was said in it so far.
-async fn engine_of(app: &App, known: Option<&Entry>, session: Option<&str>) -> (Option<String>, Vec<purr_engine::Message>) {
+pub(super) async fn engine_of(app: &App, known: Option<&Entry>, session: Option<&str>) -> (Option<String>, Vec<purr_engine::Message>) {
     if let Some(k) = known {
         return (Some(k.engine.clone()), vec![]);
     }

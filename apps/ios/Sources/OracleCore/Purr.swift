@@ -173,6 +173,10 @@ public final class HTTPPurr: @unchecked Sendable {
   }
   public func icon(_ address: String) async throws -> Data { try await send(request("GET", address)).0 }
   /// who answers at this address, and does it take this key? For the screen that connects a phone.
+  /// session: nil in a chat that has no words yet
+  public func choice(_ cwd: String, _ session: String?) async throws -> WireChoice { try await get("/api/model-choice?cwd=\(esc(cwd))" + (session.map { "&session=\(esc($0))" } ?? "")) }
+  private struct Chosen: Encodable { var cwd: String, session: String?, model: String? }
+  public func choose(_ model: String?, _ cwd: String, _ session: String?) async throws -> WireChoice { try JSONDecoder().decode(WireChoice.self, from: await post("/api/model-choice", Chosen(cwd: cwd, session: session, model: model), method: "PUT")) }
   public func info() async throws -> WireInfo { try await get("/api/info") }
   public func events() -> AsyncThrowingStream<WireEvent, Error> {
     AsyncThrowingStream { c in
