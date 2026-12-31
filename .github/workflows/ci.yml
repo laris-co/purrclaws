@@ -108,9 +108,14 @@ jobs:
           exit 1
       # Every bun test there is (the Bun backend's own included), here where the server and omp are at hand already. A test
       # that skips itself for want of a program would go unseen, so on Linux a skip is a failure.
-      - name: a broker, for the mqtt plugin's tests
-        run: sudo apt-get update -qq && sudo apt-get install -qq -y mosquitto mosquitto-clients
+      - name: what some tests start (the mqtt plugin's broker, direnv, the sandbox of a user's turn)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qq -y mosquitto mosquitto-clients direnv bubblewrap socat
+          # Ubuntu 24 lets no program make a user namespace of its own; without one the sandbox does not start
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: every bun test, and none skipped
+        # named, not the default: only so does a failed test fail the step through the pipe
+        shell: bash
         run: |
           bun install --frozen-lockfile
           PURR_SERVER=target/debug/purrclaws bun test --timeout 60000 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
