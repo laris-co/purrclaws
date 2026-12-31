@@ -9,7 +9,8 @@ use crate::common::{Server, error};
 use async_trait::async_trait;
 use herdr_sdk::fake::{self, FakeHerdr};
 use purr_engine::{
-    Approver, CancellationToken, Engine, Events, Kept, Message, Model, Part, Result as EngineResult, Role, Status, TerminalCommand, Turn,
+    Approver, CancellationToken, Engine, Event, Events, Kept, Message, Model, Outcome, Part, Result as EngineResult, Role, Status,
+    TerminalCommand, Turn,
 };
 use purrclaws::chat::Claim;
 use purrclaws::core::bus::BusEvent;
@@ -44,8 +45,16 @@ impl Engine for Terminal {
     async fn models(&self) -> EngineResult<Vec<Model>> {
         Ok(vec![])
     }
-    fn run(&self, _: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
-        Box::pin(futures::stream::empty())
+    fn run(&self, turn: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
+        // a turn that takes a moment and says nothing
+        self.1.lock().unwrap().push(say(Role::User, &turn.prompt));
+        Box::pin(futures::StreamExt::flat_map(futures::stream::once(tokio::time::sleep(Duration::from_millis(300))), move |()| {
+            let id = turn.resume.clone().unwrap_or_else(purr_engine::new_session_id);
+            futures::stream::iter([
+                Event::Session { id, model: None, version: String::new() },
+                Event::Done(Outcome::ok(Default::default(), 1)),
+            ])
+        }))
     }
     async fn sessions(&self, _: Option<&Path>, _: usize) -> Vec<Kept> {
         vec![]
@@ -661,6 +670,40 @@ async fn a_room_asks_the_talk_in_the_pane_and_tells_it_the_room() {
     let typed = answers(&s, &said, 3, "Still here").await;
     assert!(typed.contains("In the purrclaws room \"Desk\".") && typed.contains("and now?") && !typed.contains("good morning"), "{typed}");
     assert_eq!(answered(4).await["messages"][3]["text"], "Still here");
+}
+
+#[tokio::test]
+async fn two_rooms_of_one_talk_wait_for_each_other_after_its_pane_closed() {
+    let s = stage().await;
+    let said = Arc::new(Mutex::new(vec![]));
+    team_in(&s, &said);
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    let answered = async |path: &str, n: usize| {
+        testing::until(path, async || Some(read(&s, path).await).filter(|r| r["messages"].as_array().unwrap().len() >= n)).await
+    };
+    let mut rooms = vec![];
+    for (name, typed) in [("Desk", 1), ("Yard", 3)] {
+        let made = post_to(&s, "/api/rooms", json!({ "workspace": "demo-team", "members": ["alpha"], "name": name })).await;
+        let path = format!("/api/rooms/{}", made["id"].as_str().unwrap());
+        post_to(&s, &format!("{path}/messages"), json!({ "text": "hello" })).await;
+        answers(&s, &said, typed, "Hello").await;
+        assert_eq!(answered(&path, 2).await["sessions"]["alpha"], A);
+        rooms.push(path);
+    }
+    s.panes.at().remove("w1:p1");
+    purrclaws::herdr::panes::invalidate(&s.app);
+    for path in &rooms {
+        post_to(&s, &format!("{path}/messages"), json!({ "text": "and now?" })).await;
+    }
+    for path in &rooms {
+        let r = answered(path, 4).await;
+        assert_eq!(r["messages"][3]["text"], "(no answer)", "{r:#}");
+    }
+    // the talk is both rooms': a turn says which one speaks
+    let asked = format!("{:?}", said.lock().unwrap());
+    for name in ["Desk", "Yard"] {
+        assert!(asked.contains(&format!("In the purrclaws room \\\"{name}\\\".")), "{asked}");
+    }
 }
 
 #[tokio::test]

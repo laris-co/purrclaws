@@ -432,9 +432,17 @@ fn begin(app: &App, chains: &mut HashMap<String, Chain>, id: &str) -> Option<Tur
             app.log.add("rooms.error", None, json!({ "room": id, "message": e.message }));
             continue;
         }
+        let session = r.sessions.get(&bot.id).cloned();
+        let mut said = prompt(&r, bot, &bots, &app.settings.machine);
+        // a talk it got from a pane may be other rooms' too, after the pane closed as well
+        if let Some(s) = &session
+            && all(app, None).iter().any(|o| o.id != r.id && o.sessions.values().any(|v| v == s))
+        {
+            said = headed(&r, &said);
+        }
         return Some(Turn {
-            prompt: prompt(&r, bot, &bots, &app.settings.machine),
-            session: r.sessions.get(&bot.id).cloned(),
+            prompt: said,
+            session,
             sent: r.messages.iter().map(|m| m.id.clone()).collect(),
             bot: bot.clone(),
             workspace: r.workspace,
@@ -454,10 +462,15 @@ fn in_pane(app: &App, id: &str, mut t: Turn, talk: String) -> Turn {
         r.seen.shift_remove(&t.bot.id);
     }
     let said = prompt(&r, &t.bot, &bots, &app.settings.machine);
-    t.prompt = if known { format!("In the purrclaws room \"{}\".\n\n{said}", r.name) } else { said };
+    t.prompt = if known { headed(&r, &said) } else { said };
     t.sent = r.messages.iter().map(|m| m.id.clone()).collect();
     t.session = Some(talk);
     t
+}
+
+/// Which room speaks, for a talk that more than one asks in.
+fn headed(r: &Room, said: &str) -> String {
+    format!("In the purrclaws room \"{}\".\n\n{said}", r.name)
 }
 
 /// Write down what the bot said (or why it could not), and hand the word on to the ones it names.

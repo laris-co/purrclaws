@@ -48,10 +48,6 @@ pub async fn ask(app: &Arc<App>, id: &str, text: &str) -> Result<String, Fail> {
     };
     let engine = app.engines.get(&kind).ok_or_else(|| Fail::conflict(format!("no engine \"{kind}\" here")))?;
     let until = Instant::now() + PATIENCE;
-    let asking = app.lives.asking(id);
-    let _one = tokio::time::timeout_at(until, asking.lock())
-        .await
-        .map_err(|_| Fail::conflict("it is still answering another question: send it again when it is done"))?;
     let (had, before, place) = loop {
         let now = (count(&engine, id).await, engine.changed_at(id).await);
         match live::send(app, id, text).await {
