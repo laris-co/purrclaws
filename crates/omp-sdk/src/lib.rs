@@ -137,6 +137,7 @@ impl Omp {
                     source: None,
                     patience: Patience::default(),
                     door: None,
+                    closed: vec![],
                 },
                 keeper: Default::default(),
                 store: Arc::new(store::Store::new(sessions)),
@@ -181,6 +182,11 @@ impl Omp {
     /// there is one, and is cut out of what a turn says.
     pub fn through(self, door: Door) -> Self {
         self.with(|i| i.launch.door = Some(door))
+    }
+    /// The files and folders that hold keys: omp's file tools refuse them and what is in them, and a key from them that a
+    /// tool's answer holds is cut out of it. (The kernel's files and `/run/secrets` are refused in any case.)
+    pub fn closed(self, places: Vec<PathBuf>) -> Self {
+        self.with(|i| i.launch.closed = places)
     }
     /// How long the host may take for things.
     pub fn patience(self, p: Patience) -> Self {

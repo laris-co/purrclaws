@@ -7,6 +7,10 @@ use std::sync::Mutex;
 
 use crate::lock;
 
+/// Every command has it in its environment, the list's own path as the value. It is inherited; nobody can put it into a
+/// program that already runs.
+const MARK: &str = "PURRCLAWS_COMMANDS";
+
 #[derive(Default)]
 pub struct Running {
     file: Option<PathBuf>,
@@ -19,6 +23,9 @@ impl Running {
     pub fn at(file: PathBuf) -> Self {
         end_all(&file);
         Self { file: Some(file), now: Mutex::default() }
+    }
+    pub fn mark(&self) -> Option<(&'static str, &Path)> {
+        self.file.as_deref().map(|f| (MARK, f))
     }
     pub fn began(&self, leader: Option<i32>) {
         if let Some((pid, at)) = leader.and_then(|p| Some((p, started(p)?))) {
@@ -52,19 +59,28 @@ fn started(pid: i32) -> Option<String> {
     Some(format!("{} {}", stat.rsplit_once(") ")?.1.split_whitespace().nth(19)?, boot.trim()))
 }
 
-/// Which of the written ones still are what they were. The file may stand where a command of an agent writes, so no line
-/// of it may name 1: a signal to "the group of 1" goes to every process this user has.
-fn left_over(text: &str) -> Vec<i32> {
+/// Was this process started as a command of the server whose list is `file`?
+fn marked(pid: i32, file: &Path) -> bool {
+    let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+    let value = file.as_os_str().as_encoded_bytes();
+    environ.split(|b| *b == 0).any(|v| v.strip_prefix(MARK.as_bytes()).and_then(|v| v.strip_prefix(b"=")) == Some(value))
+}
+
+/// Which of the written ones still are what they were, and are ours. The file may stand where a command of an agent writes,
+/// so a line in it proves nothing: the number and the start time of any process can be read. The mark in the process cannot
+/// be written from outside. And no line may name 1: a signal to "the group of 1" goes to every process this user has.
+fn left_over(file: &Path, text: &str) -> Vec<i32> {
     let lines = text.lines().filter_map(|l| l.split_once(' '));
     let ours = lines.filter_map(|(p, at)| Some((p.parse::<i32>().ok()?, at)));
-    ours.filter(|(pid, at)| *pid > 1 && started(*pid).as_deref() == Some(*at)).map(|(pid, _)| pid).collect()
+    let same = ours.filter(|(pid, at)| *pid > 1 && started(*pid).as_deref() == Some(*at));
+    same.map(|(pid, _)| pid).filter(|pid| marked(*pid, file)).collect()
 }
 
 fn end_all(file: &Path) {
     // only a plain file is read: a pipe in its place would hold the start of the server for ever
     let plain = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file());
     let text = plain.then(|| std::fs::read_to_string(file).ok()).flatten().unwrap_or_default();
-    for pid in left_over(&text) {
+    for pid in left_over(file, &text) {
         #[cfg(unix)]
         if let Some(p) = rustix::process::Pid::from_raw(pid) {
             let _ = rustix::process::kill_process_group(p, rustix::process::Signal::KILL);
@@ -83,8 +99,15 @@ mod tests {
     fn the_next_server_ends_what_the_last_one_left() {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("here/commands");
-        let sleep = || std::process::Command::new("sh").args(["-c", "sleep 77 & wait"]).process_group(0).spawn().unwrap();
+        let shell = || {
+            let mut c = std::process::Command::new("sh");
+            c.args(["-c", "sleep 77 & wait"]).process_group(0);
+            c
+        };
+        let sleep = || shell().env(MARK, &file).spawn().unwrap();
         let (mut left, mut wanted, mut other) = (sleep(), sleep(), sleep());
+        // somebody else's program: a command wrote its true number and start time into the list
+        let mut stranger = shell().spawn().unwrap();
         let id = |c: &std::process::Child| Some(c.id() as i32);
         let first = Running::at(file.clone());
         for c in [&left, &wanted] {
@@ -93,12 +116,16 @@ mod tests {
         first.over(id(&wanted));
         // the number of a program that is not the one from then
         let text = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, format!("{text}{} 1 {}\nrubbish\n", other.id(), text.split_whitespace().last().unwrap())).unwrap();
+        let boot = text.split_whitespace().last().unwrap();
+        let forged = format!("{} {}\n", stranger.id(), started(stranger.id() as i32).unwrap());
+        std::fs::write(&file, format!("{text}{} 1 {boot}\n{forged}rubbish\n", other.id())).unwrap();
         drop(first);
         drop(Running::at(file.clone()));
         assert_eq!(left.wait().unwrap().signal(), Some(9));
         assert!(wanted.try_wait().unwrap().is_none() && other.try_wait().unwrap().is_none() && !file.exists());
-        for c in [&mut wanted, &mut other] {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(stranger.try_wait().unwrap().is_none(), "a process that is not ours was ended");
+        for c in [&mut wanted, &mut other, &mut stranger] {
             let _ = rustix::process::kill_process_group(rustix::process::Pid::from_child(c), rustix::process::Signal::KILL);
             c.wait().unwrap();
         }
@@ -106,8 +133,14 @@ mod tests {
 
     #[test]
     fn no_line_names_everybody() {
-        let me = std::process::id() as i32;
+        let file = Path::new("/a/list");
+        let mut ours = std::process::Command::new("sleep").arg("77").env(MARK, file).spawn().unwrap();
+        let (me, pid) = (std::process::id() as i32, ours.id() as i32);
         let line = |pid: i32| format!("{pid} {}\n", started(pid).unwrap());
-        assert_eq!(left_over(&(line(1) + &line(me))), [me], "read only: nothing is signalled here");
+        let text = line(1) + &line(me) + &line(pid);
+        assert_eq!(left_over(file, &text), [pid], "read only: nothing is signalled here");
+        assert!(left_over(Path::new("/another/list"), &text).is_empty(), "another server's command");
+        ours.kill().unwrap();
+        ours.wait().unwrap();
     }
 }

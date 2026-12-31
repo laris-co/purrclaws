@@ -118,9 +118,10 @@ under a chat, for a member in its settings, for everything in Settings → Engin
 thClaws can also answer on **models of other makers, or on a server of your own** (vLLM, llama.cpp, Ollama), and then needs no Z.ai
 key: Settings → Engines → Model services, and [`docs/models.md`](docs/models.md).
 
-A chat sleeps between two messages and costs nothing then. **Run in herdr** keeps one awake in a terminal of
-[herdr](https://herdr.dev), and the page still shows it. A restart of purrclaws or of the computer ends that terminal; the
-chat stays, and **Run in herdr** opens it again. A member set to run long is woken again by itself.
+A chat sleeps between two messages and costs nothing then. **Run in herdr** keeps a copy of one awake in a terminal of
+[herdr](https://herdr.dev), and the page still shows it. After a restart of purrclaws or of the computer it is opened again
+by itself within a few minutes, as a member set to run long is. Closing its pane in herdr, or setting its sleep to
+**Ad hoc**, ends that.
 
 More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md) (it needs `cloudflared`, which the image does not have), or
 [your own](plugins/README.md); an [HTTP API](docs/api.md) with MCP.
@@ -213,8 +214,9 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
   feature; the log says so when the kernel has none). A chat for which you pick no folder runs in the home folder, and may
   write in all of it: give each project a folder of its own.
 - Without a container thClaws' shell has the same fence, on a Mac through the system's own (`sandbox-exec`). On Linux a
-  chat whose folder holds the key's file can read it there (this repository, or your home folder when you pick none):
-  Landlock cannot close one file in an open folder. On a Mac that file stays closed, and `open` starts nothing; but
+  chat whose folder holds the key's file has no thClaws shell (this repository, or your home folder when you pick none):
+  Landlock cannot close one file in an open folder. The file tools still work there, not on the keys. Pick another folder,
+  or keep the key elsewhere (`PURRCLAWS_GLM_KEY_FILE`; the folder `keys` of other services' keys is looked for beside it, so move that too). On a Mac that file stays closed, and `open` starts nothing; but
   there every program can read what your other programs were started with, so never put a key in a variable such as
   `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in

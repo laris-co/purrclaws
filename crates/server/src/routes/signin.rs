@@ -338,6 +338,9 @@ async fn pair_token(State(app): Server, who: Who, ip: Ip, h: HeaderMap, B(b): B<
     }
     let renew = b.renew == Some(true);
     let token = pair::token(&app, renew)?;
+    if renew && app.settings.container {
+        crate::owner::say_links(&app, &token);
+    }
     let mut r = Json(json!({ "token": token, "port": app.port() })).into_response();
     // a new code unpairs the phones, not the browser that asked for it
     if renew

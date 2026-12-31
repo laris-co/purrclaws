@@ -249,7 +249,13 @@ async fn the_next_turn_remembers_and_a_terminal_could_too() {
     assert_eq!(store.load(&id).unwrap().messages.len(), 4);
     let t = e.terminal(&p.root, Some(&id), None).unwrap();
     assert_eq!(t.argv, ["thclaws", "--cli", "--model", "zai/glm-5.4", "--resume", id.as_str()]);
-    assert!(t.env.is_empty());
+    assert_eq!(t.env.keys().collect::<Vec<_>>(), ["THCLAWS_LOOPBACK_PORT"]);
+    // a second screen beside it gets a port of its own, and neither is the one thClaws would take by itself
+    let port = |t: &TerminalCommand| t.env["THCLAWS_LOOPBACK_PORT"].parse::<u16>().unwrap();
+    let held = std::net::TcpListener::bind(("127.0.0.1", port(&t))).unwrap();
+    let other = e.terminal(&p.root, None, None).unwrap();
+    assert!(port(&other) != port(&t) && port(&other) != 18443 && port(&other) != 0);
+    drop(held);
 
     let fork = e.fork(&id).await.unwrap();
     all(&e, Turn { resume: Some(fork.clone()), ..turn(&p.root, "say only in the fork") }, Arc::new(DenyAll)).await;

@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::config::is_engine_name;
 use crate::App;
@@ -143,6 +143,19 @@ pub fn models_of(app: &App, engine: &str, cwd: &str) -> Models {
     let mut kept = read(app).model;
     let mut take = |bot: &str| kept.shift_remove(&format!("{engine}:{bot}")).filter(|m| !m.is_empty());
     Models { bot: take(&bot_key(cwd)), engine: take("*") }
+}
+
+/// The composer's choice for the bot of this folder, on this engine; `None` takes it back.
+pub fn choose_model(app: &App, engine: &str, cwd: &str, model: Option<&str>) -> Result<Prefs, Fail> {
+    let key = format!("{engine}:{}", bot_key(cwd));
+    change(app, |was| {
+        let mut all = was.model.clone();
+        match model {
+            Some(m) => drop(all.insert(key, m.into())),
+            None => drop(all.shift_remove(&key)),
+        }
+        json!({ "model": all })
+    })
 }
 
 /// The model a program opened in a herdr pane starts on, in the order a chat turn takes them (chat/turn.rs): the composer's

@@ -16,6 +16,7 @@ use purrclaws::core::bus::BusEvent;
 use purrclaws::sessions::keep::{self, Keep, Sleep};
 use purrclaws::sessions::{home, live};
 use purrclaws::testing::{ends, until_so};
+use purrclaws::workspaces::store::{self, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -229,6 +230,27 @@ async fn without_herdr_every_route_has_an_answer() {
     assert!(no(A, "fork-herdr", json!({ "target": "other:x" })).await.1.starts_with("another machine (other:x): "));
     assert_eq!(s.get("/api/sessions").await.json::<Value>().await.unwrap().as_array().unwrap().len(), 2, "no copy was left behind");
     assert_eq!(s.get("/api/sessions/not-an-id/writer").await.status(), 404);
+}
+
+#[tokio::test]
+async fn a_key_press_in_the_line_is_not_typed() {
+    let s = stage().await;
+    std::fs::write(&s.app.settings.glm_key_file, "made-up-key-123\n").unwrap();
+    // a team file is often somebody else's, and its model goes into the line
+    let thclaws = Some("thclaws".into());
+    let bot = WsBot {
+        id: "m".into(),
+        name: "m".into(),
+        cwd: s.cwd.clone(),
+        engine: thclaws,
+        model: Some("zai/x\u{3}id".into()),
+        ..Default::default()
+    };
+    let team = Workspace { id: "t".into(), name: "t".into(), kind: "team".into(), bots: vec![bot], ..Default::default() };
+    store::save(&s.app, &team).unwrap();
+    let (status, why) = error(post(&s, A, "summon", json!({ "show": false })).await).await;
+    assert!(status == 400 && why.contains("control character"), "{status} {why}");
+    assert!(s.herdr.asked("workspace.create").is_empty() && s.herdr.asked("pane.send_input").is_empty());
 }
 
 #[tokio::test]
@@ -509,6 +531,12 @@ async fn a_copy_in_herdr() {
     assert!(s.panes.typed("w1:p1")[0].contains(&format!("--resume {new} --approval-mode always-ask")));
     assert_eq!(s.herdr.asked("workspace.create")[0]["label"], "shop fork");
     assert_eq!(get(&s, B, "writer").await["writer"], Value::Null, "the original has no new writer");
+    // the keeper brings it back after a restart, as it does a long run; "back to chat" ends that
+    let k = keep::of(&s.app, new).unwrap();
+    assert_eq!((k.sleep, k.hsession.as_deref(), k.pane.as_deref()), (Sleep::Longrun, Some("demo"), Some("w1:p1")));
+    assert!(k.cwd.as_deref().is_some_and(|c| c == s.cwd));
+    ok(&s, new, "release", json!({})).await;
+    assert_eq!(keep::of(&s.app, new), None);
     let all: Value = s.get("/api/sessions").await.json().await.unwrap();
     assert!(all.as_array().unwrap().iter().any(|r| r["sessionId"] == new && r["customTitle"] == "Tidy up (herdr)"));
 }

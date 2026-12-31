@@ -221,6 +221,10 @@ POST /api/model/thclaws/chat/completions   ->  the same, or ZAI_BASE_URL of this
   (herdr says so, looked at every 10 s), also when the pane moves.
 - **How the programs are told**: thClaws reads `ZAI_BASE_URL`. omp has no variable for it: its host is told by the server, its
   own screen by a small extension of ours (`crates/omp-sdk/host/screen.ts`).
+- **omp's web search does not ask Z.ai.** Its chain (omp 19.9.0) starts at Parallel and goes on to other services that need no
+  key; `web/zai` is not in it, also when the model names it. So no ticket goes there, and the search works: what is searched
+  for is sent to those services (`scripts/proof/omp-search.ts`). One of them, Exa, always fails in a chat (`Settings not
+  initialized`: the host starts no global settings of omp), and the chain goes on to the next.
 - **What a command of an agent can still do**: ask the model with the ticket it finds in the environment of a screen it runs
   in, for as long as that is open. `scripts/proof/key-hunt.sh` looks for the key as such a command.
 - **What it costs**: 0.2 ms until the first byte, 0.4 ms on a whole answer (`--example model-route`; Z.ai's own first byte takes

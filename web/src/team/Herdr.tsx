@@ -1,4 +1,5 @@
 // The herdr commands that open this team in a terminal: the hook and Classic's chip row.
+import { place } from "../lib/place";
 import { useEffect, useState } from "react";
 import { showHerdr, type WsBot } from "../lib/api";
 import { type Live } from "./shared";
@@ -12,7 +13,8 @@ export function useHerdrCommands(rows: WsBot[], live: Record<string, Live>) {
   const [note, setNote] = useState<Record<string, string>>({});
   const say = (c: string, note: string) => (setNote((n) => ({ ...n, [c]: note })), setTimeout(() => setNote((n) => { const m = { ...n }; delete m[c]; return m; }), 3000));
   // "herdr --session X" -> X; a "--remote" command is not local
-  const local = (c: string) => c.match(/^herdr --session (\S+)$/)?.[1];
+  // in a container nothing opens with a click: the command is one to copy
+  const local = (c: string) => (place.container ? undefined : c.match(/^herdr --session (\S+)$/)?.[1]);
   useEffect(() => {
     fetch("/api/machines")
       .then((r) => (r.ok ? r.json() : []))
@@ -47,7 +49,7 @@ export function useHerdrCommands(rows: WsBot[], live: Record<string, Live>) {
 export function HerdrCommands({ rows, live }: { rows: WsBot[]; live: Record<string, Live> }) {
   const { cmds, note, copied, local, open, copy } = useHerdrCommands(rows, live);
   if (!cmds.length)
-    return <p className="mt-3 text-[12.5px] text-faint">{t("No herdr session in this team file: add")} <span className="font-mono">{t("session: <name>")}</span> {t("to it, then Open puts members there.")}</p>;
+    return <p className="mt-3 text-[12.5px] text-faint">{t("This team file names no herdr session: Open puts members in one named after the team.")}</p>;
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {cmds.map((c) => (

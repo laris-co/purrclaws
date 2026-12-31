@@ -3,7 +3,7 @@
 // workspaces, bots, recent sessions and team actions; ↑/↓ to move, Enter to run, Esc to close. ⌘J stays the send bar.
 import { Command, MessagesSquare, Moon, Power, Search, SquareTerminal, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { t } from "../lib/i18n";
+import { keys, t } from "../lib/i18n";
 import type { SessionInfo } from "../lib/api";
 import { BotAvatar } from "./identity";
 import { titleOf } from "../lib/lib";
@@ -46,7 +46,7 @@ export function CommandPalette({ sessions, onClose, onSendBar, onNote }: {
         return { id: `p:${id}`, group: t("Go to"), label: n.label, sub: id === "team" && ws ? ws.name : undefined, keys: n.hint, icon: <n.Icon size={15} />, run: go("#" + n.route) };
       }),
     ];
-    if (ws && ws.bots.length) out.push({ id: "a:send", group: t("Do"), label: t("Send a line to a bot"), sub: t("send bar"), keys: "⌘J", icon: <Command size={15} />, run: onSendBar });
+    if (ws && ws.bots.length) out.push({ id: "a:send", group: t("Do"), label: t("Send a line to a bot"), sub: t("send bar"), keys: keys("⌘J"), icon: <Command size={15} />, run: onSendBar });
     if (ws?.source.type === "charter") {
       out.push({ id: "a:wakeall", group: t("Do"), label: t("Wake all members"), sub: ws.name, icon: <Power size={15} />, run: post("wake-all", t("Wake all")) });
       out.push({ id: "a:sleepall", group: t("Do"), label: t("Sleep all members"), sub: t("keeps the team list"), icon: <Moon size={15} />, run: post("sleep-all", t("Sleep all")) });

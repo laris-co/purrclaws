@@ -41,6 +41,20 @@ struct CatHouseTests {
     #expect(Transcript.staged("20261231035423-a9761a7968054e3a-purr-list.txt") == "purr-list.txt")
     #expect(Transcript.staged("20261231-notes.txt") == "20261231-notes.txt")
   }
+  @Test func theModelThatAnswersComesFirstThenWhatWasAdded() {
+    let c: WireChoice = read(#"""
+      {"engine":"thclaws","engineName":"thClaws","now":"zai/glm-5.3","isChosen":true,"rows":[
+       {"value":"zai/glm-5.4","name":"GLM-5.4","service":"Z.ai","context":262144},{"value":"zai/glm-5.3","name":"GLM-5.3","service":"Z.ai","context":1000000},
+       {"value":"own/tiny","name":"tiny","service":"The box upstairs"}]}
+      """#)
+    #expect(c.ordered.map(\.name) == ["GLM-5.3", "tiny", "GLM-5.4"] && c.current?.size == "1M")
+    #expect(c.rows[0].size == "262k" && c.rows[2].size == nil)
+    // one that is offered no more still has its name, and stands first
+    var gone = c; gone.now = "old/Qwen/one"
+    #expect(gone.current?.name == "one" && gone.current?.service == "old" && gone.ordered.count == 4 && gone.ordered[0].value == "old/Qwen/one")
+    gone.now = nil
+    #expect(gone.current == nil && gone.ordered.map(\.name) == ["tiny", "GLM-5.4", "GLM-5.3"])
+  }
   @Test func whatPressesMostIsTold() {
     var h = house("[\(row("a", 5, tag: "clowder-siam")),\(row("b", 6, tag: "clowder-siam")),\(row("c", 7, tag: "clowder-siam")),\(row("d", 8, tag: "clowder-siam"))]")
     h.seen = ["a": 5, "b": 6, "c": 7]
@@ -63,6 +77,12 @@ struct CatHouseTests {
     h.seats = ["a": "new-1"]
     h.chats = read("[\(row("a", 5, tag: "clowder-siam"))]")
     #expect(body(h, "a")?.seat == "new-1")
+  }
+  @Test func theWordsOfBeforeAndOfNowBothMeanAnErrand() {
+    for house in ["purrbot", "purrclaws"] {
+      let s: [WireSession] = read("[\(row("t", 5, said: "Task from you (\(house) task t9): write it")),\(row("r", 6, said: "You are Siam in the \(house) room \\\"Desk\\\". People"))]")
+      #expect(s[0].task == "t9" && s[0].isErrand && s[1].isErrand && s[1].task == nil)
+    }
   }
   @Test func aTaskHasNoChatOfItsOwnUnlessItWorksOrAsks() {
     var h = house("[\(row("t", 5, tag: "clowder-manee", said: "Task from you (purrbot task t1): write it"))]")

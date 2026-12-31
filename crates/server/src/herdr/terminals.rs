@@ -48,7 +48,7 @@ use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::engines::tickets::Ticket;
 use crate::http::{Who, pass, users};
-use crate::sessions::{catch_up, index, live, writer};
+use crate::sessions::{catch_up, index, live, names, writer};
 use crate::workspaces::config;
 
 /// The last output that is kept, for whoever comes back.
@@ -613,6 +613,7 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
                 }
                 let all = app.engines.list();
                 let _ = tokio::time::timeout(HISTORY, futures::future::join_all(all.iter().map(|e| e.release(s)))).await;
+                names::keep_title(app, s).await;
             }
             let (a, rt) = (app.clone(), tokio::runtime::Handle::current());
             let t = tokio::task::spawn_blocking(move || Term::start(&a, o, rt)).await??;

@@ -113,6 +113,10 @@ const OWNER = ownerToken();
 const purr = new Purr({ url: BASE, onError: cliFail, token: REMOTE ? undefined : OWNER });
 // a peer's purrbot (a team member on another machine): the same client, its address
 const purrAt = (base: string) => (base === BASE ? purr : purr.with({ url: base, token: undefined }));
+// a session stays on the engine it began on, whatever the bot or the folder says now: the server's word, for the lines
+// that name an engine before the turn answers (#87). undefined: a new session, or a server that cannot say
+const keptEngine = (id: string | undefined, base: string) =>
+  id ? purrAt(base).with({ onError: undefined }).sessions.tail(id, { last: 0 }).then((s) => s.engine, () => undefined) : Promise.resolve(undefined);
 // a stream the caller stopped before any answer came ends quietly; stopped while it was read, it throws (to chat's catch)
 async function* quietStop<E>(events: AsyncIterable<E>): AsyncGenerator<E> {
   try {
@@ -789,7 +793,7 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   const r: TurnResult = {
     ok: false, mode: "adhoc",
     target: { ref: t.ref, kind: t.kind, name: t.name, cwd, machine: bot?.machine ?? whereOf(cwd).machine },
-    how: pick.how, session: pick.sessionId ?? "", engine: engine ?? bot?.engine ?? "default", model: body.model ?? bot?.model ?? null, auth: auth ?? null,
+    how: pick.how, session: pick.sessionId ?? "", engine: engine ?? (await keptEngine(pick.sessionId, base)) ?? bot?.engine ?? "default", model: body.model ?? bot?.model ?? null, auth: auth ?? null,
     on: base === BASE && !REMOTE ? "this machine" : new URL(base).host, reply: "", file: "", where: null, steps: [],
   };
   if (print === "text" || print === "events") note(`· plan: ${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${r.engine} · model ${r.model ?? "default"} · auth ${auth ?? "server default"} · on ${r.on}\n`);
@@ -809,7 +813,10 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
   let thinkingStep: Step | null = null;
   const dbg = new AbortController();
   signal?.addEventListener("abort", () => dbg.abort());
-  const stream = quietStop(purrAt(base).turn(body as TurnRequest, { signal }));
+  // somebody at a chat gets a refused line back and stays; everywhere else the client says why and leaves (cliFail)
+  const stays = print === "chat" && process.stdin.isTTY;
+  const client = stays ? purrAt(base).with({ onError: undefined }) : purrAt(base);
+  const stream = quietStop(client.turn(body as TurnRequest, { signal }));
   for await (const e of stream as AsyncIterable<Record<string, any>>) {
     if (print === "events") console.log(JSON.stringify(e));
     onEvent?.(e);
@@ -820,7 +827,8 @@ async function turn(t: Target, text: string, pick: Pick, print: "text" | "events
       } else if (e.type === "recall") tw(`${at()} ${cyanC("recall")} ${dimC(`${e.hits.length} notes in ${e.ms} ms: ${e.hits.map((h: { where: string }) => h.where).slice(0, 4).join(", ")}`)}\n`);
       else if (e.type === "phase" && e.phase === "thinking") tw(`${nl()}${at()} ${cyanC("thinking")}\n`);
       else if (e.type === "thinking_delta" && e.text) tw(italC(e.text));
-      else if (e.type === "phase" && e.phase === "writing" && !streamed) tw(`${at()} ${cyanC("writing")}\n`);
+      // (thinking words end without a line break of their own)
+      else if (e.type === "phase" && e.phase === "writing" && !streamed) tw(`${thinkingStep?.text?.endsWith("\n") === false ? "\n" : ""}${at()} ${cyanC("writing")}\n`);
     }
     if (e.type === "thinking_delta" && e.text) {
       if (!thinkingStep) r.steps.push((thinkingStep = { t: Date.now() - t0, kind: "thinking", text: "" }));
@@ -1043,7 +1051,7 @@ if (cmd === "doctor") {
   const here = r.container ? `http://127.0.0.1:${r.port}/?pair=${(made ?? (await purr.pair())).token}` : null;
   const serve = `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}`;
   out({ link: r.link || null, port: r.port, ...(here ? { here } : {}), ...(!r.link && !here ? { next: serve } : {}) }, () => {
-    if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
+    if (flags.new) console.log("New pairing token: the old link is dead now, and every device paired before must pair again.\n");
     if (here) console.log(`Open on the computer that runs it:\n  ${here}\n`);
     if (!r.link && here) return say("For a phone: open the link above, then Pair a phone.");
     if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  ${serve}\nthen run purrbot pair again.`);
@@ -1415,7 +1423,7 @@ if (cmd === "doctor") {
   let pick = await pickSession(t);
   const dim = P.dim;
   const bold = P.bold;
-  const engine = typeof flags.engine === "string" ? flags.engine : (t.bot?.engine ?? "default");
+  const engine = typeof flags.engine === "string" ? flags.engine : ((await keptEngine(pick.sessionId, BASE)) ?? t.bot?.engine ?? "default");
   say(dim(`purrbot chat · ${t.kind} ${t.name} · ${t.cwd}`));
   console.log(dim(`${pick.sessionId ? `${pick.how} ${pick.sessionId}` : "new session"} · engine ${engine} · /help for commands`));
   const { createInterface } = await import("node:readline");
@@ -1443,7 +1451,9 @@ if (cmd === "doctor") {
       // print the stream here (not through turn's "text" mode): no plan lines between turns, tool names dim
       const r = await turn(tt, text, pick, "chat", running.signal).catch((e) => {
         if (running?.signal.aborted) return null;
-        throw e;
+        if (!(e instanceof PurrError)) throw e;
+        console.log(dim(`· not answered: ${e.error}`));
+        return null;
       });
       if (!r) return;
       last = r;

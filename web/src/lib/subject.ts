@@ -2,7 +2,8 @@
 // workspaces/tasks.rs and rooms.rs): in a list of chats a person wants the task's title and the room's name.
 // Only the page shortens them. The server's `summary` stays the first words: the iOS app finds who answers in a room by
 // them (apps/ios Loading.swift `speaker`), until the room has the session.
-const BRIEFS = [/^Task from [^\n]*? \(purrbot task [^)\n]*\): ([^\n]+)/, /^You are [^\n]*? in the purrbot room "([^\n]*?)"\. People in the room/];
+// "purrbot" is how sessions of before began: they keep their words
+const BRIEFS = [/^Task from [^\n]*? \((?:purrclaws|purrbot) task [^)\n]*\): ([^\n]+)/, /^You are [^\n]*? in the (?:purrclaws|purrbot) room "([^\n]*?)"\. People in the room/];
 
 /** the task's title or the room's name, when these words are such a brief */
 export const subjectOf = (words: string): string | undefined => BRIEFS.map((b) => words.match(b)?.[1]?.trim()).find(Boolean);

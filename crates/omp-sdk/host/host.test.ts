@@ -59,6 +59,23 @@ describe("what asks a person", () => {
     expect((await classify("read", { path: "processes.md" }, cwd)).no).toBeUndefined();
   });
 
+  test("no file tool opens the places of the keys, wherever the server says they are", async () => {
+    const dir = path.join(root, "secrets"), key = path.join(dir, "glm_key"), closed = [key, path.join(dir, "keys")];
+    mkdirSync(path.join(dir, "keys"), { recursive: true });
+    writeFileSync(key, "made-up-key-123456\n");
+    writeFileSync(path.join(dir, "keys", "api.example.com"), "made-up-key-of-another\n");
+    symlinkSync(key, path.join(root, "innocent.txt"));
+    for (const p of ["secrets/glm_key", key, "secrets/glm_key:1-2", "secrets/keys", "secrets/keys/api.example.com", "innocent.txt", "a.txt;secrets/glm_key"])
+      for (const t of ["read", "grep", "write"]) expect([t, p, (await classify(t, { path: p }, root, [], closed)).no]).toEqual([t, p, expect.stringContaining("not readable")]);
+    for (const p of ["a.txt", "secrets", "secrets/glm_key_example", "."]) expect((await classify("grep", { path: p }, root, [], closed)).no).toBeUndefined();
+    expect(await ownMentions("say @secrets/glm_key", root, closed)).toBe(withoutMentions("say @secrets/glm_key"));
+    // a search over the folder above answers without the key in it
+    const pi = fakePi();
+    gate({ ask: async () => ({ ok: true, why: "" }), cwd: root, tools: TOOLS.all, clean: (s) => s, closed })(pi);
+    const said = pi.handlers.tool_result({ content: [{ type: "text", text: "glm_key:1: made-up-key-123456\nkeys/api.example.com:1: made-up-key-of-another" }] });
+    expect(said.content[0].text).toBe("glm_key:1: <a model key>\nkeys/api.example.com:1: <a model key>");
+  });
+
   test("what is outside the folder is not read without a question", async () => {
     const home = path.relative(homedir(), path.join(top, "secret.txt"));
     for (const p of ["../secret.txt", path.join(top, "secret.txt"), `~/${home}`, "~", "~/.ssh", "file-link", "up", "up/secret.txt", "file-link:1-5", "up/a.zip:b/c.txt", "a.txt;../secret.txt", "a.txt ../secret.txt", "../*.txt", "up/*", "up/**/*.txt", "/etc/pass*", "dangling"]) {

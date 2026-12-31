@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures::future::join_all;
-use purr_engine::{Engine, EngineError, Mode};
+use purr_engine::{Engine, EngineError};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ use crate::App;
 use crate::chat::Claim;
 use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
-use crate::core::env::{self, Auth, GLM_KEY};
+use crate::core::env::{self, Auth};
 use crate::core::{files, git, handover};
 use crate::engines::{
     self, services,
@@ -33,7 +33,7 @@ use crate::http::Fail;
 use crate::http::pass;
 use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::writer::{self, Writer};
-use crate::sessions::{home, index, live};
+use crate::sessions::{home, index, live, names};
 use crate::workspaces::prefs;
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
@@ -292,13 +292,15 @@ impl Crew {
         if !panes::ensure_session(app, &hs).await {
             return Err(Fail::conflict(format!("herdr session {hs} would not start")));
         }
-        let mut start = self.command(b, &*engine, None).await?;
+        // everything that can say no does so before a pane is closed
+        let plan = self.plan(b, &*engine).await?;
 
         // herdr brings its panes back when a session starts again: never a second one beside it
         let mut shell = None;
         if let Some(there) = who_is_here(app, true).await.iter().find(|a| a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd))) {
             // brought back by herdr itself, so without its ticket for the model: that one is closed, and started again on the same talk
-            if !(start.ticket.is_some() && panes::is_restored(app, there)) {
+            let ours = || tickets::for_pane(app, engine.id(), plan.env.key.as_ref(), &b.cwd).is_some();
+            if !(panes::is_restored(app, there) && ours()) {
                 return Ok(Opened::there(
                     &there.hsession,
                     &there.pane,
@@ -316,17 +318,18 @@ impl Crew {
             return Ok(Opened { awake: true, pane: None, hsession: None, did: format!("already {}: not started again", outside(&pids)) });
         }
 
-        // a new talk gets its id from us: then it is known who writes it from its first moment, whatever its screen says
-        let is_new = start.session.is_none();
-        if is_new {
-            start = self.command(b, &*engine, Some(purr_engine::new_session_id())).await?;
-        }
+        // built once, and only now: the pipe it names holds the folder's variables until the pane's shell reads it
+        let is_new = plan.talk.is_none();
+        let start = self.line(b, &*engine, plan).await?;
         // one writer: held until its program shows itself, so no message to the chat begins a turn meanwhile
         // its session's own page has a Wake, too: both hold the session, and who comes second finds the pane
         let held = match &start.session {
             Some(s) => Some(live::hold(app, s).await),
             None => None,
         };
+        if let Some(s) = start.session.as_deref().filter(|_| !is_new) {
+            names::keep_title(app, s).await;
+        }
         let claim = match &start.session {
             Some(s) => {
                 let busy = || Fail::conflict("it answers in the chat right now: open it when that is done");
@@ -390,21 +393,30 @@ impl Crew {
         None
     }
 
-    /// The line to type: the engine's terminal command on the member's newest talk, with its way to the model, its permission
-    /// and, for a new talk, who it is. `new`: the id a new talk is to have; without it only the engine will know which one it is.
-    async fn command(&self, b: &WsBot, engine: &dyn Engine, new: Option<String>) -> Result<Start, Fail> {
+    /// What the member is to be opened with: its newest talk, its model, its folder's variables. Nothing is written yet.
+    async fn plan(&self, b: &WsBot, engine: &dyn Engine) -> Result<Plan, Fail> {
         let app = &self.app;
         let cwd = Path::new(&b.cwd);
         let talks = index::list_dir(app, cwd, 100).await;
-        let session = talks.iter().find(|r| r.engine == engine.id()).map(|r| r.session_id.clone());
+        let talk = talks.iter().find(|r| r.engine == engine.id()).map(|r| r.session_id.clone());
         let auth = Auth::parse(env::chosen(app, &b.cwd).as_deref());
-        let turn = env::for_turn(app, cwd, &auth).await?;
+        let env = env::for_turn(app, cwd, &auth).await?;
         // our engines' models are provider/id; `sonnet` in an old team file means nothing to them
-        let model = prefs::pane_model(app, engine.id(), &b.cwd, Some(b)).or_else(|| turn.model.clone()).filter(|m| m.contains('/'));
+        let model = prefs::pane_model(app, engine.id(), &b.cwd, Some(b)).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
+        services::in_a_terminal(app, engine, model.as_deref())?;
+        Ok(Plan { talk, model, env })
+    }
+
+    /// The line to type: the engine's terminal command on that talk and, for a new talk, who it is. A new talk gets its id
+    /// from us where the engine takes one; else only the engine will know which one it is.
+    async fn line(&self, b: &WsBot, engine: &dyn Engine, plan: Plan) -> Result<Start, Fail> {
+        let app = &self.app;
+        let cwd = Path::new(&b.cwd);
+        let Plan { talk, model, env } = plan;
         let model = model.as_deref();
-        services::in_a_terminal(app, engine, model)?;
-        let is_new = session.is_none();
-        let begun = match new.as_deref().filter(|_| is_new) {
+        let is_new = talk.is_none();
+        let id = is_new.then(purr_engine::new_session_id);
+        let begun = match &id {
             Some(id) => match engine.terminal_on_new(cwd, id, model).await {
                 Ok(run) => Some(run),
                 Err(EngineError::Unsupported(_)) => None,
@@ -412,34 +424,19 @@ impl Crew {
             },
             None => None,
         };
-        let session = session.or(new.filter(|_| begun.is_some()));
+        let session = talk.or(id.filter(|_| begun.is_some()));
         let Some(run) = begun.or_else(|| engine.terminal(cwd, session.as_deref(), model)) else {
             return Err(Fail::conflict(format!("{} has no terminal of its own", engine.label())));
         };
-
-        let mut argv = run.argv;
-        argv.extend(live::permission(engine.id(), Mode::of(&prefs::permission_of(app, &b.cwd))).iter().map(|w| w.to_string()));
-        // it asks the model with a ticket, never with the key. The ticket and the folder's variables come through a pipe: they
-        // are in no command line, no log, and herdr never has them
-        let ticket = tickets::for_pane(app, engine.id(), turn.key.as_ref(), &b.cwd);
-        // behind the fence its commands reach the hub with a pass, as this member; it goes the same way
+        // behind the fence its commands reach the hub with a pass, as this member; it goes the same way as the key
         let mut more = run.env;
         if let Some(token) = pass::for_member(app, &b.cwd, &self.ws.id, b, session.as_deref()) {
             more.extend([(pass::VAR.to_string(), token), ("PURRBOT_URL".into(), app.own_url())]);
             more.extend(session.iter().map(|s| ("PURRBOT_SESSION".to_string(), s.clone())));
         }
-        let mut line = handover::line(app, &argv, &turn, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
-        if is_new && let Some(file) = self.soul_file(b, engine.id())? {
-            line.push_str(&format!(" --append-system-prompt \"$(cat {})\"", handover::quoted(&file)));
-        }
-        let line = format!("{}{line}", live::told(engine.id()));
-        // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands
-        // behind it is a command of its own. A team file is often somebody else's
-        if line.chars().any(char::is_control) {
-            return Err(Fail::bad(
-                "the command that opens it has a control character in it (its folder, its model or its .envrc): not typed",
-            ));
-        }
+        let soul = if is_new { self.soul_file(b, engine.id())? } else { None };
+        let tail = soul.map(|f| format!(" --append-system-prompt \"$(cat {})\"", handover::quoted(&f))).unwrap_or_default();
+        let live::Opens { line, ticket } = live::pane_line(app, engine.id(), &b.cwd, run.argv, &env, &more, &tail)?;
         Ok(Start { line, session, ticket })
     }
 
@@ -636,6 +633,12 @@ impl Opened {
     fn there(hsession: &str, pane: &str, did: String) -> Self {
         Self { awake: true, pane: Some(pane.into()), hsession: Some(hsession.into()), did }
     }
+}
+
+struct Plan {
+    talk: Option<String>,
+    model: Option<String>,
+    env: env::TurnEnv,
 }
 
 struct Start {

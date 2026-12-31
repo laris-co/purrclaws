@@ -8,7 +8,7 @@ import SwiftUI
 
 /// one line of it. Every line is about the one place that the menu is about
 struct MenuRow: Identifiable, Equatable {
-  enum What: String { case chat, fresh, shot, beside, task, pin, unpin, unoften, side }
+  enum What: String { case chat, fresh, shot, beside, task, model, pin, unpin, unoften, side }
   let what: What, name: String, symbol: String
   var id: String { what.rawValue }
 }
@@ -108,6 +108,8 @@ extension Desk {
     // (somebody else is open, and there is room for two)
     if from != .card, fitsTwo, !opened.isEmpty, looked(s) == nil { all.append(MenuRow(what: .beside, name: L("เปิดคู่กัน", "Open beside"), symbol: "rectangle.split.2x1")) }
     if isCat(s) { all.append(MenuRow(what: .task, name: L("ให้งาน", "Give a task"), symbol: Level.tasks.symbol)) }
+    // (the satellites have no room for it: there the mark in the head of the chat does it)
+    if from == .card, Models.shared.books[s.id] != nil { all.append(MenuRow(what: .model, name: L("เลือกโมเดล", "Choose the model"), symbol: "cpu")) }
     all.append(MenuRow(what: pinned ? .unpin : .pin, name: pinned ? L("เลิกปัก", "Unpin") : L("ปักหมุด", "Pin"), symbol: pinned ? "pin.slash" : "pin"))
     if from != .card, !pinned, isOften(s) { all.append(MenuRow(what: .unoften, name: L("เอาออกจากที่คุยบ่อย", "Not one I talk to a lot"), symbol: "rectangle.portrait.and.arrow.right")) }
     if from == .card, hasSides { all.append(MenuRow(what: .side, name: L("ย้ายไปอีกฝั่ง", "To the other side"), symbol: looked(s)?.edge == .left ? "sidebar.right" : "sidebar.left")) }
@@ -137,6 +139,7 @@ extension Desk {
     case .fresh: begins(with: o.session)
     case .beside: beside(o.session)
     case .task: giving.to = soul(o.session); giving.isOpen = true
+    case .model: reads(o.session); looked(o.session)?.wantsModel = true
     case .pin, .unpin: withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { pin(o.session, r.what == .pin) }
     case .unoften: withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { let k = soul(o.session); for p in oftens where soul(p.session) == k { files.forgetsTalks(p.session.spot) } }
     case .side: if let w = looked(o.session) { shift(w) }

@@ -5,6 +5,7 @@
 //      workspaces and agents inside each; a local one opens in WezTerm with one click
 // The newer looks make it the Live board of their Paper designs: a card for every agent alive in a herdr pane, the ones
 // that are not (asleep bots, stopped sessions, machines that do not answer) under it, the full herdr tree folded at the end.
+import { place } from "../lib/place";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
@@ -19,6 +20,8 @@ import { LiveBoard } from "../herdr/LiveBoard";
 import { t } from "../lib/i18n";
 
 const EVENTS: BusEventType[] = ["agents.changed", "working.changed"];
+
+const noWindow = () => (place.container ? t("no window to open on this server") : t("could not open WezTerm"));
 
 export function HerdrPage() {
   const { ws } = useWorkspace();
@@ -61,9 +64,9 @@ export function HerdrPage() {
     say(key, t("opening…"));
     try {
       const r = await showHerdr(hs, workspace, pane);
-      say(key, r.how === "raised" ? t("window raised") : r.how === "opened" ? t("window opened") : t("could not open WezTerm"));
+      say(key, r.how === "raised" ? t("window raised") : r.how === "opened" ? t("window opened") : noWindow());
     } catch {
-      say(key, t("could not open WezTerm"));
+      say(key, noWindow());
     }
   };
 

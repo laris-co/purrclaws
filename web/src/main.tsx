@@ -1,3 +1,5 @@
+import { place } from "./lib/place";
+import { setMe } from "./lib/mine";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -61,7 +63,14 @@ if (hosted && !backend())
     </StrictMode>,
   );
 else {
-  const me = await getMe().catch(() => null);
+  const [me, info] = await Promise.all([
+    getMe().catch(() => null),
+    fetch("/api/info")
+      .then((r) => r.json())
+      .catch(() => null),
+  ]);
+  place.container = Boolean(info?.container);
+  setMe(me?.login);
   root.render(
     me?.role === "user" ? (
       <StrictMode>

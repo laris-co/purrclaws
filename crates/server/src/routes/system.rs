@@ -59,6 +59,10 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
     if env::without_pass(&app) {
         v["noPass"] = json!(true);
     }
+    // the page then promises no desktop: no window to open, no WezTerm
+    if s.container {
+        v["container"] = json!(true);
+    }
     Json(v)
 }
 

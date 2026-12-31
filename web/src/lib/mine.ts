@@ -31,8 +31,14 @@ export function markOpened(id: string | null | undefined) {
 
 export const openedHere = (): Set<string> => new Set(typeof localStorage === "undefined" ? [] : read());
 
-export const isMine = (s: Pick<SessionInfo, "sessionId" | "origin" | "humanAt">, opened: Set<string>): boolean =>
-  s.origin === "human" || Boolean(s.humanAt) || opened.has(s.sessionId);
+// the sign-in name of whoever reads this page (/api/me); none on the server's own computer
+let me: string | undefined;
+export const setMe = (login?: string | null) => void (me = login || undefined);
+/** a chat of a person who signs in, read by somebody else (an admin sees them all) */
+export const isAnothers = (s: Pick<SessionInfo, "owner">): boolean => Boolean(s.owner) && s.owner !== me;
+
+export const isMine = (s: Pick<SessionInfo, "sessionId" | "origin" | "humanAt" | "owner">, opened: Set<string>): boolean =>
+  !isAnothers(s) && (s.origin === "human" || Boolean(s.humanAt) || opened.has(s.sessionId));
 
 // DISPLAY ONLY, a guess: a session with no record (origin "unknown", from before purrbot recorded who started it) whose
 // first words read like an agent's brief: a herdr / maw report line, a BRIEF file, a pane result. Never stored, never

@@ -64,3 +64,9 @@ export const healthRows = (h: SessionHealth): HealthRow[] =>
   h.checks
     .map((c) => ({ key: c.key, level: levelOf(c.level), ...wordsOf(c), proof: c.proof }))
     .sort((a, b) => RANK[a.level] - RANK[b.level]);
+
+/** whether a talk's last turn ended in an error: its newest message, as GET /api/sessions/:id/tail?last=1 tells it */
+export const turnFailed = (tail: { messages?: { failed?: boolean }[] } | null) => Boolean(tail?.messages?.at(-1)?.failed);
+
+/** the reason to say under a failed turn: the worst check that is not ok */
+export const whyOf = (rows: HealthRow[]) => rows.find((r) => r.level !== "ok");

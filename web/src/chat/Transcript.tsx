@@ -1,4 +1,5 @@
 // The conversation view: the scrolling list of messages, the row for each item, images named in a reply, the live status.
+import { said } from "../lib/errors";
 import { CircleAlert } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
@@ -8,6 +9,7 @@ import { zoom } from "../components/Lightbox";
 import { apiUrl } from "../lib/host";
 import { PURPLE } from "./look";
 import { ApprovalCard, Recall, Thinking, Tool } from "./TranscriptItems";
+import { WhyLine } from "./WhyLine";
 
 export const Transcript = memo(function Transcript({
   items,
@@ -54,6 +56,7 @@ export const Transcript = memo(function Transcript({
         {items.map((it, i) => (
           <Row key={it.id} item={it} latest={i === latest} />
         ))}
+        {!busy && <WhyLine pinned={pinned} />}
         {busy && <LiveStatus phase={waitsFor(items, phase)} />}
         <div ref={end} />
       </div>
@@ -92,7 +95,7 @@ function Row({ item, latest = false }: { item: Item; latest?: boolean }) {
   return (
     <div className={`flex gap-2 text-[12.5px] tabular ${item.tone === "error" ? "items-start text-danger" : "items-center text-faint"}`}>
       {item.tone === "error" && <CircleAlert size={14} className="mt-[3px] shrink-0" />}
-      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.text}</span>
+      <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.tone === "error" ? said(item.text) : item.text}</span>
     </div>
   );
 }

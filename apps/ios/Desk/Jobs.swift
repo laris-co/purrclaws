@@ -51,7 +51,7 @@ struct JobsPage: View {
     let all = desk.reach.board.jobs, done = all.filter { $0.state == .done }
     VStack(alignment: .leading, spacing: 26) {
       GiveField(desk: desk, soul: nil)
-      if all.isEmpty { Txt(L("ยังไม่มีงาน เขียนไว้ด้านบน เลือกแมว แล้วให้ทำเลยก็ได้ จดไว้ก่อนก็ได้", "No task yet. Write one above, choose a cat, and let it begin now or later"), .body, T.text2).padding(.horizontal, 8) }
+      if all.isEmpty { Txt(L("ยังไม่มีงาน เขียนไว้ด้านบน เลือกแหมว แล้วให้ทำเลยก็ได้ จดไว้ก่อนก็ได้", "No task yet. Write one above, choose a cat, and let it begin now or later"), .body, T.text2).padding(.horizontal, 8) }
       part(L("กำลังทำ", "At work"), all.filter { $0.state == .doing }, Mood.works.ink)
       part(L("รอเริ่ม", "Waiting to begin"), all.filter { $0.state == .todo }, T.free)
       part(L("ทำไม่สำเร็จ", "Did not work out"), all.filter { $0.state == .failed }, T.danger)
