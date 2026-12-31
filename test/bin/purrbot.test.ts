@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { cli, fileOf, said, standIn, tempDir, used, user, type StandIn } from "./stand-in";
+import { CLI, ROOT, cli, fileOf, said, standIn, tempDir, used, user, type StandIn } from "./stand-in";
 setDefaultTimeout(60_000); // every test here starts the command line
 
 const tmp = tempDir("ask");
@@ -27,7 +27,45 @@ async function run(args: string[], s: StandIn = {}, config?: object) {
   return { ...r, seen: server.seen, turns: server.seen.filter((x) => x.path === "/api/turn").map((x) => x.body) };
 }
 
+// issue #87, at a real terminal: one refused line ("this session is being written by ...") ended the whole chat
+test("chat at a terminal: a line the server refuses is said, and the chat stays", async () => {
+  let asked = 0;
+  const server = standIn({ talks, turn: () => [init, { type: "delta", text: "the second answer" }, result()], on: (p) => (p === "/api/turn" && !asked++ ? Response.json({ error: "this session is being written by chat" }, { status: 409 }) : undefined) });
+  let screen = "";
+  const env = { ...process.env, HOME: join(tmp, `home${++homes}`), PURRBOT_URL: server.url, PURRBOT_DATA_DIR: join(tmp, "data"), PURRBOT_CLI_CONFIG: join(tmp, `cli${homes}.json`), NO_COLOR: "1" };
+  for (const k of Object.keys(env)) if (/^(HERDR_|PURRBOT_(TOKEN|TURN|SESSION|BOT_NAME|CLI_NAME)$)/.test(k)) delete (env as Record<string, unknown>)[k];
+  const p = Bun.spawn([process.execPath, CLI, "chat", real], { cwd: ROOT, env, terminal: { cols: 100, rows: 30, data: (_, d) => void (screen += new TextDecoder().decode(d)) } });
+  const shows = async (words: string) => {
+    for (let i = 0; i < 600 && !screen.includes(words) && p.exitCode === null; i++) await Bun.sleep(50);
+    expect(screen).toContain(words);
+  };
+  await shows("you>");
+  p.terminal!.write("first\r");
+  await shows("not answered: this session is being written by chat");
+  p.terminal!.write("second\r");
+  await shows("the second answer");
+  p.terminal!.write("/quit\r");
+  expect(await p.exited).toBe(0);
+  server.stop();
+});
+
 describe("ask", () => {
+  // issue #87: a session begun with --engine stays on it, but the plan named the bot's engine
+  test("continuing a session, the plan and the chat's first line name the session's engine, not the bot's", async () => {
+    const omp = { [session]: { ...talks[session], engine: "omp" } };
+    const on = (p: string) =>
+      p === "/api/workspaces" ? [{ id: "local", name: "This computer" }, { id: "clowder", name: "Clowder" }] : p === "/api/workspaces/clowder" ? { id: "clowder", name: "Clowder", bots: [{ id: "siam", name: "Siam", cwd: real, engine: "thclaws" }] } : undefined;
+    const r = await run(["talk", "siam", "hi"], { talks: omp, on }, { talk: {} });
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toContain(`${session} · engine omp ·`);
+    expect(r.turns[0]).toMatchObject({ sessionId: session });
+    expect("engine" in r.turns[0]).toBe(false); // still the server's choice
+    const chat = await run(["chat", "siam"], { talks: omp, on }, { talk: {} });
+    expect(chat.out).toContain(`${session} · engine omp ·`);
+    const fresh = await run(["talk", "siam", "hi", "--new"], { talks: omp, on });
+    expect(fresh.err).toContain("new session · engine thclaws ·");
+  });
+
   test("--json: one object, with the transcript's place as the server says it", async () => {
     const r = await run(["ask", link, "hi", "--json"]);
     expect(r.code, r.err).toBe(0);

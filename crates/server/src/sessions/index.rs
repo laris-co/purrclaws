@@ -83,7 +83,7 @@ pub(super) struct Transcript {
     read_to: u64,
     /// the first prompt, short; none: nobody asked yet
     asked: Option<String>,
-    title: Option<String>,
+    pub(super) title: Option<String>,
     tag: Option<String>,
 }
 
