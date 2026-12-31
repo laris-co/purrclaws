@@ -7,7 +7,8 @@ import { getHealth } from "../lib/api";
 import { goesTo } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { DOT, TONE } from "../lib/lib";
-import { type HealthRow, healthRows } from "./healthWords";
+import { type HealthRow, healthRows, turnFailed, whyOf } from "./healthWords";
+import { setWhy } from "./WhyLine";
 import { modelName, paneFacts, paneTone } from "./statusFacts";
 
 // What really runs this session now, like an engine's own status line (Nat 2026-11-29: "can you show current like
@@ -21,6 +22,9 @@ const EVENTS: BusEventType[] = ["sessions.changed", "agents.changed", "turn.ende
 export function SessionStatus({ id }: { id: string }) {
   const [st, setSt] = useState<SessionStatusData | null>(null);
   const [health, setHealth] = useState<HealthRow[]>([]);
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [seen, setSeen] = useState(0);
   const shown = useRef(id);
   shown.current = id;
   // again when this session's transcript is written, a pane moves or a turn ends (bus), on focus and a slow safety poll
@@ -28,24 +32,46 @@ export function SessionStatus({ id }: { id: string }) {
     EVENTS,
     () => {
       const want = id;
-      void fetch(`/api/sessions/${want}/status`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => shown.current === want && setSt(d))
+      const json = (path: string) => fetch(`/api/sessions/${want}/${path}`).then((r) => (r.ok ? r.json() : null));
+      void json("status")
+        .then(async (d) => {
+          if (shown.current !== want) return;
+          setSt(d);
+          // a pane at work has not failed yet
+          const end = d?.kind === "pane" && d.status === "working" ? null : await json("tail?last=1");
+          if (shown.current !== want) return;
+          setFailed(turnFailed(end));
+          setSeen((n) => n + 1);
+        })
         .catch(() => {});
-      // and why it may not answer: its plan, its key, a question in its pane (#62)
-      void getHealth(want)
-        .then((h) => shown.current === want && setHealth(healthRows(h)))
-        .catch(() => shown.current === want && setHealth([]));
     },
     { key: id, match: (e) => ("ids" in e && e.ids.includes(id)) || ("id" in e && e.id === id) },
   );
+  // why it may not answer: its plan, its key, a question in its pane (#62). Asked only while somebody looks, or when the
+  // last turn failed
+  const asks = open || failed;
+  useEffect(() => {
+    if (!asks) return setHealth([]);
+    const want = id;
+    void getHealth(want)
+      .then((h) => shown.current === want && setHealth(healthRows(h)))
+      .catch(() => shown.current === want && setHealth([]));
+  }, [id, asks, seen]);
+  // the line under the error in the transcript (WhyLine)
+  const why = failed ? whyOf(health) : undefined;
+  useEffect(() => {
+    setWhy(why ? { name: why.name, level: why.level, open: () => setOpen(true) } : null);
+    return () => setWhy(null);
+  }, [why?.name, why?.level]);
   // another session: never the last one's words over this one
   useEffect(() => {
     setSt(null);
     setHealth([]);
+    setFailed(false);
+    setOpen(false);
   }, [id]);
   if (!st) return null;
-  return <ClassicStatus st={st} id={id} health={health} />;
+  return <ClassicStatus st={st} id={id} health={health} open={open} setOpen={setOpen} />;
 }
 
 // "thClaws · engine plugin (ACP)" is how the Bun server logs it: people call it thClaws
@@ -56,8 +82,7 @@ const sep = <span className="shrink-0 text-line" aria-hidden>·</span>;
 // Every look (2026-12-07, Nat: "bring status line in"): the status line as one row of facts under the composer: the pane's
 // state, the pane, the model, how full the context is, the plan's usage, the branch, a permission mode worth seeing.
 // Before, the pane's six raw lines sat in a grey box under every session. Details opens them as they are.
-function ClassicStatus({ st, id, health }: { st: SessionStatusData; id: string; health: HealthRow[] }) {
-  const [open, setOpen] = useState(false);
+function ClassicStatus({ st, id, health, open, setOpen }: { st: SessionStatusData; id: string; health: HealthRow[]; open: boolean; setOpen: (v: boolean) => void }) {
   // the card stands over the message box: Esc or a click beside it puts it away
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -212,6 +237,8 @@ function HealthList({ rows }: { rows: HealthRow[] }) {
             <span className={r.level === "ok" ? "" : "font-semibold text-ink"}>{r.name}</span>
             <span className={r.level === "ok" ? "text-faint" : ""}> · {r.say}</span>
             {r.todo && <span className="block text-ink">{r.todo}</span>}
+            {/* the line it was decided on: a phone has no pointer to hold over the row */}
+            {r.level !== "ok" && r.proof && <span className="mt-0.5 line-clamp-3 font-mono text-[11px] leading-4 text-faint">{r.proof}</span>}
           </p>
         </div>
       ))}
