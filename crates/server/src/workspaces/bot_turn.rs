@@ -44,6 +44,11 @@ impl BotTurn for HereOrPeer {
             }
             return ask_peer(self.http.get_or_init(client), base, machine, &body, session).await;
         }
+        // rooms and tasks may share a talk (the one that was open in a pane): they take turns at it, however long one takes
+        let _one = match &session {
+            Some(id) => Some(app.lives.asking(id).lock_owned().await),
+            None => None,
+        };
         let order = TurnRequest {
             prompt: Some(prompt),
             // the folder's own credentials; without them the turn takes the bot's token, then Settings'

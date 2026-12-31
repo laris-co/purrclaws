@@ -170,13 +170,13 @@ Answers come later: ask again, or listen to `rooms.changed` and `tasks.changed` 
 | `POST /api/rooms` | admin | `{workspace, members, name?}` | one member is a direct chat, more are a group |
 | `GET /api/rooms/:id` | admin |  | one, with every message |
 | `PUT /api/rooms/:id` | admin | `{name?, members?}` | changes it |
-| `POST /api/rooms/:id/messages` | admin | `{text, from?}` | says something. Who is @mentioned answers, else every member in turn; a member's own @mention hands the word on, six times at most |
+| `POST /api/rooms/:id/messages` | admin | `{text, from?}` | says something. Who is @mentioned answers, else every member in turn; a member's own @mention hands the word on, six times at most. A member with one talk open in a herdr pane of its own folder is asked there |
 | `GET /api/tasks` | admin | `?workspace=` | the tasks |
 | `GET /api/tasks/stats` | admin | `?workspace=` | how many are to do, doing, done, failed |
 | `POST /api/tasks` | admin | `{workspace, bot, title, detail?, by?, run?}` | a job for one member; `run: true` starts it now |
 | `GET /api/tasks/:id` | admin |  | one, with its `result` |
 | `PUT /api/tasks/:id` | admin | `{title?, detail?, bot?, status?}` | changes one that is not running |
-| `POST /api/tasks/:id/run` | admin |  | starts it, or starts it again: one turn in a session of its own |
+| `POST /api/tasks/:id/run` | admin |  | starts it, or starts it again: typed into the member's talk when one is open in a herdr pane of its own folder, else one turn in a session of its own |
 
 ### The hub
 

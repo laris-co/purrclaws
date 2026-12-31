@@ -35,7 +35,7 @@ use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::writer::{self, Writer};
 use crate::sessions::{home, index, live, names};
 use crate::workspaces::prefs;
-use crate::workspaces::store::{Workspace, WsBot, slug};
+use crate::workspaces::store::{self, Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
 
 /// How long a program may take to show itself in its pane.
@@ -128,6 +128,35 @@ pub async fn who_is_here(app: &App, fresh: bool) -> Vec<LiveAgent> {
     live
 }
 
+/// The engine that answers for a member: its own, its folder's, the server's.
+fn engine_of_member(app: &App, b: &WsBot) -> String {
+    let folder = || prefs::read(app).engine.and_then(|e| e.get(&b.cwd).cloned());
+    b.engine.clone().filter(|e| !e.is_empty()).or_else(folder).unwrap_or_else(|| engines::default_id(app))
+}
+
+/// The talk a member has open in a pane: a room and a task type into that one, not into another talk beside it. Only when it
+/// is plain: the folder is this member's own, one talk is open in it, on the member's engine, and herdr did not bring the
+/// pane back without what we gave it.
+pub async fn talk_in_pane(app: &App, ws: &str, b: &WsBot) -> Option<String> {
+    if !is_local(app, b) {
+        return None;
+    }
+    let team = store::get(app, ws)?.bots;
+    if team.iter().filter(|o| is_local(app, o) && same_folder(&o.cwd, &b.cwd)).count() > 1 {
+        return None;
+    }
+    let engine = engine_of_member(app, b);
+    let mut talks: Vec<String> = panes::agents(app, true)
+        .await
+        .into_iter()
+        .filter(|a| a.engine == engine && a.cwd.as_deref().is_some_and(|c| same_folder(c, &b.cwd)) && !panes::is_restored(app, a))
+        .map(|a| a.session_id)
+        .collect();
+    talks.sort();
+    talks.dedup();
+    talks.pop().filter(|_| talks.is_empty())
+}
+
 /// The agent of a member another machine names. The folder may have another path over there; where it does not exist here,
 /// the only agent in a folder of that name is the one that is meant. Two of them: neither.
 fn named_here<'a>(here: &'a [LiveAgent], cwd: &str) -> Option<&'a LiveAgent> {
@@ -201,10 +230,8 @@ impl Crew {
         })
     }
 
-    /// The engine that answers for a member: its own, its folder's, the server's.
     fn engine_id(&self, b: &WsBot) -> String {
-        let folder = || prefs::read(&self.app).engine.and_then(|e| e.get(&b.cwd).cloned());
-        b.engine.clone().filter(|e| !e.is_empty()).or_else(folder).unwrap_or_else(|| engines::default_id(&self.app))
+        engine_of_member(&self.app, b)
     }
 
     /// Can this member stay open in a pane? It takes herdr, and an engine with a terminal of its own.

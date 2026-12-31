@@ -9,13 +9,15 @@ use crate::common::{Server, error};
 use async_trait::async_trait;
 use herdr_sdk::fake::{self, FakeHerdr};
 use purr_engine::{
-    Approver, CancellationToken, Engine, Events, Kept, Message, Model, Part, Result as EngineResult, Role, Status, TerminalCommand, Turn,
+    Approver, CancellationToken, Engine, Event, Events, Kept, Message, Model, Outcome, Part, Result as EngineResult, Role, Status,
+    TerminalCommand, Turn,
 };
 use purrclaws::chat::Claim;
 use purrclaws::core::bus::BusEvent;
+use purrclaws::herdr::team_control::talk_in_pane;
 use purrclaws::sessions::keep::{self, Keep, Sleep};
 use purrclaws::sessions::{home, live};
-use purrclaws::testing::{ends, until_so};
+use purrclaws::testing::{self, ends, until_so};
 use purrclaws::workspaces::store::{self, Workspace, WsBot};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -43,8 +45,16 @@ impl Engine for Terminal {
     async fn models(&self) -> EngineResult<Vec<Model>> {
         Ok(vec![])
     }
-    fn run(&self, _: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
-        Box::pin(futures::stream::empty())
+    fn run(&self, turn: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
+        // a turn that takes a moment and says nothing
+        self.1.lock().unwrap().push(say(Role::User, &turn.prompt));
+        Box::pin(futures::StreamExt::flat_map(futures::stream::once(tokio::time::sleep(Duration::from_millis(300))), move |()| {
+            let id = turn.resume.clone().unwrap_or_else(purr_engine::new_session_id);
+            futures::stream::iter([
+                Event::Session { id, model: None, version: String::new() },
+                Event::Done(Outcome::ok(Default::default(), 1)),
+            ])
+        }))
     }
     async fn sessions(&self, _: Option<&Path>, _: usize) -> Vec<Kept> {
         vec![]
@@ -573,4 +583,148 @@ async fn a_person_sees_only_what_is_theirs() {
     for path in ["/api/keep", "/api/session-states"] {
         assert_eq!(s.ask(Method::GET, path, &[crate::common::REMOTE], None).await.status(), 401, "{path}");
     }
+}
+
+/// A team of one, `alpha`, whose folder is the one the session lives in; `said` is what its engine has of every talk.
+fn team_in(s: &Stage, said: &Arc<Mutex<Vec<Message>>>) {
+    s.app.engines.add(Arc::new(Terminal("thclaws", said.clone())));
+    let bot = WsBot { id: "alpha".into(), name: "Alpha".into(), cwd: s.cwd.clone(), engine: Some("thclaws".into()), ..Default::default() };
+    store::save(&s.app, &Workspace { id: "demo-team".into(), name: "Demo".into(), bots: vec![bot], ..Default::default() }).unwrap();
+}
+async fn post_to(s: &Server, path: &str, body: Value) -> Value {
+    let r = s.ask(Method::POST, path, &[("content-type", "application/json")], Some(&body.to_string())).await;
+    let (status, v) = (r.status(), r.json::<Value>().await.unwrap());
+    assert_eq!(status, 200, "{path}: {v}");
+    v
+}
+async fn read(s: &Server, path: &str) -> Value {
+    s.get(path).await.json().await.unwrap()
+}
+/// The program in `w1:p1` takes the `n`th thing typed there and works.
+async fn takes(s: &Stage, n: usize) -> String {
+    until_so("it is typed into the pane", || s.panes.typed("w1:p1").len() >= n).await;
+    s.panes.screen("w1:p1", "❯ go\n  ⠙ Thinking (2s)");
+    s.panes.typed("w1:p1")[n - 1].clone()
+}
+/// It says `words` about what it was given, and waits at its prompt again.
+fn says(s: &Stage, said: &Arc<Mutex<Vec<Message>>>, typed: &str, words: &str) {
+    said.lock().unwrap().extend([say(Role::User, typed), say(Role::Assistant, words)]);
+    s.panes.screen("w1:p1", PROMPT);
+}
+async fn answers(s: &Stage, said: &Arc<Mutex<Vec<Message>>>, n: usize, words: &str) -> String {
+    let typed = takes(s, n).await;
+    says(s, said, &typed, words);
+    typed
+}
+
+#[tokio::test]
+async fn tasks_are_typed_into_the_members_pane_one_at_a_time() {
+    let s = stage().await;
+    let said = Arc::new(Mutex::new(vec![]));
+    team_in(&s, &said);
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    let run = async |title: &str| {
+        let t = post_to(&s, "/api/tasks", json!({ "workspace": "demo-team", "bot": "alpha", "title": title, "run": true })).await;
+        format!("/api/tasks/{}", t["id"].as_str().unwrap())
+    };
+    let done = async |path: String| {
+        let t = testing::until(&path, async || Some(read(&s, &path).await).filter(|t| t["status"] != "doing")).await;
+        assert_eq!((t["status"].as_str(), t["sessionId"].as_str()), (Some("done"), Some(A)), "{t:#}");
+        t["result"].clone()
+    };
+    let first = run("count").await;
+    // thClaws takes pasted lines and then Enter: two entries for each message
+    let typed = takes(&s, 2).await;
+    assert!(s.panes.typed("w1:p1")[0].contains("Task from you") && typed.contains("Enter"));
+    // The second one tries again every second, half a second after the first one looks: it would get its words in between
+    // the answer and the look at it, and the first task would report what the second one was told.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let second = run("sort").await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    says(&s, &said, "count", "Report one");
+    answers(&s, &said, 4, "Report two").await;
+    assert_eq!((done(first).await, done(second).await), (json!("Report one"), json!("Report two")));
+    assert!(s.panes.typed("w1:p1")[2].contains(": sort"));
+    assert_eq!(s.panes.at().len(), 1, "no second pane");
+}
+
+#[tokio::test]
+async fn a_room_asks_the_talk_in_the_pane_and_tells_it_the_room() {
+    let s = stage().await;
+    let said = Arc::new(Mutex::new(vec![]));
+    team_in(&s, &said);
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    let made = post_to(&s, "/api/rooms", json!({ "workspace": "demo-team", "members": ["alpha"], "name": "Desk" })).await;
+    let path = format!("/api/rooms/{}", made["id"].as_str().unwrap());
+    let answered = async |n: usize| {
+        testing::until(&path, async || Some(read(&s, &path).await).filter(|r| r["messages"].as_array().unwrap().len() >= n)).await
+    };
+    post_to(&s, &format!("{path}/messages"), json!({ "text": "good morning" })).await;
+    let typed = answers(&s, &said, 1, "Morning").await;
+    assert!(typed.contains("You are Alpha in the purrclaws room \"Desk\"") && typed.contains("good morning"), "{typed}");
+    let r = answered(2).await;
+    assert_eq!((r["messages"][1]["text"].as_str(), r["sessions"]["alpha"].as_str()), (Some("Morning"), Some(A)), "{r:#}");
+    // it has heard the room: only what is new, and which room it is
+    post_to(&s, &format!("{path}/messages"), json!({ "text": "and now?" })).await;
+    // thClaws takes pasted lines and then Enter: two entries for each message
+    let typed = answers(&s, &said, 3, "Still here").await;
+    assert!(typed.contains("In the purrclaws room \"Desk\".") && typed.contains("and now?") && !typed.contains("good morning"), "{typed}");
+    assert_eq!(answered(4).await["messages"][3]["text"], "Still here");
+}
+
+#[tokio::test]
+async fn two_rooms_of_one_talk_wait_for_each_other_after_its_pane_closed() {
+    let s = stage().await;
+    let said = Arc::new(Mutex::new(vec![]));
+    team_in(&s, &said);
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    let answered = async |path: &str, n: usize| {
+        testing::until(path, async || Some(read(&s, path).await).filter(|r| r["messages"].as_array().unwrap().len() >= n)).await
+    };
+    let mut rooms = vec![];
+    for (name, typed) in [("Desk", 1), ("Yard", 3)] {
+        let made = post_to(&s, "/api/rooms", json!({ "workspace": "demo-team", "members": ["alpha"], "name": name })).await;
+        let path = format!("/api/rooms/{}", made["id"].as_str().unwrap());
+        post_to(&s, &format!("{path}/messages"), json!({ "text": "hello" })).await;
+        answers(&s, &said, typed, "Hello").await;
+        assert_eq!(answered(&path, 2).await["sessions"]["alpha"], A);
+        rooms.push(path);
+    }
+    s.panes.at().remove("w1:p1");
+    purrclaws::herdr::panes::invalidate(&s.app);
+    for path in &rooms {
+        post_to(&s, &format!("{path}/messages"), json!({ "text": "and now?" })).await;
+    }
+    for path in &rooms {
+        let r = answered(path, 4).await;
+        assert_eq!(r["messages"][3]["text"], "(no answer)", "{r:#}");
+    }
+    // the talk is both rooms': a turn says which one speaks
+    let asked = format!("{:?}", said.lock().unwrap());
+    for name in ["Desk", "Yard"] {
+        assert!(asked.contains(&format!("In the purrclaws room \\\"{name}\\\".")), "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn a_pane_is_taken_only_when_it_is_plain_whose_it_is() {
+    let s = stage().await;
+    team_in(&s, &Default::default());
+    let talk = async || {
+        purrclaws::herdr::panes::invalidate(&s.app);
+        let bot = store::bot(&s.app, "demo-team", "alpha").unwrap();
+        talk_in_pane(&s.app, "demo-team", &bot).await
+    };
+    assert_eq!(talk().await, None, "no pane");
+    s.panes.put("w1:p1", "omp", B, &s.cwd, "");
+    assert_eq!(talk().await, None, "another engine than the member's");
+    s.panes.put("w1:p1", "thclaws", A, &s.cwd, PROMPT);
+    assert_eq!(talk().await.as_deref(), Some(A));
+    s.panes.put("w2:p1", "thclaws", NOBODY, &s.cwd, PROMPT);
+    assert_eq!(talk().await, None, "two talks in the folder");
+    s.panes.at().remove("w2:p1");
+    let mut w = store::get(&s.app, "demo-team").unwrap();
+    w.bots.push(WsBot { id: "beta".into(), name: "Beta".into(), ..w.bots[0].clone() });
+    store::save(&s.app, &w).unwrap();
+    assert_eq!(talk().await, None, "two members in the folder");
 }

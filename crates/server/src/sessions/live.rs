@@ -54,6 +54,8 @@ pub struct Lives {
     answering: Turnstiles,
     /// sessions on their way into a pane or out of it ([`hold`])
     moving: Turnstiles,
+    /// talks a room or a task asks: one question at a time, or one would take the other's answer, or be refused as a second writer
+    asking: Turnstiles,
     /// panes a message is typed into: one at a time, or the second one lands in the work the first one started
     typing: Turnstiles,
     /// open in a pane or a terminal
@@ -93,6 +95,10 @@ impl Lives {
     /// Who answers this session's question holds it; who only looks waits for it.
     pub fn answering(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
         self.answering.of(id)
+    }
+    /// A room or a task holds it from its question to its answer, typed into a pane or run as a turn.
+    pub(crate) fn asking(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.asking.of(id)
     }
     /// Those whose time to come up is over and that no pane shows (any more) are not ours to follow.
     pub(super) fn forget_gone(&self, live: impl Fn(&str) -> bool) {

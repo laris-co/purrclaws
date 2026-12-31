@@ -1,4 +1,5 @@
-//! Tasks: a job for one bot. It runs as one turn in a fresh session; its report and the session are kept. Bots make tasks for
+//! Tasks: a job for one bot. It is typed into the talk the bot has open in a pane, else it runs as one turn in a fresh
+//! session; its report and the session are kept. Bots make tasks for
 //! each other too (every turn has `PURRBOT_URL` in its environment). All of them are one file, `tasks.json`.
 
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::den::DenPath;
 use crate::core::files;
+use crate::herdr::team_control::talk_in_pane;
 use crate::http::Fail;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,7 +229,8 @@ pub fn run(app: &Arc<App>, id: &str) -> Result<Task, Fail> {
     );
     let (app, id, ws) = (app.clone(), t.id.clone(), t.workspace.clone());
     tokio::spawn(async move {
-        let said = bot_turn(&app, ws, bot, prompt, None).await;
+        let talk = talk_in_pane(&app, &ws, &bot).await;
+        let said = bot_turn(&app, ws, bot, prompt, talk).await;
         let kept = off(&app, move |app| {
             change(app, &id, |t| {
                 t.finished_at = Some(now_ms());
