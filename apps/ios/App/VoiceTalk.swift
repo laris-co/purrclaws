@@ -24,6 +24,11 @@ import SwiftUI
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var watch: Task<Void, Never>?
   @ObservationIgnored private var heard = Date.now
+  /// The device says that it can do the language by itself, and fails: its model is not there (any more). From then on Apple's server
+  @ObservationIgnored private var localFails = false
+  /// rounds that failed one after the other, without a word heard
+  @ObservationIgnored private var fails = 0
+  @ObservationIgnored private var wasHeard = false
   /// the microphone is on its way into the request
   @ObservationIgnored private var taps = false
   /// a pause this long ends what one says
@@ -82,18 +87,18 @@ import SwiftUI
     }
     let q = SFSpeechAudioBufferRecognitionRequest()
     q.shouldReportPartialResults = true; q.addsPunctuation = true
-    isLocal = r.supportsOnDeviceRecognition; q.requiresOnDeviceRecognition = isLocal
+    isLocal = r.supportsOnDeviceRecognition && !localFails; q.requiresOnDeviceRecognition = isLocal
     words = ""; heard = .now; request = q
-    var isOver = false
+    var isOver = false, trouble: NSError?
     task = r.recognitionTask(with: q) { @Sendable [weak self] got, error in
       let text = got?.bestTranscription.formattedString, ends = error != nil || got?.isFinal == true
       Task { @MainActor in
         guard let self, self.request === q else { return }
         if let text, !text.isEmpty, text != self.words { self.words = text; self.heard = .now }
-        if ends { isOver = true }
+        if ends { isOver = true; trouble = error as NSError? }
       }
     }
-    if let f = Self.tape { play(f, into: q) } else if ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"] != nil { phase = .rests; return nil } else {
+    if let f = Self.tape { if wasHeard { phase = .rests; return nil }; play(f, into: q) } else {
     // asking for the node of a microphone that is not there ends the app
     guard AVAudioSession.sharedInstance().isInputAvailable else { phase = .refused(L("ไม่เจอไมค์", "No microphone here")); loop?.cancel(); return nil }
     let input = engine.inputNode, format = input.outputFormat(forBus: 0)
@@ -115,14 +120,23 @@ import SwiftUI
     if phase == .listens, !isOver, !words.isEmpty { q.endAudio(); let since = Date.now; while !isOver, since.timeIntervalSinceNow > -1.5 { try? await Task.sleep(for: .milliseconds(50)) } }
     let said = words.trimmingCharacters(in: .whitespacesAndNewlines), rests = phase == .rests
     stopListening()
-    if said.isEmpty, isOver { try? await Task.sleep(for: .milliseconds(400)) }
+    if said.isEmpty, isOver, !rests, !Task.isCancelled {
+      // (kAFAssistantErrorDomain 1110: nobody said anything. That is no failure)
+      if let t = trouble, t.code != 1110 {
+        print("VOICE \(isLocal ? "device" : "server") \(t.domain) \(t.code) \(t.localizedDescription)")
+        if isLocal { localFails = true } else { fails += 1 }
+        if fails >= 3 { phase = .refused(L("แปลงเสียงเป็นข้อความไม่ได้ตอนนี้ ดูว่าต่อเน็ตอยู่ และเปิด Siri กับการป้อนตามคำบอกไว้", "Speech cannot be turned into words now. Check the network, and that Siri and dictation are on")); loop?.cancel(); return nil }
+      }
+      try? await Task.sleep(for: .milliseconds(400))
+    } else if !said.isEmpty { fails = 0 }
+    if !said.isEmpty { wasHeard = true }
     return said.isEmpty || rests || Task.isCancelled ? nil : said
   }
   /// PURRCLAWS_VOICE names a sound file that is heard in the place of the microphone, once: a simulator has nobody who talks
-  private static var tape = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"].flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
+  private static let tape = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"].flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
   private func play(_ f: AVAudioFile, into q: SFSpeechAudioBufferRecognitionRequest) {
-    Self.tape = nil
-    Task { while let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096), (try? f.read(into: b)) != nil, b.frameLength > 0 { q.append(b); loud = 0.5; try? await Task.sleep(for: .seconds(Double(b.frameLength) / f.processingFormat.sampleRate)) }; loud = 0 }
+    f.framePosition = 0
+    Task { while request === q, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096), (try? f.read(into: b)) != nil, b.frameLength > 0 { q.append(b); loud = 0.5; try? await Task.sleep(for: .seconds(Double(b.frameLength) / f.processingFormat.sampleRate)) }; loud = 0 }
   }
   private func stopListening() {
     if taps { taps = false; engine.stop(); engine.inputNode.removeTap(onBus: 0) }
