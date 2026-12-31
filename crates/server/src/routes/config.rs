@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::Routes;
 use crate::core::env::{self, Auth, AuthOptions};
-use crate::engines::{self, EngineView};
+use crate::engines::{self, EngineView, services};
 use crate::http::{B, Fail, P, Q};
 use crate::workspaces::config::{self, Config};
 use crate::workspaces::prefs::{self, Prefs};
@@ -27,6 +27,8 @@ pub fn routes() -> Routes {
         .route("/api/engines", get(list_engines))
         .route("/api/engines/{id}", put(switch_engine))
         .route("/api/engines/{id}/models", get(engine_models))
+        .route("/api/model-services", get(list_services))
+        .route("/api/model-services/{id}", put(put_service).delete(remove_service))
         .route("/api/models", get(default_models))
         .route("/api/omp/models", get(omp_models))
 }
@@ -85,6 +87,20 @@ async fn switch_engine(State(app): State<Arc<App>>, P(p): P<Named>, B(body): B<V
 }
 async fn engine_models(State(app): State<Arc<App>>, P(p): P<Named>) -> Result<Json<Vec<Model>>, Fail> {
     engines::models(&app, &p.id).await.map(Json)
+}
+#[derive(Deserialize)]
+struct Anew {
+    again: Option<String>,
+}
+async fn list_services(State(app): State<Arc<App>>, Q(q): Q<Anew>) -> Json<Vec<services::View>> {
+    Json(services::views(&app, q.again.is_some()).await)
+}
+async fn put_service(State(app): State<Arc<App>>, P(p): P<Named>, B(body): B<Value>) -> Result<Json<services::View>, Fail> {
+    services::put(&app, &p.id, &body).await.map(Json)
+}
+async fn remove_service(State(app): State<Arc<App>>, P(p): P<Named>) -> Result<Json<Value>, Fail> {
+    services::remove(&app, &p.id)?;
+    Ok(Json(json!({ "ok": true })))
 }
 async fn default_models(State(app): State<Arc<App>>, Q(q): Q<Folder>) -> Result<Json<Vec<Model>>, Fail> {
     if let Auth::Provider(id) = Auth::parse(q.auth.as_deref())

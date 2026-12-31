@@ -19,13 +19,17 @@ use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
 use crate::core::files;
+use crate::engines::{self, services};
 use crate::http::Who;
 use crate::workspaces::config;
 
-/// Where a model's calls go: its provider's address, as far as the model's name says. `glm`: where this server asks for GLM.
-pub fn dest(model: &str, glm: &str) -> String {
+/// Where a model's calls go: the address of its service, as far as the model's name says.
+pub fn dest(app: &App, model: &str, engine: &str) -> String {
+    if let Some(s) = services::whose(app, model).filter(|_| engines::is_built_in(engine)) {
+        return format!("{} ({})", env::host_of(&s.base_url).unwrap_or_default(), s.name);
+    }
     match model.split_once('/').map(|(p, _)| p) {
-        Some("zai") => format!("{glm} (Z.ai)"),
+        Some("zai") => format!("{} (Z.ai)", env::glm_host_of(app, engine)),
         Some("fake") => "nowhere (a script for tests)".into(),
         Some(p) => format!("{p} (the engine's own provider)"),
         None => "the engine's own provider".into(),
@@ -35,8 +39,8 @@ pub fn dest(model: &str, glm: &str) -> String {
 /// Which key a turn runs on, by name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct KeyName {
-    /// the server's own, or the variable the engines know another one by
-    name: Option<&'static str>,
+    /// the server's own, the variable the engines know another one by, or the file of a model service
+    name: Option<String>,
     /// a provider from Settings, and the name of its `pass` entry
     provider: Option<String>,
     key_ref: Option<String>,
@@ -47,10 +51,14 @@ impl KeyName {
     pub fn of(app: &App, auth: &Auth, own: bool) -> Self {
         let provider = if let Auth::Provider(id) = auth { config::provider(app, id) } else { None };
         Self {
-            name: if own { Some(env::GLM_KEY) } else { app.glm_key().map(|_| "glm_key") },
+            name: if own { Some(env::GLM_KEY.into()) } else { app.glm_key().map(|_| "glm_key".into()) },
             key_ref: provider.as_ref().map(|p| p.key_ref.clone()),
             provider: provider.map(|p| p.id),
         }
+    }
+    /// The turn asks this service, with its key or with none.
+    pub fn of_service(s: &purr_engine::Service) -> Self {
+        Self { name: s.key.as_ref().and_then(|_| services::key_file_of(&s.base_url)), provider: Some(s.id.clone()), key_ref: None }
     }
 }
 
@@ -70,9 +78,10 @@ pub struct Started<'a> {
 
 /// Write a turn's start row, and say so in the log and on the bus.
 pub fn log(app: &App, s: &Started<'_>) {
-    let creds: Vec<&str> = s.key.name.into_iter().filter(|_| s.model.starts_with("zai/")).collect();
+    let of_a_service = s.key.provider.as_ref().is_some_and(|p| s.model.strip_prefix(p.as_str()).is_some_and(|m| m.starts_with('/')));
+    let creds: Vec<&str> = s.key.name.as_deref().into_iter().filter(|_| of_a_service || s.model.starts_with("zai/")).collect();
     let mut row = json!({
-        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(s.model, &env::glm_host_of(app, s.engine)),
+        "at": now_ms(), "engine": s.engine, "engineName": s.label, "process": null, "viaP": false, "sdkStdio": null, "dest": dest(app, s.model, s.engine),
         "creds": creds, "model": s.model, "claudeCode": s.version, "provider": s.key.provider, "keyRef": s.key.key_ref, "session": s.session, "cwd": s.cwd,
     });
     if let Some(a) = s.asked {
@@ -162,7 +171,7 @@ pub async fn run(app: &Arc<App>) -> (bool, String) {
                     e.label(),
                     s.text,
                     if said.is_empty() { "no words" } else { said.trim() },
-                    dest(&model, &env::glm_host_of(app, e.id())),
+                    dest(app, &model, e.id()),
                     t.elapsed().as_secs_f64(),
                     session.get(..8).unwrap_or(&session)
                 ));

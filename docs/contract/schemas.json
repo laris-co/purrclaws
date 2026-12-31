@@ -951,6 +951,80 @@
   },
   "parse": "strict400"
  },
+ "GET /api/model-services": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "again": {
+     "description": "every service is asked anew",
+     "type": "string"
+    }
+   }
+  }
+ },
+ "PUT /api/model-services/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "examples": [
+      "anthropic"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  },
+  "body": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "wire": {
+     "description": "chat (as OpenAI talks) or messages (as Anthropic does)",
+     "type": "string"
+    },
+    "baseUrl": {
+     "type": "string"
+    },
+    "models": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "shared": {
+     "description": "invited people may use it too",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "wire",
+    "baseUrl"
+   ]
+  },
+  "parse": "strict400"
+ },
+ "DELETE /api/model-services/:id": {
+  "params": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "examples": [
+      "anthropic"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id"
+   ]
+  }
+ },
  "GET /api/engines/:id/models": {
   "params": {
    "type": "object",

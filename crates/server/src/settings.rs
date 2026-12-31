@@ -55,6 +55,8 @@ pub struct Settings {
     /// the model key itself, when `PURRCLAWS_GLM_KEY_FILE` is `-`: read from standard input once, at the start. Then it is in
     /// no file that a command of an agent could open. A new key needs a new start
     pub glm_key: Option<Secret>,
+    /// the keys of the model services, by the name of the address each belongs to, when they came the same way
+    pub keys: std::collections::BTreeMap<String, Secret>,
     /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
     pub model_host: String,
     /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
@@ -159,6 +161,7 @@ impl Settings {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
             glm_key: None,
+            keys: Default::default(),
             model_host: crate::http::model::ZAI.into(),
             zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
                 let taken = model_address(&u);
@@ -210,6 +213,7 @@ impl Settings {
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
             glm_key: None,
+            keys: Default::default(),
             model_host: "http://127.0.0.1:9".into(), // nobody is there
             zai_base_url: None,
             omp_base_url: None,
@@ -233,6 +237,11 @@ impl Settings {
     /// The key comes on standard input, not from a file.
     pub fn key_on_stdin(&self) -> bool {
         self.glm_key_file == Path::new("-")
+    }
+
+    /// The keys of the model services, one file each: beside the file with the GLM key.
+    pub fn keys_dir(&self) -> PathBuf {
+        self.glm_key_file.parent().unwrap_or(Path::new(".")).join("keys")
     }
 
     /// A file or folder of purrclaws' own data.

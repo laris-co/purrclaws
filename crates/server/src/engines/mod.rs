@@ -2,6 +2,7 @@
 
 pub mod acp;
 pub mod omp;
+pub mod services;
 pub mod thclaws;
 pub mod tickets;
 
@@ -146,7 +147,11 @@ pub async fn views(app: &App) -> Vec<EngineView> {
     let mut out = Vec::new();
     for e in app.engines.list().into_iter().filter(|e| is_built_in(e.id())) {
         let is_off = off.iter().any(|o| o == e.id());
-        let s = if is_off { Status { ready: false, text: "off".into() } } else { e.status().await };
+        let mut s = if is_off { Status { ready: false, text: "off".into() } } else { e.status().await };
+        // without a GLM key it still answers on another service
+        if !is_off && !s.ready && services::any_for(app, e.as_ref()) && e.lacks_only_a_key().await {
+            s = Status { ready: true, text: format!("{}, without a GLM key", e.label()) };
+        }
         out.push(EngineView {
             id: e.id().into(),
             label: e.label().into(),
@@ -200,7 +205,12 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
     }
     let wait = if is_built_in(id) { OWN_MODELS_WAIT } else { MODELS_WAIT };
     match tokio::time::timeout(wait, e.models()).await {
-        Ok(Ok(m)) => Ok(m),
+        Ok(Ok(own)) => {
+            let others = services::models(app, e.as_ref()).await;
+            // without a GLM key GLM's models answer nobody
+            let no_glm = !others.is_empty() && e.lacks_only_a_key().await;
+            Ok(if no_glm { others } else { [own, others].concat() })
+        }
         Ok(Err(why)) => {
             let key = app.glm_key();
             let key = key.as_ref().map(|k| k.expose()).unwrap_or_default();
@@ -210,14 +220,13 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
     }
 }
 
-/// [`pick`] for work whose folder or provider may bring a key of its own: an engine that lacks nothing but a key passes.
-/// When the key is known ([`env::for_turn`]), [`has_a_key`] says whether that was right.
+/// [`pick`] for work whose folder or provider may bring a key of its own, or that may run on another service: an engine
+/// that lacks nothing but a key passes. When the key is known ([`env::for_turn`]), [`has_a_key`] says whether that was right.
 pub async fn pick_for(app: &App, name: &str, auth: &Auth) -> Result<Arc<dyn Engine>, Fail> {
     if let Some(e) = app.engines.get(name).filter(|_| is_off(app, name)) {
         return Err(off(e.label()));
     }
-    if *auth != Auth::Server
-        && let Some(e) = app.engines.get(name).filter(|e| e.takes_key())
+    if let Some(e) = app.engines.get(name).filter(|e| e.takes_key() && (*auth != Auth::Server || services::any_for(app, e.as_ref())))
         && e.lacks_only_a_key().await
     {
         return Ok(e);

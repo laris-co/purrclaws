@@ -40,7 +40,7 @@ fn main() -> std::process::ExitCode {
     let mut settings = purrclaws::Settings::from_env();
     if settings.key_on_stdin() {
         // once, before anything is started that would share this input
-        settings.glm_key = purrclaws::core::secret::Secret::from_reader(std::io::stdin());
+        (settings.glm_key, settings.keys) = purrclaws::core::secret::Secret::all_from(std::io::stdin());
     }
     if let Err(e) = den::check(&settings.data) {
         return fail(&e);

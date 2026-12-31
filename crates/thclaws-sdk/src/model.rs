@@ -1,5 +1,6 @@
-//! The model behind a turn: Z.ai's GLM through thClaws' own client, made with the key and the address directly. thClaws'
-//! `build_provider` would read the key from the environment, where every command it runs could see it.
+//! The model behind a turn: Z.ai's GLM, or a service the turn brings (`purr_engine::Service`), through thClaws' own clients,
+//! made with the key and the address directly. thClaws' `build_provider` would read the key from the environment, where
+//! every command it runs could see it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,9 +9,10 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use purr_engine::{Key, Model, Usage};
+use purr_engine::{Key, Model, Service, Usage, Wire};
 use thclaws_core::cloudgate;
 use thclaws_core::model_catalogue::{EffectiveCatalogue, TokenUsage};
+use thclaws_core::providers::anthropic::AnthropicProvider;
 use thclaws_core::providers::openai::OpenAIProvider;
 use thclaws_core::providers::{EventStream, Provider, StreamRequest, ThinkingLevel};
 
@@ -42,35 +44,90 @@ pub fn choose(inner: &Inner, asked: Option<&str>) -> (String, Option<u32>) {
 /// Clients kept: each has its open connections.
 const CLIENTS: usize = 8;
 
-/// The client for `model`, and the key it holds (to cut it out of every text that leaves the engine). `own` is the key the
-/// turn brought; without one it is the server's.
-pub fn provider(inner: &Inner, model: &str, own: Option<&Key>) -> Result<(Arc<dyn Provider>, String), String> {
-    let own = own.map(|k| k.expose().trim().to_string()).filter(|k| !k.is_empty());
-    let key = own.or_else(|| inner.key());
+/// What a client says where a server of one's own asks for no key: thClaws' clients always send one.
+const NO_KEY: &str = "purrclaws-has-no-key-for-this";
+
+/// The client for `model`, and the key it holds (to cut it out of every text that leaves the engine). A `service` has its own
+/// key or none: a GLM key never goes there. Without a service it is Z.ai, with `own`, the key the turn brought, or else the
+/// server's.
+pub fn provider(inner: &Inner, model: &str, own: Option<&Key>, service: Option<&Service>) -> Result<(Arc<dyn Provider>, String), String> {
+    let some = |k: &Key| Some(k.expose().trim().to_string()).filter(|k| !k.is_empty());
+    let key = match service {
+        Some(s) => s.key.as_ref().and_then(some),
+        None => own.and_then(some).or_else(|| inner.key()),
+    };
     if let Some(key) = &key {
         // a tool that reads the key file gives the model a placeholder instead
-        thclaws_core::secret_redact::register("GLM_KEY", key);
+        let name = service.map_or("GLM_KEY".into(), |s| format!("{}_KEY", s.id.to_uppercase().replace('-', "_")));
+        thclaws_core::secret_redact::register(&name, key);
     }
     if let Some(make) = &inner.provider {
         return Ok((make(), key.unwrap_or_default()));
     }
+    // one client for as long as the key and the address are the same: the next turn finds the connection open
+    let mut kept = crate::lock(&inner.clients);
+    let mut keep = |name: String, make: &dyn Fn() -> Arc<dyn Provider>| {
+        if let Some(at) = kept.iter().position(|(k, _)| *k == name) {
+            kept[..=at].rotate_right(1);
+        } else {
+            // thClaws' own gate for texts that must not reach a cloud model
+            kept.insert(0, (name, cloudgate::wrap(make())));
+            kept.truncate(CLIENTS);
+        }
+        kept[0].1.clone()
+    };
+    if let Some(s) = service {
+        let sent = key.clone().unwrap_or_else(|| NO_KEY.into());
+        let base = s.base_url.trim_end_matches('/');
+        let make = || -> Arc<dyn Provider> {
+            match s.wire {
+                Wire::Chat => Arc::new(OpenAIProvider::new(sent.clone()).with_base_url(format!("{base}/chat/completions"))),
+                Wire::Messages => Arc::new(AnthropicProvider::new(sent.clone()).with_base_url(format!("{base}/v1/messages"))),
+            }
+        };
+        return Ok((keep(format!("{:?} {base} {sent}", s.wire), &make), key.unwrap_or_default()));
+    }
     if !model.starts_with(ZAI) {
-        return Err(format!("thClaws has a key for Z.ai (GLM) only here, so it cannot use {model}: pick a model that starts with {ZAI}"));
+        let name = model.split_once('/').map_or(model, |(s, _)| s);
+        return Err(format!(
+            "there is no model service \"{name}\" here, so thClaws cannot use {model}: pick a model that starts with {ZAI}"
+        ));
     }
     let key = key.ok_or_else(|| format!("thClaws has no key: {}", inner.key_hint))?;
-    // one client for as long as the key is the same: the next turn finds the connection open
-    let mut kept = crate::lock(&inner.clients);
-    if let Some(at) = kept.iter().position(|(k, _)| *k == key) {
-        kept[..=at].rotate_right(1);
-        return Ok((kept[0].1.clone(), key));
-    }
     let url = format!("{}/chat/completions", inner.base_url.trim_end_matches('/'));
-    let client = OpenAIProvider::new(key.clone()).with_base_url(url).with_strip_model_prefix(ZAI);
-    // thClaws' own gate for texts that must not reach a cloud model
-    let client = cloudgate::wrap(Arc::new(client));
-    kept.insert(0, (key.clone(), client.clone()));
-    kept.truncate(CLIENTS);
-    Ok((client, key))
+    let make =
+        || -> Arc<dyn Provider> { Arc::new(OpenAIProvider::new(key.clone()).with_base_url(url.clone()).with_strip_model_prefix(ZAI)) };
+    Ok((keep(key.clone(), &make), key))
+}
+
+/// How the tokens a model takes at once are shared out: the answer may have so many, and the talk with the system prompt
+/// so many.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    pub answer: u32,
+    pub talk: usize,
+}
+/// The most one answer may have.
+pub const ANSWER: u32 = 32_000;
+/// The least that must be left for what is said: a question, and what one or two tools give back.
+const LEAST: usize = 4_000;
+
+/// The room of a model that takes `context` tokens at once. `system` and `tools`: what every request begins with. An error
+/// when an agent does not fit in it at all.
+pub fn room(model: &str, context: u32, system: usize, tools: usize) -> Result<Room, String> {
+    let answer = (context / 4).min(ANSWER);
+    let talk = (context as usize).saturating_sub(answer as usize + tools);
+    if talk < system + LEAST {
+        let k = |n: usize| n.div_ceil(1000);
+        // a quarter of the whole is the answer's
+        let need = (system + tools + LEAST) * 4 / 3;
+        return Err(format!(
+            "{model} takes {}k tokens at once, and an agent with its tools needs {}k: start it with more room (vLLM: --max-model-len, llama.cpp: --ctx-size), or pick another model",
+            context as usize / 1000,
+            k(need)
+        ));
+    }
+    Ok(Room { answer, talk })
 }
 
 /// The models of the picker: thClaws' catalogue, those this engine has a key for, the default first, then the newest.
@@ -82,13 +139,18 @@ pub fn catalogue(first: &str) -> Vec<Model> {
     rows.into_iter()
         .map(|(id, m)| Model {
             display_name: id.trim_start_matches(ZAI).replacen("glm", "GLM", 1),
-            description: m.context.map(|c| match c {
-                1_000_000.. => format!("{}M tokens of context", c / 1_000_000),
-                _ => format!("{}k tokens of context", c / 1000),
-            }),
+            description: m.context.map(purr_engine::context_in_words),
             value: id,
         })
         .collect()
+}
+
+/// Is this a model one can talk with, as far as thClaws' catalogue knows? A maker lists what paints, listens and embeds as
+/// well; what the catalogue has not heard of yet passes.
+pub fn can_chat(id: &str) -> bool {
+    let c = EffectiveCatalogue::load();
+    let known = c.cache.as_ref().and_then(|c| c.find_entry(id)).or_else(|| c.baseline.find_entry(id));
+    known.is_none_or(|m| m.chat != Some(false))
 }
 
 /// `zai/glm-5.4-flash` → (5, 4)
@@ -150,6 +212,12 @@ fn usage(u: &thclaws_core::providers::Usage) -> Usage {
     }
 }
 
+/// Is this a service whose prices thClaws' catalogue has? A server of one's own may run a model of the same name for nothing.
+pub fn has_prices(service: Option<&Service>) -> bool {
+    let of_the_maker = |s: &Service| ["https://api.anthropic.com", "https://api.openai.com"].iter().any(|m| s.base_url.starts_with(m));
+    service.is_none_or(of_the_maker)
+}
+
 /// The price of a turn at the vendor's list prices, as thClaws' catalogue has them (a coding plan does not pay per token).
 pub fn cost(model: &str, u: &Usage) -> f64 {
     let small = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
@@ -172,6 +240,8 @@ pub struct Metered {
     pub system: String,
     pub root: PathBuf,
     pub meter: Arc<Meter>,
+    /// the most one answer may have: thClaws asks for more by itself when an answer was cut off
+    pub answer: u32,
 }
 
 struct Clock(Instant, Arc<Meter>);
@@ -190,6 +260,7 @@ impl Provider for Metered {
             system.push_str(&todos);
         }
         req.system = Some(system);
+        req.max_tokens = req.max_tokens.min(self.answer);
         let clock = Clock(Instant::now(), self.meter.clone());
         let mut events = self.inner.stream(req).await?;
         self.meter.steps.fetch_add(1, Ordering::Relaxed);
@@ -239,7 +310,7 @@ mod tests {
     #[test]
     fn a_client_for_every_key_and_not_for_ever() {
         let e = crate::ThClaws::new(|| Some("made-up-key-of-the-server".into()));
-        let of = |k: Option<&str>| provider(&e.inner, crate::DEFAULT_MODEL, k.map(Key::new).as_ref()).unwrap();
+        let of = |k: Option<&str>| provider(&e.inner, crate::DEFAULT_MODEL, k.map(Key::new).as_ref(), None).unwrap();
         let (server, key) = of(None);
         assert_eq!(key, "made-up-key-of-the-server");
         assert_eq!(of(Some("made-up-key-of-ann\n")).1, "made-up-key-of-ann");
@@ -249,5 +320,45 @@ mod tests {
             of(Some(&format!("made-up-key-{n:04}")));
         }
         assert_eq!(crate::lock(&e.inner.clients).len(), CLIENTS);
+    }
+
+    #[test]
+    fn a_service_gets_its_own_key_and_no_other() {
+        let e = crate::ThClaws::new(|| Some("made-up-key-of-the-server".into()));
+        let service = |wire, key: Option<&str>| Service {
+            id: "own".into(),
+            name: "own".into(),
+            wire,
+            base_url: "http://127.0.0.1:9/v1/".into(),
+            key: key.map(Key::new),
+            context: None,
+        };
+        let of = |s: &Service| provider(&e.inner, "own/tiny", Some(&Key::new("made-up-key-of-the-turn")), Some(s)).unwrap();
+        let (chat, key) = of(&service(Wire::Chat, Some("made-up-key-of-own")));
+        assert_eq!(key, "made-up-key-of-own");
+        assert_eq!(of(&service(Wire::Chat, None)).1, "", "neither the turn's GLM key nor the server's goes there");
+        assert!(Arc::ptr_eq(&chat, &of(&service(Wire::Chat, Some("made-up-key-of-own"))).0));
+        assert!(!Arc::ptr_eq(&chat, &of(&service(Wire::Messages, Some("made-up-key-of-own"))).0));
+        let no = provider(&e.inner, "own/tiny", None, None).err().unwrap();
+        assert!(no.contains("no model service \"own\"") && no.contains("zai/"), "{no}");
+    }
+
+    #[test]
+    fn a_small_model_gets_a_short_talk_or_a_reason() {
+        assert_eq!(room("own/big", 262_144, 6_000, 4_000).unwrap(), Room { answer: 32_000, talk: 226_144 });
+        assert_eq!(room("own/small", 32_768, 6_000, 4_000).unwrap(), Room { answer: 8_192, talk: 20_576 });
+        let no = room("own/tiny", 8_192, 6_000, 4_000).unwrap_err();
+        assert!(no.starts_with("own/tiny takes 8k tokens at once, and an agent with its tools needs 19k"), "{no}");
+        // what it asks for is enough
+        assert!(room("own/x", 19_000, 6_000, 4_000).is_ok());
+    }
+
+    #[test]
+    fn only_a_makers_own_service_has_a_price() {
+        let at =
+            |base: &str| Service { id: "a".into(), name: "a".into(), wire: Wire::Chat, base_url: base.into(), key: None, context: None };
+        assert!(has_prices(None) && has_prices(Some(&at("https://api.openai.com/v1"))));
+        assert!(!has_prices(Some(&at("http://10.0.0.2:8000/v1"))));
+        assert!(cost("claude-sonnet-5-6", &Usage { input: 1_000_000, ..Default::default() }) > 0.0);
     }
 }

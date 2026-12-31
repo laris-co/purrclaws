@@ -150,6 +150,30 @@ fn unrecorded(paths: &mut Value) {
         "parameters": [which], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["on"], "properties": { "on": { "type": "boolean" } } } } }, "required": true },
         "responses": ok("The engine as GET /api/engines shows it.")
     });
+    let services = "A model service is where models besides Z.ai's are asked: another maker's (Anthropic, OpenAI) or a server of your own (vLLM, llama.cpp, Ollama). Its models are named <service>/<model>.";
+    paths["/api/model-services"]["get"] = json!({
+        "tags": ["Settings"], "summary": "List the model services", "operationId": "getApiModelServices",
+        "description": format!("{services} Each with its state, the models it offers, and the file its key belongs in; never a key. With ?again=1 every service is asked anew."),
+        "parameters": [{ "name": "again", "in": "query", "required": false, "schema": { "type": "string" } }],
+        "responses": ok("The services.")
+    });
+    let row = json!({ "type": "object", "required": ["name", "wire", "baseUrl"], "properties": {
+        "name": { "type": "string" },
+        "wire": { "type": "string", "enum": ["chat", "messages"], "description": "chat: as OpenAI, vLLM, llama.cpp and Ollama talk; messages: as Anthropic does" },
+        "baseUrl": { "type": "string", "description": "https://, or http:// inside your own network" },
+        "models": { "type": "array", "items": { "type": "string" }, "description": "the models to offer; none: all the service names itself" },
+        "shared": { "type": "boolean", "description": "invited people may use it too" } } });
+    paths["/api/model-services/{id}"]["put"] = json!({
+        "tags": ["Settings"], "summary": "Add a model service, or change it", "operationId": "putApiModelServicesById",
+        "description": format!("{services} The whole row is replaced. The key is not sent here: it is a file named by the address it belongs to, so it goes nowhere else."),
+        "parameters": [which], "requestBody": { "content": { "application/json": { "schema": row } }, "required": true },
+        "responses": ok("The service as GET /api/model-services shows it.")
+    });
+    paths["/api/model-services/{id}"]["delete"] = json!({
+        "tags": ["Settings"], "summary": "Take a model service away", "operationId": "deleteApiModelServicesById",
+        "description": "Its chats stay; the next message there names another model.",
+        "parameters": [which], "responses": ok("{ ok: true }")
+    });
     paths["/api/brain/build/stop"]["post"] = json!({
         "tags": ["Brain"], "summary": "Stop a brain build", "operationId": "postApiBrainBuildStop",
         "description": "Stops a running build of a folder's brain ({ cwd }). The brain from before stays.",

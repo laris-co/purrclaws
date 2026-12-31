@@ -47,7 +47,10 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
+pub use model::can_chat;
+use purr_engine::{
+    Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn, Wire,
+};
 pub use thclaws_core;
 use thclaws_core::providers::Provider;
 use tokio_util::task::TaskTracker;
@@ -245,6 +248,10 @@ impl Engine for ThClaws {
 
     async fn lacks_only_a_key(&self) -> bool {
         !self.status().await.ready
+    }
+
+    fn speaks(&self) -> &'static [Wire] {
+        &[Wire::Chat, Wire::Messages]
     }
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {

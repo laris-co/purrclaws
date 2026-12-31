@@ -26,7 +26,7 @@ use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::{files, git, handover};
 use crate::engines::{
-    self,
+    self, services,
     tickets::{self, Ticket},
 };
 use crate::http::Fail;
@@ -402,6 +402,7 @@ impl Crew {
         // our engines' models are provider/id; `sonnet` in an old team file means nothing to them
         let model = prefs::pane_model(app, engine.id(), &b.cwd, Some(b)).or_else(|| turn.model.clone()).filter(|m| m.contains('/'));
         let model = model.as_deref();
+        services::in_a_terminal(app, engine, model)?;
         let is_new = session.is_none();
         let begun = match new.as_deref().filter(|_| is_new) {
             Some(id) => match engine.terminal_on_new(cwd, id, model).await {

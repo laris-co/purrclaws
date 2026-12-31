@@ -351,7 +351,7 @@ fn is_glm_door(p: &config::Provider) -> bool {
     host_of(&p.base_url).is_some_and(|h| h == "z.ai" || h.ends_with(".z.ai"))
 }
 
-fn host_of(address: &str) -> Option<String> {
+pub fn host_of(address: &str) -> Option<String> {
     let u = url::Url::parse(address).ok()?;
     let h = u.host_str()?;
     Some(u.port().map(|p| format!("{h}:{p}")).unwrap_or_else(|| h.into()))

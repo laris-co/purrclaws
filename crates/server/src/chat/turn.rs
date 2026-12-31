@@ -19,6 +19,7 @@ use super::approver::{Asker, TurnApprover, Walls};
 use super::{Claim, Slot, approvals, blocks, fence, lock};
 use crate::core::debug::now_ms;
 use crate::core::env::{self, Auth};
+use crate::engines::services;
 use crate::http::{Fail, How, Who, pass, roles, users};
 use crate::sessions::bot_memory::{self, Speaker};
 use crate::sessions::timings::{self, Clock, End};
@@ -422,12 +423,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     }
 
     let mut own_env = env::for_turn(app, &cwd, &auth).await?;
-    engines::has_a_key(app, &name, own_env.key.as_ref()).await?;
     // a person's turn gets the key it runs on, never a variable
     if person {
         own_env.vars.clear();
     }
-    let key = proof::KeyName::of(app, &auth, own_env.key.is_some());
 
     // the model: this turn's, the composer's choice for this bot, the bot's own, the engine's in Settings > Engines, the one
     // the session last answered on, Settings' old default for a new session, the engine's. The page shows the same order
@@ -450,6 +449,22 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         (m, _) => m.or_else(settings),
     }
     .filter(|m| m != "default");
+    let no_glm = own_env.key.is_none() && app.glm_key().is_none();
+    let model = match model {
+        None if no_glm && services::any_for(app, engine.as_ref()) => services::first(app, engine.as_ref()).await,
+        m => m,
+    };
+    // where that model is asked: another service than Z.ai has a key of its own, and the GLM key stays here
+    let service = services::for_turn(app, engine.as_ref(), model.as_deref(), who.is_admin()).await?;
+    let key = match &service {
+        Some(s) => proof::KeyName::of_service(s),
+        None => proof::KeyName::of(app, &auth, own_env.key.is_some()),
+    };
+    if service.is_some() {
+        own_env.key = None;
+    } else {
+        engines::has_a_key(app, &name, own_env.key.as_ref()).await?;
+    }
 
     // one writer per session
     let claim = match &session {
@@ -554,6 +569,7 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
         model,
         mode,
         append_system: (!system.is_empty()).then(|| system.join("\n\n")),
+        service,
         fence: own_folder.clone().map(|root| Fence { root }),
         ..Default::default()
     };
@@ -963,7 +979,8 @@ impl Ready {
         let stopped = o.stop != Stop::End && self.stop.is_cancelled() || o.stop == Stop::Cancelled;
         let failed = !stopped && o.stop != Stop::End;
         // an engine keeps its key out of its words; what goes into a file and to the page is looked at once more
-        let keys = [self.app.glm_key().map(|k| k.expose().to_string()), self.turn.key.as_ref().map(|k| k.expose().to_string())];
+        let its = self.turn.key.as_ref().or(self.turn.service.as_ref().and_then(|s| s.key.as_ref()));
+        let keys = [self.app.glm_key().map(|k| k.expose().to_string()), its.map(|k| k.expose().to_string())];
         let keys: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
         let error = o.error.as_deref().map(|e| purr_engine::without_secrets(e, &keys));
         let said = error.clone().filter(|e| !e.trim().is_empty());
@@ -975,9 +992,10 @@ impl Ready {
             _ if stopped => Some("The turn was stopped.".to_string()),
             Stop::Limit => Some(said.unwrap_or_else(|| "The turn reached the limit of its steps.".into())),
             // a folder's own key is not this server's to mend
-            Stop::Failed if self.turn.key.is_none() => {
-                Some(said.map_or("The turn failed.".into(), |w| engines::with_key_hint(&self.app.settings, w)))
-            }
+            Stop::Failed if self.turn.key.is_none() => Some(said.map_or("The turn failed.".into(), |w| match &self.turn.service {
+                Some(s) => services::mend(&self.app, s, w),
+                None => engines::with_key_hint(&self.app.settings, w),
+            })),
             Stop::Failed => Some(said.unwrap_or_else(|| "The turn failed.".into())),
             _ => None,
         };
@@ -991,8 +1009,7 @@ impl Ready {
             if let Some(why) = why.as_ref().filter(|_| failed || over_time) {
                 let _ = t.failed(why);
             }
-            let (e, model, to) =
-                (t.entry.clone(), open.model.clone(), proof::dest(&open.model, &env::glm_host_of(&self.app, self.engine.id())));
+            let (e, model, to) = (t.entry.clone(), open.model.clone(), proof::dest(&self.app, &open.model, self.engine.id()));
             let _ = off_thread(move || transcripts::note_turn(&e, Some(&model), &to)).await;
         }
         // whoever hears the result may ask for the list at once: it must not wait for the watcher to see the file

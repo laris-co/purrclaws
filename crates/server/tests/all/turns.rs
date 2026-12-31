@@ -186,7 +186,7 @@ fn session(ev: &[Value]) -> String {
 fn words(ev: &[Value]) -> String {
     of(ev, "delta").iter().map(|e| e["text"].as_str().unwrap()).collect()
 }
-fn person(login: &str) -> Who {
+pub(crate) fn person(login: &str) -> Who {
     let user = User {
         id: login.into(),
         login: login.into(),
@@ -225,7 +225,7 @@ fn order_of(app: &Arc<App>, who: &Who, body: Value) -> Result<TurnRequest, purrc
     purrclaws::http::roles::guard(app, purrclaws::http::roles::Guard::Turn, who, &mut input)?;
     Ok(serde_json::from_value(input.body).unwrap())
 }
-async fn as_person(app: &Arc<App>, who: &Who, body: Value) -> Result<Vec<Value>, purrclaws::http::Fail> {
+pub(crate) async fn as_person(app: &Arc<App>, who: &Who, body: Value) -> Result<Vec<Value>, purrclaws::http::Fail> {
     let s = turn::start(app, order_of(app, who, body)?, who).await?;
     Ok(s.map(|e| serde_json::to_value(e).unwrap()).collect().await)
 }
