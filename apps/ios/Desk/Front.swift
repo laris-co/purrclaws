@@ -208,7 +208,7 @@ private struct OrbitFace: View {
 
 extension OrbitFace {
   /// "just now", "5 min ago"
-  fileprivate static func ago(_ ms: Double) -> String { let s = Resting.since(ms); return Date.now.timeIntervalSince1970 * 1000 - ms < 60_000 ? s : L(s + "ก่อน", s + " ago") }
+  fileprivate static func ago(_ ms: Double) -> String { let s = Desk.ago(ms); return Date.now.timeIntervalSince1970 * 1000 - ms < 60_000 ? s : L(s + "ก่อน", s + " ago") }
 }
 
 /// all the chats of a cat as small moons on the ring round its face, the newest first

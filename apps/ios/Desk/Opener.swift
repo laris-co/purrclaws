@@ -69,16 +69,14 @@ import SwiftUI
   func open() {
     guard canOpen, let c = to, let f = folder else { return }
     step = .opening
-    run { try await self.go(on: self.desk.reach.open(f, in: c.session, of: c.account)) }
+    Task { do { try await go(desk.reach.open(f, of: c.account)) } catch { step = .failed(Say.problem((error as? PurrError)?.message ?? error.localizedDescription)) } }
   }
-  private func run(_ it: @escaping () async throws -> Void) { Task { do { try await it() } catch { step = .failed(Say.problem(error.localizedDescription)) } } }
-  private func go(on r: NewPane) async throws {
-    guard case .ready(let b) = try await desk.reach.settle(r) else { throw PurrError(status: 0, message: PurrError.noPlace) }
+  private func go(_ b: Session) async throws {
     let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
     if !w.isEmpty {
       step = .saying
       do { try await desk.reach.type(w, into: b.id) } catch { step = .half(b, Say.problem((error as? PurrError)?.message ?? error.localizedDescription)); return }
-      Boot.shared.store.files.wrote(to: b)
+      Boot.shared.link.files.wrote(to: b)
     }
     // (the first words gave the chat an id: the one that has the same seat)
     let now = desk.reach.board.souls.lazy.flatMap(\.bodies).first { $0.pane == b.pane && $0.place == b.place } ?? b

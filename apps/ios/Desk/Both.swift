@@ -33,7 +33,7 @@ struct BothBox: View {
     @Bindable var b = desk.both
     let to = desk.bothHear, size = Role.chat.size, line = ComposerField.line(size), off = b.draft.allSatisfy(\.isWhitespace) || to.isEmpty
     let hint = switch to.count { case 2: L("ถึงทั้งคู่: \(desk.called(to[0])) กับ \(desk.called(to[1]))", "To both: \(desk.called(to[0])) and \(desk.called(to[1]))"); case 1: L("ถึง \(desk.called(to[0])) อีกตัวรอคำตอบอยู่", "To \(desk.called(to[0])). The other one waits for an answer"); default: L("ทั้งคู่รอคำตอบของคุณอยู่", "Both wait for your answer") }
-    var keys: ComposerKeys { var k = ComposerKeys { desk.tellBoth() }; k.escape = { b.focus.drop(); return true }; return k }
+    let keys = ComposerKeys { desk.tellBoth() } escape: { b.focus.drop(); return true }
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .bottom, spacing: 10) {
         Image(systemName: "megaphone.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(T.text2).frame(height: Self.tall)

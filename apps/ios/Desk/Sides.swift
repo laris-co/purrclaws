@@ -240,7 +240,7 @@ private struct SideFace: View {
   var body: some View {
     let mood = Mood(s), name = desk.names[s.id] ?? s.soul, size = Hand.bubble, left = w.side == .left, away = w.stand == .away
     Button { desk.open(w) } label: {
-      FaceView(desk.face(s), size: size).opacity(s.isAsleep ? 0.5 : 1).padding(10)
+      FaceView(desk.face(s), size: size).padding(10)
         // (the shadow is the disc's alone: over the whole it would be blurred anew in every frame, because the ring in it turns)
         .background { Circle().fill(T.float).shadow(color: .black.opacity(isHeld ? 0.45 : 0.28), radius: isHeld ? 28 : 14, y: isHeld ? 14 : 5) }
         .overlay { if mood == .works { Comet(T.works, width: 3.5).padding(2) } else { Circle().strokeBorder(mood == .free ? T.ink(0.18) : mood.ink, lineWidth: mood == .needs ? 3.5 : 2.5).padding(2) } }.contentShape(Circle())

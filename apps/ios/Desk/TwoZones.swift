@@ -79,12 +79,12 @@ extension Desk {
   }
   /// let go over the bin: it is no pin any more, and can be had back at the place where it was
   func unpin(_ s: Session) {
-    let was = files.state.pinned, mine = Set(pins.map(\.session).filter { soul($0) == soul(s) }.map(\.spot))
+    let was = files.pinned, mine = Set(pins.map(\.session).filter { soul($0) == soul(s) }.map(\.spot))
     guard !mine.isEmpty else { return }
-    withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.22)) { files.update { $0.pinned.removeAll { mine.contains($0) } } }
-    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("เอาออกจากหมุดแล้ว", "is not pinned any more")) { [weak self] in self?.files.update { st in
+    withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.22)) { files.pin { $0.removeAll { mine.contains($0) } } }
+    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("เอาออกจากหมุดแล้ว", "is not pinned any more")) { [weak self] in self?.files.pin { all in
       // (whoever was pinned meanwhile stays, behind them)
-      st.pinned = was.filter { st.pinned.contains($0) || mine.contains($0) } + st.pinned.filter { !was.contains($0) }
+      all = was.filter { all.contains($0) || mine.contains($0) } + all.filter { !was.contains($0) }
     } }
   }
   private func minePins(_ h: Taking.Held) -> Set<String> { Set(pins.map(\.session).filter { h.alone ? $0.spot == h.session.spot : soul($0) == soul(h.session) }.prefix(1).map(\.spot)) }

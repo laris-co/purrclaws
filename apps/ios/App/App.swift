@@ -6,9 +6,9 @@ import SwiftUI
 /// (Desk/, see README.md); what they ask for comes from a purrclaws server (Sources/OracleCore/Reach/PurrReach.swift)
 @main struct PurrclawsApp: App {
   @UIApplicationDelegateAdaptor(KitDelegate.self) private var delegate
-  init() { Boot.begin("desk", places: true, chats: false) }
+  init() { Boot.begin() }
   var body: some Scene {
-    WindowGroup { Doorway(.purrclaws) { _ in Root() } }
+    WindowGroup { Doorway(.purrclaws) { Root() } }
       .commands {
         CommandGroup(replacing: .newItem) { Button(L("แชตใหม่…", "New chat…")) { Root.shown?.start() }.keyboardShortcut("n"); Button(L("หาแมว…", "Find a cat…")) { if let d = Root.shown { if d.seek == nil { d.seeks() } else { d.seek = nil } } }.keyboardShortcut("k") }
         CommandGroup(replacing: .toolbar) { if let d = Root.shown { PageKeys(desk: d) } }
@@ -20,11 +20,11 @@ import SwiftUI
 struct Root: View {
   /// the one the menu bar and a stage act on
   static weak var shown: Desk?
-  @State private var desk = Desk(Boot.shared.reach!, remembers: !Boot.shared.isStage && !Boot.shared.isDemo)
+  @State private var desk = Desk(Boot.shared.link.reach, remembers: !Boot.shared.isStage)
   @Environment(\.scenePhase) private var phase
   @Environment(\.horizontalSizeClass) private var room
   var body: some View {
-    let trouble = LineTrouble.now(Boot.shared.store)
+    let trouble = LineTrouble.now(Boot.shared.link)
     ZStack {
       Overview(desk: desk) { VStack(spacing: 0) { Bar(desk: desk); if let trouble { Line(t: trouble) } } }.opacity(desk.opener == nil ? 1 : 0).allowsHitTesting(desk.opener == nil).accessibilityHidden(desk.opener != nil)
         // (a keyboard makes the sidebar shorter, not the page)
@@ -55,7 +55,6 @@ private struct Bar: View {
   @Environment(\.horizontalSizeClass) private var size
   var body: some View {
     HStack(spacing: 4) {
-      if Boot.shared.isDemo, !Boot.shared.isStage { DemoMark() }
       Spacer(minLength: 0)
       if desk.pinsAside, !desk.pins.isEmpty { PinSwitch(desk: desk) }
       Button { desk.showsSettings = true } label: { Image(systemName: "gearshape").font(.system(size: 17, weight: .medium)).foregroundStyle(T.text2).touchable() }.buttonStyle(.plain).mark(.settings).accessibilityLabel(L("ตั้งค่า", "Settings"))

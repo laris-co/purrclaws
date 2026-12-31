@@ -48,7 +48,7 @@ import SwiftUI
   var slide: CGFloat = 0
   @ObservationIgnored var turning = 0
   private static func isRead(_ m: Message) -> Bool {
-    m.author == .note ? isCut(m) : !m.text.isEmpty || !m.files.isEmpty || m.failure != nil || m.steps.contains { $0.kind == .tool || $0.kind == .say && $0.text?.isEmpty == false }
+    !m.text.isEmpty || !m.files.isEmpty || m.failure != nil || m.steps.contains { $0.kind == .tool || $0.kind == .say && $0.text?.isEmpty == false }
   }
 
   /// what it asks while it waits for the person: a card to allow, or a question of its own
@@ -91,7 +91,7 @@ import SwiftUI
   func meets(_ all: [Session]) { if let s = session, let now = all.first(where: { $0.id == s.id }) ?? all.first(where: { Self.seat($0) == Self.seat(s) }), now != s { session = now } }
 
   /// reads it again and again, for as long as somebody looks: often while it works, seldom while only its face is there
-  func follow(_ reach: any Reaching, isSeen: @escaping () -> Bool) async {
+  func follow(_ reach: PurrReach, isSeen: @escaping () -> Bool) async {
     while !Task.isCancelled {
       if let s = session, isSeen() {
         do {
@@ -109,7 +109,7 @@ import SwiftUI
       repeat { try? await Task.sleep(for: .milliseconds(200)) } while !Task.isCancelled && Date.now < until && session?.status == was && !(stand == .open && session.map { reach.isWriting($0.id) } == true)
     }
   }
-  private func read(_ s: Session, _ reach: any Reaching) async throws {
+  private func read(_ s: Session, _ reach: PurrReach) async throws {
     if mark.of != s.id { mark = (s.id, nil) }
     guard let r = try await reach.transcript(s.id, etag: mark.etag), session?.id == s.id else { return }
     let all = await Self.messages(r.messages)
@@ -158,7 +158,7 @@ import SwiftUI
     private(set) var trouble: String?
     @ObservationIgnored private let go: (Bag) async throws -> String
     @ObservationIgnored private var way: Task<String, Error>?
-    init(_ name: String, _ local: URL?, _ reach: any Reaching, _ fetch: @escaping @Sendable () async -> URL?) {
+    init(_ name: String, _ local: URL?, _ reach: PurrReach, _ fetch: @escaping @Sendable () async -> URL?) {
       (self.name, self.local) = (name, local)
       go = { bag in
         if bag.local == nil || !bag.isHere {
@@ -186,8 +186,8 @@ import SwiftUI
   private(set) var bags: [Bag] = []
   /// those that wait in the fields of others, by where they are
   private static var keptBags: [String: [Bag]] = [:]
-  func attach(_ urls: [URL], _ reach: any Reaching) { for u in urls { attach(u.lastPathComponent, u, reach) { u } } }
-  func attach(_ name: String, _ local: URL?, _ reach: any Reaching, _ fetch: @escaping @Sendable () async -> URL?) {
+  func attach(_ urls: [URL], _ reach: PurrReach) { for u in urls { attach(u.lastPathComponent, u, reach) { u } } }
+  func attach(_ name: String, _ local: URL?, _ reach: PurrReach, _ fetch: @escaping @Sendable () async -> URL?) {
     guard session != nil else { return }
     // (an answer takes words alone)
     guard asks == nil else { problem = Say.problem(PurrError.asks); return }
@@ -229,14 +229,14 @@ import SwiftUI
   }
   /// Also while it works: then they wait, and go out when it is through. While it asks something the words are the answer, if the question takes some
   /// words that do not come from its field. What stands there stays, unless these did not get through: then they stand there, too
-  func says(_ words: String, _ reach: any Reaching) {
+  func says(_ words: String, _ reach: PurrReach) {
     guard asks == nil else { return }
     let kept = (draft, bags)
     (draft, bags) = (words, [])
     send(reach)
     (draft, bags) = kept
   }
-  func send(_ reach: any Reaching) {
+  func send(_ reach: PurrReach) {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines), with = bags
     guard !text.isEmpty || !with.isEmpty, let s = session else { return }
     if let q = asks {
@@ -257,7 +257,7 @@ import SwiftUI
         // (a photo may have come out of iCloud only now)
         if !with.isEmpty, let i = mine.firstIndex(where: { $0.message.id == m.id }) { mine[i].message.files = with.map(\.file) }
         try await reach.type(text, files: paths, into: s.id)
-        Boot.shared.store.files.wrote(to: s)
+        Boot.shared.link.files.wrote(to: s)
         if let i = mine.firstIndex(where: { $0.message.id == m.id }) { mine[i].message.delivery = .sent }
         await again(s, reach)
         // (what is not in the chat by then will not come)
@@ -275,12 +275,12 @@ import SwiftUI
     }
   }
   /// it shall stop what it does
-  func stops(_ reach: any Reaching) {
+  func stops(_ reach: PurrReach) {
     guard let s = session else { return }
     Task { do { try await reach.interrupt(s.id) } catch { problem = Say.problem((error as? PurrError)?.message ?? error.localizedDescription) } }
   }
-  func answer(_ n: Int, _ text: String? = nil, _ reach: any Reaching) { reply(n, reach, ownWords: text != nil) { try await reach.choose($0.id, option: n, text: text, cancel: false) } }
-  private func reply(_ n: Int, _ reach: any Reaching, ownWords: Bool, _ go: @escaping (Session) async throws -> Void) {
+  func answer(_ n: Int, _ text: String? = nil, _ reach: PurrReach) { reply(n, reach, ownWords: text != nil) { try await reach.choose($0.id, option: n, text: text, cancel: false) } }
+  private func reply(_ n: Int, _ reach: PurrReach, ownWords: Bool, _ go: @escaping (Session) async throws -> Void) {
     // nobody can have read a question that came just now: that click was meant for something else
     guard answering == nil, asked.timeIntervalSinceNow < -0.6, let s = session, let q = asks else { return }
     (answering, problem) = (n, nil)
@@ -289,7 +289,7 @@ import SwiftUI
         // (another card may stand there by now)
         guard q.asks(try await reach.menu(s.id)) else { throw PurrError.another }
         try await go(s)
-        Boot.shared.store.files.wrote(to: s)
+        Boot.shared.link.files.wrote(to: s)
         done = (q, .now)
         if session?.id == s.id { asks = nil; if ownWords { draft = "" }; scroller.jump() }
         await again(s, reach)
@@ -297,23 +297,14 @@ import SwiftUI
       answering = nil
     }
   }
-  private func again(_ s: Session, _ reach: any Reaching) async {
+  private func again(_ s: Session, _ reach: PurrReach) async {
     try? await Task.sleep(for: .milliseconds(700))
     if session?.id == s.id { try? await read(s, reach) }
   }
-  /// the end of a long transcript was read, not all of it
-  static func isCut(_ m: Message) -> Bool { m.author == .note && (m.text == "cut" || m.text == "gap") }
-  var hasOlder: Bool {
-    let l = lines; return l.count > shown || l.prefix(2).contains(where: Self.isCut)
-  }
-  /// somebody scrolled up to the first message that is there
-  func older(_ reach: any Reaching) {
-    if lines.count > shown { shown += Self.some; return }
-    guard let s = session, reach.readsMore(s.id) else { scroller.waitsAbove(false); return }
-    shown += Self.some
-    Task { try? await read(s, reach); try? await Task.sleep(for: .seconds(0.3)); scroller.waitsAbove(false) }
-  }
+  /// (all of it is read at once; the first pages of a long one are put on the screen when somebody gets there)
+  var hasOlder: Bool { lines.count > shown }
   func hush() { word = nil }
+  func older() { if hasOlder { shown += Self.some } else { scroller.waitsAbove(false) } }
   /// what it does at this moment: the last thing it began
   static func doing(_ all: [Message]) -> String {
     guard let last = all.last, last.author == .oracle, let step = last.steps.last(where: { $0.kind == .tool }) else { return L("กำลังทำ", "At work") }
@@ -479,8 +470,6 @@ private struct Finger: UIViewRepresentable {
       // (from the very edge of the card it always goes to the tab beside it, whatever lies there)
       let x = pan.location(in: self).x - pan.translation(in: self).x
       if isTurn, x < 36 || x > bounds.width - 36 { return true }
-      // a canvas has no end: a finger moves it only as long as something of it is out of sight on that side
-      if let b = below.lazy.compactMap({ $0 as? BoardView }).first { return !b.hides(v.x > 0) }
       // code that is wider than the card goes to its own end first
       return !below.contains { x in (x as? UIScrollView).map { s in let rest = s.contentSize.width - s.bounds.width; return rest > 1 && (v.x > 0 ? s.contentOffset.x > 1 : s.contentOffset.x < rest - 1) } ?? false }
     }
@@ -673,7 +662,7 @@ private struct WatchTalk: View {
     let mood = Mood(s), all = w.lines.suffix(w.shown), older = w.hasOlder
     // the first one, and the first of every day, say the day too
     let days = Dictionary(zip(all.dropFirst(), all).map { ($0.id, !Calendar.current.isDate(at($0), inSameDayAs: at($1))) }, uniquingKeysWith: { a, _ in a })
-    ChatScroll(w.scroller, hasOlder: older, short: .top, fills: false, loadOlder: { w.older(desk.reach) }) {
+    ChatScroll(w.scroller, hasOlder: older, short: .top, fills: false, loadOlder: { w.older() }) {
       VStack(alignment: .leading, spacing: 14) {
         if s.isNew, all.isEmpty { begins }
         else if !w.isRead { wait(L("กำลังอ่าน", "Reading")) }
@@ -711,7 +700,7 @@ private struct WatchTalk: View {
   private func wait(_ words: String) -> some View { HStack(spacing: 10) { SpinArc(T.works, width: 2, part: 0.7).frame(width: 14, height: 14); Txt(words, .body, T.worksText).lineLimit(2).truncationMode(.middle) } }
   @ViewBuilder private func row(_ m: Message) -> some View {
     if m.author == .oracle {
-      if let f = m.failure { Txt(Say.problem(f.detail), .body, T.danger).fixedSize(horizontal: false, vertical: true) } else {
+      if let f = m.failure { Txt(Say.failure(f), .body, T.danger).fixedSize(horizontal: false, vertical: true) } else {
         VStack(alignment: .leading, spacing: 10) {
           if m.steps.contains(where: { $0.kind == .tool }) { StepsFold(w: w, m: m, live: Mood(s) == .works && m.text.isEmpty && m.id == w.talk.last?.id, chat: s.chat) }
           if !Watch.words(m).isEmpty { MarkdownView(Watch.words(m), style: T.markdown).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).passes(Watch.words(m), from: s, isMine: false, desk) }
@@ -858,7 +847,7 @@ private struct WriteBack: View {
     let hint = w.asks == nil ? L("ถึง \(name)", "Message \(name)") : isCard ? L("ไม่อนุญาต เพราะ…", "Do not allow it, because …") : takes ? L("ตอบด้วยคำของคุณเอง", "Answer in your own words") : L("แตะเลือกคำตอบด้านบน", "Choose an answer above")
     // (what is on its way is not stopped by the button that would send more)
     let does: (symbol: String, words: String, isOn: Bool, then: () -> Void) = !isEmpty ? ("arrow.up", L("ส่ง", "Send"), true, { w.send(desk.reach) }) : w.asks != nil ? ("arrow.up", L("ส่ง", "Send"), false, {}) : Mood(s) == .works ? ("stop.fill", L("หยุด \(name)", "Stop \(name)"), true, { w.stops(desk.reach) }) : ("waveform", L("คุยด้วยเสียง", "Talk instead of typing"), true, { VoiceDoor.shared.open(w, desk.reach) })
-    var keys: ComposerKeys { var k = ComposerKeys { w.send(desk.reach) }; k.escape = { desk.fold(w); return true }; return k }
+    let keys = ComposerKeys { w.send(desk.reach) } escape: { desk.fold(w); return true }
     VStack(alignment: .leading, spacing: 8) {
       if let p = w.problem { HStack(alignment: .firstTextBaseline, spacing: 7) { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 13)).foregroundStyle(T.danger); Txt(p, .small, T.danger).fixedSize(horizontal: false, vertical: true) }.padding(.horizontal, 6) }
       if !w.bags.isEmpty { ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(w.bags) { BagView(w: w, b: $0) } }.padding(.horizontal, 4).thinScrollers() }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true) }

@@ -50,18 +50,6 @@ enum T {
   }
 }
 
-extension T {
-  /// what plugins draw (PartsView)
-  @MainActor static var parts: PartsLook {
-    var l = PartsLook()
-    (l.text, l.second, l.line, l.box, l.onText) = (text, text2, line, well, onText)
-    (l.needs, l.works, l.done, l.free, l.danger, l.accent) = ((needs, needsText), (works, worksText), (done, done), (free, text2), (danger, danger), (accent, accentText))
-    (l.head, l.figure, l.title, l.row, l.body, l.small, l.mono) = (.crew, .count, .machine, .row, .body, .small, .mono)
-    (l.press, l.least, l.face) = (Hand.level + 4, Hand.tile, Lane.face - 2)
-    return l
-  }
-}
-
 /// a tablet lies further from the eye than a window on a Mac
 extension Role {
   private static func of(_ size: CGFloat, _ weight: Font.Weight, _ line: CGFloat, _ thai: CGFloat, mono: Bool = false) -> Role {

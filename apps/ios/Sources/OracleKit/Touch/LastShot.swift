@@ -1,4 +1,3 @@
-#if os(iOS)
 import OracleCore
 import Photos
 import UIKit
@@ -37,4 +36,3 @@ public enum LastShot {
     return (try? d.write(to: f)) == nil ? nil : f
   }
 }
-#endif

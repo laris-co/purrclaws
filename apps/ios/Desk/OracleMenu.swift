@@ -149,8 +149,8 @@ extension Desk {
   func begins(with s: Session) {
     Task {
       do {
-        let r = try await reach.open(Folder(path: s.cwd, used: 0, name: names[s.id] ?? ""), in: s.hsession, of: s.account)
-        if case .ready(let b) = try await reach.settle(r) { read(b); looked(b)?.focus.call() }
+        let b = try await reach.open(Folder(path: s.cwd, used: 0, name: names[s.id] ?? ""), of: s.account)
+        read(b); looked(b)?.focus.call()
       } catch { told = Told(face: face(s), who: names[s.id] ?? s.soul, what: Say.problem(error.localizedDescription), undo: nil) }
     }
   }

@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 import UIKit
 
@@ -115,4 +114,3 @@ public final class Moving: UIView {
     }
   }
 }
-#endif

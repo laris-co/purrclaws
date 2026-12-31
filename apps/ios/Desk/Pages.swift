@@ -9,7 +9,10 @@ enum Level: String, CaseIterable {
   case teams, chats, tasks
   @MainActor var words: String { switch self { case .teams: L("ทีม", "Teams"); case .chats: L("แชต", "Chats"); case .tasks: L("งาน", "Tasks") } }
   var symbol: String { switch self { case .teams: "person.2.fill"; case .chats: "bubble.left.and.bubble.right.fill"; case .tasks: "checklist" } }
-  var colour: PackColour { switch self { case .teams: .purple; case .chats: .teal; case .tasks: .green } }
+  private var colour: RGB { switch self { case .teams: RGB("#8A4F9D"); case .chats: RGB("#2F7F8E"); case .tasks: RGB("#3F8F6B") } }
+  /// white signs stand on it (3 to 1), and white words (4.5 to 1)
+  var fill: Color { colour.holdingWhite(3).color }
+  var underWords: Color { colour.holdingWhite(4.5).color }
   /// ⌘1 to ⌘3
   var key: String { "\(1 + (Level.allCases.firstIndex(of: self) ?? 0))" }
 }
@@ -56,7 +59,7 @@ struct PageSwitch: View {
         }.foregroundStyle(ink).frame(width: plan.isBelow ? nil : wide).frame(minWidth: plan.isBelow ? wide : nil, maxWidth: plan.isBelow ? .infinity : nil).frame(height: Hand.level).contentShape(Rectangle().inset(by: -5))
       }.buttonStyle(.plain)
         // (under the one that is open: it moves from one sign to the other)
-        .background { if on { Capsule().fill(plan.hasWords ? l.colour.underWords : l.colour.fill).matchedGeometryEffect(id: "open", in: space) } else if over { Capsule().fill(T.ink(0.07)) } }
+        .background { if on { Capsule().fill(plan.hasWords ? l.underWords : l.fill).matchedGeometryEffect(id: "open", in: space) } else if over { Capsule().fill(T.ink(0.07)) } }
         .hand().help("\(l.words) · ⌘\(l.key)").accessibilityLabel(n > 0 ? "\(l.words), \(n)" : l.words).accessibilityAddTraits(on ? .isSelected : [])
     }
   }
@@ -116,7 +119,7 @@ struct Foot: View {
     let l = desk.page, next = desk.nextPage
     return Button { desk.walk() } label: {
       HStack(spacing: 11) {
-        PackIcon(l.symbol, l.colour, size: 28)
+        Image(systemName: l.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).frame(width: 28, height: 28).background(l.fill, in: .rect(cornerRadius: 7.5, style: .continuous))
         // (as wide as the longest of them: what is pressed again and again stays under the finger, and so does what stands beside it)
         if !narrow { ZStack(alignment: .leading) { ForEach(Level.allCases, id: \.self) { Text($0.words).hidden() }; Text(l.words) }.font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize() }
         Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(T.text2)

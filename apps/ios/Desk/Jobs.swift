@@ -37,7 +37,7 @@ extension Desk {
   var givesTo: Session? { let all = cats; return giving.to.flatMap { k in all.first { soul($0) == k } } ?? all.first(where: \.isLead) ?? all.first }
   func runs(_ j: Job) { act(j) { try await $0.runTask(j.id) } }
   func stops(_ j: Job) { if let s = j.session { act(j) { try await $0.interrupt(s) } } }
-  private func act(_ j: Job, _ it: @escaping (any Reaching) async throws -> Void) {
+  private func act(_ j: Job, _ it: @escaping (PurrReach) async throws -> Void) {
     Task { do { try await it(reach) } catch { told = Told(face: cat(of: j).map(face) ?? Face(emoji: "", color: "#777777"), who: j.title, what: Say.problem(error.localizedDescription), undo: nil) } }
   }
 }

@@ -76,9 +76,8 @@ struct Spot: Identifiable {
 
 /// what the window shows. Everything about the computers comes out of the core's board; here is only what is unfolded, and the session being opened
 @MainActor @Observable final class Desk {
-  @ObservationIgnored let reach: any Reaching
+  @ObservationIgnored let reach: PurrReach
   @ObservationIgnored let remembers: Bool
-  @ObservationIgnored private let steady = Steady()
   /// what stands under the head
   private(set) var page: Level { didSet { if remembers { UserDefaults.standard.set(page.rawValue, forKey: "page") } } }
   /// workspaces and teams that somebody opened or closed by hand. A workspace is open at first, a team in one with several is not
@@ -111,7 +110,7 @@ struct Spot: Identifiable {
   /// yes: what the person may press in its place, and what that says. waits: somebody else asks it, and it comes back when another word came between
   struct Told: Identifiable { let id = UUID(); var face: Face, who: String, what: String, undo: (() -> Void)?; var yes: (words: String, then: () -> Void)?; var seconds = 9.0; var waits = false; let began = Date.now }
 
-  init(_ reach: any Reaching, remembers: Bool) {
+  init(_ reach: PurrReach, remembers: Bool) {
     self.reach = reach
     self.remembers = remembers
     let d = UserDefaults.standard
@@ -155,11 +154,9 @@ struct Spot: Identifiable {
       return Machine(id: a.host, account: a.account, crews: crews)
     }.sorted { ($0.isLoose ? 1 : 0, $1.sessions.count, $0.id) < ($1.isLoose ? 1 : 0, $0.sessions.count, $1.id) }
   }
-  private func changed(_ s: Session) -> Double { reach.board.sizes[s.id]?.changed ?? s.changed }
+  private func changed(_ s: Session) -> Double { reach.board.changes[s.id] ?? s.changed }
   /// the cats: those of the workspaces, each once
   var cats: [Session] { machines.filter { !$0.isLoose }.flatMap(\.sessions) }
-  /// The same, but none moves under the pointer
-  func rows(under pointer: Bool) -> [Machine] { steady.order(machines, still: pointer) }
   /// every chat there is, the last one on top
   var chats: [Session] { reach.board.souls.flatMap(\.bodies).filter { !$0.isNew }.sorted { (changed($1), $0.id) < (changed($0), $1.id) } }
 
@@ -200,12 +197,8 @@ struct Spot: Identifiable {
   }
   /// the same people, for whoever looks for one: nothing is changed by asking
   var ordered: [Busy] { inFront.sorted(busy, began: began) }
-  /// When what it does now began, ms, as far as anybody here knows: the device's own store, else when it said something last
-  private func began(_ b: Busy) -> Double {
-    if case .working(_, let since)? = Boot.shared.store.chats[b.first.chat]?.state { return since.timeIntervalSince1970 * 1000 }
-    let at = b.all.map { said($0.session) }.max() ?? 0
-    return at > 0 ? at : b.first.changed
-  }
+  /// When what it does now began, ms, as far as anybody here knows: when something was said there last
+  private func began(_ b: Busy) -> Double { b.all.map { said($0.session) }.max() ?? 0 }
   @ObservationIgnored private let inFront = InFront()
   /// the accounts that have answered already
   @ObservationIgnored private var met: Set<Account> = []
@@ -264,9 +257,9 @@ struct Spot: Identifiable {
   func isLooked(_ s: Session) -> Bool { looked(s) != nil }
   func look(_ b: Busy, beside: Bool = Desk.isAside) { if let w = looked(b), horn == nil || w !== corner { again(w, beside: beside) } else { read(b.first, beside: beside) } }
   /// pins, and whom one wrote to when: on this device
-  var files: Files { Boot.shared.store.files }
+  var files: Files { Boot.shared.link.files }
   var pins: [Placed] {
-    let order = Dictionary(files.state.pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    let order = Dictionary(files.pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
     return machines.flatMap { m in m.sessions.compactMap { s in order[s.spot] == nil ? nil : Placed(session: s, machine: m) } }.sorted { (order[$0.session.spot]!, $0.session.pane) < (order[$1.session.spot]!, $1.session.pane) }
   }
   /// Whoever the person talks to a lot, behind those at work, each oracle once, whom one wrote to most in front: at most three. Not who is pinned by hand
@@ -314,9 +307,6 @@ struct Spot: Identifiable {
   func call(_ m: Machine, _ c: Crew? = nil) { horn = Horn(m, c); horn?.focus.take() }
   /// Something of the person's own is on its way: from a sidebar, to many at once, a session that is being opened. An iPad lets it go before it sleeps
   var isSending: Bool { watches.contains(where: \.isSending) || horn?.isGoing == true || sounding?.isGoing == true || opener?.isBusy == true || giving.isBusy }
-  /// what Claude Code can be told to do in each account, and when that was asked
-  var skills: [Account: [Skill]] = [:]
-  @ObservationIgnored var learned: [Account: Date] = [:]
   /// the menu of whoever was pressed (OracleMenu.swift)
   let menu = OracleMenu()
   /// somebody is held, and may be taken to a side of the window (TwoZones.swift)
@@ -356,25 +346,22 @@ struct Spot: Identifiable {
   var tear: Tear?
   /// Two that are open stand side by side at this side, and the page has all the rest. nil: one at each side. It stays so for the next two, and after a new start
   var joined = UserDefaults.standard.string(forKey: "joined").flatMap(Watch.Side.init) { didSet { if joined != oldValue { UserDefaults.standard.set(joined?.rawValue, forKey: "joined") } } }
-  func isPinned(_ s: Session) -> Bool { files.state.pinned.contains(s.spot) }
+  func isPinned(_ s: Session) -> Bool { files.pinned.contains(s.spot) }
   /// put among the pins by hand: before the one that stands at this place, or behind all of them. An oracle that is pinned already goes there
   func pin(_ s: Session, at i: Int, alone: Bool) {
-    let was = files.state.pinned, mine = pins.map(\.session).filter { alone ? $0.spot == s.spot : soul($0) == soul(s) }, k = mine.first?.spot ?? s.spot, others = taking.chips.map(\.spot).filter { $0 != k }
+    let was = files.pinned, mine = pins.map(\.session).filter { alone ? $0.spot == s.spot : soul($0) == soul(s) }, k = mine.first?.spot ?? s.spot, others = taking.chips.map(\.spot).filter { $0 != k }
     withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.22)) {
-      files.update { st in
-        st.pinned.removeAll { $0 == k }
-        st.pinned.insert(k, at: i < others.count ? st.pinned.firstIndex(of: others[i]) ?? st.pinned.count : others.last.flatMap { l in st.pinned.firstIndex(of: l).map { $0 + 1 } } ?? st.pinned.count)
+      files.pin { all in
+        all.removeAll { $0 == k }
+        all.insert(k, at: i < others.count ? all.firstIndex(of: others[i]) ?? all.count : others.last.flatMap { l in all.firstIndex(of: l).map { $0 + 1 } } ?? all.count)
       }
     }
     guard mine.isEmpty else { return }
     if pinsAside { setPins() }
-    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("ปักหมุดแล้ว", "is pinned")) { [weak self] in guard let self else { return }; files.update { st in if !was.contains(k) { st.pinned.removeAll { $0 == k } } }; if pinsAside { setPins() } }
+    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("ปักหมุดแล้ว", "is pinned")) { [weak self] in guard let self else { return }; files.pin { all in if !was.contains(k) { all.removeAll { $0 == k } } }; if pinsAside { setPins() } }
   }
-  func pin(_ s: Session, _ on: Bool) { let k = s.spot; files.update { st in st.pinned.removeAll { $0 == k }; if on { st.pinned.append(k) } } }
-  /// another app of this Mac may have changed them
-  func reread() { files.reload() }
-
-  // ── a new session ──
+  func pin(_ s: Session, _ on: Bool) { let k = s.spot; files.pin { all in all.removeAll { $0 == k }; if on { all.append(k) } } }
+  // ── a new chat ──
   func start(_ machine: Machine? = nil, _ crew: Crew? = nil) { opener = Opener(self, machine?.id, crew?.id) }
   func leave() { opener = nil }
   /// it is there: its computer and its herdr session are unfolded, and it is marked for some seconds

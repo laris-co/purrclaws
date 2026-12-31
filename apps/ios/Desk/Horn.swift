@@ -68,7 +68,7 @@ import SwiftUI
       if desk.sounding === self { desk.sounding = nil }
     }
   }
-  private func tells(_ to: [Session], _ words: String, _ reach: any Reaching) async {
+  private func tells(_ to: [Session], _ words: String, _ reach: PurrReach) async {
     for s in to { ways[s.id] = .going }
     await withTaskGroup(of: (String, Way).self) { g in
       for id in to.map(\.id) { g.addTask { do { try await reach.type(words, into: id); return (id, .there) } catch { return (id, .failed(await Say.problem(error.localizedDescription))) } } }
@@ -200,7 +200,7 @@ struct HornCard: View {
   private func field(_ to: [Session]) -> some View {
     @Bindable var h = h
     let size = Role.chat.size, line = ComposerField.line(size), off = h.draft.allSatisfy(\.isWhitespace) || to.isEmpty || h.isGoing, tall: CGFloat = 44
-    var keys: ComposerKeys { var k = ComposerKeys { h.send(desk) }; k.escape = { desk.horn = nil; return true }; return k }
+    let keys = ComposerKeys { h.send(desk) } escape: { desk.horn = nil; return true }
     return HStack(alignment: .bottom, spacing: 8) {
       HStack(alignment: .bottom, spacing: 6) {
         ComposerField(text: $h.draft, focus: h.focus, placeholder: L("บอกทุกตัว", "Say it to all"), size: size, color: T.text, hint: T.text3, maxHeight: line * 6, keys: keys, onFiles: { _ in }).padding(.vertical, (tall - line) / 2)

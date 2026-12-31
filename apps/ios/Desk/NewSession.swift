@@ -87,7 +87,7 @@ struct NewSession: View {
   private func line(_ s: String, _ ink: Color) -> some View { Txt(s, .small, ink).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 14) }
   private func choose(_ f: Folder) { o.folder = f; focus = .words }
   private func row(_ f: Folder) -> some View {
-    Hover("folder:" + f.path) { over in
+    Hover { over in
       Button { choose(f) } label: {
         HStack(spacing: 10) {
           FaceView(desk.face(f), size: 26)

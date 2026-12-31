@@ -4,7 +4,7 @@ import Foundation
 ///   Words go out as a turn, and its answer is on the screen while it is written.
 ///   A card that waits for a yes is the question on a screen (`menu`, `choose`).
 ///   Nothing is asked for again and again: the server says what has changed (GET /api/events), and only that is asked for.
-public final class PurrReach: Reaching, @unchecked Sendable {
+public final class PurrReach: @unchecked Sendable {
   public let board = ReachBoard()
   private let line: HTTPPurr
   /// where the pictures of the cats are kept, and beside them how far each chat was read
@@ -13,12 +13,10 @@ public final class PurrReach: Reaching, @unchecked Sendable {
   private let lock = NSLock()
   private var house = CatHouse()
   private var herd = Herd()
-  @MainActor private weak var store: OracleStore?
 
-  public init(base: URL, token: String?, folder: URL) { line = HTTPPurr(base: base, token: token); self.folder = folder }
-  @MainActor func fills(_ s: OracleStore) {
-    store = s
-    if let d = try? Data(contentsOf: seenFile), let had = try? JSONDecoder().decode([String: Double].self, from: d) { lock.withLock { house.seen = had } }
+  public init(base: URL, token: String?, folder: URL) {
+    (line, self.folder) = (HTTPPurr(base: base, token: token), folder)
+    if let d = try? Data(contentsOf: seenFile), let had = try? JSONDecoder().decode([String: Double].self, from: d) { house.seen = had }
   }
   /// who answers at this address, and does it take this device?
   public static func hello(_ base: URL, token: String?) async throws -> WireInfo {
@@ -29,24 +27,13 @@ public final class PurrReach: Reaching, @unchecked Sendable {
   // ── what comes by itself ──
   private enum Want: CaseIterable { case spaces, chats, works, asks, groups, tasks }
   private var wants: Set<Want> = [], isAsking = false
-  private var heard: AsyncThrowingStream<WireEvent, Error>.Continuation?
 
-  public func events() -> AsyncThrowingStream<WireEvent, Error> {
-    AsyncThrowingStream { c in
-      lock.withLock { heard = c }
-      let run = Task {
-        // (once a minute everything is asked for again, in case a word was lost)
-        let again = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(Thrift.shared.wait(60))); if !Task.isCancelled { want(Set(Want.allCases)) } } }
-        defer { again.cancel() }
-        do {
-          for try await e in line.events() {
-            if e.type == "hello" { try await load(Set(Want.allCases)); await publish(); c.yield(e) } else { await hears(e) }
-          }
-          c.finish()
-        } catch { c.finish(throwing: error) }
-      }
-      c.onTermination = { _ in run.cancel() }
-    }
+  /// Follows the server until the line breaks. told: everything was read once
+  func follow(_ told: @Sendable () async -> Void) async throws {
+    // (once a minute everything is asked for again, in case a word was lost)
+    let again = Task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(Thrift.shared.wait(60))); if !Task.isCancelled { want(Set(Want.allCases)) } } }
+    defer { again.cancel() }
+    for try await e in line.events() { if e.type == "hello" { try await load(Set(Want.allCases)); await publish(); await told() } else { await hears(e) } }
   }
   /// (a turn names several things at once, and a long one says every second that its chat has grown)
   private func hears(_ e: WireEvent) async {
@@ -64,7 +51,6 @@ public final class PurrReach: Reaching, @unchecked Sendable {
       let ids = e.ids ?? [], at = Date.now.timeIntervalSince1970 * 1000
       lock.withLock { for i in house.chats.indices where ids.contains(house.chats[i].sessionId) { house.chats[i].lastModified = max(at, house.chats[i].lastModified) }; for id in ids { flows[id]?.isRead = false; talks[id]?.isOld = true } }
       want([.chats])
-      heard?.yield(e)
     case "approvals.changed": want([.asks])
     case "rooms.changed": lock.withLock { if let r = e.room { talks["g:" + r]?.isOld = true } }; want([.groups])
     case "tasks.changed": want([.tasks])
@@ -115,22 +101,13 @@ public final class PurrReach: Reaching, @unchecked Sendable {
     }
   }
   private func publish() async {
-    let (old, now, places, jobs, chats) = lock.withLock { () -> (Herd, Herd, [AccountState], [Job], [WireSession]) in
-      let old = herd
-      herd = house.herd()
-      return (old, herd, house.places(Array(herd.all.values)), house.jobs, house.chats)
-    }
+    let (now, places, jobs) = lock.withLock { herd = house.herd(); return (herd, house.places(Array(herd.all.values)), house.jobs) }
     await MainActor.run {
-      // (when something was said last is told apart: a list is put in order by it)
-      let lasts = Dictionary(chats.map { ($0.sessionId, SavedLast(modified: $0.lastModified, last: LastLine(id: "", author: .oracle, text: ""), at: $0.lastModified, v: 3)) }) { a, _ in a }
-      store?.take(DoorNews(lasts: lasts))
       board.take(now.souls)
       if board.accounts != places { board.accounts = places }
       if board.jobs != jobs { board.jobs = jobs }
       board.looked = .now
     }
-    let c = lock.withLock { heard }
-    for e in now.news(since: old) { c?.yield(e) }
   }
   /// The person has this chat before their eyes: what it said by now is no news any more
   public func sees(_ s: String) {
@@ -149,28 +126,16 @@ public final class PurrReach: Reaching, @unchecked Sendable {
     guard !folders.isEmpty, let looks = try? await line.looks(folders) else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     // (the address of a picture has its version in it: another one is another file)
-    func file(_ address: String) -> URL { folder.appending(path: People.sum(address)) }
+    func file(_ address: String) -> URL { folder.appending(path: Called.sum(address)) }
     await withTaskGroup(of: Void.self) { g in
       for a in Set(looks.values.compactMap(\.iconUrl)) where !FileManager.default.fileExists(atPath: file(a).path) { g.addTask { [line] in if let d = try? await line.icon(a) { try? d.write(to: file(a), options: .atomic) } } }
     }
     let names = lock.withLock { herd.names }
-    let faces = Dictionary(looks.map { f, l in let k = Soul.key(f), u = l.iconUrl.map(file); return (k, Face(emoji: "", color: l.color ?? OracleStore.colour(names[k] ?? k), image: u.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil })) }) { a, _ in a }
+    let faces = Dictionary(looks.map { f, l in let k = Soul.key(f), u = l.iconUrl.map(file); return (k, Face(emoji: "", color: l.color ?? Called.colour(names[k] ?? k), image: u.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil })) }) { a, _ in a }
     await MainActor.run { if board.faces != faces { board.faces = faces } }
   }
 
-  // ── what the store asks ──
   private func body(_ s: String) -> Body? { lock.withLock { herd.all[s] } }
-  public func sessions() async throws -> [WireSession] { lock.withLock { herd }.sessions }
-  public func states() async throws -> [WireSessionState] { lock.withLock { herd }.states() }
-  public func agents() async throws -> [WireAgent] { [] }
-  public func approvals() async throws -> [WireApproval] { lock.withLock { house.asks } }
-  public func writer(_ s: String) async throws -> WireWriter? { nil }
-  public func session(of b: Body) -> [Body] { lock.withLock { herd.all.values.filter { $0.place == b.place } } }
-  public func models() async throws -> [WireModel] { try await line.models() }
-  public func rename(_ s: String, to title: String) async throws { try await line.rename(s, to: title); want([.chats]) }
-  public func health(_ s: String) async throws -> WireHealth { try await line.health(s) }
-  public func status(_ s: String) async throws -> WireStatus { try await line.status(s) }
-  public func peeks(_ sessions: [String]) -> Bool { true }
 
   // ── reading ──
   /// what was read of the chats that were open last. isOld: it has grown since
@@ -182,7 +147,7 @@ public final class PurrReach: Reaching, @unchecked Sendable {
   public func isWriting(_ s: String) -> Bool { lock.withLock { flows[s]?.text.isEmpty == false } }
 
   public func transcript(_ s: String, etag: String?) async throws -> (messages: [WireMessage], etag: String?)? {
-    guard let b = body(s) else { throw PurrError(status: 404, message: "it is not there any more") }
+    guard let b = body(s) else { throw PurrError(status: 404, message: PurrError.gone) }
     if b.changed == 0, lock.withLock({ flows[s] == nil }) { return etag == "none" ? nil : ([], "none") }
     let had = lock.withLock { () -> Talk? in if let f = flows[s] { return f.isRead ? talks[s] : nil }; return talks[s].flatMap { $0.isOld || $0.at.timeIntervalSinceNow < -45 ? nil : $0 } }
     var talk: Talk
@@ -212,24 +177,20 @@ public final class PurrReach: Reaching, @unchecked Sendable {
     let all = (r.messages ?? []).map { m in WireMessage(role: m.from == "you" ? "user" : "assistant", uuid: m.id, at: m.at, blocks: [WireBlock(type: "text", text: m.from == "you" ? m.text : "**\(m.name)**\n\n\(m.text)")]) }
     return Talk(etag: "\(all.count) \(r.busy ?? "")", messages: all)
   }
-  /// (all of it is read at once: there is nothing more further up)
-  @discardableResult public func readsMore(_ s: String) -> Bool { false }
-  public func screen(_ s: String) async throws -> String { throw PurrError(status: 501, message: "not here") }
   public func picture(_ path: String) async throws -> Data { try await line.picture(path) }
   public func upload(_ file: URL, name: String, mediaType: String) async throws -> WireUpload { try await line.upload(file, name: name, mediaType: mediaType) }
 
   // ── saying something ──
   /// words for one chat go out one after the other
   private var lines: [String: Task<Void, Never>] = [:]
-  public func type(_ text: String, into s: String) async throws { try await type(text, files: [], into: s) }
   /// Returns when the server has taken the words. While somebody writes in that chat it takes none: these wait here, and go out when it is through
-  public func type(_ text: String, files: [String], into s: String) async throws {
+  public func type(_ text: String, files: [String] = [], into s: String) async throws {
     if s.hasPrefix("g:") {
       try await line.post(text + (files.isEmpty ? "" : (text.isEmpty ? "" : "\n\n") + "(attached: \(files.joined(separator: ", ")))"), room: String(s.dropFirst(2)))
       lock.withLock { talks[s]?.isOld = true }
       return want([.groups])
     }
-    guard let b = body(s) else { throw PurrError(status: 404, message: "it is not there any more") }
+    guard let b = body(s) else { throw PurrError(status: 404, message: PurrError.gone) }
     let seat = b.pane, before = lock.withLock { lines[seat] }
     let mine = Task { [self] () throws -> Void in
       await before?.value
@@ -291,8 +252,7 @@ public final class PurrReach: Reaching, @unchecked Sendable {
       flows[s] = f
     }
   }
-  public func turn(_ r: TurnRequest) -> AsyncThrowingStream<WireTurnEvent, Error> { line.turn(r) }
-  public func stop(turn: String, session: String?) async throws { try await line.stop(turn: turn, session: session) }
+  /// it shall stop what it does
   public func interrupt(_ s: String) async throws { try await line.stop(turn: lock.withLock { flows[s]?.turn } ?? "", session: s) }
 
   // ── a card ──
@@ -300,11 +260,9 @@ public final class PurrReach: Reaching, @unchecked Sendable {
   private var said: [String: [String]] = [:]
   private func card(_ s: String) -> (WireApproval, [String])? { lock.withLock { house.asks.filter { $0.session == s }.min { ($0.at, $0.id) < ($1.at, $1.id) }.map { ($0, said[$0.id] ?? []) } } }
   public func menu(_ s: String) async throws -> WireMenu? {
-    guard let (a, had) = card(s) else { return nil }
-    let own = await MainActor.run { [false: OracleStore.ownWords(false), true: OracleStore.ownWords(true)] }
-    return CatHouse.menu(a, said: had) { own[$0]! }
+    card(s).map { CatHouse.menu($0, said: $1, own: Called.ownWords) }
   }
-  public func approve(_ id: String, allow: Bool, always: Bool, reason: String?) async throws {
+  private func approve(_ id: String, allow: Bool, always: Bool, reason: String?) async throws {
     try await line.approve(id, allow: allow, always: always, reason: reason)
     lock.withLock { house.asks.removeAll { $0.id == id }; said[id] = nil }
     await publish()
@@ -331,21 +289,17 @@ public final class PurrReach: Reaching, @unchecked Sendable {
     if !cats.isEmpty { return cats.map { Folder(path: $0.cwd, used: used($0.cwd), name: $0.name) } }
     return Set(all.map(\.cwd)).map { c in Folder(path: c, used: used(c), name: all.first { $0.cwd == c }?.name ?? "") }.sorted { ($1.used, $0.path) < ($0.used, $1.path) }
   }
-  public func open(_ f: Folder, in session: String, of a: Account) async throws -> NewPane {
+  /// an empty chat. The server hears of it with its first words
+  public func open(_ f: Folder, of a: Account) async throws -> Body {
     let id = "new-" + UUID().uuidString.prefix(8).lowercased()
     lock.withLock {
-      let w = house.cats.first { $0.space == a.target && $0.cwd == f.path } ?? CatHouse.Whose(space: a.target, place: a.target, bot: nil, team: session, cwd: f.path, name: f.name)
+      let w = house.cats.first { $0.space == a.target && $0.cwd == f.path } ?? CatHouse.Whose(space: a.target, place: a.target, bot: nil, team: a.target, cwd: f.path, name: f.name)
       house.drafts.append(CatHouse.Draft(id: id, whose: w))
     }
     await publish()
-    return NewPane(account: a, session: session, workspace: a.target, pane: id, name: f.name)
+    guard let b = body(id) else { throw PurrError(status: 404, message: PurrError.noPlace) }
+    return b
   }
-  public func settle(_ r: NewPane) async throws -> Opened {
-    guard let b = body(r.pane) else { throw PurrError(status: 404, message: PurrError.noPlace) }
-    return .ready(b)
-  }
-  public func trust(_ r: NewPane) async throws {}
-  public func discard(_ r: NewPane) async throws { lock.withLock { house.drafts.removeAll { $0.id == r.pane } }; await publish() }
 
   // ── tasks ──
   /// soul: the cat it is for
@@ -355,19 +309,4 @@ public final class PurrReach: Reaching, @unchecked Sendable {
     want([.tasks, .works])
   }
   public func runTask(_ id: String) async throws { try await line.runTask(id); want([.tasks, .works]) }
-
-  // ── what a server has no use for ──
-  private var none: PurrError { PurrError(status: 501, message: "not here") }
-  public func canRest(_ s: String) -> Bool { false }
-  public func wake(_ s: String) async throws { throw none }
-  public func sleep(_ s: String) async throws { throw none }
-  public func sleep(_ s: String, anyway: Bool) async throws { throw none }
-  public func rouse(_ s: String) async throws -> Woken { throw none }
-  public func tokens(_ s: String) async throws -> TokenBook { throw none }
-  public func restart(_ s: String, token: String?, words: String?) async throws -> Woken { throw none }
-  public func stirs(_ all: [String]) async throws -> [String: [Stir]] { [:] }
-  public func skills(of a: Account) async throws -> [Skill] { [] }
-  public func branch(off s: String, called name: String) async throws -> NewPane { throw none }
-  public func unsaved(in s: String) async throws -> Unsaved { throw none }
-  public func close(_ s: String) async throws { throw none }
 }

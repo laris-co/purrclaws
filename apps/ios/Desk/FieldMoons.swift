@@ -7,7 +7,7 @@ import SwiftUI
 
 extension Watch {
   /// the last picture of the screen goes into the message that is being written, and the cursor waits behind it. Nothing is sent
-  func takesLastShot(_ reach: any Reaching) {
+  func takesLastShot(_ reach: PurrReach) {
     let of = session?.id
     Task {
       guard await LastShot.allow() else { tells(L("แอปยังไม่ได้รับอนุญาตให้ดูรูป เปิดได้ที่ Settings > Apps > purrclaws > Photos", "This app may not see your photos yet. Settings > Apps > purrclaws > Photos")); return }

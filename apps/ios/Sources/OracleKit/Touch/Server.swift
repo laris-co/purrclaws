@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import OracleCore
 import Security
@@ -132,4 +131,3 @@ public struct Server: Equatable, Sendable {
     }
   }
 }
-#endif

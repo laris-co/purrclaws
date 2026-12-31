@@ -38,8 +38,8 @@ struct CatHouse: Sendable {
   func whose() -> (WireSession) -> Whose {
     let all = cats, byTag = Dictionary(all.map { ("purrbot:\($0.space):\($0.bot!)", $0) }) { a, _ in a }, byFolder = Dictionary(all.map { ($0.cwd, $0) }) { a, _ in a }
     return { s in
-      let cwd = OracleStore.trim(s.cwd ?? "/")
-      return s.tag.flatMap { byTag[$0] } ?? byFolder[cwd] ?? Whose(space: Self.others, place: Self.others, bot: nil, team: Self.others, cwd: cwd, name: OracleStore.title((Soul.key(cwd) as NSString).lastPathComponent))
+      let cwd = Called.trim(s.cwd ?? "/")
+      return s.tag.flatMap { byTag[$0] } ?? byFolder[cwd] ?? Whose(space: Self.others, place: Self.others, bot: nil, team: Self.others, cwd: cwd, name: Called.title((Soul.key(cwd) as NSString).lastPathComponent))
     }
   }
 

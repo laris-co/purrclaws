@@ -17,7 +17,7 @@ import SwiftUI
 
   /// the card it stands in, and what that one asks
   let card: Watch
-  @ObservationIgnored private let reach: any Reaching
+  @ObservationIgnored private let reach: PurrReach
   /// whom one talks to: another one in the same card ends it
   @ObservationIgnored private let who: String
   @ObservationIgnored private let engine = AVAudioEngine()
@@ -38,7 +38,7 @@ import SwiftUI
   static let pause = 1.6
   private var locale: String { Prefs.shared.lang == .th ? "th-TH" : "en-US" }
 
-  init(_ card: Watch, _ reach: any Reaching) { (self.card, self.reach, who) = (card, reach, card.seat) }
+  init(_ card: Watch, _ reach: PurrReach) { (self.card, self.reach, who) = (card, reach, card.seat) }
 
   func begin() {
     guard loop == nil else { return }
@@ -182,7 +182,7 @@ import SwiftUI
       if idle >= 5 { break }
     }
     guard !Task.isCancelled else { return }
-    let new = w.lines.filter { !before.contains($0.id) && $0.author == .oracle }.map { $0.failure.map { Say.problem($0.detail) } ?? Self.aloud($0.text) }.filter { !$0.isEmpty }
+    let new = w.lines.filter { !before.contains($0.id) && $0.author == .oracle }.map { $0.failure.map(Say.failure) ?? Self.aloud($0.text) }.filter { !$0.isEmpty }
     let text = w.problem ?? (new.isEmpty ? L("ไม่มีคำตอบกลับมา", "No answer came back") : new.joined(separator: "\n"))
     words = text; phase = .speaks
     await reader.read(text, locale)
@@ -204,7 +204,7 @@ import SwiftUI
 @MainActor @Observable final class VoiceDoor {
   static let shared = VoiceDoor()
   private(set) var talk: VoiceTalk?
-  func open(_ card: Watch, _ reach: any Reaching) { close(); talk = VoiceTalk(card, reach); talk?.begin() }
+  func open(_ card: Watch, _ reach: PurrReach) { close(); talk = VoiceTalk(card, reach); talk?.begin() }
   /// the talk in this card
   func at(_ card: Watch) -> VoiceTalk? { talk.flatMap { $0.card === card ? $0 : nil } }
   func close() { talk?.end(); talk = nil }

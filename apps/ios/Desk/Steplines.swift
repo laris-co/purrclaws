@@ -54,7 +54,7 @@ private struct StepLine: View {
         VStack(alignment: .leading, spacing: 8) {
           if step.kind == .tool {
             // (what it looked at, or made: that is why one opens such a step. What it was asked stands under it)
-            let shots = Boot.shared.store.pictures(of: step, in: chat)
+            let shots = step.pictures
             if !shots.isEmpty { StepShots(w: w, id: id, files: Array(shots.prefix(4))) }
             if let i = step.input, !i.isEmpty { box(L("สั่งว่า", "Asked"), i, " in") }
             if let t = step.text, !t.isEmpty { box(Say.outcome(step, L("ได้ผลว่า", "Result")), t, " out") }
@@ -66,7 +66,7 @@ private struct StepLine: View {
     .background(alignment: .topLeading) { GeometryReader { g in Rectangle().fill(T.ink(0.14)).frame(width: 1, height: isLast ? (isFirst ? 0 : Self.tall / 2) : g.size.height - (isFirst ? Self.tall / 2 : 0)).offset(x: Self.sign / 2, y: isFirst ? Self.tall / 2 : 0) } }
   }
   /// the picture it looked at. (Not those that a command only names: most of them are not there yet, or not any more)
-  private var looked: Attachment? { step.state == .ok && (step.tool == "Read" || !step.pictures.isEmpty) ? Boot.shared.store.pictures(of: step, in: chat).first : nil }
+  private var looked: Attachment? { step.state == .ok && (step.tool == "Read" || !step.pictures.isEmpty) ? step.pictures.first : nil }
   /// as it was, eight lines of it; the rest with a press
   private func box(_ title: String, _ text: String, _ part: String) -> some View {
     let all = w.unfolded.contains(id + part), long = text.count > 600 || text.split(separator: "\n", omittingEmptySubsequences: false).count > 9
@@ -109,8 +109,8 @@ struct LiveShot: View {
       } else if !isGone { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(T.ink(0.06)).frame(width: Self.high * 1.3, height: Self.high) }
     }.frame(height: Self.high, alignment: .topLeading)
       .task(id: step.state) {
-        guard picture == nil, let f = Boot.shared.store.pictures(of: step, in: chat).first else { return }
-        let url: URL? = if let l = f.local { l } else { await Boot.shared.store.shown(f) }
+        guard picture == nil, let f = step.pictures.first else { return }
+        let url: URL? = if let l = f.local { l } else { await Boot.shared.link.shown(f) }
         guard !Task.isCancelled else { return }
         let p = if let url { await Pictures.prepare(url, max: 300, keeps: false) } else { PlatformImage?.none }
         guard !Task.isCancelled else { return }

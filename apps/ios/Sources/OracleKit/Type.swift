@@ -36,13 +36,3 @@ public struct Txt: View {
   @Environment(\.dynamicTypeSize) private var reader
   public var body: some View { let r = role.scaled(reader); Text(words).font(r.font).foregroundStyle(color).lineBox(words.isThai ? r.thai : r.line, size: r.size) }
 }
-
-/// the menu bar's item: a sign, and how many wait for the person
-public struct MenuBarMark: View {
-  let store: OracleStore, symbol: String
-  public init(_ store: OracleStore, symbol: String) { self.store = store; self.symbol = symbol }
-  public var body: some View {
-    let n = store.waits
-    HStack(spacing: 3) { Image(systemName: symbol); if n > 0 { Text("\(n)").monospacedDigit() } }.accessibilityLabel(n > 0 ? L("\(n) อย่างรอคุณ", "\(n) waiting for you") : "Oracle Chat")
-  }
-}

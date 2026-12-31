@@ -15,7 +15,7 @@ struct SettingsView: View {
         Section {
           LabeledContent(boot.server?.name ?? "purrclaws") { Text(state) }
           if let u = boot.server?.address { LabeledContent(L("ที่อยู่", "Address")) { Text(u.host() ?? "").lineLimit(1).truncationMode(.middle).textSelection(.enabled) } }
-          if case .offline = boot.store.connection { Button(L("ลองต่อตอนนี้", "Try now")) { boot.store.reconnect() } }
+          if case .offline = boot.link.connection { Button(L("ลองต่อตอนนี้", "Try now")) { boot.link.reconnect() } }
           Button(L("ใช้เซิร์ฟเวอร์อื่น", "Use another server")) { leaves = true }
             .confirmationDialog(L("ออกจาก \(boot.server?.name ?? "purrclaws")?", "Leave \(boot.server?.name ?? "purrclaws")?"), isPresented: $leaves, titleVisibility: .visible) { Button(L("ใช้เซิร์ฟเวอร์อื่น", "Use another server")) { boot.leave() } } message: { Text(L("จะกลับมาต้องใส่ที่อยู่อีกครั้ง", "To come back, type its address once more.")) }
         } header: { Text(L("เซิร์ฟเวอร์", "Server")) }
@@ -34,5 +34,5 @@ struct SettingsView: View {
     }
   }
   private static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
-  private var state: String { switch boot.store.connection { case .online: L("ต่ออยู่", "connected"); case .connecting: L("กำลังต่อ", "connecting"); case .offline: L("ต่อไม่ติด กำลังลองใหม่", "not connected, trying again") } }
+  private var state: String { switch boot.link.connection { case .online: L("ต่ออยู่", "connected"); case .connecting: L("กำลังต่อ", "connecting"); case .offline: L("ต่อไม่ติด กำลังลองใหม่", "not connected, trying again") } }
 }

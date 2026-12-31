@@ -2,22 +2,18 @@ import OracleCore
 import QuickLook
 import SwiftUI
 
-/// draws its content anew when the pointer comes or goes. With an id, a stage can point at it too (`hover=ID`).
+/// draws its content anew when the pointer comes or goes
 public struct Hover<Content: View>: View {
-  let id: String, content: (Bool) -> Content
+  let content: (Bool) -> Content
   @State private var over = false
-  public init(_ id: String = "", @ViewBuilder content: @escaping (Bool) -> Content) { self.id = id; self.content = content }
-  public var body: some View { content(over || (!id.isEmpty && Boot.shared.nav.hovered == id)).onHover { over = $0 } }
+  public init(@ViewBuilder content: @escaping (Bool) -> Content) { self.content = content }
+  public var body: some View { content(over).onHover { over = $0 } }
 }
 
 extension View {
   /// files dropped anywhere on this view
   public func takesFiles(over: Binding<Bool>, _ then: @escaping ([URL]) -> Void) -> some View {
-    #if os(iOS)
     onDrop(of: [.item], delegate: FileDrop(over: over, then: then))
-    #else
-    dropDestination(for: URL.self) { urls, _ in let f = urls.filter(\.isFileURL); if !f.isEmpty { then(f) }; return !f.isEmpty } isTargeted: { over.wrappedValue = $0 }
-    #endif
   }
 }
 
@@ -40,7 +36,7 @@ public struct Picture: View {
           // (what is cut off is not to be pressed: it would lie over the picture beside it)
           .contentShape(.rect(cornerRadius: radius, style: .continuous))
       }.buttonStyle(.plain).hand().help(file.name).accessibilityLabel(L("ดูรูป \(file.name)", "Look at \(file.name)")).quickLookPreview($shown)
-    } else if Self.fetches || file.path.hasPrefix("shot:") || file.path.hasPrefix("disk:") {
+    } else {
       ZStack {
         RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.primary.opacity(0.06))
         if isGone { Label(L("เปิดรูป \(file.name) ไม่ได้", "\(file.name) cannot be shown"), systemImage: "photo").font(.footnote).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 10) } else { ProgressView() }
@@ -59,24 +55,8 @@ public struct Picture: View {
     }
   }
   private func fetch() async {
-    guard let u = await Boot.shared.store.shown(file) else { return }
+    guard let u = await Boot.shared.link.shown(file) else { return }
     await Pictures.prepare(u, max: max(width, height))
     copy = u
-  }
-  /// an iPad has to fetch what lies on the computer. On a Mac that is this very disk, but for a picture out of a transcript elsewhere
-  #if os(iOS)
-  private static let fetches = true
-  #else
-  private static let fetches = false
-  #endif
-}
-
-/// The pictures of a step that somebody opened, beside each other. Its height is the same before they are there and after: the chat stays where it is.
-/// Nothing of this is asked for or loaded while the step is closed
-public struct StepPictures: View {
-  let files: [Attachment], width: CGFloat, height: CGFloat
-  public init(_ files: [Attachment], width: CGFloat, height: CGFloat) { self.files = files; self.width = width; self.height = height }
-  public var body: some View {
-    ScrollView(.horizontal) { LazyHStack(spacing: 10) { ForEach(files) { Picture($0, width: width, height: height, crop: false) } } }.scrollIndicators(.hidden).frame(height: height)
   }
 }

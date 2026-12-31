@@ -13,10 +13,9 @@ enum Lane {
 struct Overview<Top: View>: View {
   let desk: Desk
   @ViewBuilder let top: () -> Top
-  @State private var over = false
   @State private var heal: CGFloat = 0
   var body: some View {
-    let all = desk.rows(under: over), pins = desk.pinsAside ? [] : desk.pins
+    let all = desk.machines, pins = desk.pinsAside ? [] : desk.pins
     GeometryReader { g in
       // whoever is looked at stands beside the page, not on it
       let ground = desk.under(g.size.width), isGone = desk.ground(g.size.width).isFull, room = g.size.width - ground.taken, gut = desk.gutters(room), width = room - gut.left - gut.right, narrow = room < 600, slim = width < 480 || g.size.height < 420
@@ -36,12 +35,12 @@ struct Overview<Top: View>: View {
                 case .chats: ChatsPage(desk: desk)
                 case .tasks: JobsPage(desk: desk)
                 }
-              }.padding(.horizontal, narrow ? 8 : 24).onHover { over = $0 }
+              }.padding(.horizontal, narrow ? 8 : 24)
               if !all.isEmpty { foot(narrow) }
             }.frame(minWidth: 0, maxWidth: 1100, alignment: .leading).frame(minWidth: 0, maxWidth: .infinity).thinScrollers()
           }
           .contentMargins(.bottom, desk.covers(ground), for: .scrollContent)
-          .onChange(of: desk.reach.board.looked, initial: true) { desk.reread() }.onChange(of: desk.reach.board.souls) { desk.seesWhoStops() }
+          .onChange(of: desk.reach.board.souls) { desk.seesWhoStops() }
           .onChange(of: desk.page) { if desk.fresh == nil { to.scrollTo("top", anchor: .top) } }
           .onChange(of: desk.isFirst, initial: true) { if desk.isFirst { desk.comesHome() } }
           .onChange(of: desk.homes) { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.25)) { to.scrollTo("top", anchor: .top) } }
@@ -134,7 +133,7 @@ private struct MachineRow: View {
   var body: some View {
     let some = !m.sessions.isEmpty || m.crews.count > 1, open = desk.isOpen(m) && some
     VStack(spacing: 0) {
-      Hover("machine:" + m.id) { over in
+      Hover { over in
         HStack(spacing: 0) {
           Button { if some { desk.turn(m.id) } } label: { (narrow ? AnyView(tight(open)) : AnyView(wide(open))).padding(.leading, Lane.side).frame(maxHeight: .infinity).contentShape(Rectangle()) }
             .holdable().hand(some).calls(desk, m).accessibilityLabel("\(m.name), \(about), \(m.sessions.count)").accessibilityValue(open ? L("กางอยู่", "unfolded") : "")
@@ -179,7 +178,7 @@ private struct CrewRow: View {
   var body: some View {
     let open = desk.isOpen(c)
     VStack(spacing: 0) {
-      Hover("crew:" + c.id) { over in
+      Hover { over in
         HStack(spacing: 0) {
           Button { desk.turn(c.id) } label: {
             HStack(spacing: 0) {
@@ -230,7 +229,7 @@ private struct ChatsPage: View {
       if all.isEmpty { Txt(L("ยังไม่มีแชต กด “แชตใหม่” แล้วเลือกแมวสักตัว", "No chat yet. Press “New chat” and choose a cat"), .body, T.text2).padding(.horizontal, narrow ? 16 : 16).padding(.vertical, 26) }
       LazyVStack(spacing: 0) {
         ForEach(all.prefix(most)) { s in
-          Hover("chat:" + s.id) { over in
+          Hover { over in
             Button { desk.read(s) } label: {
               HStack(spacing: 13) {
                 FaceView(desk.face(s), size: Lane.face + 4).overlay { if Mood(s) == .works { SpinArc(Mood.works.ink, width: 2, part: 0.35, seconds: 1.6).padding(-4) } }
@@ -256,7 +255,7 @@ private struct Tile: View {
   let desk: Desk, s: Session, name: String
   var body: some View {
     let mood = Mood(s), fresh = desk.fresh == s.id, looked = desk.isLooked(s), about = s.about
-    Hover("session:" + s.id) { over in
+    Hover { over in
       Button { desk.look(s) } label: {
         HStack(spacing: 11) {
           FaceView(desk.face(s), size: Lane.face)
@@ -269,7 +268,7 @@ private struct Tile: View {
             Txt(mood == .needs || about.isEmpty ? mood.words : about, .small.weight(mood == .needs ? .semibold : .regular), mood == .needs ? T.needsText : mood == .works ? T.worksText : T.text2).lineLimit(1)
           }
           Spacer(minLength: 0)
-          if [.done, .free].contains(mood), !s.isNew, case let h = desk.said(s), h > 0 { Txt(Resting.since(h), .small, T.text3).monospacedDigit().lineLimit(1).fixedSize() }
+          if [.done, .free].contains(mood), !s.isNew, case let h = desk.said(s), h > 0 { Txt(Desk.ago(h), .small, T.text3).monospacedDigit().lineLimit(1).fixedSize() }
         }.padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: Hand.tile, alignment: .leading).background(fresh ? T.picked : T.tile, in: .rect(cornerRadius: 13, style: .continuous))
           .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(T.ink(over ? 0.05 : 0)).strokeBorder(T.ink(looked ? 0.3 : 0), lineWidth: 1.5)).contentShape(.rect(cornerRadius: 13, style: .continuous))
       }.holdable().hand().holds(desk, s).accessibilityLabel([name, mood.words, about].filter { !$0.isEmpty }.joined(separator: ", "))
