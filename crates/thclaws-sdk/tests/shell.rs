@@ -91,6 +91,17 @@ async fn the_folders_variables_and_never_the_key() {
     assert!(said.contains("THCLAWS_MODEL=zai/glm-5.4"));
 }
 
+/// The next server ends only what carries the list's mark: without it on a real command, nothing left over is ever ended.
+async fn a_command_carries_the_mark_of_the_list() {
+    let p = place();
+    let (e, _) = engine();
+    let list = p.root.join("commands");
+    let e = e.commands_file(&list);
+    let turn = turn(&p.folder("work"), &(bash("printf %s \"$PURRCLAWS_COMMANDS\"") + "\nsay ok"));
+    let (ok, said) = ends(&all(&e, turn, Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said == list.display().to_string(), "{said}");
+}
+
 /// The key's own file, with a yes to everything, and written so that no filter for the plain key would see it.
 async fn no_command_opens_the_file_with_the_key() {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap()).canonicalize().unwrap();
@@ -121,6 +132,34 @@ async fn no_command_opens_the_file_with_the_key() {
     let refused = if cfg!(target_os = "macos") { "Operation not permitted" } else { "Permission denied" };
     assert!(!said.contains("bWFkZS11cC1rZXk") && !said.contains("b2YtYW5vdGhl") && said.matches(refused).count() >= 5, "{said}");
     assert!(said.contains("beside it") && said.contains("/usr/bin/env"), "{said}");
+}
+
+/// Landlock cannot close one file in the turn's folder, so there a shell does not start, and the words say what to do.
+async fn on_linux_no_shell_in_a_folder_that_holds_a_key() {
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    let p = place();
+    let dir = p.folder("secrets/keys");
+    std::fs::write(p.root.join("secrets/zai"), KEY).unwrap();
+    std::fs::write(dir.join("api.example.com"), "made-up-key-of-another-service").unwrap();
+    for closed in ["zai", "keys"] {
+        let (e, _) = engine();
+        let e = match closed {
+            "zai" => e.key_file(p.root.join("secrets/zai")),
+            _ => e.key_folder(&dir),
+        };
+        let turn = turn(&p.root, &(bash("base64 < secrets/zai; base64 < secrets/keys/api.example.com") + "\nsay ok"));
+        let (ok, said) = ends(&all(&e, turn, Arc::new(AllowAll)).await).remove(0);
+        assert!(!ok && said.contains("there is no shell in this chat") && said.contains("PURRCLAWS_GLM_KEY_FILE"), "{said}");
+        assert!(!said.contains("bWFkZS11cC1rZXk") && !said.contains("b2YtYW5vdGhl"), "{said}");
+    }
+    // a folder beside the keys has its shell
+    let (e, _) = engine();
+    let e = e.key_file(p.root.join("secrets/zai"));
+    let beside = p.folder("work");
+    let (ok, said) = ends(&all(&e, turn(&beside, &(bash("echo here") + "\nsay ok")), Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said == "here", "{said}");
 }
 
 /// Also when the key is in the turn's own folder. (Landlock only grants: a folder that is open is open with all in it.)
@@ -264,8 +303,8 @@ fn main() {
         }))),*] };
     }
     let all = test! {
-        allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
-        no_command_opens_the_file_with_the_key on_a_mac_the_key_is_not_moved_or_cloned
+        allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key a_command_carries_the_mark_of_the_list
+        no_command_opens_the_file_with_the_key on_linux_no_shell_in_a_folder_that_holds_a_key on_a_mac_the_key_is_not_moved_or_cloned
         no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
     };
     let mut failed = false;

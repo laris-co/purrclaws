@@ -33,7 +33,7 @@ type Run = {
   key?: string; // this turn's own Z.ai key, or its pass
 };
 type Order =
-  | { t: "init"; sessions: string; keys: Record<string, string>; door?: string }
+  | { t: "init"; sessions: string; keys: Record<string, string>; door?: string; closed?: string[] }
   | { t: "keys"; keys: Record<string, string> }
   | ({ t: "run" } & Run)
   | { t: "answer"; ask: number; ok: boolean; why?: string }
@@ -80,6 +80,8 @@ let sdk: any, wireUp: any, imports: any, prompts: { load: any; ids: string[] }, 
 let sessionsRoot = ""; // omp's own sessions folder: shared with `omp` in a terminal, on purpose
 let keys: Record<string, string> = {};
 let door: string | undefined; // who is asked in Z.ai's place
+/** where the server's keys are: no file tool opens them */
+let keyPlaces: string[] = [];
 const own = new Map<number, string>(); // the keys of turns that brought one
 
 // a Z.ai key by its shape: with a door this host does not know the key, and a command may still print one that it found
@@ -157,6 +159,7 @@ async function init(m: Extract<Order, { t: "init" }>) {
     "launch.enabled": false,
   });
   door = m.door;
+  keyPlaces = m.closed ?? [];
   registry = registryFor(auth);
   send({ t: "ready", version: sdk.VERSION, ms: Math.round(performance.now() - started) });
 }
@@ -337,7 +340,7 @@ async function run(m: Run, live: Live): Promise<void> {
 
     const images: object[] = [];
     const also: string[] = []; // staged uploads a fenced turn may read although they lie outside its folder
-    let prompt = fence ? withoutMentions(m.prompt) : await ownMentions(m.prompt, cwd);
+    let prompt = fence ? withoutMentions(m.prompt) : await ownMentions(m.prompt, cwd, keyPlaces);
     for (const a of m.attachments) {
       if (/^image\/(png|jpe?g|gif|webp)$/.test(a.mediaType)) images.push({ type: "image", mimeType: a.mediaType, data: (await readFile(a.path)).toString("base64") });
       else {
@@ -348,7 +351,7 @@ async function run(m: Run, live: Live): Promise<void> {
     }
 
     const tools = fence ? (m.plan ? TOOLS.fencePlan : TOOLS.fence) : m.plan ? TOOLS.plan : TOOLS.all;
-    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean, also, fence: fence ? { root: fence, also } : undefined });
+    const guard = gate({ ask: askFor(m.turn, live), cwd, tools, clean, also, closed: keyPlaces, fence: fence ? { root: fence, also } : undefined });
     const own = (pi: any) => {
       guard(pi);
       if (fence) fenced(pi, { root: fence, cwd, also, plan: m.plan, natives });
