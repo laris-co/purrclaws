@@ -134,14 +134,15 @@ pub async fn call(app: &App, name: &str, args: &[String]) -> Ran {
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (mut output, mut error) = (Vec::new(), Vec::new());
     let all = async { tokio::join!(child.wait(), first(stdout, &mut output), first(stderr, &mut error)).0 };
-    let end = tokio::time::timeout(PATIENCE, all).await;
+    let patience = app.settings.limit(PATIENCE);
+    let end = tokio::time::timeout(patience, all).await;
     let said = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     let (output, mut error) = (said(&output), said(&error));
     let code = match end {
         Ok(status) => status.map_or(-1, code_of),
         // what it said until then is still worth reading
         Err(_) => {
-            error.push_str(&format!("plugin \"{name}\" did not end in 60 s: stopped\n"));
+            error.push_str(&format!("plugin \"{name}\" did not end in {} s: stopped\n", patience.as_secs()));
             124
         }
     };

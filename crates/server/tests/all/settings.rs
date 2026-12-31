@@ -1,6 +1,11 @@
 //! Settings and system routes over real HTTP.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use crate::common::{REMOTE, Server, error};
+use purr_engine::{Approver, CancellationToken, Engine, Events, Model, Status, Turn};
+use purrclaws::{App, engines};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -130,4 +135,37 @@ async fn an_engine_of_ours_has_a_switch() {
     assert!(error(put("/api/engines/fake", r#"{"on":false}"#).await).await.1.contains("pick another default first"));
     assert_eq!(put("/api/engines/nosuch", r#"{"on":false}"#).await.status(), 404);
     assert_eq!(put("/api/engines/fake", r#"{"on":"no"}"#).await.status(), 422);
+}
+
+/// An engine that takes its time over its list of models: longer than the 15 s an engine plugin has.
+struct Slow;
+#[async_trait::async_trait]
+impl Engine for Slow {
+    fn id(&self) -> &'static str {
+        "slow"
+    }
+    fn label(&self) -> &'static str {
+        "Slow"
+    }
+    fn note(&self) -> &'static str {
+        "a test"
+    }
+    async fn status(&self) -> Status {
+        Status { ready: true, text: "here".into() }
+    }
+    async fn models(&self) -> purr_engine::Result<Vec<Model>> {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        Ok(vec![])
+    }
+    fn run(&self, _: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
+        Box::pin(futures::stream::empty())
+    }
+}
+
+/// On a machine that stands still an answer takes long and nothing is broken: a test stretches the limit (`Settings::limit`).
+#[tokio::test(start_paused = true)]
+async fn a_test_stretches_the_wait_for_a_list_of_models() {
+    let (app, _dir) = App::for_test();
+    app.engines.add(Arc::new(Slow));
+    assert_eq!(engines::models(&app, "slow").await.map(|m| m.len()).map_err(|f| f.message), Ok(0));
 }

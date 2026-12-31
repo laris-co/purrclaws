@@ -201,12 +201,12 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
     let Some(e) = app.engines.get(id) else {
         // the plugin host knows why: no such plugin, off, or one that brings no engine
         let none = || Fail::not_found(format!("no plugin \"{id}\""));
-        return manager::call(app, id, "engine/models", json!({}), None, MODELS_WAIT).await.and(Err(none()));
+        return manager::call(app, id, "engine/models", json!({}), None, app.settings.limit(MODELS_WAIT)).await.and(Err(none()));
     };
     if is_off(app, id) {
         return Err(off(e.label()));
     }
-    let wait = if is_built_in(id) { OWN_MODELS_WAIT } else { MODELS_WAIT };
+    let wait = app.settings.limit(if is_built_in(id) { OWN_MODELS_WAIT } else { MODELS_WAIT });
     match tokio::time::timeout(wait, e.models()).await {
         Ok(Ok(own)) => {
             let others = services::models(app, e.as_ref()).await;

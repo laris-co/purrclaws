@@ -327,3 +327,9 @@ Every route has a case. These have only their refusals, or not their best answer
 | GET | `/openapi/json` | admin | [http/openapi.ts](../../server/http/openapi.ts) | shell 3 |
 
 <!-- end -->
+
+## What no question asks
+
+[branches.md](branches.md) lists the branches of the Bun server's routes that no recorded question runs. It is written
+by `bun --bun vite build && bun scripts/contract/branches.ts`, on purpose and not by CI. CI does check that
+[parity.md](parity.md) is what `check --parity` writes.

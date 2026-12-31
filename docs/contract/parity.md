@@ -2,7 +2,7 @@
 
 Written by `bun scripts/contract check --parity docs/contract/parity.md ./target/debug/purrclaws`: do not edit it.
 
-Of 1436 questions, 1254 are answered as the Bun server answered them, 182 differ as wanted, 0 differ, 0 are missing.
+Of 1436 questions, 1249 are answered as the Bun server answered them, 187 differ as wanted, 0 differ, 0 are missing.
 [README.md](README.md) says how the answers were recorded and how they are compared.
 
 | group | routes | cases | ok | allowed | differs | missing |
@@ -13,7 +13,7 @@ Of 1436 questions, 1254 are answered as the Bun server answered them, 182 differ
 | `signin` | 13 | 48 | 31 | 17 | 0 | 0 |
 | `settings` | 13 | 38 | 25 | 13 | 0 | 0 |
 | `system` | 15 | 28 | 22 | 6 | 0 | 0 |
-| `turns` | 13 | 39 | 19 | 20 | 0 | 0 |
+| `turns` | 13 | 39 | 18 | 21 | 0 | 0 |
 | `omp` | 6 | 16 | 0 | 16 | 0 | 0 |
 | `sessions` | 20 | 92 | 73 | 19 | 0 | 0 |
 | `claude-code` | 9 | 15 | 1 | 14 | 0 | 0 |
@@ -26,16 +26,16 @@ Of 1436 questions, 1254 are answered as the Bun server answered them, 182 differ
 | `tasks` | 6 | 23 | 22 | 1 | 0 | 0 |
 | `herdr` | 10 | 18 | 14 | 4 | 0 | 0 |
 | `term` | 1 | 9 | 7 | 2 | 0 | 0 |
-| `hub` | 6 | 23 | 20 | 3 | 0 | 0 |
+| `hub` | 6 | 23 | 19 | 4 | 0 | 0 |
 | `plugins` | 5 | 25 | 20 | 5 | 0 | 0 |
 | `brain` | 7 | 24 | 21 | 3 | 0 | 0 |
 | `mcp` | 1 | 14 | 14 | 0 | 0 | 0 |
 | `debug` | 5 | 7 | 6 | 1 | 0 | 0 |
 | `data` | 4 | 7 | 6 | 1 | 0 | 0 |
-| `edges` | 85 | 221 | 194 | 27 | 0 | 0 |
-| `chains` | 5 | 7 | 6 | 1 | 0 | 0 |
-| `engine-plugin` | 11 | 19 | 14 | 5 | 0 | 0 |
-| **all** | 158 | 1436 | 1254 | 182 | 0 | 0 |
+| `edges` | 85 | 221 | 193 | 28 | 0 | 0 |
+| `chains` | 5 | 7 | 5 | 2 | 0 | 0 |
+| `engine-plugin` | 11 | 19 | 13 | 6 | 0 | 0 |
+| **all** | 158 | 1436 | 1249 | 187 | 0 | 0 |
 
 ## The differences that are wanted
 
@@ -47,7 +47,13 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `shell/origin-null` at `status`, right: `403`: a page with no origin of its own (Origin: null) is another site's page; the old code fell over it with a 500
 - `shell/origin-null` at `body`, right: `{"error":"origin not allowed"}`: a page with no origin of its own (Origin: null) is another site's page; the old code fell over it with a 500
 - `shell/head#HEAD /api/sessions/*` at `headers.etag`: the messages of every engine's session have a version, so the page is told 304; the old code gave one only to Claude Code's (#22)
+- `shell/document` at `body.operations[164]`: the same route in the API document (#111)
+- `shell/document` at `body.operations[4]`: taking a model service away, in the API document (#115)
+- `shell/document` at `body.operations[43]`: the list of model services, in the API document (#115)
+- `shell/document` at `body.operations[165]`: adding a model service, in the API document (#115)
 - `shell/document` at `body.title`, right: `purrclaws API`: the document has our own title (#20)
+- `shell/document` at `body.operations[71]`: the session tail route is in the API document now; the old server never put it there (#92)
+- `shell/document` at `body.operations[111]`: the route that stops a brain build is in the API document now; the old server never put it there (#92)
 - `shell/sign-in-page` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/sign-in-page` at `body[5]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/waiting-page` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
@@ -59,12 +65,19 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `shell/invite-page-too-old` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/a-page-on-this-computer` at `status`, right: `403`: a page on another localhost port (its Origin is not the Host it asks) is another program; the old code trusted any 127.0.0.1/localhost origin, which let a neighbour drive and read the API (#13)
 - `shell/a-page-on-this-computer` at `body`, right: `{"error":"origin not allowed"}`: a page on another localhost port is another program; the old code trusted any 127.0.0.1/localhost origin (#13)
+- `shell/sign-in-page` at `body`: the pages before signing in speak Thai to a Thai reader and say when a pairing link is dead: a few script lines more
+- `shell/invite-page` at `body`: the pages before signing in speak Thai to a Thai reader and say when a pairing link is dead: a few script lines more
 - `shell/sign-in-page` at `body[6]`: the sign-in page's inline script carries a per-request CSP nonce now, so no page can inject one (#13)
 - `shell/waiting-page` at `body[5]`: the waiting page's inline script carries a per-request CSP nonce now (#13)
 - `shell/invite-page` at `body[7]`: the set-password page's inline script carries a per-request CSP nonce now (#13)
 
 ### roles
 
+- `roles/the-table` at `body.routes[route=GET /api/sessions/:id/tail]`: the end of a session with times, for the command line: the old one read Claude Code's transcripts itself (#13)
+- `roles/the-table` at `body.routes[route=PUT /api/engines/:id]`: an engine of this server has a switch, as an engine plugin has: a route the old backend did not have (#111)
+- `roles/the-table` at `body.routes[route=GET /api/model-services]`: models besides Z.ai's are asked at a model service: routes the old backend did not have (#115)
+- `roles/the-table` at `body.routes[route=PUT /api/model-services/:id]`: a model service is added or changed (#115)
+- `roles/the-table` at `body.routes[route=DELETE /api/model-services/:id]`: a model service is taken away (#115)
 - `roles/the-table` at `body.routes[route=POST /api/brain/build/stop]`: a build can be stopped: a route the old backend did not have (#23)
 - `roles/a-user-meets-admin-routes#POST /api/plugins/ghost`: a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500
 - `roles/another-sites-page#POST /api/plugins/ghost`: a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500
@@ -106,6 +119,7 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `settings/engines*` at `body[id=thclaws].status`: thClaws is part of the server, not a plugin with a process of its own
 - `settings/engines*` at `body[id=thclaws].on`: thClaws is part of the server, not a plugin with a process of its own
 - `settings/auth*` at `body.tokens`, right: `[]`: what a turn can run on is what thClaws or omp can use: Claude logins are gone (#20)
+- `settings/models-unknown-provider`: a key that Settings does not have is said so, as POST /api/turn says it; the old backend answered an empty list, because it had no Claude Code here to ask (#50)
 - `settings/auth*` at `body.providers`, right: `[]`: what a turn can run on is what thClaws or omp can use: only providers on Z.ai are offered, and the test home has none (#20)
 - `settings/auth*` at `body.folder.gateway`, right: `api.z.ai`: a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)
 - `settings/auth*` at `body.server.gateway`, right: `api.z.ai`: a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)
@@ -119,6 +133,7 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 
 ### system
 
+- `system/info` at `body.fenced`, right: `false`: new: is this server fenced off from the commands of its agents (docs/security.md); the check runs it on this computer, where it is not
 - `system/info` at `body.claude`, right: `thclaws`: there is no Claude Code here: `claude` is the page's old name for what runs a turn, the default engine
 - `system/info*` at `body.claudeVersion`: there is no Claude Code here: `claudeVersion` is the page's old name for the default engine's own version
 - `system/info` at `body.gateway`, right: `api.z.ai`: a turn with a GLM key goes to Z.ai; the old null reads as Claude on the page (#20)
@@ -149,6 +164,7 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `turns/new-chat-status` at `body.engine`, right: `thClaws`: thClaws is part of the server, not a plugin with a process of its own
 - `turns/a-bots-turn` at `["what the bot remembers of it"].body`: a bot remembers a turn on every engine; the old server only one on Claude Code
 - `turns/a-provider-of-the-settings`: a provider that is not Z.ai is refused: no engine here could use it (#20)
+- `turns/new-chat-in-its-folder` at `body[sessionId=<chat>].tag`, right: `purrbot:demo-team:alpha-oracle`: a chat in a member's own folder is that member's: it carries its tag, so the team's History lists it (#59)
 
 ### omp
 
@@ -181,8 +197,8 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `sessions/messages*` at `headers.etag`: the messages of every engine's session have a version, so the page is told 304; the old code gave one only to Claude Code's (#22)
 - `sessions/fork`: an engine that can copy a session may fork it; the old code could copy only Claude Code's
 - `sessions/fork-omp`: an engine that can copy a session may fork it; the old code could copy only Claude Code's
-- `sessions/summon-omp` at `body.error`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there
-- `sessions/keep-long-run-omp` at `body.error`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there
+- `sessions/summon-omp` at `body.error`, right: `no herdr session is running, and the default one did not start`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there
+- `sessions/keep-long-run-omp` at `body.error`, right: `no herdr session is running, and the default one did not start`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51). What it says depends on whether omp is installed there
 - `sessions/fork-herdr` at `body.error`, right: `no herdr session is running`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)
 - `sessions/messages-omp*` at `*.model`: a model has its provider's name in front, as the picker and a new turn write it
 - `sessions/summon` at `body.error`, right: `no herdr session is running, and the default one did not start`: thClaws and omp sessions run in herdr too, opened by their own engine; the old code knew Claude Code's only (#51)
@@ -190,7 +206,23 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 
 ### claude-code
 
-- `claude-code/*`: purrclaws keeps no Claude Code transcripts. These answers are here to show what a rename, a fork, a file and a 304 look like where the old backend could do them
+- `claude-code/list` at `body[sessionId=d4000000-0000-4000-8000-000000000001]`: purrclaws reads no Claude Code transcripts: the same list without the Claude session
+- `claude-code/list-after` at `body[sessionId=d4000000-0000-4000-8000-000000000001]`: purrclaws reads no Claude Code transcripts: neither that session nor a copy of it is listed
+- `claude-code/list-after` at `body[sessionId=<copy>]`: purrclaws reads no Claude Code transcripts: neither that session nor a copy of it is listed
+- `claude-code/table` at `body.rows[sessionId=d4000000-0000-4000-8000-000000000001]`: purrclaws reads no Claude Code transcripts: the table has no row for them
+- `claude-code/table` at `body.rows[sessionId=d4000000-0000-4000-8000-000000000002]`: purrclaws reads no Claude Code transcripts: the table has no row for them
+- `claude-code/table` at `body.rows[sessionId=<copy>]`: purrclaws reads no Claude Code transcripts: the table has no row for them
+- `claude-code/messages`: purrclaws reads no Claude Code transcripts: no messages
+- `claude-code/messages-after-the-rename`: purrclaws reads no Claude Code transcripts: no messages
+- `claude-code/messages-unchanged`: purrclaws reads no Claude Code transcripts: no messages, so there is no version to hold on to
+- `claude-code/rename`: purrclaws reads no Claude Code transcripts: there is no such session to rename
+- `claude-code/renamed`: purrclaws reads no Claude Code transcripts: there is no such session
+- `claude-code/fork`: purrclaws reads no Claude Code transcripts: there is no such session to fork
+- `claude-code/file`: purrclaws reads no Claude Code transcripts: the session is nobody's to file
+- `claude-code/health`: purrclaws reads no Claude Code transcripts: health says only what needs no transcript
+- `claude-code/health-at-its-limit`: purrclaws reads no Claude Code transcripts: health says only what needs no transcript, so no limit is seen
+- `claude-code/fork-meta`: purrclaws reads no Claude Code transcripts: no copy was made, so there is none to ask about
+- `claude-code/fork-messages`: purrclaws reads no Claude Code transcripts: no copy was made, so there is none to ask about
 
 ### files
 
@@ -223,19 +255,29 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 ### term
 
 - `term/refused#GET /api/term?session=a1000000-0000-4000-8000-000000000001`: a thClaws session opens in thClaws' own terminal; well asked, but not by a WebSocket (#57)
-- `term/a-session-in-a-terminal` at `["what it says about itself"][0].command`, right: `omp --resume b2000000-0000-7000-8000-000000000001 --approval-mode always-ask`: without the flag omp runs every command unasked in a terminal (#51)
+- `term/a-session-in-a-terminal` at `["what it says about itself"][0].command`: without the flag omp runs every command unasked in a terminal (#51); the extension sends omp's own screen to this server for the model, as it has no key (#52)
 
 ### hub
 
 - `hub/tree` at `body.nodes[1].last`: a thClaws or omp session has last words too (nodes[].last); the old code read them only from Claude Code's transcripts
 - `hub/tree` at `body.nodes[2].last`: a thClaws or omp session has last words too (nodes[].last); the old code read them only from Claude Code's transcripts
-- `hub/tree` at `body.nodes[3].last`: a thClaws or omp session has last words too (nodes[].last); the old code read them only from Claude Code's transcripts
 - `hub/tree` at `body["last words in the report"]`: a thClaws or omp session has last words too (nodes[].last); the old code read them only from Claude Code's transcripts
 - `hub/sync` at `["when all are in"].reports[session=a1000000-0000-4000-8000-000000000005].text`, right: `no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea`: there is no HTTP call inside the server any more, so no "turn failed: HTTP 400" stands around the reason (#47)
 - `hub/sync` at `["what main was told"][2][1]`, right: `   no such folder: <home>/Code/github.com/demo-org/alpha-oracle/wt/old-idea`: there is no HTTP call inside the server any more, so no "turn failed: HTTP 400" stands around the reason (#47)
 - `hub/send-to-a-bot-with-no-session-yet` at `["the session it started"].body[*].blocks[0].text`, right: `.thclaws/
 todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand-in listed nothing
 - `hub/send-to-a-bot-with-no-session-yet` at `*body[*].model`, right: `zai/glm-5.4`: a message that is only a tool call says its model too
+- `hub/tree` at `body.report[16]`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/tree-no-sessions` at `body.report[4]`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/send-to-a-bot-with-no-session-yet` at `["the session it started"].body[uuid=<id send-to-a-bot-with-no-session-yet.2>].blocks[0].text`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/send-to-a-bot-with-no-session-yet` at `["the session it started"].body[uuid=<id send-to-a-bot-with-no-session-yet.5>].blocks[0].text`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/sync` at `["when all are in"].reports[session=a1000000-0000-4000-8000-000000000004].text`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/sync` at `["what main was told"][1][1]`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/sync` at `["what main was told"][3][0]`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
+- `hub/tree` at `body.nodes`: a person's own chat is no checkout of the bot: the old code put a line 'to all' into it, where they read it, and carried their words to main, which stands behind no fence (#42)
+- `hub/tree` at `body.report`: a person's own chat is no checkout of the bot: the old code put a line 'to all' into it, where they read it, and carried their words to main, which stands behind no fence (#42)
+- `hub/sync` at `["what main was told"][0][0]`, right: `[purrbot sync <sync> → Alpha main] 2 worktree reports for: "What is left?"`: a person's own chat is no checkout of the bot: the old code put a line 'to all' into it, where they read it, and carried their words to main, which stands behind no fence (#42)
+- `hub/sync` at `["what main was told"][2][0]`, right: `2. a1000000 · session a1000000 · testbox · purrbot · error`: a person's own chat is no checkout of the bot: the old code put a line 'to all' into it, where they read it, and carried their words to main, which stands behind no fence (#42)
 
 ### plugins
 
@@ -243,7 +285,21 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `plugins/maw-run` at `body`, right: `{"ok":true,"code":0,"output":"hello there 2\n","error":""}`: the old server looks for plugin-host.ts in the wrong folder, so no maw plugin ran
 - `plugins/maw-run-fails` at `body`, right: `{"ok":false,"code":3,"output":"hello fail\n","error":""}`: the old server looks for plugin-host.ts in the wrong folder, so no maw plugin ran
 - `plugins/maw-bad-name`: a name that is none is a 404, as on every other route; the old answer did not fit its own schema and became a 500
-- `plugins/engine-off`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine
+- `plugins/engine-off` at `["a turn on it"]`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: the turn runs
+- `plugins/engine-off` at `["a turn that names none"]`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: the turn runs
+- `plugins/engine-off` at `["a turn on it then"]`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: the turn runs
+- `plugins/engine-off` at `["its models"].status`, right: `200`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: so its models are listed
+- `plugins/engine-off` at `["its models"].body`: which models the list names is thClaws' own
+- `plugins/engine-off` at `engines.body[id=thclaws].kind`, right: `builtin`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: it stays built in
+- `plugins/engine-off` at `engines.body[id=thclaws].ready`, right: `true`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: it stays ready
+- `plugins/engine-off` at `engines.body[id=thclaws].note`, right: `an open agent in Rust, on GLM; it runs inside this server`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: what each engine says about itself
+- `plugins/engine-off` at `engines.body[id=omp].note`, right: `oh-my-pi through its SDK: one host for all turns, approval cards`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: what each engine says about itself
+- `plugins/engine-off` at `["on, but its program is not there"].body[id=thclaws].kind`, right: `builtin`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: it stays built in
+- `plugins/engine-off` at `["on, but its program is not there"].body[id=thclaws].ready`, right: `true`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: it stays ready
+- `plugins/engine-off` at `["on, but its program is not there"].body[id=thclaws].note`, right: `an open agent in Rust, on GLM; it runs inside this server`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: what each engine says about itself
+- `plugins/engine-off` at `["on, but its program is not there"].body[id=omp].note`, right: `oh-my-pi through its SDK: one host for all turns, approval cards`: thClaws is part of the server, not a plugin to switch off; the group engine-plugin asks the same of a plugin's engine: what each engine says about itself
+- `plugins/engine-off` at `*body[id=thclaws].on`: thClaws has no switch in the plugin library, so no "on"
+- `plugins/engine-off` at `*body[id=*].status`: each engine says its own version here
 
 ### brain
 
@@ -291,10 +347,12 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `edges/plugins-and-panes#GET /api/herdr/targets`: no herdr on this machine means no panes, as GET /api/herdr says; the old code answered 500 with the runtime's own words
 - `edges/plugins-and-panes#GET /api/herdr/layout?session=e5000000-0000-4000-8000-00000000dead`: no herdr on this machine means no panes, as GET /api/herdr says; the old code answered 500 with the runtime's own words
 - `edges/teams#POST /api/workspaces/check {"path":"{home}/Code/github.com/demo-org/demo-charter"}` at `body.lines`, right: `1`: a long run is not only for Claude Code here: an engine may have a terminal of its own (thClaws and omp have), and one without is still warned of (#27)
+- `edges/a-sync-of-nobody` at `body.ask`: the hub names the person who is signed in, and "the person who runs this" where nobody is known; the old code wrote Nat (#60)
 
 ### chains
 
 - `chains/a-members-model` at `["on its own engine"].model`, right: `zai/glm-4.7`: the model that answers, and not the engine's name
+- `chains/a-line-to-all-worktrees` at `sent`: a person's own chat is no checkout of the bot: the old code put a line 'to all' into it, where they read it, and carried their words to main, which stands behind no fence (#42)
 
 ### engine-plugin
 
@@ -306,3 +364,4 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 - `engine-plugin/fork` at `body.error`, right: `a Cats session: Cats cannot copy a session. Keep chatting here.`: every engine says itself whether it can copy a session
 - `engine-plugin/summon` at `body.error`, right: `Cats has no terminal of its own: this session goes on in the chat only`: every engine says itself whether it has a terminal (#51)
 - `engine-plugin/kept` at `*.model`, right: `Cats`: an engine that names no model goes by its own name
+- `engine-plugin/in-the-list` at `body[sessionId=<cat-chat>].tag`, right: `purrbot:night-notes:notes`: a chat in a member's own folder is that member's: it carries its tag, so the team's History lists it (#59)

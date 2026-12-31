@@ -650,6 +650,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_look_that_began_after_we_asked_will_do() {
+        let (app, _d, herdr) = demo();
+        // three ask for a new look at once. The first looks; the second asked after that look began, so it looks again; the
+        // third asked before that second look began, and takes it
+        let (a, b, c) = tokio::join!(agents(&app, true), agents(&app, true), agents(&app, true));
+        assert_eq!((a.len(), b.len(), c.len()), (2, 2, 2));
+        assert_eq!(herdr.asked("pane.list").len(), 2);
+    }
+
+    #[tokio::test]
     async fn a_thclaws_that_was_reported_to_herdr() {
         let (app, _d, herdr) = demo();
         let named = |id: &str| json!({ "pane_id": id, "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/x", "agent": "thclaws", "agent_status": "idle" });

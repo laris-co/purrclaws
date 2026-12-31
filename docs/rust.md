@@ -194,7 +194,7 @@ keeps them apart). For code that means:
 - **A program that has to ask us something** gets a pass: `pass::issue(app, Kind::…, || Bearer { … })`, its token in `PURRBOT_TOKEN`,
   and you keep the `Held` for as long as the program lives. A new route for passes goes into the list in `http/pass.rs`, and
   its handler asks `who.pass` what is the asker's own.
-- `Settings::for_test` has no fence; `tests/fence.rs` says `fenced = true` for the HTTP side. What the kernel does is tried in the
+- `Settings::for_test` has no fence; `tests/all/fence.rs` says `fenced = true` for the HTTP side. What the kernel does is tried in the
   container: `scripts/proof/fence.sh`.
 
 ## The model key
