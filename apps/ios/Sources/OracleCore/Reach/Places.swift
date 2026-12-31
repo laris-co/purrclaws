@@ -52,6 +52,8 @@ public struct Body: Codable, Identifiable, Equatable, Sendable {
   public var isTwin = false
   /// it leads its team (CatHouse)
   public var isLead = false
+  /// what the cat is there for, as its team wrote it; "": it is in none
+  public var role = ""
   public var chat: ChatID { "s:" + id }
   /// "ada@garden/library"
   public var place: String { "\(user)@\(host)/\(hsession)" }

@@ -65,7 +65,7 @@ struct CatHouse: Sendable {
     }
     out += drafts.map { body($0.id, $0.whose, seat: $0.id, title: "", engine: nil, status: "idle", changed: 0) }
     let there = Set(of.keys).union(drafts.map(\.whose.key))
-    out += cats.filter { !there.contains($0.key) }.map { w in let id = "new:\(w.space)/\(w.bot!)"; return body(id, w, seat: id, title: w.about, engine: nil, status: "idle", changed: 0) }
+    out += cats.filter { !there.contains($0.key) }.map { w in let id = "new:\(w.space)/\(w.bot!)"; return body(id, w, seat: id, title: "", engine: nil, status: "idle", changed: 0) }
     out += groups.map { g in
       let id = "g:" + g.id, at = g.last?.at ?? g.createdAt, last = g.last.map { Transcript.oneLine(Transcript.plain($0.text), 90) } ?? ""
       return Body(id: id, session: id, account: Account(Self.rooms), user: "", host: Self.rooms, hsession: Self.rooms, pane: id, name: g.name, title: last, agent: "room", status: g.busy != nil ? "working" : at > (seen[id] ?? 0) && g.last != nil ? "done" : "idle", cwd: "/rooms/" + g.id, changed: at)
@@ -73,7 +73,7 @@ struct CatHouse: Sendable {
     return out
   }
   private func body(_ id: String, _ w: Whose, seat: String, title: String, engine: String?, status: String, changed: Double) -> Body {
-    Body(id: id, session: id, account: Account(w.space), user: "", host: w.place, hsession: w.team, pane: seat, name: w.name, title: title, agent: engine ?? "", status: status, cwd: w.cwd, changed: changed, isLead: w.isLead)
+    Body(id: id, session: id, account: Account(w.space), user: "", host: w.place, hsession: w.team, pane: seat, name: w.name, title: title, agent: engine ?? "", status: status, cwd: w.cwd, changed: changed, isLead: w.isLead, role: w.about)
   }
   private func title(_ s: WireSession) -> String {
     if let t = s.task { return tasks.first { $0.id == t }?.title ?? Transcript.oneLine(s.title, 90) }

@@ -58,11 +58,12 @@ struct Busy: Identifiable {
 extension OracleCore.Body {
   /// nobody has said anything in it yet
   var isNew: Bool { changed == 0 && status == "idle" }
-  /// What the chat is about. Of a cat that nobody has talked to yet, what it is there for: in the language of the app, where its team wrote both
-  @MainActor var about: String {
-    guard isNew else { return title }
-    let both = title.split(separator: "·", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-    return both.first { $0.isThai == (Prefs.shared.lang == .th) } ?? title
+  /// what the chat is about; of a cat that nobody has talked to yet, what it is there for
+  @MainActor var about: String { isNew ? does : title }
+  /// what it is there for, in the language of the app, where its team wrote both
+  @MainActor var does: String {
+    let both = role.split(separator: "·", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+    return both.first { $0.isThai == (Prefs.shared.lang == .th) } ?? role
   }
 }
 

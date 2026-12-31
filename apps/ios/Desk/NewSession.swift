@@ -100,7 +100,7 @@ struct NewSession: View {
     }
   }
   /// what a cat is there for; of a folder where it is
-  private func about(_ f: Folder) -> String { if o.at?.isLoose == true { return f.path }; return (desk.reach.board.souls.first { $0.id == f.soul }?.bodies.first { $0.isNew }?.about) ?? "" }
+  private func about(_ f: Folder) -> String { if o.at?.isLoose == true { return f.path }; return desk.reach.board.souls.first { $0.id == f.soul }?.bodies.first?.does ?? "" }
   private func already(_ f: Folder) -> String { let n = o.already(f); return L("คุยไว้แล้ว \(n) แชต", n == 1 ? "1 chat" : "\(n) chats") }
 
   private var words: some View {

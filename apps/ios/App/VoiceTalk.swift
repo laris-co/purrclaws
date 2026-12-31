@@ -85,6 +85,7 @@ import SwiftUI
 
   /// nil: nothing was said, or it rests
   private func listen() async -> String? {
+    if let s = Self.script { return await hear(s) }
     guard let r = SFSpeechRecognizer(locale: Locale(identifier: locale)), r.isAvailable else {
       phase = .refused(L("เครื่องนี้แปลงเสียงภาษานี้ไม่ได้ตอนนี้", "This device cannot turn this language into words now")); loop?.cancel(); return nil
     }
@@ -135,8 +136,20 @@ import SwiftUI
     if !said.isEmpty { wasHeard = true }
     return said.isEmpty || rests || Task.isCancelled ? nil : said
   }
-  /// PURRCLAWS_VOICE names a sound file that is heard in the place of the microphone, once: a simulator has nobody who talks
-  private static let tape = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"].flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
+  /// For a check: PURRCLAWS_VOICE names a sound file that is heard in the place of the microphone, once; or, with "say:" before them, the words themselves, where a simulator
+  /// has no recognizer
+  private static let given = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"]
+  private static let script = given.flatMap { $0.hasPrefix("say:") ? String($0.dropFirst(4)) : nil }
+  private static let tape = given.flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
+  private func hear(_ s: String) async -> String? {
+    if wasHeard { phase = .rests; return nil }
+    (words, phase, wasHeard) = ("", .listens, true)
+    try? await Task.sleep(for: .seconds(1.5))
+    for i in stride(from: 0, through: s.count, by: 3) { words = String(s.prefix(i)); loud = .random(in: 0.2...0.8); try? await Task.sleep(for: .milliseconds(110)) }
+    (words, loud) = (s, 0)
+    try? await Task.sleep(for: .seconds(Self.pause))
+    return s
+  }
   private func play(_ f: AVAudioFile, into q: SFSpeechAudioBufferRecognitionRequest) {
     f.framePosition = 0
     Task { while request === q, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096), (try? f.read(into: b)) != nil, b.frameLength > 0 { q.append(b); loud = 0.5; try? await Task.sleep(for: .seconds(Double(b.frameLength) / f.processingFormat.sampleRate)) }; loud = 0 }
