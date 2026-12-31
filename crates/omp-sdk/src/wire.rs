@@ -79,6 +79,9 @@ pub enum Order {
         keys: Keys,
         #[serde(skip_serializing_if = "Option::is_none")]
         door: Option<String>,
+        /// the files and folders with keys, on this computer: no file tool opens them
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        closed: Vec<PathBuf>,
     },
     /// the keys changed
     Keys {
@@ -220,11 +223,18 @@ mod tests {
         let keys = Keys(BTreeMap::from([("zai".to_string(), "sekret-sekret".to_string())]));
         assert_eq!(format!("{:?}", Order::Keys { keys: keys.clone() }), "Keys { keys: Keys(zai) }", "a key is not printed");
         assert_eq!(
-            serde_json::to_value(Order::Init { sessions: "/s".into(), keys: keys.clone(), door: None }).unwrap(),
+            serde_json::to_value(Order::Init { sessions: "/s".into(), keys: keys.clone(), door: None, closed: vec![] }).unwrap(),
             json!({ "t": "init", "sessions": "/s", "keys": { "zai": "sekret-sekret" } })
         );
-        let v = serde_json::to_value(Order::Init { sessions: "/s".into(), keys, door: Some("http://127.0.0.1:1/x".into()) }).unwrap();
+        let v = serde_json::to_value(Order::Init {
+            sessions: "/s".into(),
+            keys,
+            door: Some("http://127.0.0.1:1/x".into()),
+            closed: vec!["/k/glm_key".into()],
+        })
+        .unwrap();
         assert_eq!(v["door"], "http://127.0.0.1:1/x");
+        assert_eq!(v["closed"], json!(["/k/glm_key"]));
         let run = Order::Run(Run {
             turn: 7,
             session: "s".into(),

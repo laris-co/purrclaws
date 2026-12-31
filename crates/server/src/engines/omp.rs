@@ -30,6 +30,12 @@ pub fn install(app: &Arc<App>) {
     if den::is_on() {
         omp = omp.source_in(HOST_SOURCE);
     }
+    // without a container the keys are files like any other: omp's file tools are told where. Whole paths: the host's
+    // folder is not ours
+    if !app.settings.key_on_stdin() {
+        let places = [app.settings.glm_key_file.clone(), app.settings.keys_dir()];
+        omp = omp.closed(places.into_iter().filter_map(|p| std::path::absolute(p).ok()).collect());
+    }
     // how long an idle host stays: the variable the engine plugins' agents know too
     if let Some(ms) = std::env::var("PURRBOT_WARM_MS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0) {
         omp = omp.patience(Patience { idle: Duration::from_millis(ms), ..Default::default() });

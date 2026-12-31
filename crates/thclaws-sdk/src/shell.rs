@@ -62,6 +62,14 @@ fn confined(command: &str, closed: &[PathBuf]) -> Result<tokio::process::Command
     // does this computer have a sandbox at all?
     confine::shell_command_async("true")?;
     let root = Sandbox::try_root().map_err(|e| e.to_string())?.ok_or("this turn has no folder")?;
+    if let Some(file) = held(&root, closed).filter(|_| cfg!(target_os = "linux")) {
+        return Err(format!(
+            "there is no shell in this chat: its folder holds the file of a model key ({}), and Linux cannot close one file in an \
+             open folder. The file tools still work. For a shell, pick a folder for this chat that does not hold that file, or move \
+             the key out of the folders of your chats, name its new place in PURRCLAWS_GLM_KEY_FILE and start purrclaws again.",
+            file.display()
+        ));
+    }
     let mut policy = confine::build_policy(confine::ConfineMode::Workspace, &root, &[], &[], true);
     for file in closed.iter().filter_map(|f| f.canonicalize().ok()) {
         // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in
@@ -96,6 +104,13 @@ fn tighter(cmd: &tokio::process::Command, closed: &[PathBuf]) -> Option<tokio::p
     let mut c = tokio::process::Command::new(cmd.get_program());
     c.arg("-p").arg(format!("{profile}{rules}")).args(args);
     Some(c)
+}
+
+/// The first key's file that is in `root`, named from there.
+fn held(root: &Path, closed: &[PathBuf]) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    let files = closed.iter().filter_map(|f| f.canonicalize().ok()).filter(|f| f.is_file());
+    files.filter_map(|f| f.strip_prefix(&root).ok().map(Path::to_path_buf)).next()
 }
 
 fn all_but(root: PathBuf, file: &Path) -> Vec<PathBuf> {
@@ -136,6 +151,8 @@ impl Bash {
         }
         // skills address their own scripts by it, and follow the person's model
         cmd.env("THCLAWS_AGENT_DIR", workdir::current_workdir()).env("THCLAWS_MODEL", &self.model);
+        // by it the next server knows that a process it is told to end is a command of ours
+        cmd.envs(self.running.mark());
         cmd.current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         cmd.process_group(0);
