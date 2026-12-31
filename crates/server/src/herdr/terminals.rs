@@ -214,7 +214,7 @@ impl Terminals {
             }
             let _ = t.exit.subscribe().wait_for(Option::is_some).await;
             if let Some(s) = &t.session {
-                let said = tokio::time::timeout(HISTORY, catch_up::back(&app, s)).await;
+                let said = tokio::time::timeout(app.settings.limit(HISTORY), catch_up::back(&app, s)).await;
                 t.log(
                     &app,
                     "term.said",

@@ -265,5 +265,7 @@ fn main() {
         tools_by_another_name an_edit_that_grows_without_end
     }
     println!("{open} open");
+    // `exit` drops nothing
+    drop(stands);
     std::process::exit(i32::from(open > 0));
 }

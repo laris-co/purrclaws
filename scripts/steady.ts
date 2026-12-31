@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, writeF
 import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { left } from "./steady-left";
 
 const { values: o, positionals } = parseArgs({
   options: { runs: { type: "string", default: "20" }, load: { type: "string", default: "24" }, bun: { type: "boolean" }, json: { type: "string" } },
@@ -28,28 +29,16 @@ const quiet = () => loops.forEach((l) => l.kill());
 process.on("exit", quiet);
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => process.exit(1));
 
-/** Programs of a run that still live: they have its variable, or stand in its temporary folder. One started with neither
- *  (no variables, another folder) is not seen: `ps` before and after shows that one. */
-function left(tmp: string): string[] {
-  const read = (f: () => string) => {
-    try {
-      return f();
-    } catch {
-      return "";
-    }
-  };
-  return readdirSync("/proc")
-    .filter((p) => /^\d+$/.test(p) && Number(p) !== process.pid)
-    .filter((p) => read(() => readFileSync(`/proc/${p}/environ`, "utf8")).includes(mark) || read(() => readlinkSync(`/proc/${p}/cwd`)).startsWith(tmp))
-    .map((p) => read(() => readFileSync(`/proc/${p}/cmdline`, "utf8")).replaceAll("\0", " ").trim())
-    .filter(Boolean);
-}
-
 type Run = { seconds: number; passed: number; failed: string[]; programs: string[]; folders: string[]; load: number };
 const times = new Map<string, number[]>();
+/** the sessions of what we started; in a session of its own Ctrl-C no longer reaches it, so it is told to end with us */
+const sessions = new Set<number>();
+process.on("exit", () => sessions.forEach((s) => left.stop(s)));
 
 async function run(cmd: string[], env: Record<string, string>): Promise<{ code: number; text: string }> {
-  const p = Bun.spawn(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
+  // a session of its own (`detached`): what it starts stays in it, also without its variables and in another folder
+  const p = Bun.spawn(cmd, { env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe", detached: true });
+  sessions.add(p.pid);
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code: await p.exited, text: `${err}\n${out}` };
 }
@@ -80,6 +69,7 @@ if (!o.bun) {
 const runs: Run[] = [];
 for (let n = 1; n <= Number(o.runs); n++) {
   const tmp = join(root, String(n));
+  sessions.clear();
   mkdirSync(tmp);
   const env = { STEADY_RUN: root, TMPDIR: tmp };
   const t = performance.now();
@@ -99,7 +89,7 @@ for (let n = 1; n <= Number(o.runs); n++) {
     failed.push("(no test named)");
     writeFileSync(join(root, `${n}.log`), r.text);
   }
-  const one: Run = { seconds, passed, failed, programs: left(tmp), folders: readdirSync(tmp), load: loadavg()[0]! };
+  const one: Run = { seconds, passed, failed, programs: left(tmp, mark, sessions), folders: readdirSync(tmp), load: loadavg()[0]! };
   runs.push(one);
   console.log(
     `run ${String(n).padStart(2)}  ${seconds.toFixed(1).padStart(6)} s  ${passed} passed  ${failed.length} failed  left: ${one.programs.length} programs, ${one.folders.length} folders  load ${one.load.toFixed(0)}${failed.map((f) => `\n        FAILED ${f}`).join("")}`,

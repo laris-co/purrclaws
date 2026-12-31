@@ -39,7 +39,9 @@ export function fencePrefix(): string[] {
   const l = userLimits();
   const sh = [
     `ulimit -u ${accountProcs() + l.procs}`,
-    `ulimit -f ${Math.round(l.fileMb * 1024)}`, // KB blocks (bash as /bin/sh, measured on macOS)
+    // macOS: KB blocks (bash as /bin/sh, measured). Linux: /bin/sh is dash, which counts blocks of 512 bytes; it has no
+    // `ulimit -u` either, so there is no limit on processes there
+    `ulimit -f ${Math.round(l.fileMb * (process.platform === "linux" ? 2048 : 1024))}`,
     `ulimit -t ${Math.round(l.cpuSec)}`,
     `exec /usr/bin/perl -e 'setpgrp(0,0); exec @ARGV or die "exec: $!"' "$@"`,
   ].join("; ");

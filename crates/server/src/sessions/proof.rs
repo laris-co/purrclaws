@@ -161,7 +161,8 @@ pub async fn run(app: &Arc<App>) -> (bool, String) {
             ..Default::default()
         };
         let one = one_turn(app, order);
-        match tokio::time::timeout(PATIENCE, one).await {
+        let patience = app.settings.limit(PATIENCE);
+        match tokio::time::timeout(patience, one).await {
             Ok(Ok((said, model, session))) => {
                 let ok = said.contains("PONG");
                 answered += usize::from(ok);
@@ -179,7 +180,7 @@ pub async fn run(app: &Arc<App>) -> (bool, String) {
             Ok(Err(why)) => out.push(format!("✗ {} ({}): {why}", e.label(), s.text)),
             Err(_) => {
                 app.chat.stop(Some(&id), None);
-                out.push(format!("✗ {} ({}): no answer in {} s, stopped", e.label(), s.text, PATIENCE.as_secs()));
+                out.push(format!("✗ {} ({}): no answer in {} s, stopped", e.label(), s.text, patience.as_secs()));
             }
         }
     }
