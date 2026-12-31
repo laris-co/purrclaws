@@ -11,7 +11,7 @@ extension OracleStore {
   }
   nonisolated static func short(_ name: String) -> String { name.replacingOccurrences(of: #"[ -][Oo]racle$"#, with: "", options: .regularExpression) }
   nonisolated public static func title(_ slug: String) -> String { short(slug).split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ") }
-  static func trim(_ path: String) -> String { path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path }
+  nonisolated static func trim(_ path: String) -> String { path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path }
 
   func rebuild() {
     let s = files.state

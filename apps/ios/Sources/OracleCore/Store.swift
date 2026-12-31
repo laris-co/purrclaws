@@ -132,7 +132,7 @@ import Observation
   public init(api: PurrAPI, files: Files, demo: Bool = false, contacts: [WireContact]? = nil, readsRows: Bool = false) {
     self.api = api
     self.readsRows = readsRows
-    hearsLasts = api is FarReach
+    hearsLasts = api is FarReach || api is PurrReach
     self.files = files
     isDemo = demo
     let list = contacts ?? files.contacts()
@@ -157,6 +157,7 @@ import Observation
     for (id, q) in l.left ?? [:] { for x in q { conversation(id).after[x.id] = x.after }; conversation(id).pending = q.map { var m = Message(id: $0.id, author: .me, text: $0.text, at: $0.at); m.files = $0.files; m.delivery = .notSent; return m } }
     isMade = true
     (api as? FarReach)?.fills(self)
+    (api as? PurrReach)?.fills(self)
     rebuild()
   }
 

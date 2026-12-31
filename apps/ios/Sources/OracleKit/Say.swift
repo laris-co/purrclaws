@@ -142,7 +142,7 @@ import OracleCore
   static func by(_ a: Ask) -> String { a.from.map { "\($0): " } ?? a.job.map { L("งาน \(Transcript.oneLine($0, 40)): ", "Task \(Transcript.oneLine($0, 40)): ") } ?? "" }
   /// who asks, for the title of a card: the chat itself, the one of a group, or an oracle at work on a task
   public static func asker(_ a: Ask, _ c: Chat, called: String? = nil) -> String { (a.from ?? called ?? speaker(c)) + (a.job.map { L(" (งาน \(Transcript.oneLine($0, 40)))", " (task \(Transcript.oneLine($0, 40)))") } ?? "") }
-  /// The button for "and do not ask again". purrbot remembers the tool by its name and nothing else: a yes to one command is
+  /// The button for "and do not ask again". purrclaws remembers the tool by its name and nothing else: a yes to one command is
   /// from then on a yes to every command. So the words say what is let through, and never only "allow this for the chat".
   public static func always(_ a: Ask, short: Bool = false) -> String {
     guard case .approval(let tool, _, _, _) = a.kind else { return "" }
@@ -206,7 +206,7 @@ import OracleCore
   }
 
   // ── when something did not work ──
-  /// the line above the text field. What purrbot said itself is shown as it said it
+  /// the line above the text field. What purrclaws said itself is shown as it said it
   /// "silent for 2 min": an account that answered a while ago and does not now. nil: it answers
   public static func quiet(_ a: AccountState) -> String? { a.quiet.map { s in s < 60 ? L("เงียบมา \(Int(s)) วินาที", "silent for \(Int(s)) s") : L("เงียบมา \(Int(s / 60)) นาที", "silent for \(Int(s / 60)) min") } }
   /// why a computer does not answer: what ssh says of it, in words for a person
@@ -225,7 +225,7 @@ import OracleCore
     case "it is not there any more": return L("แชทนี้ไม่อยู่แล้ว", "This chat is not there any more.")
     case "it is not in that pane any more": return L("pane นี้เปลี่ยนไปเป็นเซสชันอื่นแล้ว ยังไม่ได้ส่งอะไร", "Another session runs in that pane by now. Nothing was sent.")
     case PurrError.notWhole: return L("ไฟล์ไปไม่ถึงเครื่องนั้น ยังไม่ได้ส่งอะไร ลองส่งอีกครั้ง", "The file did not get to that computer, and nothing was sent. Try it again.")
-    case PurrError.noPicture: return L("agent ไม่ได้รับรูป ข้อความอาจค้างอยู่ในช่องพิมพ์ของเทอร์มินัล ดูหน้าจอก่อนส่งซ้ำ", "agent did not take the picture. Your words may still stand in the terminal's field: look at its screen before you send them again.")
+    case PurrError.noPicture: return L("agent ไม่ได้รับรูป ข้อความอาจค้างอยู่ในช่องพิมพ์ของเทอร์มินัล ดูหน้าจอก่อนส่งซ้ำ", "The agent did not take the picture. Your words may still stand in the terminal's field: look at its screen before you send them again.")
     case PurrError.asks: return L("มันกำลังถามคุณอยู่ ตอบคำถามก่อน แล้วค่อยส่ง", "It is asking you something. Answer that first, then send this.")
     case PurrError.sleeps: return L("มันหลับอยู่ ปลุกก่อน แล้วค่อยส่งรูปหรือไฟล์", "It sleeps. Wake it first, then send a picture or a file.")
     case "it sleeps": return L("มันหลับอยู่", "It sleeps.")
@@ -233,10 +233,10 @@ import OracleCore
     case "somebody else has taken it up": return L("มีโปรเซสอื่นเปิดบทสนทนานี้ไปแล้ว ไม่ได้เปลี่ยนอะไร", "Another process has taken up this conversation. Nothing was changed.")
     case "its conversation is not there any more": return L("ไฟล์บทสนทนานี้ไม่อยู่บนเครื่องนั้นแล้ว", "Its conversation is not on that computer any more.")
     case "its herdr session does not run": return L("herdr ของทีมนี้ไม่ได้เปิดอยู่บนเครื่องนั้น เปิดก่อนแล้วค่อยปลุก", "The herdr of its team does not run on that computer. Start it there, then wake it.")
-    case "it did not end": return L("agent ยังไม่ยอมปิด มันยังตื่นอยู่เหมือนเดิม", "agent did not end. It is awake as before.")
-    case "only Claude Code can sleep": return L("ให้หลับได้เฉพาะ agent", "Only agent can sleep.")
+    case "it did not end": return L("agent ยังไม่ยอมปิด มันยังตื่นอยู่เหมือนเดิม", "The agent did not end. It is awake as before.")
+    case "only Claude Code can sleep": return L("ให้หลับได้เฉพาะ Claude Code", "Only Claude Code can sleep.")
     case "it did not wake": return L("มีอะไรรอคำตอบอยู่บนจอของมัน ตอบที่เทอร์มินัลก่อน", "Something on its screen waits for an answer. Answer it in its terminal first.")
-    case "needs a purrbot there": return L("ปลุกหรือให้หลับได้เมื่อมี purrclaws บนเครื่องนั้น", "Only a purrclaws on that computer can wake it, or let it sleep.")
+    case "needs a purrclaws there": return L("ปลุกหรือให้หลับได้เมื่อมี purrclaws บนเครื่องนั้น", "Only a purrclaws on that computer can wake it, or let it sleep.")
     case "too long to read while it sleeps": return L("แชทนี้ยาวเกินไปที่จะอ่านตอนหลับ", "This chat is too long to read while it sleeps.")
     case "no transcript": return L("ยังไม่มีบทสนทนาในแชทนี้", "There is no transcript of this chat yet.")
     case "no connection": return L("ต่อ purrclaws ไม่ติด กำลังลองใหม่ให้เอง", "No connection to purrclaws. It keeps trying by itself.")

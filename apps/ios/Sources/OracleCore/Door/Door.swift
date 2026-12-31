@@ -132,6 +132,8 @@ import Observation
       case "POST /one/esc": let w: DoorWords = try said(); try await reach.interrupt(w.id)
       case "POST /one/wake": let w: DoorWords = try said(); return .json(try await reach.rouse(w.id))
       case "POST /one/sleep": let w: DoorWords = try said(); try await reach.sleep(w.id, anyway: w.anyway == true)
+      case "POST /one/tokens": let w: DoorWords = try said(); return .json(try await reach.tokens(w.id))
+      case "POST /one/restart": let w: DoorRestart = try said(); return .json(try await reach.restart(w.id, token: w.token, words: w.words.map { String($0.prefix(2000)) }))
       case "POST /one/stirs": let i: DoorIDs = try said(); return .json(try await reach.stirs(Array(i.ids.prefix(200))))
       case "POST /one/stop": let s: DoorStop = try said(); try await reach.stop(turn: s.turn, session: s.id)
       case "POST /one/turn": return .lines(try turn(try said()))
@@ -317,6 +319,7 @@ import Observation
     n.faces = reach.board.faces.mapValues { Face(emoji: $0.emoji, color: $0.color) }
     n.pictures = reach.board.faces.compactMapValues { $0.image?.lastPathComponent }
     n.missions = reach.board.missions
+    n.oldMissions = reach.board.oldMissions
     n.rest = rest.sorted()
     n.asks = asks.sorted { $0.id < $1.id }
     n.lasts = store.lasts.filter { ids.contains($0.key) }
@@ -359,6 +362,7 @@ import Observation
     n.faces = whole(now.faces, old.faces)
     n.pictures = whole(now.pictures, old.pictures)
     n.missions = whole(now.missions, old.missions)
+    n.oldMissions = whole(now.oldMissions, old.oldMissions)
     n.rest = whole(now.rest, old.rest)
     n.asks = whole(now.asks, old.asks)
     n.lasts = more(now.lasts, old.lasts)

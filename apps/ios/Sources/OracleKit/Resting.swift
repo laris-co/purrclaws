@@ -113,7 +113,7 @@ public struct RestNote<S: ButtonStyle>: View {
       else if r.going.contains(b.id) { SpinArc(soft, width: 2, part: 0.7).frame(width: size, height: size); words(L("กำลังหลับ…", "falling asleep …"), text) }
       else if let w = r.stands[b.id] {
         if case .trust = w.opened {
-          words(L("agent ถามว่าเชื่อถือไฟล์ในโฟลเดอร์นี้ไหม", "agent asks whether it may trust the files in this folder"), alarm)
+          words(L("Claude Code ถามว่าเชื่อถือไฟล์ในโฟลเดอร์นี้ไหม", "Claude Code asks whether it may trust the files in this folder"), alarm)
           Button(L("เชื่อถือ", "Trust them")) { Task { await r.trust(b.id, true, reach) } }.buttonStyle(style); Button(L("ไม่", "No")) { Task { await r.trust(b.id, false, reach) } }.buttonStyle(style)
         } else { words(Say.problem("it did not wake"), alarm) }
       }

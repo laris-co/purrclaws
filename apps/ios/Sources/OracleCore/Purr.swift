@@ -180,7 +180,8 @@ public final class HTTPPurr: PurrAPI, @unchecked Sendable {
 
   public func sessions() async throws -> [WireSession] { try await get("/api/sessions?limit=500") }
   public func transcript(_ session: String, etag: String?) async throws -> (messages: [WireMessage], etag: String?)? {
-    var r = request("GET", "/api/sessions/\(esc(session))")
+    // (with the time of every message, which a page does not ask for)
+    var r = request("GET", "/api/sessions/\(esc(session))?times=1")
     r.timeoutInterval = 60
     if let etag { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
     let (d, h) = try await send(r)

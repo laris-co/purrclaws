@@ -123,6 +123,8 @@ public struct WireSession: Codable, Sendable {
   /// bytes of its transcript
   public var fileSize: Double?
   public var tag: String?
+  /// "thclaws", "omp"
+  public var engine: String?
   public var title: String {
     let t = [customTitle, summary, firstPrompt].compactMap { $0 }.first { !$0.isEmpty } ?? ""
     return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
@@ -153,6 +155,8 @@ public struct WireMenu: Codable, Equatable, Sendable {
   public var options: [WireAskOption]
   /// seconds until Claude Code answers it with a no by itself
   public var left: Int?
+  /// it is a card of a purrclaws server: the tool that wants to run, and all it was given
+  public var card: WireApproval?
   /// the same question, whatever is ticked by now, and wherever its lines break
   public func asks(_ m: WireMenu?) -> Bool {
     // (words of one's own are typed into their choice, and an answered question gets a tick: it is the same one)

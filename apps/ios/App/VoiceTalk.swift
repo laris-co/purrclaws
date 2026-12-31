@@ -15,8 +15,11 @@ import SwiftUI
   /// false: Apple's server turns the voice into words, because this device has no model for the language
   private(set) var isLocal = true
 
-  @ObservationIgnored private let nav: Nav
-  let chat: ChatID
+  /// the card it stands in, and what that one asks
+  let card: Watch
+  @ObservationIgnored private let reach: any Reaching
+  /// whom one talks to: another one in the same card ends it
+  @ObservationIgnored private let who: String
   @ObservationIgnored private let engine = AVAudioEngine()
   @ObservationIgnored private let reader = Reader()
   @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -35,7 +38,7 @@ import SwiftUI
   static let pause = 1.6
   private var locale: String { Prefs.shared.lang == .th ? "th-TH" : "en-US" }
 
-  init(_ nav: Nav, _ chat: ChatID) { (self.nav, self.chat) = (nav, chat) }
+  init(_ card: Watch, _ reach: any Reaching) { (self.card, self.reach, who) = (card, reach, card.seat) }
 
   func begin() {
     guard loop == nil else { return }
@@ -45,7 +48,7 @@ import SwiftUI
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(300))
         guard let self else { return }
-        if self.nav.chat != self.chat || UIApplication.shared.applicationState == .background { VoiceDoor.shared.close(); return }
+        if self.card.stand != .open || self.card.seat != self.who || UIApplication.shared.applicationState == .background { VoiceDoor.shared.close(); return }
       }
     }
   }
@@ -146,29 +149,28 @@ import SwiftUI
   }
 
   private func answer(to said: String) async {
-    let store = nav.store
-    let c = store.conversation(chat)
-    let before = Set(c.messages.map(\.id))
+    let w = card, before = Set(w.lines.map(\.id))
     phase = .thinks
-    store.say(said, to: chat)
+    w.says(said, reach)
     // until it has answered, or could not. A card waits for a finger, and says so once
     var toldOfCard = false, idle = 0
     while !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(200))
-      if let a = store.chat(chat)?.asks.first {
+      if w.asks != nil {
         phase = .asks
-        if !toldOfCard { toldOfCard = true; await reader.read(L("มีเรื่องให้อนุญาต แตะที่การ์ดก่อนนะ", "Something needs your permission. Tap the card."), locale); _ = a }
+        if !toldOfCard { toldOfCard = true; await reader.read(L("มีเรื่องให้อนุญาต แตะที่การ์ดก่อนนะ", "Something needs your permission. Tap the card."), locale) }
         idle = 0
         continue
       }
       if phase == .asks { phase = .thinks; toldOfCard = false }
-      if c.problem != nil { break }
-      idle = c.isBusy || !c.queue.isEmpty ? 0 : idle + 1
+      if w.problem != nil { break }
+      // (its last words are read a moment after it has stopped)
+      idle = w.isSending || w.session.map(Mood.init) == .works || w.session.map(Mood.init) == .needs ? 0 : idle + 1
       if idle >= 5 { break }
     }
     guard !Task.isCancelled else { return }
-    let new = c.messages.filter { !before.contains($0.id) && $0.author == .oracle }.map { Self.aloud($0.text) }.filter { !$0.isEmpty }
-    let text = c.problem.map(Say.problem) ?? (new.isEmpty ? L("ไม่มีคำตอบกลับมา", "No answer came back") : new.joined(separator: "\n"))
+    let new = w.lines.filter { !before.contains($0.id) && $0.author == .oracle }.map { $0.failure.map { Say.problem($0.detail) } ?? Self.aloud($0.text) }.filter { !$0.isEmpty }
+    let text = w.problem ?? (new.isEmpty ? L("ไม่มีคำตอบกลับมา", "No answer came back") : new.joined(separator: "\n"))
     words = text; phase = .speaks
     await reader.read(text, locale)
     words = ""
@@ -189,7 +191,9 @@ import SwiftUI
 @MainActor @Observable final class VoiceDoor {
   static let shared = VoiceDoor()
   private(set) var talk: VoiceTalk?
-  func open(_ nav: Nav, _ chat: ChatID) { close(); talk = VoiceTalk(nav, chat); talk?.begin() }
+  func open(_ card: Watch, _ reach: any Reaching) { close(); talk = VoiceTalk(card, reach); talk?.begin() }
+  /// the talk in this card
+  func at(_ card: Watch) -> VoiceTalk? { talk.flatMap { $0.card === card ? $0 : nil } }
   func close() { talk?.end(); talk = nil }
 }
 
@@ -213,24 +217,25 @@ import SwiftUI
   nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { Task { @MainActor in self.end() } }
 }
 
-/// It takes the place of the text field, so the chat and its cards stay in sight and can be tapped.
+/// It takes the place of the text field, so the chat and its cards stay in sight and can be tapped
 struct VoiceBar: View {
-  let chat: Chat, v: VoiceTalk, close: () -> Void
+  let name: String, tint: Color, v: VoiceTalk
   var body: some View {
-    let t = Tint.of(chat)
     HStack(spacing: 14) {
-      Button { v.tap(); Touch.sent() } label: {
-        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(t.onFill).frame(width: 60, height: 60).background(t.fill, in: .circle)
-          .background { Circle().fill(t.fill.opacity(0.25)).scaleEffect(1 + (v.phase == .listens ? v.loud * 0.5 : 0)).animation(.easeOut(duration: 0.12), value: v.loud) }
-      }.buttonStyle(Press(shape: Circle(), fades: false)).accessibilityLabel(state)
+      Button { v.tap() } label: {
+        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(T.onText).frame(width: 60, height: 60).background(T.text, in: .circle)
+          .background { Circle().fill(tint.opacity(0.35)).scaleEffect(1 + (v.phase == .listens ? v.loud * 0.5 : 0)).animation(.easeOut(duration: 0.12), value: v.loud) }
+          .overlay { if v.phase == .thinks || v.phase == .starting { SpinArc(T.works, width: 3, part: 0.6, seconds: 1.4).padding(-5) } }.contentShape(Circle())
+      }.buttonStyle(.plain).accessibilityLabel(state)
       VStack(alignment: .leading, spacing: 2) {
-        Txt(state, .label.weight(.semibold), T.text)
-        if !v.words.isEmpty { Txt(v.words, .preview, T.text2).lineLimit(3) }
+        Txt(state, .row, T.text).fixedSize(horizontal: false, vertical: true)
+        if !v.words.isEmpty { Txt(v.words, .body, T.text2).lineLimit(3) }
         else if v.phase == .listens { Txt(v.isLocal ? L("หยุดพูดครู่หนึ่งแล้วจะส่งเอง", "It goes out when you pause") : L("หยุดพูดแล้วส่งเอง · Apple ช่วยแปลงเสียง", "It goes out when you pause · Apple's server hears it"), .small, T.text2) }
-        if case .refused = v.phase { Button(L("เปิดตั้งค่า", "Open Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }.font(.body.weight(.semibold)).foregroundStyle(T.accentText).frame(minHeight: 36) }
+        if case .refused = v.phase { Button(L("เปิดตั้งค่า", "Open Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }.buttonStyle(Pill(height: 36)).padding(.top, 4) }
       }.frame(maxWidth: .infinity, alignment: .leading)
-      RoundButton("xmark", L("กลับไปพิมพ์", "Back to typing"), size: 36, action: close)
-    }.padding(12).fieldShape()
+      Button { VoiceDoor.shared.close() } label: { Image(systemName: "keyboard").font(.system(size: 16, weight: .medium)).foregroundStyle(T.text).frame(width: 44, height: 44).background(T.ink(0.08), in: .circle).contentShape(Circle()) }
+        .buttonStyle(.plain).accessibilityLabel(L("กลับไปพิมพ์", "Back to typing"))
+    }.padding(.horizontal, 16).padding(.vertical, 12)
   }
   private var symbol: String {
     switch v.phase {
@@ -245,8 +250,8 @@ struct VoiceBar: View {
     switch v.phase {
     case .starting: L("กำลังเปิดไมค์", "Starting")
     case .listens: L("พูดได้เลย", "Go ahead, I am listening")
-    case .thinks: L("\(Say.name(chat)) กำลังคิด", "\(Say.name(chat)) is thinking")
-    case .speaks: L("\(Say.name(chat)) ตอบ · แตะเพื่อหยุดฟัง", "\(Say.name(chat)) answers · tap to stop")
+    case .thinks: L("\(name) กำลังคิด", "\(name) is thinking")
+    case .speaks: L("\(name) ตอบ · แตะเพื่อหยุดฟัง", "\(name) answers · tap to stop")
     case .asks: L("แตะที่การ์ดด้านบนก่อน", "Tap the card above first")
     case .rests: L("พักอยู่ · แตะเพื่อพูดต่อ", "Resting · tap to go on")
     case .refused(let why): why

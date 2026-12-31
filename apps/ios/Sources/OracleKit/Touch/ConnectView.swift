@@ -27,7 +27,7 @@ public struct ConnectStyle {
   }
 }
 
-/// the first screen: scan the code that `purrbot pair` shows on the computer, or paste its link, or look around with
+/// the first screen: scan the code that `purrclaws pair` shows on the computer, or paste its link, or look around with
 /// made-up chats
 struct ConnectView: View {
   let style: ConnectStyle

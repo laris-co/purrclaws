@@ -14,7 +14,8 @@ targets:
   Purrclaws:
     type: application
     platform: iOS
-    sources: [App, Shared, Assets.xcassets]
+    # App: our own; Desk: the pages, from OC Next's Oracle Desk
+    sources: [App, Desk, Shared, Assets.xcassets]
     dependencies: [{ package: OracleParts, product: OracleCore }, { package: OracleParts, product: OracleKit }]
     settings:
       base:

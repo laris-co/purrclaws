@@ -49,7 +49,6 @@ import UserNotifications
 
   private init(_ app: String, _ places: Bool, _ chats: Bool) {
     (self.app, self.places, hasChats) = (app, places, chats)
-    Server.usualPort = places ? 4749 : 4748
     OracleStore.ownWords = { $0 ? L("หลายข้อ หรือตอบเอง", "Several, or my own words") : L("ตอบเอง", "My own words") }
     OracleStore.stoppedWords = { $0 ? L("คุณกดหยุดงานนี้", "You stopped this task.") : L("คุณหยุดคำตอบนี้", "You stopped this answer") }
     OracleStore.longWords = Say.long
@@ -68,7 +67,6 @@ import UserNotifications
     let connects = value("scene") == "connect", made = args.contains("--demo") || (isStage && !connects)
     // a link given to one start of the app is as good as a scanned one (`devicectl device process launch`, with it in the environment)
     let handed = isStage ? nil : ProcessInfo.processInfo.environment["OC_NEXT_PAIR"].flatMap(Server.read)
-    let isNew = handed != nil && Server.saved == nil
     handed?.save()
     let asked = value("server").flatMap(Server.read) ?? (made || isStage ? nil : handed ?? Server.saved ?? Server.given())
     let first: (store: OracleStore, reach: (any Reaching)?)
@@ -83,7 +81,6 @@ import UserNotifications
     } else { first = Self.nobody(app, places) }
     (store, reach) = first
     nav = Nav(store: first.store, remembers: asked != nil && !isStage)
-    if isNew, places, let handed { Task { if let h = try? await FarReach.hello(handed.address, token: handed.token) { Connector.start(like: h, nav) } } }
     if isOpen { store.start() }
   }
   private static func demo(_ app: String, _ scene: String?, _ places: Bool, crowd: Bool) -> (DemoPurr?, OracleStore, (any Reaching)?) {
@@ -103,7 +100,7 @@ import UserNotifications
     return (OracleStore(api: HTTPPurr(base: s.address, token: s.token), files: Files(app: app, folder: folder)), nil)
   }
   private static func far(_ app: String, _ base: URL, _ token: String?, _ folder: URL) -> (OracleStore, (any Reaching)?) {
-    let r = FarReach(base: base, token: token, folder: folder.appending(path: "faces"), plugins: app == "desk")
+    let r = PurrReach(base: base, token: token, folder: folder.appending(path: "faces"))
     return (OracleStore(api: r, files: Files(app: app, folder: folder), contacts: [], readsRows: true), r)
   }
   /// not started, so it asks nothing

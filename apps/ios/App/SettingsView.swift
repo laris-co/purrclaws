@@ -2,103 +2,46 @@ import OracleCore
 import OracleKit
 import SwiftUI
 
-/// the settings: which computer this is, then language, look and size, then what it may tell. Everything works at once.
+/// which Mac this iPad asks and what that one reaches, then language and appearance
 struct SettingsView: View {
+  let desk: Desk
   @Bindable private var p = Prefs.shared
-  private var store: OracleStore { Boot.shared.store }
-  private var notices: Notices { .shared }
+  @Environment(\.dismiss) private var dismiss
   @State private var leaves = false
-  @Environment(\.openURL) private var openURL
-  @Environment(\.scenePhase) private var phase
+  private var boot: Boot { .shared }
   var body: some View {
-    PaperPage(L("ตั้งค่า", "Settings")) {
-      computer
-      PaperBlock {
-        choice(L("ภาษา", "Language"), $p.lang, [(.th, "ไทย"), (.en, "English")])
-        choice(L("หน้าจอ", "Appearance"), $p.look, [(.auto, L("ตามเครื่อง", "Automatic")), (.light, L("สว่าง", "Light")), (.dark, L("มืด", "Dark"))])
-        choice(L("ขนาดตัวหนังสือในแชท", "Text size in chats"), $p.textSize, [(.small, L("เล็ก", "Small")), (.normal, L("ปกติ", "Normal")), (.large, L("ใหญ่", "Large"))])
-        Sample(face: store.oracles.first?.face)
-      }
-      PaperBlock(L("การแจ้งเตือน", "Notifications"), note: L("แจ้งได้ขณะที่แอปเปิดอยู่ และราวครึ่งนาทีหลังออกจากแอป หลังจากนั้น iOS ให้แอปหลับ คำตอบที่มาทีหลังจะเห็นเมื่อเปิดแอปอีกครั้ง", "They come while the app is open and for about half a minute after you leave it. Then iOS puts the app to sleep, and you see later answers when you open it again.")) {
-        if let t = notices.trouble { silent(t) }
-        toggle(L("เมื่อ oracle รอคุณตอบ", "When an oracle waits for you"), L("อนุญาตหรือเลือกได้จากการแจ้งเตือนเลย", "Answer it right from the notification"), $p.tellNeeds)
-        toggle(L("เมื่อตอบเสร็จ", "When an answer is ready"), L("ยกเว้นแชทที่ปิดเสียงไว้", "Not from chats you muted"), $p.tellAnswers)
-        toggle(L("มีเสียง", "With a sound"), nil, $p.sound)
-        if notices.trouble == nil { PaperButton("bell.badge", L("เปิดการตั้งค่าของ iOS", "Open the iOS settings"), goes: true) { if let u = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(u) } } }
-      }
-      if ComposerFocus.hasKeys { Shortcuts() }
-    }
-    // also when one comes back from the iOS settings
-    .task(id: phase) { await notices.look() }
-  }
-  /// while iOS keeps the app quiet the switches change nothing: that is said first, with the one thing that helps
-  private func silent(_ t: LineTrouble) -> some View {
-    Button(action: t.run) {
-      HStack(spacing: 12) {
-        Image(systemName: t.symbol).sign(17).foregroundStyle(T.needs).frame(minWidth: 28).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 1) { Txt(t.words, .body, T.text).whole(); Txt(t.button, .label.weight(.semibold), T.accentText).whole() }.multilineTextAlignment(.leading)
-        Spacer(minLength: 0)
-        Chevron(open: false)
-      }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-    }.buttonStyle(Press(shape: Rectangle()))
-  }
-
-  // ── the computer ──
-  @ViewBuilder private var computer: some View {
-    let (words, ink): (String, Color) = switch store.connection {
-    case .online: (L("ต่ออยู่", "Connected"), T.success)
-    case .connecting: (L("กำลังต่อ", "Connecting"), T.text2)
-    case .offline: (L("ต่อไม่ติด กำลังลองใหม่ให้เอง", "Not connected. It keeps trying."), T.needs)
-    }
-    PaperBlock(L("คอมพิวเตอร์", "Computer")) {
-      HStack(spacing: 14) {
-        Image(systemName: store.isDemo ? "theatermasks" : "desktopcomputer").font(.system(size: 20, weight: .medium)).foregroundStyle(T.text).frame(width: 44, height: 44).background(T.ink(0.06), in: .circle).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 1) {
-          Txt(store.isDemo ? L("แชทตัวอย่าง", "Sample chats") : Boot.shared.server?.name ?? "purrclaws", .name, T.text).whole()
-          if let a = Boot.shared.server?.address.absoluteString { Txt(a, .small, T.text2).lineLimit(2) }
-          if store.isDemo { Txt(L("แต่งขึ้นเพื่อลองใช้ ไม่มีอะไรออกจากเครื่องนี้", "Made up, to try the app. Nothing leaves this device."), .small, T.text2).whole() }
-          else { HStack(spacing: 6) { Circle().fill(ink).frame(width: 8, height: 8).accessibilityHidden(true); Txt(words, .small.weight(.medium), ink).whole() }.padding(.top, 2) }
+    NavigationStack {
+      Form {
+        Section {
+          LabeledContent(boot.isDemo ? L("เครื่องตัวอย่าง", "Sample computers") : boot.server?.name ?? "Mac") { Text(state) }
+          if case .offline = boot.store.connection, !boot.isDemo { Button(L("ลองต่อตอนนี้", "Try now")) { boot.store.reconnect() } }
+          Button(boot.isDemo ? L("ต่อกับ Mac ของคุณ", "Connect to your Mac") : L("ใช้ Mac เครื่องอื่น", "Use another Mac")) { if boot.isDemo { boot.leave() } else { leaves = true } }
+            .confirmationDialog(L("ออกจาก \(boot.server?.name ?? "Mac")?", "Leave \(boot.server?.name ?? "the Mac")?"), isPresented: $leaves, titleVisibility: .visible) { Button(L("ใช้ Mac เครื่องอื่น", "Use another Mac")) { boot.leave() } } message: { Text(L("จะต่อกลับต้องสแกน QR อีกครั้ง", "To come back, scan the code once more.")) }
+        } header: { Text(L("Mac ที่ต่ออยู่", "Your Mac")) }
+        Section {
+          ForEach(desk.reach.board.accounts) { a in
+            LabeledContent { Text(words(a)).lineLimit(2) } label: { HStack(spacing: 10) { Circle().fill(ink(a)).frame(width: 8, height: 8); Text("\(a.user)@\(a.host)").lineLimit(1) } }
+          }
+        } header: { Text(L("เครื่องที่ Mac นี้ต่อถึง", "What this Mac reaches")) } footer: { Text(L("เพิ่มหรือเอาออกได้ใน Oracle One บน Mac", "Add or remove them in Oracle One on the Mac")) }
+        Section {
+          ReaderPicker(desk: desk, words: L("ใครอ่านโน้ตที่จดไว้", "Who reads what you write down"))
+        } header: { Text(L("โน้ต", "Notes")) } footer: { Text(L("คนอ่านแยกว่าอันไหนเป็น issue อันไหนเป็นสิ่งที่ต้องทำ ใน repo ที่คนอื่นเห็นได้จะถามคุณก่อน", "It makes each an issue or a task. Where others can see it, it asks you first.")) }
+        if Signs.shared.canChange {
+          Section { SignPicker().padding(.vertical, 6) } header: { Text(L("ไอคอนแอป", "App icon")) } footer: { Text(L("บนหน้าจอโฮมแบบมืดหรือย้อมสี iOS จะปรับสีให้เอง", "On a dark or tinted home screen iOS changes its colours by itself.")) }
         }
-        Spacer(minLength: 0)
-      }.padding(.horizontal, 16).padding(.vertical, 14).accessibilityElement(children: .combine)
-      if case .offline = store.connection { PaperButton("arrow.clockwise", L("ลองต่อตอนนี้", "Try now")) { store.reconnect() } }
-      PaperButton("arrow.left.arrow.right", store.isDemo ? L("ต่อกับคอมของคุณ", "Connect to your computer") : L("ใช้คอมเครื่องอื่น", "Use another computer")) { if store.isDemo { Boot.shared.leave() } else { leaves = true } }
-        .confirmationDialog(L("ออกจาก \(Boot.shared.server?.name ?? "purrclaws")?", "Leave \(Boot.shared.server?.name ?? "purrclaws")?"), isPresented: $leaves, titleVisibility: .visible) { Button(L("ใช้คอมเครื่องอื่น", "Use another computer")) { Boot.shared.leave() } } message: { Text(L("แชทยังอยู่บนคอม ต่อกลับได้ทุกเมื่อ", "The chats stay on the computer. You can come back any time.")) }
+        Section {
+          Picker(L("ภาษา", "Language"), selection: $p.lang) { Text("ไทย").tag(Lang.th); Text("English").tag(Lang.en) }
+          Picker(L("หน้าจอ", "Appearance"), selection: $p.look) { Text(L("ตามเครื่อง", "Automatic")).tag(Look.auto); Text(L("สว่าง", "Light")).tag(Look.light); Text(L("มืด", "Dark")).tag(Look.dark) }
+        } footer: { if let v = Bundle.main.object(forInfoDictionaryKey: "CalVer") as? String, !v.isEmpty { Text("Oracle Desk \(v)") } }
+      }
+      .navigationTitle(L("ตั้งค่า", "Settings")).navigationBarTitleDisplayMode(.inline)
+      .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("เสร็จ", "Done")) { dismiss() }.mark(.close) } }
     }
   }
-
-  private func choice<V: Hashable>(_ name: String, _ value: Binding<V>, _ all: [(V, String)]) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Txt(name, .body, T.text).whole()
-      ChoiceRow(picked: value, all: all)
-    }.padding(.horizontal, 16).padding(.vertical, 14).accessibilityElement(children: .contain).accessibilityLabel(name)
+  private var state: String {
+    if boot.isDemo { return L("แต่งขึ้นเพื่อลองใช้", "made up, to try the app") }
+    return switch boot.store.connection { case .online: L("ต่ออยู่", "connected"); case .connecting: L("กำลังต่อ", "connecting"); case .offline: L("ต่อไม่ติด กำลังลองใหม่", "not connected, trying again") }
   }
-  private func toggle(_ name: String, _ why: String?, _ on: Binding<Bool>) -> some View {
-    Toggle(isOn: on) { VStack(alignment: .leading, spacing: 1) { Txt(name, .body, T.text).whole(); if let why { Txt(why, .small, T.text2).whole() } } }.tint(T.accent).padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 52)
-  }
-}
-
-/// how a chat looks at this text size
-private struct Sample: View {
-  let face: Face?
-  var body: some View {
-    VStack(spacing: 8) {
-      Bubble(ground: face.map { Tint.of($0).bubble } ?? T.ink(0.09), mine: true, first: true, last: true) { Txt(L("ที่ปั๊มน้ำดับไหม", "Is the pump off?"), .chat, T.text).whole() }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
-      Bubble(ground: T.card, mine: false, first: true, last: true) { Txt(L("ดับแล้วครับ เปิดใหม่ให้ตอนหกโมงเย็น แล้วจะบอกอีกที", "It is off. I will start it again at six and tell you then."), .chat, T.text).whole() }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 40)
-    }.padding(16).background(T.page).accessibilityElement(children: .combine).accessibilityLabel(L("ตัวอย่างขนาดตัวหนังสือ", "Sample of the text size"))
-  }
-}
-
-/// with a real keyboard: the shortcuts worth knowing
-private struct Shortcuts: View {
-  var body: some View {
-    // the sign for Return as a letter: beside Thai words iOS draws it as a blue emoji
-    let enter = "↩\u{FE0E}"
-    let all: [(String, String)] = [
-      (L("ค้นหาและสั่งงาน", "Search and commands"), "⌘K"), (L("แชทถัดไปที่รอคุณ", "Next chat that waits for you"), "⌘J"), (L("อนุญาต", "Allow"), "⌘" + enter), (L("ไม่อนุญาต", "Deny"), "⇧⌘D"),
-      (L("เลือกข้อในเมนู", "Pick from a menu"), "1 … 9"), (L("หยุดคำตอบ", "Stop the answer"), "⌘."), (L("แชทใหม่", "New chat"), "⌘N"), (L("เรื่องใหม่", "New topic"), "⌘T"), (L("ค้นในแชทนี้", "Find in this chat"), "⌘F"),
-      (L("รายละเอียด", "Details"), "⌘I"), (L("รอคุณตอบ", "Waiting for you"), "⇧⌘I"), (L("งาน", "Tasks"), "⇧⌘K"), (L("แชทที่ 1 ถึง 9", "Chat 1 to 9"), "⌘1 … 9"), (L("ขึ้นบรรทัดใหม่", "New line"), "⇧" + enter),
-    ]
-    PaperBlock(L("คีย์ลัด", "Shortcuts")) { ForEach(all, id: \.1) { k in PaperLine(k.0) { Txt(k.1, .body, T.text2) } } }
-  }
+  private func ink(_ a: AccountState) -> Color { switch a.answer { case .ok: T.done; case .asking: T.free; case .failed: T.danger } }
+  private func words(_ a: AccountState) -> String { switch a.answer { case .ok: a.bodies == 1 ? "1 session" : L("\(a.bodies) session", "\(a.bodies) sessions"); case .asking: L("กำลังถาม", "asking"); case .failed(let why): Say.silence(why) } }
 }

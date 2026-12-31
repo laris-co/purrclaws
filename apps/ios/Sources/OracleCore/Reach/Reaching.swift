@@ -15,6 +15,10 @@ public protocol Reaching: PurrAPI {
   /// anyway: the person knows what stops with it. Without that an error says what would (Stir.read)
   func sleep(_ s: String, anyway: Bool) async throws
   func rouse(_ s: String) async throws -> Woken
+  /// which token this one runs on, by its name, and what is left of each (Tokens.swift)
+  func tokens(_ s: String) async throws -> TokenBook
+  /// the same conversation, started again: on this token, or on the one it has
+  func restart(_ s: String, token: String?, words: String?) async throws -> Woken
   /// what would stop with each of these
   func stirs(_ all: [String]) async throws -> [String: [Stir]]
   /// read more of this transcript from now on: false when that is all there is, or as much as one can hold
@@ -37,6 +41,10 @@ public protocol Reaching: PurrAPI {
   func peeks(_ sessions: [String]) -> Bool
   /// What plugins show there (PluginAsk.atDoor): the Oracle One of a Mac answers a device beside it. nil: nobody there knows them. An app on the Mac itself asks through a socket
   func plugins(_ q: PluginAsk) async -> Data?
+  /// the person has this chat before their eyes
+  func sees(_ s: String)
+  /// words come in there letter by letter at this moment: it is read more often
+  func isWriting(_ s: String) -> Bool
 }
 
 // one purrbot has these; many places together do not (yet)
@@ -59,6 +67,8 @@ extension Reaching {
   public func icon(_ address: String) async throws -> Data { throw none }
   public func peeks(_ sessions: [String]) -> Bool { false }
   public func plugins(_ q: PluginAsk) async -> Data? { nil }
+  public func sees(_ s: String) {}
+  public func isWriting(_ s: String) -> Bool { false }
 }
 
 /// all bodies at one moment, and what the store wants to know of them
