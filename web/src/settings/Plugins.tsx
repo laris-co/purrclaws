@@ -60,7 +60,7 @@ export function PluginList() {
   );
 }
 
-function Switch({ on, busy, label, onClick, disabled }: { on: boolean; busy: boolean; label: string; onClick: () => void; disabled?: boolean }) {
+export function Switch({ on, busy, label, onClick, disabled }: { on: boolean; busy: boolean; label: string; onClick: () => void; disabled?: boolean }) {
   const P = LOOK === "purple";
   return (
     <button

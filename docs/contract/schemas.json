@@ -936,6 +936,21 @@
  "GET /api/debug/handlers": {},
  "GET /api/debug/routes": {},
  "GET /api/engines": {},
+ "PUT /api/engines/:id": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "on": {
+     "description": "true switches the engine on, false off",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "on"
+   ]
+  },
+  "parse": "strict400"
+ },
  "GET /api/engines/:id/models": {
   "params": {
    "type": "object",

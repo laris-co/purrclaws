@@ -11,7 +11,7 @@ test("a state in words: ready, or the engine's own sentence about what it lacks"
   expect(engineStatus(e({ status: "thclaws 0.162.0" }))).toBe("thclaws 0.162.0");
   expect(engineStatus(e({ ready: false, status: "no GLM key" }))).toBe("no GLM key");
   expect(engineStatus(e({ ready: false, status: "starting", on: true }))).toBe("starting…");
-  expect(engineStatus(e({ ready: false, status: "off", on: false }))).toBe("off: turn it on in Settings → Plugins");
+  expect(engineStatus(e({ ready: false, status: "off", on: false }))).toBe("off: turn it on in Settings → Engines");
   expect(engineStatus(e({ ready: false }))).toBe("not ready");
 });
 
@@ -27,6 +27,8 @@ test("a picker keeps the folder's own choice when that plugin is off", () => {
   const off = e({ id: "gem", kind: "plugin", on: false, ready: false });
   expect(engineChoices([e({}), off])).toHaveLength(1);
   expect(engineChoices([e({}), off], "gem")).toHaveLength(2);
+  // one of ours that is switched off is not offered either
+  expect(engineChoices([e({}), e({ id: "omp", on: false, ready: false })])).toHaveLength(1);
 });
 
 test("where a model is kept, and what resumes a session", () => {

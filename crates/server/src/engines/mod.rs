@@ -111,11 +111,42 @@ pub fn default_id(app: &App) -> String {
         .unwrap_or_else(|| FIRST.into())
 }
 
+/// Is this engine of ours switched off? Its chats stay readable, and a turn that runs goes on to its end.
+pub fn is_off(app: &App, id: &str) -> bool {
+    config::read(app).engines_off.iter().any(|e| e == id)
+}
+fn off(label: &str) -> Fail {
+    Fail::conflict(format!("engine {label} is off: turn it on in Settings → Engines, or pick another engine"))
+}
+
+/// Switch an engine on or off, one of ours or a plugin's.
+pub async fn switch(app: &Arc<App>, id: &str, on: bool) -> Result<EngineView, Fail> {
+    let ours = app.engines.get(id).filter(|_| is_built_in(id));
+    if !on && default_id(app) == id {
+        let label = app.engines.get(id).map_or_else(|| id.to_string(), |e| e.label().to_string());
+        return Err(Fail::conflict(format!("{label} is the default engine: pick another default first, then turn it off")));
+    }
+    if ours.is_some() {
+        let (app, id) = (app.clone(), id.to_string());
+        let write = move || config::set_engine(&app, &id, on).map(|_| ());
+        tokio::task::spawn_blocking(write).await.unwrap_or_else(|e| Err(anyhow::Error::from(e).into()))?;
+    } else if manager::engine_library(app).await.iter().any(|(p, _)| p.manifest.id == id) {
+        manager::set(app, id, &json!({ "on": on })).await?;
+    } else {
+        return Err(Fail::not_found(format!("no engine \"{id}\"")));
+    }
+    app.log.add("engine.switch", None, json!({ "engine": id, "on": on }));
+    app.bus.emit(crate::core::bus::BusEvent::Plugins);
+    views(app).await.into_iter().find(|v| v.id == id).ok_or_else(|| Fail::not_found(format!("no engine \"{id}\"")))
+}
+
 pub async fn views(app: &App) -> Vec<EngineView> {
     let first = default_id(app);
+    let off = config::read(app).engines_off;
     let mut out = Vec::new();
     for e in app.engines.list().into_iter().filter(|e| is_built_in(e.id())) {
-        let s = e.status().await;
+        let is_off = off.iter().any(|o| o == e.id());
+        let s = if is_off { Status { ready: false, text: "off".into() } } else { e.status().await };
         out.push(EngineView {
             id: e.id().into(),
             label: e.label().into(),
@@ -123,7 +154,7 @@ pub async fn views(app: &App) -> Vec<EngineView> {
             ready: s.ready,
             own_model: true,
             note: Some(e.note().into()),
-            on: None,
+            on: is_off.then_some(false),
             status: Some(s.text),
             default: (e.id() == first).then_some(true),
         });
@@ -164,6 +195,9 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
         let none = || Fail::not_found(format!("no plugin \"{id}\""));
         return manager::call(app, id, "engine/models", json!({}), None, MODELS_WAIT).await.and(Err(none()));
     };
+    if is_off(app, id) {
+        return Err(off(e.label()));
+    }
     let wait = if is_built_in(id) { OWN_MODELS_WAIT } else { MODELS_WAIT };
     match tokio::time::timeout(wait, e.models()).await {
         Ok(Ok(m)) => Ok(m),
@@ -179,6 +213,9 @@ pub async fn models(app: &App, id: &str) -> Result<Vec<Model>, Fail> {
 /// [`pick`] for work whose folder or provider may bring a key of its own: an engine that lacks nothing but a key passes.
 /// When the key is known ([`env::for_turn`]), [`has_a_key`] says whether that was right.
 pub async fn pick_for(app: &App, name: &str, auth: &Auth) -> Result<Arc<dyn Engine>, Fail> {
+    if let Some(e) = app.engines.get(name).filter(|_| is_off(app, name)) {
+        return Err(off(e.label()));
+    }
     if *auth != Auth::Server
         && let Some(e) = app.engines.get(name).filter(|e| e.takes_key())
         && e.lacks_only_a_key().await
@@ -213,6 +250,9 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
             known.join(", ")
         )));
     };
+    if is_off(app, name) {
+        return Err(off(e.label()));
+    }
     let s = e.status().await;
     if s.ready {
         return Ok(e);

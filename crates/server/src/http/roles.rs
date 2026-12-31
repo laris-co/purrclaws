@@ -194,6 +194,7 @@ const TABLE: &[Row] = &[
     ("GET /api/auth", Access::Admin, Guard::None, Filter::None, false, "credentials"),
     ("GET /api/omp/models", Access::Admin, Guard::None, Filter::None, false, "omp"),
     ("GET /api/engines", Access::Admin, Guard::None, Filter::None, false, "engines"),
+    ("PUT /api/engines/:id", Access::Admin, Guard::None, Filter::None, false, "engines"),
     ("GET /api/engines/:id/models", Access::Admin, Guard::None, Filter::None, false, "engines"),
     ("GET /api/plugin-library", Access::Admin, Guard::None, Filter::None, false, "plugins"),
     ("PUT /api/plugin-library/:id", Access::Admin, Guard::None, Filter::None, false, "plugins"),

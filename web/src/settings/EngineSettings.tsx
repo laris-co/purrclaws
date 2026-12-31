@@ -3,9 +3,10 @@
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { type EngineView, type Provider } from "../lib/api";
-import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, useEngines, useModelsOf } from "../lib/engines";
+import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, switchEngine, useEngines, useModelsOf } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { CCard, CRow, cBox, type Info, SelectBox } from "./parts";
+import { Switch } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 
 const link = "hit text-soft underline-offset-2 hover:text-ink hover:underline";
@@ -137,11 +138,26 @@ const State = ({ ok, text }: { ok: boolean; text: string }) => (
 
 // one engine: what it is, how it is now, and its model for every chat that chose none
 function EngineRow({ e, state, own, model, dot, onModel }: { e: EngineView; state: { ok: boolean; said: string }; own: boolean; model: string; dot: boolean; onModel: (m: string) => void }) {
+  const isOn = e.kind === "builtin" ? e.on !== false : Boolean(e.on);
   const models = useModelsOf(e.id);
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
+  const flip = async () => {
+    setBusy(true);
+    setWhy(null);
+    await switchEngine(e.id, !isOn).catch((x: Error) => setWhy(x.message));
+    setBusy(false);
+  };
   return (
     <CRow label={e.label} note={engineNote(e)} dot={dot}>
-      <State ok={state.ok} text={state.ok ? (state.said === t("ready") ? t("Ready") : t("Ready · @status", { "@status": state.said })) : state.said} />
-      {own && (
+      <div className="flex w-full items-start gap-3">
+        <div className="min-w-0 grow">
+          <State ok={state.ok} text={!isOn ? t("Off") : state.ok ? (state.said === t("ready") ? t("Ready") : t("Ready · @status", { "@status": state.said })) : state.said} />
+        </div>
+        <Switch on={isOn} busy={busy} disabled={isOn && Boolean(e.default)} label={isOn && e.default ? t("The default engine: pick another one first") : isOn ? t("Turn @engine off", { "@engine": e.label }) : t("Turn @engine on", { "@engine": e.label })} onClick={() => void flip()} />
+      </div>
+      {why && <p role="alert" className="text-[12.5px] leading-4 text-[#c2410c]">{why}</p>}
+      {own && isOn && (
         <SelectBox aria-label={t("Model of @engine", { "@engine": e.label })} className={`${cBox(dot)} pl-3`} value={model} onChange={(x) => onModel(x.target.value)}>
           <option value="">{t("Default model")}</option>
           {(models ?? []).map((m) => (
@@ -152,7 +168,7 @@ function EngineRow({ e, state, own, model, dot, onModel }: { e: EngineView; stat
           {model && !models?.some((m) => m.value === model) && <option value={model}>{model}</option>}
         </SelectBox>
       )}
-      {own && models?.length === 0 && <p className="text-[12.5px] leading-4 text-faint">{t("It lists no models.")}</p>}
+      {own && isOn && models?.length === 0 && <p className="text-[12.5px] leading-4 text-faint">{t("It lists no models.")}</p>}
     </CRow>
   );
 }

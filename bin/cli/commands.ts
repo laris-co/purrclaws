@@ -589,7 +589,7 @@ export const COMMANDS: Command[] = [
     usage: ["engines"],
     notes: [
       "Both run on GLM (Z.ai). Settings > Engine has the default; a folder, a team member and one turn (--engine <id>) can say another.",
-      "An engine plugin (plugin.json provides engine) brings an ACP agent. Turn it on with purrbot plugins on <id>. A folder set to an engine that is off gets a clear refusal, never a quiet answer of another one.",
+      "An engine plugin (plugin.json provides engine) brings an ACP agent. Turn it on with purrbot plugins on <id>. thClaws and omp have their switch in Settings > Engines. A folder set to an engine that is off gets a clear refusal, never a quiet answer of another one.",
     ],
     examples: ["purrbot engines", "purrbot ask . --engine omp \"hi\""],
   },
