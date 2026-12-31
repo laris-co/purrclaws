@@ -287,10 +287,14 @@ holes, both used in the container before they were closed:
   root's), bun reads no `bunfig.toml` there, and keeps no transpiled code in this image
   (`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`), which plugins and your `purrbot` would have read back too.
 
-The same goes for an engine plugin's agent, which stands in the chat's folder (no `bunfig.toml`, no `.env`, and of the
-folder's `.envrc` no `LD_*`, `BUN_*` or `NODE_OPTIONS`; these were not tried in the container), and for plugins (bun
-fetches no package for them). "Start over" walks your uploads as anybody would, so a link or a folder swapped under it
-leads to nothing of the server's.
+The same goes for an engine plugin's agent, which stands in the chat's folder, and for every bun it starts from there:
+no `bunfig.toml` and no `.env` of the folder (`BUN_OPTIONS="--no-env-file --config=/dev/null"`), and of the folder's
+`.envrc` no `LD_*`, `BUN_*` or `NODE_OPTIONS`. Tried in the container with a stand-in agent and planted files: before
+`BUN_OPTIONS` was set, the planted `bunfig.toml` ran inside an agent given as a command (`["bun", "agent.ts"]`) and in
+any bun that any agent started. The commands such an agent runs have the variable too, so their `bun` passes over the
+folder's `bunfig.toml` and `.env` unless they name them (`--config=bunfig.toml`, `--env-file=.env`). A program built with
+`bun build --compile` still reads the folder's `.env`. For plugins, bun fetches no package. "Start over" walks your
+uploads as anybody would, so a link or a folder swapped under it leads to nothing of the server's.
 
 ### Where things are, and why there
 
@@ -306,7 +310,8 @@ leads to nothing of the server's.
 An install from before has all of it in `~/.config/purrbot`. The first start moves the server's part over, once: it is
 copied whole, then it counts, then the old files go. Later nothing is taken from there any more. A command that ran before
 that could read your keys and add people: look at Settings → People, and `docker compose exec purrclaws purrbot pair --new`
-makes a new link and signs out every browser that used the old one.
+makes a new link and signs out every browser that used the old one. Rooms, tasks and
+passkeys come along with the rest (tried with an install of the image from before the fence).
 
 ### What a command can still do
 

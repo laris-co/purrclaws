@@ -159,4 +159,31 @@ mod tests {
         assert_eq!(names(&data).unwrap(), ["pair-token", "rooms", "users.json"]);
         assert_eq!(names(&old).unwrap(), ["omp", "plugin-data"]);
     }
+
+    /// Rooms, tasks and passkeys as an install from before the fence wrote them, read by this server after the move.
+    #[test]
+    fn rooms_tasks_and_passkeys_of_the_old_layout_come_across() {
+        let d = Dir::new();
+        let settings = crate::Settings::for_test(d.path());
+        let old = d.path().join("home/.config/purrbot");
+        put(
+            &old.join("rooms/7107d551.json"),
+            r#"{"id":"7107d551","name":"Old room","workspace":"clowder","members":["clowder-siam"],"messages":[],"sessions":{},"seen":{},"busy":null,"createdAt":1}"#,
+        );
+        put(
+            &old.join("tasks.json"),
+            r#"[{"id":"c8f44197","title":"Old task","detail":"","workspace":"clowder","bot":"clowder-siam","by":"you","status":"todo","createdAt":1}]"#,
+        );
+        put(
+            &old.join("users.json"),
+            r#"{"users":[{"id":"u_mai","login":"mai","name":"Mai","role":"user","status":"approved","via":"invite","createdAt":1,"tokens":[],"links":[],"passkeys":[{"id":"b2xkLWtleQ","publicKey":"b2xk","counter":1,"name":"Old phone","createdAt":1}]}]}"#,
+        );
+        std::fs::create_dir_all(&settings.data).unwrap();
+        move_in(&old, &settings.data).unwrap().unwrap();
+        let app = crate::App::for_test_with(settings);
+        assert_eq!(crate::workspaces::rooms::all(&app, None).iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Old room"]);
+        assert_eq!(crate::workspaces::tasks::list(&app, None).iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Old task"]);
+        let (who, key) = crate::http::users::of_passkey(&app, "b2xkLWtleQ").expect("the passkey signs its person in");
+        assert_eq!((who.login.as_str(), key.name.as_str()), ("mai", "Old phone"));
+    }
 }
