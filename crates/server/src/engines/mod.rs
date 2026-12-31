@@ -274,3 +274,70 @@ pub async fn pick(app: &App, name: &str) -> Result<Arc<dyn Engine>, Fail> {
     let why = if s.text.contains('\n') { format!(": {}", s.text) } else { format!(" ({}){see}", s.text) };
     Err(Fail::conflict(format!("engine {} is not ready{why}", e.label())))
 }
+
+/// For the tests of the waits: an engine that says it is ready and then never answers. A test of a wait runs on tokio's
+/// paused clock (`start_paused`), where the minutes pass at once, and stands a longer wait of its own around the one it
+/// tests: without that wait the test ends red, not never.
+#[cfg(test)]
+pub(crate) mod mute {
+    use std::sync::{Arc, Mutex};
+
+    use futures::StreamExt;
+    use purr_engine::{Approver, CancellationToken, Engine, Events, Message, Model, Result, Status, Turn};
+    use tokio::time::Instant;
+
+    pub struct Mute {
+        pub id: &'static str,
+        /// when its history was asked for
+        pub asked: Arc<Mutex<Option<Instant>>>,
+    }
+
+    impl Mute {
+        pub fn new(id: &'static str) -> Self {
+            Self { id, asked: Arc::default() }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl Engine for Mute {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn label(&self) -> &'static str {
+            "Mute"
+        }
+        fn note(&self) -> &'static str {
+            "a test"
+        }
+        async fn status(&self) -> Status {
+            Status { ready: true, text: "here".into() }
+        }
+        async fn models(&self) -> Result<Vec<Model>> {
+            std::future::pending().await
+        }
+        fn run(&self, _: Turn, _: Arc<dyn Approver>, _: CancellationToken) -> Events {
+            futures::stream::pending().boxed()
+        }
+        async fn history(&self, _: &str) -> Option<Vec<Message>> {
+            *self.asked.lock().unwrap() = Some(Instant::now());
+            std::future::pending().await
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wait for a list of models ends: [`MODELS_WAIT`] for an engine plugin, [`OWN_MODELS_WAIT`] for an engine of our
+    /// own, each stretched by [`Settings::limit`](crate::Settings::limit) (8 times in a test).
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_never_lists_its_models_is_given_up() {
+        let (app, _d) = App::for_test();
+        for (id, seconds) in [("mute", 120), ("omp", 720)] {
+            app.engines.add(Arc::new(mute::Mute::new(id)));
+            let said = tokio::time::timeout(Duration::from_secs(3600), models(&app, id)).await.expect("it waits for ever");
+            assert_eq!(said.err().map(|f| f.message), Some(format!("Mute did not answer in {seconds} s")));
+        }
+    }
+}

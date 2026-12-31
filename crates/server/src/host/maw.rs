@@ -170,4 +170,18 @@ mod tests {
         let all = [json!("a b"), json!(5), json!(1.5), json!(true), json!(null), json!([1, null, "x"]), json!({ "a": 1 })];
         assert_eq!(all.iter().map(argument).collect::<Vec<_>>(), ["a b", "5", "1.5", "true", "null", "1,,x", "[object Object]"]);
     }
+
+    /// A plugin that never ends is stopped after [`PATIENCE`], stretched by `Settings::limit` (8 times here). It starts
+    /// `bun` (the plugin tests in `tests/all` do too); the minutes pass on tokio's paused clock.
+    #[tokio::test(start_paused = true)]
+    async fn a_plugin_that_never_ends_is_stopped() {
+        let (app, _d) = App::for_test();
+        app.env.set("PURRBOT_PLUGINS", "stuck");
+        let dir = app.settings.home.join(".maw/plugins/stuck");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plugin.json"), r#"{ "entry": "./index.ts" }"#).unwrap();
+        std::fs::write(dir.join("index.ts"), "export default () => new Promise(() => setInterval(() => {}, 1000));").unwrap();
+        let ran = tokio::time::timeout(Duration::from_secs(3600), call(&app, "stuck", &[])).await.expect("it waits for ever");
+        assert_eq!((ran.code, ran.error.as_str()), (124, "plugin \"stuck\" did not end in 480 s: stopped\n"), "{ran:?}");
+    }
 }

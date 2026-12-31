@@ -935,4 +935,47 @@ mod tests {
         stuck.abort();
         app.terminals.stop_all();
     }
+
+    /// What was said in a terminal is asked of its engine when the program ends. One that never answers is given up after
+    /// [`HISTORY`], stretched by `Settings::limit` (8 times here), and the session is let go.
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn the_history_after_a_terminal_is_not_waited_for_without_end() {
+        let (app, dir) = App::for_test();
+        let mute = crate::engines::mute::Mute::new("mute");
+        let asked = mute.asked.clone();
+        app.engines.add(Arc::new(mute));
+        let id = purr_engine::new_session_id();
+        // a transcript of ours: without one there is nothing to add to, and the engine is not asked
+        let (mut ours, _) = crate::sessions::transcripts::Writer::open(&app, "mute", dir.path(), &id).unwrap();
+        ours.user(json!([{ "type": "text", "text": "hi" }]), now_ms()).unwrap();
+        let order = Order {
+            key: id.clone(),
+            lane: id.clone(),
+            session: Some(id.clone()),
+            cwd: dir.path().into(),
+            argv: vec!["/bin/sleep".into(), "0".into()],
+            env: BTreeMap::new(),
+            ticket: None,
+            pass: None,
+            label: "sleep".into(),
+            cols: 80,
+            rows: 24,
+            full_screen: false,
+        };
+        let seat = sit(&app, order).await.unwrap();
+        // the program ends in real time and the wait passes on tokio's clock: the program is waited for first
+        while seat.term.runs() {
+            std::thread::sleep(Duration::from_millis(5));
+            tokio::task::yield_now().await;
+        }
+        let let_go = async {
+            while app.terminals.is_running(&id) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(3600), let_go).await.expect("it waits for ever");
+        let waited = asked.lock().unwrap().expect("its history was asked for").elapsed();
+        assert!((Duration::from_secs(80)..Duration::from_secs(90)).contains(&waited), "{waited:?}");
+    }
 }
