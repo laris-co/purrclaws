@@ -1318,6 +1318,7 @@ export const TH: Record<string, string> = {
   "pass entry, e.g. glm/second": "รายการใน pass เช่น glm/second",
   "Both fields are needed: a row without one is not kept.": "ต้องใส่ครบทั้งสองช่อง แถวที่ขาดจะไม่ถูกบันทึก",
   "Add a key": "เพิ่ม key",
+  "A second key is read from pass, which this install does not have: the one key above answers every chat.": "key ที่สองต้องอ่านจาก pass ซึ่งการติดตั้งแบบนี้ไม่มี ทุกแชตจึงใช้ key เดียวด้านบน",
   // the team charter and a member's own engine (#4)
   "@name answers on this engine: its Bot settings or its team file change it": "@name ตอบด้วย engine นี้ เปลี่ยนได้ที่ตั้งค่า bot หรือในไฟล์ทีม",
   "In its folder as AGENTS.md, read when a chat starts": "อยู่ในโฟลเดอร์ของมันเป็น AGENTS.md อ่านทุกครั้งที่เริ่มแชต",

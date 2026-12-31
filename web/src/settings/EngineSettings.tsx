@@ -20,6 +20,8 @@ export function EngineSettings({ s }: { s: SettingsState }) {
   const glm = info?.glm;
   const providers = cfg.providers ?? [];
   const keys = providers.filter(isGlmProvider);
+  // the purrclaws image has no `pass`: a key there could not be read, so none is offered
+  const noPass = Boolean((info as (Info & { noPass?: boolean }) | null)?.noPass);
   const setKey = (k: Provider) => set("providers", providers.map((p) => (p.id === k.id ? k : p)));
   const addKey = () => {
     let n = 2; // the server's own is the first
@@ -91,7 +93,7 @@ export function EngineSettings({ s }: { s: SettingsState }) {
             <p className="text-[13px] leading-[18px] text-mute">{info ? t("This server does not say where its key is.") : "…"}</p>
           )}
         </CRow>
-        <CRow label={t("More GLM keys")} note={t("A second account, say. The key stays in pass: only the entry's name is kept here. Pick one per folder in the box under a chat.")} dot={changed("providers")}>
+        <CRow label={t("More GLM keys")} note={noPass ? t("A second key is read from pass, which this install does not have: the one key above answers every chat.") : t("A second account, say. The key stays in pass: only the entry's name is kept here. Pick one per folder in the box under a chat.")} dot={changed("providers")}>
           {keys.map((k) => (
             <div key={k.id} className="flex w-full flex-wrap items-center gap-2">
               <input aria-label={t("Name")} placeholder={t("Name")} className={`${cBox(false)} min-w-[110px] flex-1 px-3`} value={k.name} onChange={(e) => setKey({ ...k, name: e.target.value })} />
@@ -102,9 +104,11 @@ export function EngineSettings({ s }: { s: SettingsState }) {
             </div>
           ))}
           {keys.some((k) => !k.name.trim() || !k.keyRef.trim()) && <p className="text-[12.5px] leading-4 text-faint">{t("Both fields are needed: a row without one is not kept.")}</p>}
-          <button type="button" onClick={addKey} className="flex items-center gap-1.5 rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise">
-            <Plus size={13} /> {t("Add a key")}
-          </button>
+          {!noPass && (
+            <button type="button" onClick={addKey} className="flex items-center gap-1.5 rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise">
+              <Plus size={13} /> {t("Add a key")}
+            </button>
+          )}
         </CRow>
         <CRow label={t("Test")} note={t("Asks the server again whether each engine is ready.")}>
           <button type="button" onClick={() => void check()} disabled={test.busy} className="flex items-center gap-2 rounded-lg border border-select px-3 py-1.5 text-[13px] hover:bg-raise disabled:opacity-60">

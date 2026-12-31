@@ -47,13 +47,19 @@ async fn info(State(app): State<Arc<App>>) -> Json<Value> {
         None => Value::Null,
     };
     // is there a model key, and which file it is read from (Settings > Engines shows it): never the key
-    let file = if s.key_on_stdin() { "(standard input)".into() } else { s.glm_key_file.to_string_lossy() };
+    // (the container's start hands the key to the server on its standard input: the file the person knows is the one outside)
+    let file =
+        if s.key_on_stdin() { s.glm_key_on_host.as_deref().unwrap_or("(standard input)").into() } else { s.glm_key_file.to_string_lossy() };
     let glm = json!({ "from": app.glm_key().map(|_| "file"), "file": file });
-    Json(json!({
+    let mut v = json!({
         "host": s.host, "port": app.port(), "machine": s.machine, "version": VERSION, "sites": s.sites, "claude": engine, "claudeVersion": version,
         "home": s.home, "configFile": s.data("config.json"), "charter": teams::in_use(&app), "uploads": app.env.var("PURRBOT_UPLOADS"),
         "gateway": env::gateway(&app), "glm": glm, "terminals": app.terminals.view(), "fenced": s.fenced,
-    }))
+    });
+    if env::without_pass(&app) {
+        v["noPass"] = json!(true);
+    }
+    Json(v)
 }
 
 async fn working(State(app): State<Arc<App>>) -> Json<Vec<String>> {

@@ -21,7 +21,7 @@ use crate::App;
 use crate::core::den::{self, DenPath, Place};
 use crate::core::files;
 use crate::http::Fail;
-use crate::sessions::keep::{Sleep, member_key, quiet_of, sleep_of};
+use crate::sessions::keep::{Sleep, quiet_of, sleep_of};
 
 /// OpenBot's limit for instructions; a longer soul is cut.
 pub const SOUL_MAX: usize = 2000;
@@ -1044,40 +1044,6 @@ pub fn join_member(app: &App, ws: &str, team: &teams::Team, m: &NewMember) -> Re
     let make = !own || said(m.soul.as_deref()).is_some();
     home_or_say(app, &bot, &write_homes(app, &w, &make.then_some((cwd, None)).into_iter().collect()))?;
     Ok(Some(bot))
-}
-
-/// A long-run member on this machine, for the keeper.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LongRun {
-    /// `member:<workspace>/<bot>`: its key in keep.json
-    pub key: String,
-    pub ws: String,
-    pub bot: String,
-    pub name: String,
-    pub cwd: String,
-    pub hsession: String,
-    pub quiet_min: Option<u64>,
-}
-/// The members on this machine (no machine named, or this one) whose team file says longrun: one row per folder, even when
-/// two workspaces list it.
-pub fn long_run_members(app: &App) -> Vec<LongRun> {
-    let mut out: Vec<LongRun> = Vec::new();
-    for w in all(app) {
-        for b in w.bots.into_iter().filter(|b| b.sleep == Some(Sleep::Longrun) && is_here(app, b)) {
-            if !out.iter().any(|x| x.cwd == b.cwd) {
-                out.push(LongRun {
-                    key: member_key(&w.id, &b.id),
-                    ws: w.id.clone(),
-                    bot: b.id,
-                    name: b.name,
-                    cwd: b.cwd,
-                    hsession: b.session.unwrap_or_else(|| "default".into()),
-                    quiet_min: b.quiet_min,
-                });
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

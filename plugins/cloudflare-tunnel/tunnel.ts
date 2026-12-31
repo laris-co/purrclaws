@@ -66,7 +66,7 @@ export class Tunnel {
     if (this.child) return;
     const mode = this.o.token ? "token" : "quick";
     const bin = this.o.bin === undefined ? cloudflaredBin() : this.o.bin;
-    if (!bin) return this.set({ state: "error", mode, error: "cloudflared is not installed on this machine (brew install cloudflared)" });
+    if (!bin) return this.set({ state: "error", mode, error: process.env.PURRCLAWS_CONTAINER === "1" ? "cloudflared is not in the purrclaws image: reach it through Tailscale (README, From a phone), or add cloudflared to the image" : "cloudflared is not installed on this machine (brew install cloudflared)" });
     if (mode === "token" && !hostUrl(this.o.hostname)) return this.set({ state: "error", mode, error: "your own tunnel needs its hostname (the one routed to it in Cloudflare)" });
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("PURRBOT_SECRET_")) env[k] = v;

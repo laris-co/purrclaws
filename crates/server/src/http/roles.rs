@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock};
 use serde_json::{Map, Value, json};
 
 use super::input::Input;
-use super::who::{Role, Who};
+use super::who::Who;
 use super::{Fail, users};
 use crate::App;
 use crate::{chat, sessions, workspaces};
@@ -448,10 +448,6 @@ pub fn table(routes: impl IntoIterator<Item = String>) -> Value {
         .collect();
     let left: Vec<&String> = keys.iter().filter(|k| rule(k).is_none()).collect();
     json!({ "routes": rows, "unclassified": left })
-}
-
-pub fn is_role(who: &Who, role: Role) -> bool {
-    who.role == role
 }
 
 #[cfg(test)]

@@ -188,7 +188,8 @@ pub async fn ensure_session(app: &App, name: &str) -> bool {
 ///
 /// A name or a value need not be UTF-8: `std::env::vars` would panic on one.
 pub(super) fn server_env(all: impl Iterator<Item = (OsString, OsString)>) -> Vec<(String, OsString)> {
-    let drop = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p)) || k.ends_with("_API_KEY");
+    let ties = |k: &str| ["HERDR_", "TMUX", "DIRENV_", "CLAUDE", "ANTHROPIC_"].iter().any(|p| k.starts_with(p));
+    let drop = |k: &str| ties(k) || k.ends_with("_API_KEY") || purr_engine::is_model_key(k);
     // the mark of a herdr server we started
     let mark = ("PURRBOT_HERDR".to_string(), OsString::from("1"));
     all.filter_map(|(k, v)| Some((k.into_string().ok()?, v))).filter(|(k, _)| !drop(k) && *k != mark.0).chain([mark.clone()]).collect()
@@ -825,7 +826,15 @@ mod tests {
 
     #[test]
     fn the_environment_of_a_herdr_we_start() {
-        let all = [("PATH", "/bin"), ("HERDR_PANE_ID", "w1:p1"), ("ZAI_API_KEY", "k"), ("CLAUDE_CODE_OAUTH_TOKEN", "k"), ("GH_TOKEN", "g")];
+        let all = [
+            ("PATH", "/bin"),
+            ("HERDR_PANE_ID", "w1:p1"),
+            ("ZAI_API_KEY", "k"),
+            ("CLAUDE_CODE_OAUTH_TOKEN", "k"),
+            ("HF_TOKEN", "k"),
+            ("THCLAWS_API_TOKEN", "k"),
+            ("GH_TOKEN", "g"),
+        ];
         use std::os::unix::ffi::OsStringExt;
         let odd = OsString::from_vec(vec![b'/', 0xff]);
         let all = all.iter().map(|(k, v)| (OsString::from(k), OsString::from(v)));

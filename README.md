@@ -113,7 +113,7 @@ A chat sleeps between two messages and costs nothing then. **Run in herdr** keep
 [herdr](https://herdr.dev), and the page still shows it. A restart of purrclaws or of the computer ends that terminal; the
 chat stays, and **Run in herdr** opens it again. A member set to run long is woken again by itself.
 
-More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md), or
+More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md) (it needs `cloudflared`, which the image does not have), or
 [your own](plugins/README.md); an [HTTP API](docs/api.md) with MCP.
 
 ## Command line

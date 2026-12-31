@@ -453,7 +453,8 @@ fn share_pictures(agent: &Path, sessions: &Path) -> std::io::Result<()> {
 /// this server.
 fn is_ours(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    ["PI_", "OMP_", "BUN_", "NODE_", "PURRBOT_", "PURRCLAWS_", "ANTHROPIC_", "OPENAI_", "CLAUDE_"].iter().any(|p| n.starts_with(p))
+    purr_engine::is_model_key(&n)
+        || ["PI_", "OMP_", "BUN_", "NODE_", "PURRBOT_", "PURRCLAWS_", "ANTHROPIC_", "OPENAI_", "CLAUDE_"].iter().any(|p| n.starts_with(p))
         || ["_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIALS"].iter().any(|s| n.ends_with(s))
         || n.contains("API_KEY")
 }
@@ -826,6 +827,7 @@ mod tests {
             "MY_PASSWORD",
             "BUN_OPTIONS",
             "ANTHROPIC_BASE_URL",
+            "AWS_BEARER_TOKEN_BEDROCK",
         ] {
             assert!(is_ours(n), "{n}");
         }
