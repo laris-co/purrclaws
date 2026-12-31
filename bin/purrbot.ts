@@ -751,7 +751,9 @@ async function untilFree(session: string): Promise<void> {
 
 async function turn(t: Target, text: string, pick: Pick, print: "text" | "events" | "none" | "chat", signal?: AbortSignal, onEvent?: (e: Record<string, any>) => void): Promise<TurnResult> {
   const { cwd, bot, ws } = t;
-  // credentials: --zai = the Z.ai provider; --auth server|folder|token:<n>|provider:<id>; else the bot's own token
+  // credentials: --zai = the Z.ai provider; --auth server|folder|provider:<id>; else the bot's own token
+  // (a `token:` is a Claude login: the server would answer on its own key and never say so)
+  if (typeof flags.auth === "string" && flags.auth.startsWith("token:")) die(`--auth ${flags.auth} is a Claude login: no engine here uses one`, "leave --auth out, or use --auth folder or --auth provider:<id>");
   const auth = flags.zai ? "provider:zai" : typeof flags.auth === "string" ? flags.auth : bot?.token ? `token:${bot.token}` : undefined;
   // engine: only when asked for (purrbot engines lists them). None: the server picks it, the session's, the team
   // member's, the folder's or Settings'

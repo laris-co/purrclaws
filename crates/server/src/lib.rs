@@ -32,7 +32,6 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use anyhow::Context;
 use axum::Router;
 use axum::serve::{ListenerExt, TapIo};
 pub use settings::Settings;
@@ -242,7 +241,12 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     let app = App::new(settings);
     http::signin::warn(&app);
     let address = format!("{}:{}", app.settings.host, app.settings.port);
-    let listener = listen(&address).await.with_context(|| format!("could not listen on {address}"))?;
+    let listener = listen(&address).await.map_err(|e| {
+        // `purrclaws` with no word starts a server: in the container that already runs one, that is what was typed
+        let taken = e.kind() == std::io::ErrorKind::AddrInUse;
+        let hint = if taken { ". A purrclaws that already runs has the port: `purrclaws help` lists the commands" } else { "" };
+        anyhow::anyhow!("could not listen on {address}: {e}{hint}")
+    })?;
     let at = listener.local_addr()?;
     app.port.store(at.port(), Ordering::Relaxed);
     app.chat.listens_on(at.port());
