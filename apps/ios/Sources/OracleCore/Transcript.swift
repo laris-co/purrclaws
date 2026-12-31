@@ -117,8 +117,8 @@ public enum Transcript {
     return files
   }
 
-  /// a file's own name: purrbot stages an upload as "<time>-<5 letters>-<name>"
-  static func staged(_ name: String) -> String { name.replacingOccurrences(of: #"^\d{14}-[a-z0-9]{5}-"#, with: "", options: .regularExpression) }
+  /// a file's own name: an upload is staged as "<time>-<16 letters>-<name>", purrbot's own server took 5
+  static func staged(_ name: String) -> String { name.replacingOccurrences(of: #"^\d{14}-([0-9a-f]{16}|[a-z0-9]{5})-"#, with: "", options: .regularExpression) }
 
   /// why there was no answer, from what Claude Code wrote
   public static func failure(from said: String) -> Failure {

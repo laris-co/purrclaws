@@ -126,7 +126,9 @@ public struct WireSession: Codable, Sendable {
   /// "thclaws", "omp"
   public var engine: String?
   public var title: String {
-    let t = [customTitle, summary, firstPrompt].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    var t = [customTitle, summary, firstPrompt].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    // behind the person's words the server names the files that came along, by where they lie
+    if let r = t.range(of: "\n\nAttached files: ") { t.removeSubrange(r.lowerBound...) }
     return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
   }
 }

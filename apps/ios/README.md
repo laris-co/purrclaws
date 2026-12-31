@@ -32,7 +32,7 @@ xcodegen
 xcodebuild -project Purrclaws.xcodeproj -scheme Checks -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' test
 ```
 
-The app itself can be driven from the command line, and says what it did (`Desk/Steps.swift` has the steps):
+The app itself can be driven from the command line, and says what it did (`Desk/Steps.swift` has the steps, also for a file, the megaphone and a group):
 
 ```
 xcrun simctl launch --console booted co.laris.purrclaws --server http://127.0.0.1:4747 --look dark --lang th \
