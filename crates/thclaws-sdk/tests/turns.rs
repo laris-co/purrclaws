@@ -773,3 +773,111 @@ async fn a_pdf_is_read_here_or_not_at_all() {
     }
     assert!(who.tools().is_empty());
 }
+
+/// #80: two messages of the person in a row, and the model may do the stopped one.
+#[tokio::test]
+async fn a_stop_before_the_first_word_is_told_to_the_model_and_not_to_the_page() {
+    let (e, script) = engine();
+    let p = place();
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let ev: Vec<Event> = e.run(turn(&p.root, "slow"), Arc::new(DenyAll), stop).collect().await;
+    assert_eq!((outcome(&ev).stop, text(&ev).as_str()), (Stop::Cancelled, ""));
+    let id = session(&ev);
+    // what a catch-up after a Terminal reads: the person's message alone
+    let page = async |e: &ThClaws| e.history(&id).await.unwrap().into_iter().map(|m| m.role).collect::<Vec<_>>();
+    assert_eq!(page(&e).await, [Role::User]);
+    let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say four") }, Arc::new(DenyAll)).await;
+    assert_eq!(text(&ev), "four");
+    let seen = script.seen.lock().unwrap().last().unwrap().messages.clone();
+    assert_eq!(seen.iter().map(|m| m.role).collect::<Vec<_>>(), [R::User, R::Assistant, R::User], "{seen:?}");
+    assert!(matches!(&seen[1].content[0], ContentBlock::Text { text } if text.contains("stopped before an answer")));
+    assert_eq!(page(&e).await, [Role::User, Role::User, Role::Assistant]);
+}
+
+/// #42: the process is killed with `kill -9` in the middle of a step: its words and the call that had ended are there for
+/// the next message.
+#[tokio::test]
+async fn a_server_that_is_killed_hard_keeps_the_running_step() {
+    const WHERE: &str = "PURR_TEST_TO_BE_KILLED";
+    if let Some(cwd) = std::env::var_os(WHERE) {
+        // the server that will die: it reads, then waits for a person who does not answer
+        let cwd = std::path::PathBuf::from(cwd);
+        let calls = [call("Read", json!({"path": "me.txt"})), call("Write", json!({"path": "a.txt", "content": "x"}))];
+        let script = format!("say I look and then I write. ;; {}\nsay never", calls.join(" ;; "));
+        let who = Arc::new(Person { yes: vec!["Write"], thinks: Duration::from_secs(600), ..Default::default() });
+        let id = std::env::var("PURR_TEST_ID").unwrap();
+        let (e, _) = engine();
+        let t = Turn { resume: Some(id), before: vec![before()], ..turn(&cwd, &script) };
+        e.run(t, who, CancellationToken::new()).collect::<Vec<_>>().await;
+        return;
+    }
+    let p = place();
+    std::fs::write(p.root.join("me.txt"), "I am the file").unwrap();
+    let id = new_session_id();
+    let step = p.root.join(format!(".thclaws/state/sessions/{id}.step"));
+    let mut server = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_server_that_is_killed_hard_keeps_the_running_step", "--nocapture"])
+        .env(WHERE, &p.root)
+        .env("PURR_TEST_ID", &id)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    until_so("the step is on the disk with the read's result", async || {
+        std::fs::read_to_string(&step).is_ok_and(|s| s.contains("I am the file"))
+    })
+    .await;
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    let (e, script) = engine();
+    let ev = all(&e, Turn { resume: Some(id.clone()), ..turn(&p.root, "say on we go") }, Arc::new(DenyAll)).await;
+    assert_eq!((text(&ev).as_str(), outcome(&ev).stop), ("on we go", Stop::End));
+    let seen = script.seen.lock().unwrap()[0].messages.clone();
+    let all_of_it = format!("{seen:?}");
+    assert!(all_of_it.contains("I look and then I write.") && all_of_it.contains("I am the file"), "{all_of_it}");
+    // every call has its result: a service refuses a talk otherwise
+    let ids = |result: bool| -> Vec<String> {
+        let of = |b: &ContentBlock| match b {
+            ContentBlock::ToolUse { id, .. } if !result => Some(id.clone()),
+            ContentBlock::ToolResult { tool_use_id, .. } if result => Some(tool_use_id.clone()),
+            _ => None,
+        };
+        seen.iter().flat_map(|m| &m.content).filter_map(of).collect()
+    };
+    assert_eq!((ids(false).len(), ids(false)), (2, ids(true)));
+    assert!(all_of_it.contains("the server ended before this did"));
+    assert!(!step.exists(), "it is in the session now, once");
+    let h = e.history(&id).await.unwrap();
+    let words = |m: &&Message| m.role == Role::Assistant && format!("{m:?}").contains("Text(\"I look and then I write.");
+    assert_eq!(h.iter().filter(words).count(), 1, "{h:?}");
+}
+
+/// #42: a service that takes longer than a second over the rest of its answer after it named a call (a real one writes a
+/// long file's text for a while), and then the call runs long. And a picture that was read, which the session file does not
+/// take before the model has seen it, while the model thinks. Both are beside the session.
+#[tokio::test]
+async fn the_step_is_kept_also_when_nothing_new_is_said() {
+    let (e, _) = engine();
+    let p = place();
+    std::fs::write(p.root.join("me.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89").unwrap();
+    let slow_call = call("Write", json!({"path": "a.txt", "content": "made by a slow call"})) + " ;; wait 1500";
+    let picture = call("Read", json!({"path": "me.png"})) + "\nwait 600000";
+    for (script, there) in [(slow_call, "made by a slow call"), (picture, "tool_result")] {
+        let who = Arc::new(Person { yes: vec!["Write"], thinks: Duration::from_secs(600), ..Default::default() });
+        let stop = CancellationToken::new();
+        let mut s = e.run(turn(&p.root, &script), who, stop.clone());
+        let Some(Event::Session { id, .. }) = s.next().await else { panic!("no session") };
+        let step = p.root.join(format!(".thclaws/state/sessions/{id}.step"));
+        // the engine works only while its events are read
+        let rest = tokio::spawn(s.collect::<Vec<_>>());
+        until_so(there, async || std::fs::read_to_string(&step).is_ok_and(|s| s.contains(there))).await;
+        stop.cancel();
+        rest.await.unwrap();
+        assert!(!step.exists());
+    }
+}
+
+fn before() -> Message {
+    Message { id: String::new(), role: Role::User, model: None, at: None, parts: vec![Part::Text("hello".into())] }
+}
