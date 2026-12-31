@@ -296,7 +296,7 @@ describe("the command line", () => {
     expect([some.code, said.same, said.groups.map((g) => g.name), said.target.endsWith("process.exit(3) --smol")]).toEqual([1, false, ["rooms"], true]);
     expect(said.groups[0].failed).toContain("ended with 3 before it answered:\nno such luck");
     const all = await run("check", ...dies);
-    expect([all.code, all.out.split("no such luck\n").length - 1, all.out.includes(`${groups.length} groups did not run`)]).toEqual([1, 1, true]);
+    expect([all.code, all.out.split("no such luck\n").length - 1, all.out]).toEqual([1, 1, expect.stringContaining(`${groups.length} groups did not run`)]);
     const own = JSON.parse((await run("check", "--group", "rooms", "--json", "--", ...dies, "--brief")).out) as typeof said;
     expect(own.target.endsWith("--brief")).toBe(true);
   });
@@ -320,7 +320,8 @@ describe("servers that misbehave", () => {
   test("one that hangs is not asked for hours: three questions, then the rest is left", async () => {
     const hangs = stub("new Promise(() => {})").map((x) => x.replace('.endsWith("/0a0b0c01")', '.includes("/api/rooms")'));
     const r = await bun(["scripts/contract/index.ts", "check", "--group", "rooms", "--", ...hangs], { CONTRACT_ANSWER_MS: "200" });
-    expect([r.code, r.out.includes("1 group did not finish · 2 cases")]).toEqual([1, true]);
+    // the whole output when it is not so: once on a CI runner this was false after 89 ms, and nothing said why
+    expect([r.code, r.out]).toEqual([1, expect.stringContaining("1 group did not finish · 2 cases")]);
     expect(r.out).toContain("GET /api/rooms?workspace=nobody got no answer: The operation timed out.");
   });
   test("one that starts and never answers: its own words, not a missing file's", async () => {
