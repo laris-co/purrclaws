@@ -187,6 +187,39 @@ async fn a_service_is_added_gets_its_key_and_a_chat_runs_on_it() {
     }
 }
 
+/// What the app asks and sets: one question, by the order a turn goes by.
+#[tokio::test]
+async fn the_app_asks_which_model_answers_and_chooses_another() {
+    let (r, up) = (Rig::start(true).await, Upstairs::start(None).await);
+    r.put("own", &up.base, false).await;
+    let at = |session: &str| format!("/api/model-choice?cwd={}{session}", r.dir.display());
+    let v = r.json(&at("")).await;
+    assert_eq!((v["engine"].as_str(), v["now"].as_str(), v["isChosen"].as_bool()), (Some("thclaws"), Some("zai/glm-5.4"), Some(false)));
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows[0], json!({ "value": "zai/glm-5.4", "name": "GLM-5.4", "service": "Z.ai", "context": 262144 }));
+    let tiny = json!({ "value": "own/tiny", "name": "tiny", "service": "The box upstairs", "context": 32768 });
+    assert!(rows.contains(&tiny), "{v}");
+
+    let set = async |body: Value| r.send(Method::PUT, "/api/model-choice", body).await;
+    let v: Value = set(json!({ "cwd": r.dir, "model": "own/tiny" })).await.json().await.unwrap();
+    assert_eq!((v["now"].as_str(), v["isChosen"].as_bool()), (Some("own/tiny"), Some(true)));
+    // a message that names no model runs on it, and its chat says so
+    let ev = r.turn(json!({ "prompt": "hi" })).await;
+    assert_eq!((ev[0]["model"].as_str(), words(&ev).as_str()), (Some("own/tiny"), "hello from upstairs"));
+    let id = ev[0]["sessionId"].as_str().unwrap().to_string();
+    let here = at(&format!("&session={id}"));
+    assert_eq!(r.json(&here).await["now"], "own/tiny");
+    // taken back: this chat goes on on what it answered on last, a new one on the engine's own
+    let v: Value = set(json!({ "cwd": r.dir, "session": id })).await.json().await.unwrap();
+    assert_eq!((v["now"].as_str(), v["isChosen"].as_bool()), (Some("own/tiny"), Some(false)));
+    assert_eq!(r.json(&at("")).await["now"], "zai/glm-5.4");
+
+    let (status, why) = error(set(json!({ "cwd": r.dir, "model": "own/none" })).await).await;
+    assert_eq!((status, why.as_str()), (400, "thClaws does not offer \"own/none\" now"));
+    assert_eq!(error(r.s.get(&at("&session=00000000-0000-4000-8000-000000000000")).await).await.0, 404);
+    assert_eq!(error(r.s.get("/api/model-choice?cwd=here").await).await.0, 400);
+}
+
 #[tokio::test]
 async fn a_key_goes_to_the_address_whose_name_is_on_it() {
     let (r, up, other) = (Rig::start(true).await, Upstairs::start(Some(OWN)).await, Upstairs::start(None).await);

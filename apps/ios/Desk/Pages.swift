@@ -130,7 +130,7 @@ struct Foot: View {
     Button { desk.giving.isOpen = true } label: {
       HStack(spacing: 8) { Image(systemName: "plus").font(.system(size: 17, weight: .bold)); Text(L("งาน", "Task")).font(.system(size: 16, weight: .semibold)) }
         .foregroundStyle(T.onText).padding(.leading, 18).padding(.trailing, 22).frame(height: 48).background(T.text, in: .capsule).shadow(color: .black.opacity(0.3), radius: 14, y: 5).contentShape(Capsule())
-    }.buttonStyle(.plain).hand().keyboardShortcut("n", modifiers: [.command, .shift]).accessibilityLabel(L("ให้งานแมว", "Give a cat a task"))
+    }.buttonStyle(.plain).hand().keyboardShortcut("n", modifiers: [.command, .shift]).accessibilityLabel(L("ให้งานแหมว", "Give a cat a task"))
   }
 }
 extension Desk {

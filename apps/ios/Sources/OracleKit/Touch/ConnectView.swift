@@ -22,7 +22,7 @@ public struct ConnectStyle {
   public var steps: [String]
   @MainActor public init(name: String, about: String, tint: Color, onTint: Color = .white, ground: Color, card: Color, text: Color = .primary, second: Color = .secondary, steps: [String]? = nil, @ViewBuilder mark: () -> some View) {
     self.name = name; self.about = about; self.tint = tint; self.onTint = onTint; self.ground = ground; self.card = card; self.text = text; self.second = second; self.mark = AnyView(mark())
-    self.steps = steps ?? [L("เปิด purrclaws บนเครื่องที่แมวของคุณอยู่", "Start purrclaws on the computer your cats live on"), L("เปิด Tailscale ทั้งสองเครื่อง บัญชีเดียวกัน", "Turn Tailscale on, here and there, with one account"), L("สั่ง purrclaws pair บนคอม จะได้ QR และลิงก์", "Run purrclaws pair on the computer: it shows a code and a link")]
+    self.steps = steps ?? [L("เปิด purrclaws บนเครื่องที่แหมวของคุณอยู่", "Start purrclaws on the computer your cats live on"), L("เปิด Tailscale ทั้งสองเครื่อง บัญชีเดียวกัน", "Turn Tailscale on, here and there, with one account"), L("สั่ง purrclaws pair บนคอม จะได้ QR และลิงก์", "Run purrclaws pair on the computer: it shows a code and a link")]
   }
 }
 

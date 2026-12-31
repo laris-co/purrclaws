@@ -17,7 +17,7 @@ struct NewSession: View {
           Txt(L("แชตใหม่", "New chat"), .title, T.text).accessibilityAddTraits(.isHeader)
           if o.choices.count > 1 { part(L("ที่ไหน", "Where")) { workspaces } }
           if let m = o.at, m.teams.count > 1 { part(L("ทีมไหน", "In which team")) { teams(m) } }
-          part(o.at?.isLoose == true ? L("โฟลเดอร์ไหน", "Which folder") : L("แมวตัวไหน", "Which cat")) { oracle }.id("who")
+          part(o.at?.isLoose == true ? L("โฟลเดอร์ไหน", "Which folder") : L("แหมวตัวไหน", "Which cat")) { oracle }.id("who")
           part(L("เริ่มจากอะไร (ไม่ใส่ก็ได้)", "What to begin with (you may leave it empty)")) { words }
         }.disabled(isFixed).opacity(isFixed ? 0.45 : 1).padding(.horizontal, narrow ? 20 : 40).padding(.top, 8).padding(.bottom, 24).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity).thinScrollers()
       }.scrollBounceBehavior(.basedOnSize)
@@ -40,7 +40,7 @@ struct NewSession: View {
         Choice(on: on, .rect(cornerRadius: 14, style: .continuous)) { o.pick(workspace: m.id) } label: {
           VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) { Txt(m.name, .workspace, T.text).lineLimit(1); Spacer(minLength: 0); Image(systemName: m.symbol).font(.system(size: 18)).foregroundStyle(on ? T.accentText : T.text2) }
-            Txt(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats"), .small, T.text2)
+            Txt(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แหมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats"), .small, T.text2)
             Txt(works == 0 ? L("ว่างอยู่ทุกตัว", "all of them are free") : L("กำลังทำ \(works)", "\(works) working"), .small, on ? T.accentText : T.text2).lineLimit(1)
           }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
         }
