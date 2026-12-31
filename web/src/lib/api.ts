@@ -3,6 +3,7 @@
 // are the server's models (server/models/*.ts), imported as types only: no server code reaches the web bundle.
 import type { UnwrapSchema } from "elysia";
 import { api, ok } from "./eden";
+import { said } from "./errors";
 import type { HistoryMessage } from "../../../server/models/sessions";
 import type { TurnRequest, TurnEvent, UploadedFile } from "../../../server/models/chat";
 import type { PluginLibrary as PluginLibrarySchema, PluginField as PluginFieldSchema, PluginActionDef, PluginStatus as PluginStatusSchema } from "../../../server/models/plugins";
@@ -65,7 +66,7 @@ export const loadSessionIfChanged = async (id: string): Promise<HistoryMessage[]
   const r = await fetch(`/api/sessions/${id}`, seen ? { headers: { "if-none-match": seen } } : undefined);
   if (r.status === 304) return null;
   const body = await r.json();
-  if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(said(body?.error ?? `HTTP ${r.status}`));
   const v = r.headers.get("etag");
   if (v) seenVersion.set(id, v);
   return body as HistoryMessage[];
@@ -81,7 +82,7 @@ export async function runTurn(body: TurnRequest, onEvent: (e: TurnEvent) => void
   });
   if (!r.ok || !r.body) {
     const err = await r.json().catch(() => ({}));
-    throw new Error(err?.error ?? `HTTP ${r.status}`);
+    throw new Error(said(err?.error ?? `HTTP ${r.status}`));
   }
   const reader = r.body.getReader();
   const dec = new TextDecoder();
@@ -159,7 +160,7 @@ export const upload = async (file: File): Promise<UploadedFile> => {
     body: file,
   });
   const body = await r.json();
-  if (!r.ok) throw new Error(body?.error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(said(body?.error ?? `HTTP ${r.status}`));
   return body as UploadedFile;
 };
 

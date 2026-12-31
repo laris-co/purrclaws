@@ -5,6 +5,7 @@
 //  - any other folder is a bot of its own.
 import type { SessionInfo } from "./api";
 import { baseName } from "./paths";
+import { isAnothers } from "./mine";
 
 const ORACLE = /^[A-Za-z0-9._-]+-oracle$/; // sai-samorn-oracle counts too
 const HOST = /^[^.][^/]*\.[A-Za-z]{2,}$/; // github.com, gitlab.com: the folder ghq keeps owners in
@@ -70,6 +71,10 @@ export function groupByBot(list: SessionInfo[]): Group[] {
   }
   return [...map.values()].sort((a, b) => b.last - a.last);
 }
+
+// How many bots Today says there are: a team has its members and no more (a folder somebody else chats in is none);
+// without a team every folder is one, but not the folder a person who signs in has for themselves
+export const botCount = (list: SessionInfo[], team?: number) => team ?? groupByBot(list.filter((s) => !isAnothers(s))).length;
 
 // The worktree a session ran in, for labels: "quiet-valley-49ed-…", or null at the repo root.
 export const worktreeOf = (cwd: string | null = "") => placeOf(cwd).worktree;

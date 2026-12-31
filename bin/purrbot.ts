@@ -1043,7 +1043,7 @@ if (cmd === "doctor") {
   const here = r.container ? `http://127.0.0.1:${r.port}/?pair=${(made ?? (await purr.pair())).token}` : null;
   const serve = `tailscale serve --bg --https=${r.port + 1} http://127.0.0.1:${r.port}`;
   out({ link: r.link || null, port: r.port, ...(here ? { here } : {}), ...(!r.link && !here ? { next: serve } : {}) }, () => {
-    if (flags.new) console.log("New pairing token: every device paired before must pair again.\n");
+    if (flags.new) console.log("New pairing token: the old link is dead now, and every device paired before must pair again.\n");
     if (here) console.log(`Open on the computer that runs it:\n  ${here}\n`);
     if (!r.link && here) return say("For a phone: open the link above, then Pair a phone.");
     if (!r.link) return say(`Not on the tailnet yet. On the computer itself, once (tailnet only, HTTPS):\n  ${serve}\nthen run purrbot pair again.`);

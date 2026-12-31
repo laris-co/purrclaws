@@ -6,6 +6,7 @@
 // still reaches the machine it was pointed at: host.ts patches fetch("/api/...") once for the whole app.
 import { treaty } from "@elysia/eden";
 import type { App } from "../../../server/app";
+import { said } from "./errors";
 
 const here = () => (typeof location === "undefined" ? "http://127.0.0.1" : location.origin);
 
@@ -23,7 +24,7 @@ export async function ok<T>(p: Promise<{ data: T; error: null } | { data: null; 
   const r = await p;
   if (r.error) {
     const v = r.error.value as { error?: string; detail?: string; message?: string } | string | null;
-    throw new Error((typeof v === "string" ? v : (v?.error ?? v?.detail ?? v?.message)) ?? `HTTP ${r.error.status}`);
+    throw new Error(said((typeof v === "string" ? v : (v?.error ?? v?.detail ?? v?.message)) ?? `HTTP ${r.error.status}`));
   }
   return r.data as T;
 }

@@ -3,6 +3,7 @@
 // The newer looks follow their Paper designs (Nat 2026-12-06): a big composer (title, detail, the bot as a chip, "Add to
 // do" and "Run now"), then the four columns. A failed card shows its error and "Run again"; an opened card shows what
 // the bot said and the rest of the actions.
+import { said } from "../lib/errors";
 import { NeedsWorkspace } from "../workspace/NeedsWorkspace";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
@@ -40,7 +41,7 @@ export function TasksPage() {
   const call = async (path: string, method: string, body?: unknown) => {
     setError(null);
     const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    if (!r.ok) setError((await r.json()).error ?? `HTTP ${r.status}`);
+    if (!r.ok) setError(said((await r.json()).error ?? `HTTP ${r.status}`));
     void load();
   };
   if (!ws || wsId === "local") return <NeedsWorkspace title={t("Tasks belong to a workspace")} what={t("Tasks are jobs you hand to a workspace's bots, from To do to Done.")} />;
@@ -186,7 +187,7 @@ function SiteTaskCard({ task, b, bots, open, onToggle, call }: { task: Task; b: 
   const when = task.finishedAt ?? task.startedAt ?? task.createdAt;
   const detail = task.detail && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-soft [overflow-wrap:anywhere]">{task.detail}</p>;
   // a failed task keeps its error in result: plain text, in the danger colour
-  const error = failed && task.result && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{task.result}</p>;
+  const error = failed && task.result && <p className="text-[12.5px] leading-[18px] whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{said(task.result)}</p>;
   const report = !failed && task.result && (
     <div
       className={`md max-h-80 overflow-y-auto [overflow-wrap:anywhere] ${P ? "rounded-[10px] bg-bg px-2.5 py-2 text-[12.5px]! leading-[18px]! text-ink" : "rounded-lg bg-bg sp-px-11 py-2.5 text-[14px]! leading-[21px]! text-ink/90"}`}

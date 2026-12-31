@@ -725,8 +725,8 @@ mod tests {
     /// (apps/ios `Loading.swift`, `speaker`). The page shortens them for a person, the server does not.
     #[test]
     fn a_rooms_session_keeps_the_first_words_of_its_brief() {
-        let brief = "You are Siam in the purrbot room \"Moving day\". People in the room: you (Siam), the human.\n";
-        assert!(summary(brief, "omp").starts_with("You are Siam in the purrbot room \"Moving day\""));
+        let brief = "You are Siam in the purrclaws room \"Moving day\". People in the room: you (Siam), the human.\n";
+        assert!(summary(brief, "omp").starts_with("You are Siam in the purrclaws room \"Moving day\""));
     }
 
     #[tokio::test]
