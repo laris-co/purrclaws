@@ -238,6 +238,8 @@ The notes in a member's folder (`ψ/`), searched inside the server.
 | `GET /api/engines` | admin |  | the engines, the default one first, and whether each is `ready` |
 | `PUT /api/engines/:id` | admin | `on` | switches an engine off or on, thClaws and omp too. One that is off refuses turns and terminals (409), its chats stay readable; the default engine cannot go off (409) |
 | `GET /api/engines/:id/models` | admin |  | the models of one, as `provider/id`: Z.ai's, then those of the model services it can ask |
+| `GET /api/model-choice` | admin | `?cwd=&session=` | which model answers the next message in this chat (`now`), whether it was chosen for this bot, and the others it could be |
+| `PUT /api/model-choice` | admin | `cwd`, `session?`, `model?` | chooses the model for all chats of this bot on this engine; without `model` it is again what it would be by itself |
 | `GET /api/model-services` | admin | `?again=1` | where models besides Z.ai's are asked: each service's `state` (`ready`, `no-list`, `no-key`, `refused`, `away`), what it `offers`, and the file its key belongs in (`keyFile`, `keyHow`); never a key. `again` asks every one anew |
 | `PUT /api/model-services/:id` | admin | `name`, `wire`, `baseUrl`, `models?`, `shared?` | adds one or changes it. `wire` is `chat` (as OpenAI, vLLM, llama.cpp and Ollama talk) or `messages` (as Anthropic does); `baseUrl` is https, or http inside your own network; no `models` means all it names itself; `shared` opens it to invited people |
 | `DELETE /api/model-services/:id` | admin |  | takes one away; its chats stay |

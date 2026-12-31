@@ -140,6 +140,7 @@ pub fn catalogue(first: &str) -> Vec<Model> {
         .map(|(id, m)| Model {
             display_name: id.trim_start_matches(ZAI).replacen("glm", "GLM", 1),
             description: m.context.map(purr_engine::context_in_words),
+            context: m.context,
             value: id,
         })
         .collect()
