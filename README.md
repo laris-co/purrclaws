@@ -198,7 +198,8 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
 ## What the agents can reach
 
 - The server and the agents run as an ordinary user (id 1000) with no capabilities, at most 4 GB of memory and 2048
-  processes, and cannot gain rights. They can use the network.
+  processes, and cannot gain rights. They can use the network. Besides the model, herdr asks herdr.dev for its newest
+  rules for telling agents apart once it runs.
 - thClaws' shell can write only in its chat's folder, in `/tmp` and in the package caches (Landlock, a Linux kernel
   feature; the log says so when the kernel has none). A chat for which you pick no folder runs in the home folder, and may
   write in all of it: give each project a folder of its own.

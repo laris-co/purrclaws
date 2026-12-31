@@ -79,7 +79,76 @@ const WORDS: &[(&str, &str)] = &[
         "Every repository under ghq's folder (GHQ_ROOT, else git's ghq.root, else ~/ghq), for New chat's picker. ghq itself need not be installed. Kept 5 minutes and refreshed behind the answer.",
     ),
     ("GET /api/where", "For each absolute folder asked: is it in git, its branch and its linked worktree, read from .git now."),
+    (
+        "POST /api/sessions/{id}/summon",
+        "The SAME session moves to a herdr pane (thclaws or omp, resumed) and is kept awake as a long run. Live already: brought to the front. The Summon button, `purrbot summon` and !stay call it.",
+    ),
+    (
+        "POST /api/sessions/{id}/fork-herdr",
+        "Copies the session to a new id and resumes the copy in a new herdr workspace (the unnamed herdr session is started when none runs). The original stays here.",
+    ),
+    (
+        "POST /api/proof/run",
+        "One tiny turn on each engine that is ready, run by this server itself, and what came back. Called by the Proof page.",
+    ),
 ];
+
+/// The words the recording has in its fields and examples that are about Claude Code, and what is true here. In this order:
+/// the last lines catch what the ones above do not name.
+const SAID: &[(&str, &str)] = &[
+    ("Claude Code session id", "session id"),
+    ("Claude Code session", "session"),
+    ("the Claude Code menu", "the menu"),
+    ("until Claude Code answers it", "until the engine answers it"),
+    ("warm Claude Code process", "warm engine process"),
+    ("Claude Code's system prompt", "part of the engine's prompt"),
+    ("extra Claude Code flags", "extra engine flags"),
+    ("Claude Code arguments", "Engine arguments"),
+    ("A model service Claude Code can talk to besides Claude itself", "A model service of your own"),
+    ("for each Claude Code role", "for each role"),
+    ("which Claude Code runs (empty = PURRBOT_CLAUDE, else claude on PATH)", "not used here: the engines come with the server"),
+    ("Claude token names in pass (claude/token-<name>)", "always empty: no engine here uses a Claude login"),
+    ("The Claude token NAME from its config.", "The login name in its config; not used here."),
+    ("null = Claude itself", "null = the server's own"),
+    ("first word of `claude --version`; null when claude is bundled", "the default engine's version"),
+    ("whether those turns run in Claude Code's sandbox here", "whether those turns are fenced here"),
+    (
+        "users' turns run in Claude Code's sandbox on this machine (no network to this computer, writes in the bot's folder)",
+        "users' turns are fenced on this machine: they write in the bot's own folder only",
+    ),
+    ("OTEL and claude --debug lines into /api/debug; the pool engine runs one-shot", "the engine's debug lines go to /api/debug"),
+    ("Claude Code only", "not said by these engines"),
+    ("on Claude Code rows", "on rows of thClaws"),
+    ("an SDK app or claude -p", "another program"),
+    ("the claude -p engine's permission prompt", "an outside permission prompt"),
+    ("The claude -p engine's permission prompt (mcp/approve.ts)", "An outside permission prompt"),
+    ("Claude Agent SDK · query() (warm pool)", "thClaws, inside the server"),
+    ("claude --output-format stream-json --resume", "thclaws --resume"),
+    ("it ran as claude -p", "it ran one headless turn"),
+    ("api.anthropic.com (Claude, default)", "api.z.ai (Z.ai)"),
+    ("Claude Code's transcripts", "the engines' transcripts"),
+    ("the Claude Code transcripts", "the transcripts"),
+    ("Claude Code", "thClaws/omp"),
+    ("claude -p", "a headless turn"),
+];
+
+/// Two routes the recording does not have: the Bun server never put them in its document (#92).
+fn unrecorded(paths: &mut Value) {
+    let id = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } });
+    let last = json!({ "name": "last", "in": "query", "required": false, "schema": { "type": "number", "description": "how many of the newest messages; 25, at most 2000" } });
+    let ok =
+        |words: &str| json!({ "200": { "description": words, "content": { "application/json": { "schema": { "type": "object" } } } } });
+    paths["/api/sessions/{id}/tail"]["get"] = json!({
+        "tags": ["Sessions"], "summary": "The end of a session", "operationId": "getApiSessionsByIdTail",
+        "description": "The newest messages, each with its time, and which engine and folder. Reads only the end of the transcript.",
+        "parameters": [id, last], "responses": ok("The newest messages.")
+    });
+    paths["/api/brain/build/stop"]["post"] = json!({
+        "tags": ["Brain"], "summary": "Stop a brain build", "operationId": "postApiBrainBuildStop",
+        "description": "Stops a running build of a folder's brain ({ cwd }). The brain from before stays.",
+        "requestBody": { "content": {}, "required": true }, "responses": ok("{ stopped }: whether a build was running.")
+    });
+}
 
 /// The same for the short title of an operation.
 const TITLES: &[(&str, &str)] =
@@ -144,6 +213,7 @@ async fn build(app: &Arc<App>) -> Value {
         "NotPorted": answer("Not ported to the Rust server yet.", "ErrorBody"),
     });
     let ported = Ported::new(app);
+    unrecorded(&mut doc["paths"]);
     for (path, methods) in doc["paths"].as_object_mut().into_iter().flatten() {
         for (method, op) in methods.as_object_mut().into_iter().flatten() {
             let method = method.to_uppercase();
@@ -173,7 +243,7 @@ async fn build(app: &Arc<App>) -> Value {
     doc
 }
 
-// marks of the old server's schema library that mean nothing in a document
+// marks of the old server's schema library that mean nothing in a document, and its words about another engine
 fn tidy(v: &mut Value) {
     match v {
         Value::Object(o) => {
@@ -181,6 +251,7 @@ fn tidy(v: &mut Value) {
             o.values_mut().for_each(tidy);
         }
         Value::Array(a) => a.iter_mut().for_each(tidy),
+        Value::String(s) if s.contains("laude") => *s = SAID.iter().fold(std::mem::take(s), |s, (old, new)| s.replace(old, new)),
         _ => {}
     }
 }
@@ -228,6 +299,12 @@ mod tests {
             assert!(d.pointer(&format!("/{name}")).is_some(), "{name}");
         }
         assert!(!text.contains("~elyTyp"));
+        for gone in ["Claude Code", "claude -p", "claude --", "Claude Agent", "anthropic.com"] {
+            let at = text.find(gone).map(|i| text[..i].chars().rev().take(80).collect::<String>().chars().rev().collect::<String>());
+            assert_eq!(at, None, "{gone}");
+        }
+        assert!(op("get", "/api/sessions/{id}/tail")["responses"].get("501").is_none());
+        assert!(op("post", "/api/brain/build/stop")["responses"].get("501").is_none());
     }
 
     #[tokio::test]

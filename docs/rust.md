@@ -144,8 +144,10 @@ herdr (the terminal manager) is optional. Where it is missing, every route about
 says so. `herdr/panes.rs` says which talk is live in which pane, `herdr/map.rs` (`everyone`) every agent and space of this
 machine, thClaws too, which herdr itself does not know.
 
-- **Its program is started in two places only**: `Home::ensure` (a session whose server is down) and `herdr/machines.rs` (other
-  machines, over ssh; never one that is switched off in `herdr machine list`). Everything else goes over its socket.
+- **Its program is started where the socket cannot do it**: `Home::ensure` (a session whose server is down),
+  `herdr/machines.rs` (other machines, over ssh; never one that is switched off in `herdr machine list`), the Terminal view's
+  `herdr agent attach` (`herdr/terminal_order.rs`) and a WezTerm window on a Mac (`herdr/wezterm.rs`). Everything else goes
+  over its socket.
 - **A member is woken** (`herdr/team_control.rs`) by typing `Engine::terminal`'s command into a new pane, on its newest talk. Its
   program gets a ticket for the model through a pipe that is read once (`core/handover.rs`), so neither the key nor the ticket is
   in a command line or a log ("The model key", below).

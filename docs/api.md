@@ -3,8 +3,7 @@
 Everything the page does goes over this API, and so do [the command line](cli.md), the SDK and the iPhone app. The server listens
 on `http://127.0.0.1:4747`, on this computer only. Requests and answers are
 JSON, unless a row below says otherwise. The server's own page at `/openapi` shows the routes with their fields and lets you try
-them; `/openapi/json` is the same as an OpenAPI document. Both are for admins. Two routes of the tables below are not in them
-yet: `GET /api/sessions/:id/tail` and `POST /api/brain/build/stop`.
+them; `/openapi/json` is the same as an OpenAPI document. Both are for admins.
 
 ```bash
 curl http://127.0.0.1:4747/api/engines -H "Authorization: Bearer $PURRBOT_TOKEN"
