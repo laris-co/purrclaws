@@ -192,14 +192,15 @@ git clone https://github.com/laris-co/purrclaws.git && cd purrclaws
 (umask 077; cat > secrets/glm_key)                          # paste the key, press Enter, then Ctrl-D
 bun install --frozen-lockfile && bun --bun vite build       # the page, into dist/
 bun add -g @oh-my-pi/pi-coding-agent@19.9.0                 # only for omp; thClaws is in the server
-PURRBOT_CHARTER=$PWD/charter cargo run --release -p purrclaws
+MALLOC_ARENA_MAX=8 PURRBOT_CHARTER=$PWD/charter cargo run --release -p purrclaws
 ```
 
 Then open <http://127.0.0.1:4747> on this computer: it knows you are its owner, there is no link to sign in with. Start it
 in this folder, where the page, the plugins and `secrets/glm_key` are, or name the folder in `PURRCLAWS_ROOT` and the
 key's file in `PURRCLAWS_GLM_KEY_FILE`. The first build compiles thClaws too and takes some minutes. Leave
 `PURRBOT_CHARTER` out to begin without the five cats; with it their files go to `~/charter` and `~/team`.
-`PURRBOT_PORT=4750` moves it to another port. Ctrl-C stops it.
+`PURRBOT_PORT=4750` moves it to another port. Ctrl-C stops it. `MALLOC_ARENA_MAX=8` is for Linux, where it keeps the
+server's memory low ([the numbers](docs/bench.md)); the container has it already.
 
 It keeps its things in `~/.config/purrbot`, `~/.purrbot` and `~/.cache/purrbot`, the same folders purrbot uses. To try
 it apart from everything else, give it a home of its own: `HOME=/tmp/purr-home` before the last command, with the

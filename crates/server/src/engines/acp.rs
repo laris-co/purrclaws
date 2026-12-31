@@ -143,7 +143,9 @@ impl Hide {
     }
 }
 
-/// The answer and the thinking come in pieces, and a secret may be cut in two between them.
+/// The answer and the thinking come in pieces, and a secret may be cut in two between them, with a tool call, a card or a
+/// thought in between. What may be the beginning of one stays held back across them; only an end of a few bytes is shown
+/// before a card ([`Cutter::pause`]), so an ordinary word is not parted.
 struct Words {
     text: Cutter,
     thinking: Cutter,
@@ -153,28 +155,24 @@ impl Words {
         let c = || Cutter::new(h.0.iter().cloned());
         Self { text: c(), thinking: c() }
     }
-    /// What may be told now: what an earlier piece held back comes before anything of another kind.
-    fn clean(&mut self, h: &Hide, e: Event) -> Vec<Event> {
-        let mut out = Vec::new();
-        match e {
-            Event::Text(t) => {
-                out.push(Event::Thinking(self.thinking.rest()));
-                out.push(Event::Text(self.text.next(&t)));
-            }
-            Event::Thinking(t) => {
-                out.push(Event::Text(self.text.rest()));
-                out.push(Event::Thinking(self.thinking.next(&t)));
-            }
-            e => {
-                out = self.rest();
-                out.push(h.event(e));
-            }
-        }
-        out.retain(|e| !matches!(e, Event::Text(t) | Event::Thinking(t) if t.is_empty()));
-        out
+    /// What may be told now.
+    fn clean(&mut self, h: &Hide, e: Event) -> Option<Event> {
+        let e = match e {
+            Event::Text(t) => Event::Text(self.text.next(&t)),
+            Event::Thinking(t) => Event::Thinking(self.thinking.next(&t)),
+            e => h.event(e),
+        };
+        Some(e).filter(|e| !matches!(e, Event::Text(t) | Event::Thinking(t) if t.is_empty()))
+    }
+    /// What is told before a tool call or a permission card.
+    fn pause(&mut self) -> Vec<Event> {
+        Self::some(self.thinking.pause(), self.text.pause())
     }
     fn rest(&mut self) -> Vec<Event> {
-        let mut out = vec![Event::Thinking(self.thinking.rest()), Event::Text(self.text.rest())];
+        Self::some(self.thinking.rest(), self.text.rest())
+    }
+    fn some(thinking: String, text: String) -> Vec<Event> {
+        let mut out = vec![Event::Thinking(thinking), Event::Text(text)];
         out.retain(|e| !matches!(e, Event::Text(t) | Event::Thinking(t) if t.is_empty()));
         out
     }
@@ -901,14 +899,18 @@ impl Engine for AcpEngine {
                                 agent.keep(&s.theirs, |x| x.mode = Some(new));
                             }
                             for e in reader.update(&m["params"]["update"]) {
-                                for e in words.clean(&hide, e) {
+                                if matches!(e, Event::ToolStart { .. } | Event::ToolEnd { .. }) {
+                                    for held in words.pause() {
+                                        yield held;
+                                    }
+                                }
+                                if let Some(e) = words.clean(&hide, e) {
                                     yield e;
                                 }
                             }
                         }
                         Heard::Message(m) if m["method"] == "session/request_permission" && m.get("id").is_some() && !stopping => {
-                            // a person reads the answer so far while they decide
-                            for e in words.rest() {
+                            for e in words.pause() {
                                 yield e;
                             }
                             let call = m["params"]["toolCall"].clone();

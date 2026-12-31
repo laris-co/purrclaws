@@ -14,6 +14,7 @@
 //! - **Keys stay in memory.** No key in an environment variable of a child process, a file, an event or an error text.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -500,22 +501,59 @@ pub fn is_session_id(s: &str) -> bool {
     s.len() == 36 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
 }
 
-/// `text` with every given secret cut out, for anything that is logged or shown.
+/// `text` with every given secret cut out, for anything that is logged or shown. Where two of them overlap (a secret may
+/// begin with another, shorter one) the whole stretch goes, whichever is named first.
 pub fn without_secrets(text: &str, secrets: &[&str]) -> String {
-    secrets.iter().filter(|s| s.len() >= 8).fold(text.to_string(), |t, s| t.replace(s, "<key>"))
+    masked(text, &found(text, secrets))
+}
+
+/// Where the secrets stand in `text`: in order, and those that overlap as one.
+fn found(text: &str, secrets: &[&str]) -> Vec<Range<usize>> {
+    let mut all: Vec<Range<usize>> =
+        secrets.iter().filter(|s| s.len() >= 8).flat_map(|s| text.match_indices(*s).map(|(at, m)| at..at + m.len())).collect();
+    all.sort_unstable_by_key(|r| r.start);
+    all.dedup_by(|next, kept| {
+        let over = next.start < kept.end;
+        if over {
+            kept.end = kept.end.max(next.end);
+        }
+        over
+    });
+    all
+}
+
+fn masked(text: &str, found: &[Range<usize>]) -> String {
+    masked_after(text, found, 0)
+}
+
+/// The same without its first `told` bytes, which were shown before.
+fn masked_after(text: &str, found: &[Range<usize>], told: usize) -> String {
+    let (mut out, mut done) = (String::with_capacity(text.len()), told.min(text.len()));
+    for r in found {
+        out.push_str(&text[done.min(r.start)..r.start]);
+        out.push_str("<key>");
+        done = r.end;
+    }
+    out.push_str(&text[done..]);
+    out
 }
 
 /// Cuts secrets out of a text that comes in pieces: a secret may be printed half in one and half in the next. An end that
-/// could be the beginning of a secret is held back until the next piece says what it is.
+/// could be the beginning of a secret is held back until the next piece says what it is, whatever happens in between.
 #[derive(Default)]
 pub struct Cutter {
     secrets: Vec<String>,
     held: String,
+    /// how much of `held` [`Cutter::pause`] has shown already
+    told: usize,
 }
+
+/// A held end shorter than this is most likely the end of an ordinary word ("tests" before a secret that begins with "s").
+const SHORT: usize = 4;
 
 impl Cutter {
     pub fn new(secrets: impl IntoIterator<Item = String>) -> Self {
-        Self { secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(), held: String::new() }
+        Self { secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(), ..Default::default() }
     }
     /// The next piece: what may be shown now.
     pub fn next(&mut self, piece: &str) -> String {
@@ -524,16 +562,37 @@ impl Cutter {
         }
         self.held.push_str(piece);
         let all: Vec<&str> = self.secrets.iter().map(String::as_str).collect();
-        let mut text = without_secrets(&self.held, &all);
+        let text = self.held.as_str();
         let begins = |at: usize| text.get(at..).is_some_and(|end| all.iter().any(|s| s.len() > end.len() && s.starts_with(end)));
         let longest = all.iter().map(|s| s.len()).max().unwrap_or(0);
-        let at = (text.len().saturating_sub(longest)..text.len()).find(|at| begins(*at)).unwrap_or(text.len());
-        self.held = text.split_off(at);
-        text
+        let mut at = (text.len().saturating_sub(longest)..text.len()).find(|at| begins(*at)).unwrap_or(text.len());
+        // a whole secret that the longer one begins with waits too: cut out alone, the rest of the longer one would show
+        let mut whole = found(text, &all);
+        if let Some(r) = whole.iter().find(|r| r.start < at && at < r.end) {
+            at = r.start;
+        }
+        whole.retain(|r| r.end <= at);
+        let shown = masked_after(&text[..at], &whole, self.told);
+        self.held.drain(..at);
+        self.told = self.told.saturating_sub(at);
+        shown
+    }
+    /// Something else is shown next, a tool call or a card: a word must not end up on both sides of it. A held end of
+    /// fewer than 4 bytes is shown now and still remembered, so what follows of a secret is cut out all the same. A longer
+    /// one stays back.
+    pub fn pause(&mut self) -> String {
+        if self.held.len() >= SHORT {
+            return String::new();
+        }
+        let now = self.held[self.told..].to_string();
+        self.told = self.held.len();
+        now
     }
     /// Nothing comes after it: what was held back.
     pub fn rest(&mut self) -> String {
-        std::mem::take(&mut self.held)
+        let (held, told) = (std::mem::take(&mut self.held), std::mem::take(&mut self.told));
+        let all: Vec<&str> = self.secrets.iter().map(String::as_str).collect();
+        masked_after(&held, &found(&held, &all), told)
     }
 }
 
@@ -705,5 +764,41 @@ mod tests {
         assert_eq!(say(&["made-up-", "keys"]).0, "made-up-keys");
         assert_eq!(say(&["short made-made-up-key-1"]).0, "short made-<key>");
         assert_eq!(Cutter::new([]).next("m"), "m");
+    }
+
+    #[test]
+    fn a_card_shows_a_short_end_and_the_rest_of_a_secret_is_still_cut_out() {
+        let cutter = || Cutter::new(["s3cret-value".to_string()]);
+        let mut c = cutter();
+        assert_eq!((c.next("the tests"), c.pause(), c.pause()), ("the test".into(), "s".into(), String::new()));
+        assert_eq!((c.next(" pass"), c.next(" now"), c.rest()), (" pas".into(), "s now".into(), String::new()));
+        // the secret did go on behind the card
+        let mut c = cutter();
+        assert_eq!(c.next("it is s3c") + &c.pause(), "it is s3c");
+        assert_eq!(c.next("ret-") + &c.next("value, ok") + &c.rest(), "<key>, ok");
+        // nothing follows: nothing is told twice
+        let mut c = cutter();
+        assert_eq!(c.next("yes") + &c.pause() + &c.rest(), "yes");
+        // four bytes of it and more wait
+        let mut c = cutter();
+        assert_eq!((c.next("it is s3cr"), c.pause()), ("it is ".into(), String::new()));
+        // an end that stops being a beginning, while another one starts inside it
+        let mut c = Cutter::new(["aab-made-up".to_string()]);
+        assert_eq!(c.next("aa") + &c.pause() + &c.next("a") + &c.next("b-made-up.") + &c.rest(), "aa<key>.");
+    }
+
+    #[test]
+    fn a_secret_that_begins_with_another_leaves_no_tail() {
+        let (short, long) = ("made-up-key".to_string(), "made-up-key-and-more".to_string());
+        for secrets in [[short.clone(), long.clone()], [long.clone(), short.clone()]] {
+            let all: Vec<&str> = secrets.iter().map(String::as_str).collect();
+            assert_eq!(without_secrets("a made-up-key-and-more b made-up-key c", &all), "a <key> b <key> c");
+            let mut c = Cutter::new(secrets.clone());
+            let shown = c.next("it is made-up-key") + &c.next("-and") + &c.next("-more, ok") + &c.rest();
+            assert_eq!(shown, "it is <key>, ok");
+            // the short one alone is cut out once it is clear that the long one does not follow
+            let mut c = Cutter::new(secrets);
+            assert_eq!(c.next("is made-up-key") + &c.next(" alone") + &c.rest(), "is <key> alone");
+        }
     }
 }
