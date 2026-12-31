@@ -311,7 +311,10 @@ async fn fork_into_herdr(State(app): State<Arc<App>>, SessionId(id): SessionId, 
         let new = fork::copy(&app, &row, Some(&title)).await?;
         let (at, from, to) = (app.clone(), id.clone(), new.clone());
         off(move || origin::copy(&at, &from, &to, b.origin.as_deref() == Some("human"), b.via.as_deref())).await?;
-        let a = live::wake(&app, &new, Wake { hsession, show: b.show != Some(false), pane: None, copy: true }).await?;
+        let held = live::hold(&app, &new).await;
+        let a = held.wake(Wake { hsession, show: b.show != Some(false), pane: None, copy: true }).await?;
+        // kept like a long-run member, so that it is opened again after a restart; closing its pane or "back to chat" ends it
+        keep::set(&app, &new, Some(live::long_run(None, &a, Some(row.cwd.clone()), None)))?;
         app.log.add("session.fork-herdr", Some(&id), json!({ "to": new, "hsession": a.hsession, "pane": a.pane }));
         Ok(Json(json!({ "sessionId": new, "hsession": a.hsession, "workspace": a.workspace, "pane": a.pane })))
     })

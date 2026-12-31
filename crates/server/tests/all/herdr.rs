@@ -309,6 +309,8 @@ async fn a_member_wakes_on_its_talk_and_goes_to_sleep() {
         typed(1)
     );
     assert_eq!(std::fs::read_to_string(&soul).unwrap(), "You are Kru.\nYou're kind.");
+    // the line of a new talk is built once: one pipe waits for that pane's shell (mali's was read above)
+    assert_eq!(std::fs::read_dir(b.0.app.settings.open("handover")).unwrap().count(), 1);
     let said = b.0.app.log.follow(None).0;
     assert!(!said.is_empty() && !json!(said).to_string().contains("made-up-key"), "the key is in no log");
 
