@@ -1317,7 +1317,9 @@ if (cmd === "doctor") {
     if (!pos[2]) usage("room new needs its bots: room new <bot>[,<bot>...]");
     const ids = await Promise.all(pos[2].split(",").map(async (x) => (await resolveBot(x.trim())).bot?.id ?? die(`no bot "${x}" in workspace ${wsId()}`, `purrbot bots --ws ${wsId()} lists them`)));
     const r = await purr.rooms.create({ workspace: wsId(), members: ids, name: typeof flags.name === "string" ? flags.name : "" });
-    out(r, () => console.log(`room ${r.id}: ${r.name}  (${BASE}/#/rooms/${r.id})`));
+    // for a browser on the computer itself: in a container, compose publishes the port under PURRCLAWS_PORT
+    const at = process.env.PURRCLAWS_PORT && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE) ? `http://127.0.0.1:${process.env.PURRCLAWS_PORT}` : BASE;
+    out(r, () => console.log(`room ${r.id}: ${r.name}  (${at}/#/rooms/${r.id})`));
   } else {
     if (!pos[1] || !pos[2]) usage("room needs a room id and a text (or: room new <bot>[,<bot>...])");
     const from = typeof flags.from === "string" ? flags.from : process.env.PURRBOT_BOT_NAME;

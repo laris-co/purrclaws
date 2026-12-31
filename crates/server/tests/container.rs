@@ -74,7 +74,7 @@ async fn the_printed_link_signs_a_browser_in_safari_too() {
     let s = container(|_| {}).await;
     let r = call(&s, "GET", "/", &[HERE], Value::Null).await;
     assert_eq!(r.status, 401);
-    assert!(r.text.contains("<code>docker compose logs | grep pair=</code>") && !r.text.contains("Pair a phone"), "{}", r.text);
+    assert!(r.text.contains("<code>docker compose exec purrclaws purrbot pair</code>") && !r.text.contains("Pair a phone"), "{}", r.text);
 
     let token = pair::token(&s.app, false).unwrap();
     let link = format!("/?pair={token}");
@@ -90,7 +90,10 @@ async fn the_printed_link_signs_a_browser_in_safari_too() {
     // the same for a person who signs in with a password
     let invite = s.ask(Method::POST, "/api/users/invite", &[], Some(r#"{"login":"mai","name":"Mai","role":"user"}"#)).await;
     let v: Value = invite.json().await.unwrap();
-    let invite = v["link"].as_str().unwrap().split("invite=").nth(1).unwrap().to_string();
+    let link = v["link"].as_str().unwrap();
+    // the port the computer has, not the one the server has inside
+    assert!(link.starts_with("http://127.0.0.1:4750/?invite="), "{link}");
+    let invite = link.split("invite=").nth(1).unwrap().to_string();
     let r = call(&s, "POST", "/api/auth/invite", &[HERE], json!({ "token": invite, "password": "a long password" })).await;
     assert!(r.cookies[0].starts_with("purrbot_user=") && !r.cookies[0].contains("Secure"), "{:?}", r.cookies);
 }
