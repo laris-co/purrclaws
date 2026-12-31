@@ -114,6 +114,11 @@ checkout it was built in, never from the folder it is called in, and bun reads n
 `test/bin/real.test.ts` against the built server with the scripted engine: `cargo build -p purrclaws && bun test test/bin`.
 `PURR_SERVER=<program>` names another server.
 
+Every bun test at once is `PURR_SERVER=target/debug/purrclaws bun test`, after that build; CI runs it on each push. What
+is not there is skipped: the server above, and `mosquitto` with `mosquitto_sub` for two tests of the mqtt plugin (Debian
+has the broker in `/usr/sbin`). The contract's tests make homes under `~/.cache`, whose path must be short
+(`CONTRACT_TMP` names another folder).
+
 ## Plugins
 
 A plugin is a folder with a `plugin.json` and a TypeScript program (`plugins/README.md`); `host/manager.rs` runs each one that

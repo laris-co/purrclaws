@@ -295,4 +295,14 @@ mod tests {
         // omp does not read ZAI_BASE_URL: it went to Z.ai, and the log must not say otherwise
         assert_eq!(went, ["proxy.example:8443 (Z.ai)", "api.z.ai (Z.ai)"]);
     }
+
+    /// An engine that never says its word is stopped after [`PATIENCE`], stretched by `Settings::limit` (8 times here).
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_never_answers_is_stopped() {
+        let (app, _d) = App::for_test();
+        app.engines.add(Arc::new(crate::engines::mute::Mute::new("mute")));
+        let waited = tokio::time::timeout(Duration::from_secs(3600), run(&app)).await;
+        let (all_answered, report) = waited.expect("it waits for ever");
+        assert!(!all_answered && report.contains("✗ Mute (here): no answer in 720 s, stopped"), "{report}");
+    }
 }

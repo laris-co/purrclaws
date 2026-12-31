@@ -302,4 +302,21 @@ mod tests {
             assert_eq!(make(&app, &ask(rest), true).await.err().unwrap().message, no);
         }
     }
+
+    /// A session is opened in a terminal only when its engine has it. One that never says is given up after `HISTORY`,
+    /// stretched by `Settings::limit` (8 times here).
+    #[tokio::test(start_paused = true)]
+    async fn an_engine_that_never_gives_a_history_is_not_waited_for_without_end() {
+        let (app, d) = App::for_test();
+        let mute = crate::engines::mute::Mute::new("mute");
+        let asked = mute.asked.clone();
+        app.engines.add(std::sync::Arc::new(mute));
+        let id = purr_engine::new_session_id();
+        let q = Asked::read(&format!("cwd={}&engine=mute&session={id}", d.path().display()));
+        let said = tokio::time::timeout(std::time::Duration::from_secs(3600), make(&app, &q, true)).await;
+        let said = said.expect("it waits for ever").err().map(|f| f.message);
+        let waited = asked.lock().unwrap().expect("its history was asked for").elapsed();
+        assert_eq!(said, Some(format!("no such session: {id} (Mute does not have it)")));
+        assert!((std::time::Duration::from_secs(80)..std::time::Duration::from_secs(90)).contains(&waited), "{waited:?}");
+    }
 }
