@@ -319,7 +319,10 @@ makes a new link and signs out every browser that used the old one.
   it finds there opens the hub of that member's team, until that chat or pane ends (tried: the pass of a member woken into a
   pane answers `orchestra/tree` as that member, and 403 to `config` and `turn`). thClaws' shell cannot look into `/proc`.
   A pane gets its variables, its pass and its ticket, through a named pipe in `~/.config/purrbot/handover`, so a command
-  that reads it first gets them (on either engine; not tried).
+  that reads it first gets them (on either engine; not tried). Closing that pipe would not be enough while the server, the
+  pane's shell and the command are one user: the command also reads the same values from the running program
+  (`/proc/<pid>/environ`, omp's screen is bun), and it writes the files the pane's shell starts from (`~/.bashrc`).
+  `scripts/proof/pane-ticket.sh` shows the first two facts.
 - **Type into a herdr pane, or open one.** herdr is a program of the same user and asks nobody. A command gets the rights of
   the pane: everything `purr` may do, **also on thClaws, whose folder limit does not hold in a pane** (tried: it wrote a
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
@@ -328,7 +331,8 @@ makes a new link and signs out every browser that used the old one.
   again. (thClaws' own shell cannot, on Linux 6.12 and newer: it signals only what it started itself.)
 - **Use the network**, and what else it is given. The model key stays in the server ([rust.md](rust.md), "The model key"),
   but in an engine's own screen (Terminal, a herdr pane) a command finds a ticket, and can ask the model with it while that
-  screen is open.
+  screen is open. It cannot make a ticket of its own: the list of the panes' tickets (`model-tickets.json`, hashes) is in
+  the server's folder, so a row it writes is refused with `Permission denied` (`scripts/proof/pane-ticket.sh`).
 - **What an engine plugin's agent starts** in its second message has the pass of the first one, which is over: `purrbot send`
   answers 401 there.
 - **Plugins and engine plugins are only as private as what they start.** A program one of them starts by name is looked up
@@ -342,7 +346,8 @@ Not held at all: a kernel with a hole in it, somebody with Docker rights on your
 ### Without the container
 
 `cargo run`, or the program on your own computer, has no fence: `GET /api/info` says `"fenced": false`, and a request from
-this computer is its owner, as it always was. An agent's command has your rights on that computer anyway.
+this computer is its owner, as it always was. An agent's command has your rights on that computer anyway: it can read
+the model key's file, so it has no use for a forged row in `model-tickets.json`, and the server does not sign that file.
 
 ### Try it
 
