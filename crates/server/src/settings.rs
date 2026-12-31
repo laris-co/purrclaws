@@ -68,6 +68,8 @@ pub struct Settings {
     pub omp_base_url: Option<String>,
     /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
     pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_KEYS_ON_HOST`: the same for the folder with the keys of the model services
+    pub keys_on_host: Option<String>,
     /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
     /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
     /// others reach the port, any of them can send `Host: 127.0.0.1`.
@@ -178,6 +180,7 @@ impl Settings {
                 taken
             }),
             glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            keys_on_host: var("PURRCLAWS_KEYS_ON_HOST"),
             container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
             published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
@@ -218,6 +221,7 @@ impl Settings {
             zai_base_url: None,
             omp_base_url: None,
             glm_key_on_host: None,
+            keys_on_host: None,
             container: false,
             published_port: None,
             fake_engine: true,

@@ -154,9 +154,8 @@ fn key_name(base_url: &str) -> Option<String> {
 /// Where a person puts it, and how. In a container that is a file of the computer around it.
 fn key_place(app: &App, name: &str) -> (String, String) {
     let s = &app.settings;
-    if let Some(there) = &s.glm_key_on_host {
-        let dir = there.rsplit_once('/').map_or(".", |(d, _)| d);
-        let file = format!("{dir}/keys/{name}");
+    if let Some(there) = &s.keys_on_host {
+        let file = format!("{}/{name}", there.trim_end_matches('/'));
         let how = format!("(umask 077; cat > {file})    # paste the key, press Enter, then Ctrl-D\ndocker compose restart");
         return (file, how);
     }

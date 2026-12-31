@@ -149,7 +149,7 @@ impl Ready {
             env: turn.env.clone(),
             key: key.clone(),
             model: self.model.clone(),
-            key_file: self.inner.key_file.clone(),
+            closed: self.inner.closed(),
             running: self.inner.running.clone(),
         };
         let kit = tools::Kit { root: root.clone(), names, skills, shell: Arc::new(bash) };

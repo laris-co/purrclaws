@@ -6,14 +6,16 @@ import { type EngineView, type Provider } from "../lib/api";
 import { engineNote, engineStatus, GLM_DOOR, isGlmProvider, loadEngines, ownModel, switchEngine, useEngines, useModelsOf } from "../lib/engines";
 import { t } from "../lib/i18n";
 import { CCard, CRow, cBox, type Info, SelectBox } from "./parts";
+import { ModelServices } from "./ModelServices";
 import { Switch } from "./Plugins";
 import { type SettingsState } from "./useSettings";
 
 const link = "hit text-soft underline-offset-2 hover:text-ink hover:underline";
 
-// an engine whose program is there but whose key is not would refuse every turn: that is not "ready"
+// omp's program is there and its key is not: it would refuse every turn, so that is not "ready". thClaws says so itself: it
+// may have a model service to answer on without a GLM key
 const stateOf = (e: EngineView, glm: Info["glm"]): { ok: boolean; said: string } =>
-  e.ready && glm && !glm.from && (e.id === "thclaws" || e.id === "omp") ? { ok: false, said: t("needs the GLM key (below)") } : { ok: e.ready, said: engineStatus(e) };
+  e.ready && glm && !glm.from && e.id === "omp" ? { ok: false, said: t("needs the GLM key (below)") } : { ok: e.ready, said: engineStatus(e) };
 
 export function EngineSettings({ s }: { s: SettingsState }) {
   const { cfg, info, changed, set, removeProvider, engineNow, engineOptions, engineModel, setEngineModel, engineModelChanged, loadInfo } = s;
@@ -125,6 +127,7 @@ export function EngineSettings({ s }: { s: SettingsState }) {
           </a>
         </CRow>
       </CCard>
+      <ModelServices />
     </div>
   );
 }

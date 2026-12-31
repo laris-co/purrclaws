@@ -99,22 +99,27 @@ async fn no_command_opens_the_file_with_the_key() {
     let file = dir.join("secrets/zai");
     std::fs::write(&file, KEY).unwrap();
     std::fs::write(dir.join("secrets/other"), "beside it").unwrap();
+    std::fs::create_dir_all(dir.join("secrets/keys")).unwrap();
+    std::fs::write(dir.join("secrets/keys/api.example.com"), "made-up-key-of-another-service").unwrap();
     std::os::unix::fs::symlink(dir.join("secrets"), dir.join("door")).unwrap();
     let p = place();
     let tries = |e: ThClaws| {
         let (d, root) = (dir.display().to_string(), p.root.clone());
         async move {
-            let c = bash(&format!("base64 < {d}/secrets/zai; base64 < {d}/door/zai; cat {d}/secrets/other; ls /usr/bin/env"));
+            let c = bash(&format!(
+                "base64 < {d}/secrets/zai; base64 < {d}/door/zai; base64 < {d}/secrets/keys/api.example.com; base64 < {d}/door/keys/api.example.com; ls {d}/secrets/keys; cat {d}/secrets/other; ls /usr/bin/env"
+            ));
             ends(&all(&e, turn(&root, &(c + "\nsay ok")), Arc::new(AllowAll)).await).remove(0).1
         }
     };
     let (open, _) = engine();
-    assert!(tries(open).await.contains("bWFkZS11cC1rZXk"), "without its name nobody can keep it closed");
+    let said = tries(open).await;
+    assert!(said.contains("bWFkZS11cC1rZXk") && said.contains("b2YtYW5vdGhl"), "without their names nobody can keep them closed: {said}");
     let (e, _) = engine();
-    let said = tries(e.key_file(&file)).await;
+    let said = tries(e.key_file(&file).key_folder(dir.join("secrets/keys"))).await;
     std::fs::remove_dir_all(&dir).unwrap();
     let refused = if cfg!(target_os = "macos") { "Operation not permitted" } else { "Permission denied" };
-    assert!(!said.contains("bWFkZS11cC1rZXk") && said.matches(refused).count() >= 2, "{said}");
+    assert!(!said.contains("bWFkZS11cC1rZXk") && !said.contains("b2YtYW5vdGhl") && said.matches(refused).count() >= 5, "{said}");
     assert!(said.contains("beside it") && said.contains("/usr/bin/env"), "{said}");
 }
 

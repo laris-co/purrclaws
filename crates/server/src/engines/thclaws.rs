@@ -22,7 +22,7 @@ pub fn install(app: &Arc<App>) {
         // den, so they stand in the open folder: what they say is checked when it is read
         .commands_file(app.settings.open("thclaws-commands"));
     if !app.settings.key_on_stdin() {
-        engine = engine.key_file(file);
+        engine = engine.key_file(file).key_folder(app.settings.keys_dir());
     }
     if let Some(model) = std::env::var("PURRCLAWS_GLM_MODEL").ok().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()) {
         engine = engine.default_model(model);

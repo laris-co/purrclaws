@@ -88,7 +88,7 @@ export const engineStatus = (e: EngineView): string => {
 };
 // what each of the two is, for the pickers; an engine plugin brings its own line
 const NOTE: Record<string, string> = {
-  thclaws: t("The first engine. Answers on GLM"),
+  thclaws: t("The first engine. Answers on GLM, and on your model services"),
   omp: t("oh-my-pi, the second engine. Answers on GLM"),
 };
 export const engineNote = (e: EngineView): string => NOTE[e.id] ?? e.note ?? t("An engine plugin");
