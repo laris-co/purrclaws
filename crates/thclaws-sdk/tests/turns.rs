@@ -847,6 +847,31 @@ async fn a_server_that_is_killed_hard_keeps_the_running_step() {
     assert_eq!(h.iter().filter(words).count(), 1, "{h:?}");
 }
 
+/// #42: a service that takes longer than a second over the rest of its answer after it named a call (a real one writes a
+/// long file's text for a while), and then the call runs long. And a picture that was read, which the session file does not
+/// take before the model has seen it, while the model thinks. Both are beside the session.
+#[tokio::test]
+async fn the_step_is_kept_also_when_nothing_new_is_said() {
+    let (e, _) = engine();
+    let p = place();
+    std::fs::write(p.root.join("me.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89").unwrap();
+    let slow_call = call("Write", json!({"path": "a.txt", "content": "made by a slow call"})) + " ;; wait 1500";
+    let picture = call("Read", json!({"path": "me.png"})) + "\nwait 600000";
+    for (script, there) in [(slow_call, "made by a slow call"), (picture, "tool_result")] {
+        let who = Arc::new(Person { yes: vec!["Write"], thinks: Duration::from_secs(600), ..Default::default() });
+        let stop = CancellationToken::new();
+        let mut s = e.run(turn(&p.root, &script), who, stop.clone());
+        let Some(Event::Session { id, .. }) = s.next().await else { panic!("no session") };
+        let step = p.root.join(format!(".thclaws/state/sessions/{id}.step"));
+        // the engine works only while its events are read
+        let rest = tokio::spawn(s.collect::<Vec<_>>());
+        until_so(there, async || std::fs::read_to_string(&step).is_ok_and(|s| s.contains(there))).await;
+        stop.cancel();
+        rest.await.unwrap();
+        assert!(!step.exists());
+    }
+}
+
 fn before() -> Message {
     Message { id: String::new(), role: Role::User, model: None, at: None, parts: vec![Part::Text("hello".into())] }
 }

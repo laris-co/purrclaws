@@ -241,6 +241,8 @@ impl Ready {
                     _ = self.inner.closing.cancelled() => break (Stop::Cancelled, None),
                     _ = calls.begun.notified() => {
                         called.drain(..).for_each(|e| self.say(e));
+                        // the message that called it is in the talk only now: a long one was still coming at the last write
+                        due.get_or_insert_with(|| Instant::now() + STEP);
                         continue;
                     }
                     _ = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
@@ -277,7 +279,13 @@ impl Ready {
                         results.clear();
                         due = None;
                         // also before the first answer: a server that dies now still has what the person wrote
-                        open = keep(open, agent.history_snapshot()).await?;
+                        let talk = agent.history_snapshot();
+                        // pictures nobody has seen wait outside the file (`Open::save`): their words are beside it
+                        let waits = talk.last().is_some_and(store::has_pictures).then(|| talk.clone());
+                        open = keep(open, talk).await?;
+                        if let Some(talk) = waits {
+                            open = keep_step(open, talk).await?;
+                        }
                     }
                     Some(Ok(AgentEvent::Text(t))) => {
                         said.push_str(&t);
