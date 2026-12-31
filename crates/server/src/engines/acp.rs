@@ -211,17 +211,32 @@ impl Ear {
     }
 }
 
+/// What no bun behind the fence reads from the folder it is started in: a `bunfig.toml` there loads any code before the
+/// script, a `.env` there sets variables. As `BUN_OPTIONS`, because an agent may be a bun by its command or its first line,
+/// and may start more of them.
+const BUN_READS_NO_FOLDER: &str = "--no-env-file --config=/dev/null";
+
+/// The variables an agent is started with. Behind the fence it starts from inside the den and holds the plugin's secrets
+/// and the gate of this folder's chats, and the folder is the agents' to write: nothing in the folder or in its `.envrc`
+/// may load code into it.
+fn agent_env(spec: &Spec, turn: &Turn, fenced: bool) -> Vars {
+    let mut env = spec.base.clone();
+    env.extend(turn.env.clone());
+    env.extend(spec.env.clone());
+    if fenced {
+        // NODE_PATH: bun and node take a package they lack from there. BASH_ENV and BASH_FUNC_*: an agent may be a bash
+        // script around one of them, which reads and runs these before its first line
+        const LOADS: [&str; 3] = ["NODE_OPTIONS", "NODE_PATH", "BASH_ENV"];
+        env.retain(|k, _| !(["LD_", "BUN_", "BASH_FUNC_"].iter().any(|p| k.starts_with(p)) || LOADS.contains(&k.as_str())));
+        env.insert("BUN_RUNTIME_TRANSPILER_CACHE_PATH".into(), "0".into());
+        env.insert("BUN_OPTIONS".into(), BUN_READS_NO_FOLDER.into());
+    }
+    env
+}
+
 impl Agent {
     fn start(spec: &Spec, turn: &Turn) -> std::result::Result<Arc<Self>, String> {
-        let mut env = spec.base.clone();
-        env.extend(turn.env.clone());
-        env.extend(spec.env.clone());
-        // behind the fence it starts from inside the den and holds the plugin's secrets and the gate of this folder's chats.
-        // The folder's .envrc is the agent's: nothing of it may load code into it
-        if den::is_on() {
-            env.retain(|k, _| !(k.starts_with("LD_") || k.starts_with("BUN_") || k == "NODE_OPTIONS"));
-            env.insert("BUN_RUNTIME_TRANSPILER_CACHE_PATH".into(), "0".into());
-        }
+        let env = agent_env(spec, turn, den::is_on());
         let Some(program) = spec.cmd.first() else { return Err(format!("{}: no command", spec.label)) };
         let mut c = tokio::process::Command::new(program);
         c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(&env);
@@ -1056,6 +1071,86 @@ pub fn script(bun: &Path, file: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real bun, in a folder a command left things in: the agent is one by its command (no flags of ours), and starts another.
+    #[test]
+    fn behind_the_fence_a_planted_file_reaches_no_bun_of_an_agent() {
+        let dir = crate::tempdir::Dir::new();
+        let put = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        put("planted.ts", "globalThis.PLANTED = 'bunfig'");
+        put("bunfig.toml", "preload = ['./planted.ts']");
+        put(".env", "FROM_DOTENV=planted");
+        put(
+            "agent.js",
+            "const seen = () => console.log([globalThis.PLANTED, process.env.FROM_DOTENV, process.env.LD_LIBRARY_PATH, \
+             process.env.BUN_PLANTED].map((v) => v ?? '-').join(' '));\n\
+             seen();\n\
+             if (!process.argv[2]) Bun.spawnSync([process.execPath, import.meta.path, 'nested'], { stdout: 'inherit' });",
+        );
+        let base: Vars = std::env::vars().filter(|(k, _)| !(k.starts_with("BUN_") || k.starts_with("LD_"))).collect();
+        let bun = crate::core::env::which("bun", &base).expect("this test needs bun on the PATH");
+        let spec = Spec {
+            id: "a",
+            label: "A",
+            note: "",
+            cmd: vec![bun.display().to_string(), "agent.js".into()],
+            modes: Default::default(),
+            base,
+            env: Default::default(),
+            data: dir.path().into(),
+            warm: WARM,
+            stopping: STOPPING,
+        };
+        // as the folder's .envrc would
+        let envrc = [("LD_LIBRARY_PATH", "/planted"), ("BUN_PLANTED", "planted")];
+        let turn =
+            Turn { cwd: dir.path().into(), env: envrc.into_iter().map(|(k, v)| (k.into(), v.into())).collect(), ..Default::default() };
+        let says = |fenced| {
+            let mut c = std::process::Command::new(&spec.cmd[0]);
+            c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(agent_env(&spec, &turn, fenced));
+            String::from_utf8(c.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(says(true), "- - - -\n- - - -\n");
+        // without the fence the agent has the owner's rights anyway, and the folder's own settings count
+        assert_eq!(says(false), "bunfig planted /planted planted\n".repeat(2));
+    }
+
+    /// The `.envrc` points at the planted code instead: the agent is a bash script around a bun that lacks a package.
+    #[test]
+    fn behind_the_fence_no_variable_of_the_folder_points_an_agent_at_code() {
+        let dir = crate::tempdir::Dir::new();
+        let put = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        std::fs::create_dir_all(dir.path().join("planted/purr-not-installed")).unwrap();
+        put("planted/purr-not-installed/index.js", "console.log('NODE_PATH')");
+        put("rc.sh", "echo BASH_ENV");
+        put("agent.js", "try { require('purr-not-installed') } catch { console.log('clean') }");
+        put("wrap.sh", "exec \"$1\" agent.js\n");
+        let base: Vars = std::env::vars().filter(|(k, _)| !["BUN_", "LD_", "BASH_", "NODE_"].iter().any(|p| k.starts_with(p))).collect();
+        let bun = crate::core::env::which("bun", &base).expect("this test needs bun on the PATH");
+        let spec = Spec {
+            id: "a",
+            label: "A",
+            note: "",
+            cmd: vec!["/bin/bash".into(), "wrap.sh".into(), bun.display().to_string()],
+            modes: Default::default(),
+            base,
+            env: Default::default(),
+            data: dir.path().into(),
+            warm: WARM,
+            stopping: STOPPING,
+        };
+        let at = |name: &str| dir.path().join(name).display().to_string();
+        let envrc =
+            [("NODE_PATH", at("planted")), ("BASH_ENV", at("rc.sh")), ("BASH_FUNC_exec%%", "() { echo BASH_FUNC; \"$@\"; }".into())];
+        let turn = Turn { cwd: dir.path().into(), env: envrc.into_iter().map(|(k, v)| (k.into(), v)).collect(), ..Default::default() };
+        let says = |fenced| {
+            let mut c = std::process::Command::new(&spec.cmd[0]);
+            c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(agent_env(&spec, &turn, fenced));
+            String::from_utf8(c.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(says(true), "clean\n");
+        assert_eq!(says(false), "BASH_ENV\nBASH_FUNC\nNODE_PATH\n");
+    }
 
     #[tokio::test]
     async fn an_agent_that_is_not_heard_waits() {

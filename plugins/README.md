@@ -146,7 +146,8 @@ it, `session/set_config_option` for a model named `provider/id`, then `session/p
 
 - `engine.acp`: the agent. A file in the plugin's folder runs with bun (`"acp.ts"`); a list runs as a command
   (`["my-agent", "--acp"]`). The agent gets the turn's environment (the folder's credentials, a provider's key) plus
-  the plugin's `PURRBOT_PLUGIN_ID`, `PURRBOT_PLUGIN_DATA`, `PURRBOT_PLUGIN_SETTINGS` and `PURRBOT_SECRET_*`.
+  the plugin's `PURRBOT_PLUGIN_ID`, `PURRBOT_PLUGIN_DATA`, `PURRBOT_PLUGIN_SETTINGS` and `PURRBOT_SECRET_*`. In the container no `bun` it is or
+  starts reads the folder's `bunfig.toml` or `.env` ([security.md](../docs/security.md#inside-the-container)).
 - `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
   (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from the other engines'.
 - `engine.modes`: what the agent calls the four permission modes, when it has names of its own:
