@@ -23,6 +23,7 @@ mod passkeys;
 mod people;
 mod plugins;
 mod rooms;
+mod services;
 mod sessions;
 mod settings;
 mod shell;

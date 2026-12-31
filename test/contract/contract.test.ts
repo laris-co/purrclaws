@@ -156,6 +156,15 @@ describe("a result", () => {
     expect(told("shell/origin-null", { ...right, body: { error: "no" } })).toEqual([{ at: "body.error", was: "origin not allowed", now: "no" }]);
     expect(told("shell/origin-null", { ...right, status: 401 })[0].say).toStartWith("status 403 is wanted, 401 came with ");
   });
+  test("many new rows are wanted one by one, and one more is not", () => {
+    const at = allowed().flatMap((a) => (a.case === "shell/document" ? /^body\.operations\[(\d+)\]$/.exec(a.at ?? "")?.[1] ?? [] : [])).map(Number).sort((a, b) => a - b);
+    const now = was("shell/document");
+    now.body.title = "purrclaws API";
+    for (const i of at) now.body.operations.splice(i, 0, `GET /api/new-${i}`);
+    expect([at.length > 3, state("shell/document", now)]).toEqual([true, "allowed"]);
+    now.body.operations.push("GET /api/one-more");
+    expect(state("shell/document", now)).toBe("differs");
+  });
   test("a place without \"instead\" is free, also inside an answer that is given whole", () => {
     const { instead } = allowed().find((a) => a.case === "system/info-as-user")! as { instead: { body: Record<string, unknown> } };
     const says = (o: object) => state("system/info-as-user", { ...instead, body: { ...instead.body, ...o } });

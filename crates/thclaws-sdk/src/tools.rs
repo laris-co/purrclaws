@@ -35,7 +35,7 @@ use thclaws_core::{Error, prompts, workdir};
 
 use crate::documents::Measured;
 use crate::gate::{Gate, Gated, Runs};
-use crate::model::{Meter, Metered};
+use crate::model::{ANSWER, Meter, Metered, Room};
 use crate::search::{Glob, Grep, Read};
 use crate::walls::Reach;
 use crate::{prompt, shell, store};
@@ -278,6 +278,7 @@ pub(crate) struct Task {
     pub system: String,
     pub meter: Arc<Meter>,
     pub budget: Option<u32>,
+    pub room: Option<Room>,
 }
 
 #[async_trait]
@@ -305,7 +306,7 @@ impl Tool for Task {
     }
     async fn call(&self, input: Value) -> thclaws_core::Result<String> {
         let prompt = req_str(&input, "prompt")?.to_string();
-        let agent = agent(self.tools.clone(), self.provider.clone(), &self.model, &self.system, self.meter.clone(), self.budget)
+        let agent = agent(self.tools.clone(), self.provider.clone(), &self.model, &self.system, self.meter.clone(), self.budget, self.room)
             .with_origin(AgentOrigin::Subagent { agent_name: "Task".into(), depth: 1 });
         let end = collect_agent_turn(agent.run_turn(prompt)).await;
         self.meter.add_helper(&agent.partial_turn_usage());
@@ -330,14 +331,21 @@ pub(crate) fn agent(
     system: &str,
     meter: Arc<Meter>,
     budget: Option<u32>,
+    room: Option<Room>,
 ) -> Agent {
-    let provider = Metered { inner: provider, system: system.into(), root: workdir::current_workdir(), meter };
-    Agent::new(Arc::new(provider), tools, model, system)
+    let answer = room.map_or(u32::MAX, |r| r.answer);
+    let provider = Metered { inner: provider, system: system.into(), root: workdir::current_workdir(), meter, answer };
+    let mut agent = Agent::new(Arc::new(provider), tools, model, system)
         .with_permission_mode(PermissionMode::Ask)
         // the gate asks; a tool without a gate gets a no
         .with_approver(Arc::new(DenyApprover))
-        .with_max_tokens(32_000)
-        .with_thinking_budget(budget)
+        .with_max_tokens(ANSWER.min(answer))
+        .with_thinking_budget(budget);
+    // else it is what thClaws' catalogue knows of the model
+    if let Some(r) = room {
+        agent.budget_tokens = r.talk;
+    }
+    agent
 }
 
 #[cfg(test)]

@@ -69,6 +69,9 @@ pub struct Config {
     pub engines_off: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<Provider>>,
+    /// where models besides Z.ai's are asked (`engines::services`); changed one by one, not with the page's Save
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<crate::engines::services::Row>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugins: Option<IndexMap<String, PluginConfig>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,8 +121,8 @@ pub fn is_engine_name(s: &str) -> bool {
     s.len() <= 40 && s.bytes().next().is_some_and(ok) && s.bytes().all(|b| ok(b) || b == b'-')
 }
 
-/// Settings' Save sends the whole page: every field it knows is replaced; plugins and the sign-in mode have their own ways
-/// in, so an old page never undoes a switch.
+/// Settings' Save sends the whole page: every field it knows is replaced; plugins, engines, model services and the sign-in
+/// mode have their own ways in, so an old page never undoes a switch.
 pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
     let _saving = app.saving();
     let was = read_all(app)?;
@@ -141,6 +144,7 @@ pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
         engine: input["engine"].as_str().filter(|e| is_engine_name(e)).map(String::from),
         providers: input["providers"].as_array().map(|a| a.iter().filter_map(clean_provider).take(20).collect()),
         engines_off: was.engines_off,
+        services: was.services,
         plugins: was.plugins,
         signin: was.signin,
         user_permission: up.filter(|u| u == "default" || u == "acceptEdits"),
@@ -174,6 +178,20 @@ pub fn set_engine(app: &App, id: &str, on: bool) -> Result<Config, Fail> {
     c.engines_off.retain(|e| e != id);
     if !on {
         c.engines_off.push(id.into());
+    }
+    save(app, c)
+}
+
+/// Put a model service in its place, or at the end; `None` takes it away.
+pub fn set_service(app: &App, id: &str, row: Option<crate::engines::services::Row>) -> Result<Config, Fail> {
+    let _saving = app.saving();
+    let mut c = read_all(app)?;
+    match (c.services.iter().position(|r| r.id == id), row) {
+        (Some(at), Some(row)) => c.services[at] = row,
+        (Some(at), None) => drop(c.services.remove(at)),
+        (None, Some(_)) if c.services.len() >= 20 => return Err(Fail::conflict("at most 20 model services: take one away first")),
+        (None, Some(row)) => c.services.push(row),
+        (None, None) => {}
     }
     save(app, c)
 }

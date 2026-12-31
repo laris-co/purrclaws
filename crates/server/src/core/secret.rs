@@ -1,5 +1,6 @@
 //! A key in memory: it cannot be printed, logged or turned into JSON by mistake.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -14,12 +15,20 @@ impl Secret {
         let text = super::files::read_text(path).ok()?;
         text.lines().next().map(str::trim).filter(|l| !l.is_empty()).map(Self::new)
     }
-    /// The first line with something in it, and no more is read after it.
-    pub fn from_reader(from: impl std::io::Read) -> Option<Self> {
+    /// What the entrypoint of the container hands over: a line that is one word is the GLM key, `<address> <key>` is the key
+    /// of the model service at that address (`engines::services`).
+    pub fn all_from(from: impl std::io::Read) -> (Option<Self>, BTreeMap<String, Self>) {
         use std::io::BufRead;
-        // a key is short; whatever is longer is something else
-        let lines = std::io::BufReader::new(from.take(8192)).lines();
-        lines.map_while(Result::ok).map(|l| l.trim().to_string()).find(|l| !l.is_empty()).map(Self)
+        let (mut glm, mut others) = (None, BTreeMap::new());
+        // keys are short; whatever is longer is something else
+        for l in std::io::BufReader::new(from.take(1 << 16)).lines().map_while(Result::ok) {
+            match l.trim().split_once(char::is_whitespace) {
+                Some((name, key)) => drop(others.insert(name.to_string(), Self(key.trim().into()))),
+                None if l.trim().is_empty() => {}
+                None => drop(glm.get_or_insert_with(|| Self(l.trim().into()))),
+            }
+        }
+        (glm, others)
     }
     /// The key itself: only where it is handed to the service it opens.
     pub fn expose(&self) -> &str {
@@ -51,9 +60,24 @@ mod tests {
 
     #[test]
     fn from_standard_input() {
-        let read = |t: &'static str| Secret::from_reader(t.as_bytes()).map(|s| s.expose().to_string());
+        let read = |t: &'static str| Secret::all_from(t.as_bytes()).0.map(|s| s.expose().to_string());
         assert_eq!(read("\n  made-up \r\nsecond\n").as_deref(), Some("made-up"));
         assert_eq!(read("made-up").as_deref(), Some("made-up"));
         assert_eq!((read(""), read(" \n\n")), (None, None));
+    }
+
+    #[test]
+    fn the_keys_of_other_services_stand_behind_their_address() {
+        let read = |t: &'static str| {
+            let (glm, others) = Secret::all_from(t.as_bytes());
+            (glm.map(|s| s.expose().to_string()), others.into_iter().map(|(n, k)| (n, k.expose().to_string())).collect::<Vec<_>>())
+        };
+        let own = |n: &str, k: &str| (n.to_string(), k.to_string());
+        assert_eq!(
+            read("made-up-glm\napi.example.com made-up-1\n10.0.0.2_8000\tmade-up-2 \r\n"),
+            (Some("made-up-glm".into()), vec![own("10.0.0.2_8000", "made-up-2"), own("api.example.com", "made-up-1")])
+        );
+        // without a GLM key the first line is no key of ours
+        assert_eq!(read("api.example.com made-up-1\n"), (None, vec![own("api.example.com", "made-up-1")]));
     }
 }

@@ -103,7 +103,10 @@ function judge(id: string, was: unknown, now: unknown): Pick<Result, "state" | "
   const isFree = (d: Difference) => wanted.some((a) => frees(a, d));
   // where the answer is no longer the old one it has to be what is wanted
   const changed = (a: Allowed) => "instead" in a && !many.includes(a) && compare(valueAt(was, a.at ?? ""), valueAt(now, a.at ?? "")).length > 0;
-  const against = (right: unknown) => compare(right, now).filter((d) => !isFree(d));
+  // how many rows a list has more is a line over those rows (diff.ts): where each of them is wanted, so is their number
+  const isCount = (d: Difference) => /^\d+ in the list, \d+ came$/.test(d.say ?? "");
+  const withoutBareCounts = (ds: Difference[]) => ds.filter((d) => !isCount(d) || ds.some((o) => o.at.startsWith(`${d.at}[`)));
+  const against = (right: unknown) => withoutBareCounts(compare(right, now).filter((d) => !isFree(d)));
   const old = against(was), left = against(wanted.filter(changed).reduce((r, a) => put(r, a.at ?? "", a.instead), was));
   const used = wanted.filter((a) => changed(a) || plain.some((d) => frees(a, d)));
   for (const a of used) needed.add(rows[wanted.indexOf(a)]);

@@ -48,8 +48,8 @@ pub struct Bash {
     /// the model's key: a variable that holds it is not handed on, whatever its name is
     pub key: String,
     pub model: String,
-    /// the file the key is in, when it is in one: no command can open it
-    pub key_file: Option<PathBuf>,
+    /// the files keys are in, when they are in files: no command can open them
+    pub closed: Vec<PathBuf>,
     pub running: Arc<Running>,
 }
 
@@ -58,12 +58,12 @@ pub struct Bash {
 /// The policy is made here and not taken from thClaws' settings: for a program with many people it trusts the
 /// `.thclaws/settings.json` of the folder the server was started in, and the agents may work in that very folder. One line
 /// in it (`bash.sandbox_write_paths`) opened the whole disk to the commands of every chat after the next start.
-fn confined(command: &str, key_file: Option<&Path>) -> Result<tokio::process::Command, String> {
+fn confined(command: &str, closed: &[PathBuf]) -> Result<tokio::process::Command, String> {
     // does this computer have a sandbox at all?
     confine::shell_command_async("true")?;
     let root = Sandbox::try_root().map_err(|e| e.to_string())?.ok_or("this turn has no folder")?;
     let mut policy = confine::build_policy(confine::ConfineMode::Workspace, &root, &[], &[], true);
-    if let Some(file) = key_file.and_then(|f| f.canonicalize().ok()) {
+    for file in closed.iter().filter_map(|f| f.canonicalize().ok()) {
         // the sandbox on Linux knows only what may be read, so the folders above the file are replaced by what else is in
         // them
         policy.read_roots = policy.read_roots.map(|roots| roots.into_iter().flat_map(|r| all_but(r, &file)).collect());
@@ -172,8 +172,8 @@ impl Tool for Bash {
         };
         // the first call finds out which sandbox this computer has, by running programs
         let cmd = {
-            let key_file = self.key_file.clone();
-            workdir::spawn_blocking_scoped(move || confined(&command, key_file.as_deref())).await
+            let closed = self.closed.clone();
+            workdir::spawn_blocking_scoped(move || confined(&command, &closed)).await
         };
         let cmd = cmd.map_err(|_| Error::Tool("the sandbox for commands broke down".into()))?.map_err(Error::Tool)?;
 
@@ -368,7 +368,7 @@ mod tests {
             env: env.map(|(k, v)| (k.into(), v.into())).into(),
             key: "made-up-key-1234".into(),
             model: "m".into(),
-            key_file: None,
+            closed: vec![],
             running: Arc::default(),
         };
         let cmd = b.command(tokio::process::Command::new("true"), Path::new("/"));

@@ -53,6 +53,8 @@ pub struct App {
     pub engines: engines::Engines,
     /// who may ask the model through this server ([`http::model`])
     pub tickets: Arc<engines::tickets::Tickets>,
+    /// what the model services of Settings said they offer
+    pub services: engines::services::Lists,
     pub chat: chat::Chat,
     pub origins: sessions::origin::Origins,
     pub transcripts: sessions::transcripts::Transcripts,
@@ -94,6 +96,7 @@ impl App {
             stats: Default::default(),
             engines: Default::default(),
             tickets: Default::default(),
+            services: Default::default(),
             chat,
             origins: Default::default(),
             transcripts: Default::default(),

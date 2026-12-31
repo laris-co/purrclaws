@@ -10,7 +10,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use futures::StreamExt;
 use purr_engine::{
-    Approver, Attachment, CancellationToken, EngineError, Event, Events, Mode, Outcome, Result, Stop, Turn, new_session_id, service_error,
+    Approver, Attachment, CancellationToken, EngineError, Event, Events, Mode, Outcome, Result, Stop, Turn, error_of, new_session_id,
 };
 use thclaws_core::agent::{Agent, AgentEvent, TOOL_RESULT_CONTEXT_LIMIT};
 use thclaws_core::types::{ContentBlock, ImageSource, Message, Role, ToolResultContent};
@@ -129,24 +129,20 @@ impl Ready {
                 return Err(fail(format!("{} is outside the folder this person may use", root.display())));
             }
         }
-        let (provider, key) = model::provider(&self.inner, &self.model, turn.key.as_ref()).map_err(fail)?;
-        let mut open = match &turn.resume {
-            Some(_) => match self.inner.store.open(&root, &self.id, fenced) {
-                // the server has the talk and thClaws has not: it goes on from the server's words
-                Err(EngineError::NoSession(_)) if !turn.before.is_empty() => {
-                    self.inner.store.retell(&root, &self.id, &self.model, &turn.before)?
-                }
-                there => there?,
-            },
-            None => self.inner.store.create(&root, &self.id, &self.model)?,
-        };
-        open.set_model(&self.model)?;
-        store::tidy(&root)?;
+        let service = turn.service.as_ref();
+        let (provider, key) = model::provider(&self.inner, &self.model, turn.key.as_ref(), service).map_err(fail)?;
+        let asked = self.asked().to_string();
 
         let skills = tools::skills(&root, fenced);
         let names = tools::names(turn.mode == Mode::Plan, fenced, !skills.skills.is_empty());
-        let mut system =
-            prompt::build(&prompt::Parts { cwd: &root, fenced, skills: &skills, tools: &names, append: turn.append_system.as_deref() });
+        let mut system = prompt::build(&prompt::Parts {
+            cwd: &root,
+            fenced,
+            skills: &skills,
+            tools: &names,
+            append: turn.append_system.as_deref(),
+            context: service.and_then(|s| s.context),
+        });
         if turn.mode == Mode::Plan {
             system.push_str(
                 "\n\n# Read only\nThis turn may only look: find out what is needed and answer with a plan. Nothing can be changed or run.",
@@ -159,29 +155,55 @@ impl Ready {
             env: turn.env.clone(),
             key: key.clone(),
             model: self.model.clone(),
-            key_file: self.inner.key_file.clone(),
+            closed: self.inner.closed(),
             running: self.inner.running.clone(),
         };
         let kit = tools::Kit { root: root.clone(), names, skills, shell: Arc::new(bash) };
         let main = gate(Some(calls.clone()));
         let mut registry = kit.behind(&main);
+        // a service that says how much its model takes: the talk is cut to that. Before anything is written, so a model that
+        // is too small for an agent leaves nothing behind
+        let size = |text: &str| thclaws_core::tokens::estimate_tokens(text);
+        let tools_size = || size(&serde_json::to_string(&registry.tool_defs()).unwrap_or_default());
+        let room = service.and_then(|s| s.context).map(|c| model::room(&self.model, c, size(&system), tools_size()));
+        let room = room.transpose().map_err(fail)?;
         if kit.names.contains(&"Task") {
             let task = tools::Task {
                 tools: kit.behind(&gate(None)),
-                model: self.model.clone(),
+                model: asked.clone(),
                 provider: provider.clone(),
                 system: tools::helper_prompt(&system),
                 meter: meter.clone(),
                 budget: self.budget,
+                room,
             };
             registry.register(Arc::new(Gated { tool: Arc::new(task), kind: purr_engine::ToolKind::Think, runs: Runs::Async, gate: main }));
         }
-        let content = content(&root, &turn.prompt, &turn.attachments, model::sees(&self.model))?;
+        let mut open = match &turn.resume {
+            Some(_) => match self.inner.store.open(&root, &self.id, fenced) {
+                // the server has the talk and thClaws has not: it goes on from the server's words
+                Err(EngineError::NoSession(_)) if !turn.before.is_empty() => {
+                    self.inner.store.retell(&root, &self.id, &self.model, &turn.before)?
+                }
+                there => there?,
+            },
+            None => self.inner.store.create(&root, &self.id, &self.model)?,
+        };
+        open.set_model(&self.model)?;
+        store::tidy(&root)?;
+        // of a service nobody knows it: a model that does not see is asked again without the picture (thClaws' client)
+        let sees = service.is_some() || model::sees(&self.model);
+        let content = content(&root, &turn.prompt, &turn.attachments, sees)?;
         let agent = workdir::sync_scope_workdir(root.clone(), || {
-            tools::agent(registry, provider, &self.model, &system, meter.clone(), self.budget)
+            tools::agent(registry, provider, &asked, &system, meter.clone(), self.budget, room)
         });
         agent.set_history(open.session.messages.clone());
         Ok(Set { root, open, agent, content, calls, meter, key })
+    }
+
+    /// The model by the name its service and thClaws' catalogue know it by.
+    fn asked(&self) -> &str {
+        self.turn.service.as_ref().map_or(&self.model, |s| s.upstream(&self.model))
     }
 
     fn say(&self, e: Event) {
@@ -220,7 +242,9 @@ impl Ready {
                 }
                 match e {
                     None => break (Stop::Failed, Some("thClaws ended without an answer".to_string())),
-                    Some(Err(e)) => break (Stop::Failed, Some(service_error(&e.to_string(), &self.model, &[&key]))),
+                    Some(Err(e)) => {
+                        break (Stop::Failed, Some(error_of(self.turn.service.as_ref(), &e.to_string(), &self.model, &[&key])));
+                    }
                     Some(Ok(AgentEvent::IterationStart { .. })) => {
                         said.clear();
                         results.clear();
@@ -290,8 +314,8 @@ impl Ready {
         if let Ok(n @ 1..) = gone {
             self.say(Event::Note(format!("the talk is long: the model does not get its {n} oldest messages any more")));
         }
-        let (model, u) = (self.model.clone(), usage);
-        let cost_usd = blocking(move || model::cost(&model, &u)).await?;
+        let (priced, u) = (model::has_prices(self.turn.service.as_ref()).then(|| self.asked().to_string()), usage);
+        let cost_usd = blocking(move || priced.map_or(0.0, |m| model::cost(&m, &u))).await?;
         Ok(Outcome { stop, usage, steps: meter.steps(), cost_usd, api_ms: Some(meter.ms()), error })
     }
 

@@ -46,7 +46,7 @@ export const CCard = ({ children }: { children: React.ReactNode }) => <div class
 // the Claude look's sections, in the list on the left
 export type Sec = "engines" | "plugins" | "people" | "account" | "import" | "browser" | "kept" | "hidden";
 export const SECTIONS: { id: Sec; label: string; note: string }[] = [
-  { id: "engines", label: t("Engines"), note: t("The programs that answer: thClaws first, omp second, both on GLM.") },
+  { id: "engines", label: t("Engines"), note: t("The programs that answer, thClaws first, and the models they answer with.") },
   { id: "plugins", label: t("Plugins"), note: t("Extra pieces purrclaws runs beside itself, each on its own. A switch counts at once.") },
   { id: "people", label: t("People"), note: t("Who may use this purrclaws: admins see and change everything, users talk with the team's bots in their own chats.") },
   { id: "account", label: t("Account"), note: t("Your password, API tokens and passkeys.") },

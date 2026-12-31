@@ -47,7 +47,10 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use purr_engine::{Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn};
+pub use model::{can_chat, undated};
+use purr_engine::{
+    Approver, CancellationToken, Engine, EngineError, Events, Kept, Message, Model, Result, Status, TerminalCommand, Turn, Wire,
+};
 pub use thclaws_core;
 use thclaws_core::providers::Provider;
 use tokio_util::task::TaskTracker;
@@ -72,6 +75,7 @@ struct Inner {
     key: Key,
     key_hint: String,
     key_file: Option<PathBuf>,
+    key_folder: Option<PathBuf>,
     default_model: String,
     base_url: String,
     /// where thClaws' own program asks for the model, when that is not [`CODING_PLAN`]
@@ -103,6 +107,7 @@ impl ThClaws {
                 key: Arc::new(key),
                 key_hint: "give it a Z.ai (GLM) key".into(),
                 key_file: None,
+                key_folder: None,
                 default_model: DEFAULT_MODEL.into(),
                 base_url: CODING_PLAN.into(),
                 screen_asks: None,
@@ -126,6 +131,7 @@ impl ThClaws {
                 key: shared.key.clone(),
                 key_hint: shared.key_hint.clone(),
                 key_file: shared.key_file.clone(),
+                key_folder: shared.key_folder.clone(),
                 default_model: shared.default_model.clone(),
                 base_url: shared.base_url.clone(),
                 screen_asks: shared.screen_asks.clone(),
@@ -149,6 +155,10 @@ impl ThClaws {
     /// The file the key is read from, if it is in one: the commands of a turn cannot open it, whoever allowed them.
     pub fn key_file(self, file: impl Into<PathBuf>) -> Self {
         self.with(|i| i.key_file = Some(file.into()))
+    }
+    /// The folder with the keys of other services ([`purr_engine::Turn::service`]), a file each: closed in the same way.
+    pub fn key_folder(self, folder: impl Into<PathBuf>) -> Self {
+        self.with(|i| i.key_folder = Some(folder.into()))
     }
     /// A talk that the `thclaws` program began in `cwd` as `theirs` (`sess-…`) can go on here as `id`. True: it was copied.
     pub fn adopt(&self, cwd: &Path, theirs: &str, id: &str) -> Result<bool> {
@@ -187,6 +197,17 @@ impl ThClaws {
 impl Inner {
     fn key(&self) -> Option<String> {
         (self.key)().map(|k| k.trim().to_string()).filter(|k| !k.is_empty())
+    }
+    /// What no command of a turn opens: the files with keys, each by itself (a Mac closes a file by its path) and their
+    /// folder. A file tool that reads one gives the model a placeholder.
+    fn closed(&self) -> Vec<PathBuf> {
+        let inside = self.key_folder.iter().flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten());
+        let files: Vec<_> = inside.map(|e| e.path()).filter(|f| f.is_file()).collect();
+        for f in &files {
+            let first = std::fs::read_to_string(f).ok().and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()).map(String::from));
+            thclaws_core::secret_redact::register("MODEL_KEY", &first.unwrap_or_default());
+        }
+        self.key_file.iter().cloned().chain(files).chain(self.key_folder.clone()).collect()
     }
 }
 
@@ -245,6 +266,10 @@ impl Engine for ThClaws {
 
     async fn lacks_only_a_key(&self) -> bool {
         !self.status().await.ready
+    }
+
+    fn speaks(&self) -> &'static [Wire] {
+        &[Wire::Chat, Wire::Messages]
     }
 
     fn run(&self, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {

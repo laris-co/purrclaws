@@ -1,9 +1,9 @@
 #!/bin/sh
 # How the container starts. This script begins as root and gives that up for good before anything of yours runs:
-#   - it reads the model key (the key file belongs to whoever made it on the host, so the server's user may not be able to
-#     read it), shuts the file's folder, and makes the folder that only the server opens (docs/security.md, "Inside the
+#   - it reads the model keys (a key file belongs to whoever made it on the host, so the server's user may not be able to
+#     read it), shuts the files' folder, and makes the folder that only the server opens (docs/security.md, "Inside the
 #     container");
-#   - then it is the server, with the key on its standard input. The server becomes purr (uid 1000) in its first line: no
+#   - then it is the server, with the keys on its standard input. The server becomes purr (uid 1000) in its first line: no
 #     capabilities, no way back. It does that itself, because it keeps one group that nothing it starts gets.
 # With a command (docker compose run --rm purrclaws <command>) it runs that as purr instead. `backup` and `restore` are
 # commands of its own (README.md).
@@ -38,6 +38,14 @@ if [ "$(id -u)" = 0 ]; then
     say "  (umask 077; cat > ${PURRCLAWS_GLM_KEY_ON_HOST:-secrets/glm_key})    # paste the key, press Enter, then Ctrl-D"
     say "  docker compose restart"
   fi
+  # The keys of other model services (Settings, Engines): a file each, named by the address the key belongs to. They go the
+  # same way, behind the GLM key: "<address> <key>".
+  others=$(
+    for f in "${secret%/*}"/keys/*; do
+      case "${f##*/}" in (*[!A-Za-z0-9._-]*) continue ;; esac
+      [ ! -f "$f" ] || awk -v at="${f##*/}" '{ gsub(/^[ \t\r]+|[ \t\r]+$/, "") } $0 != "" { if (!/[ \t]/) print at, $0; exit }' "$f"
+    done
+  ) || true
   # a folder of the host in place of the volume may belong to root
   [ "$(stat -c %u /home/purr)" = "$(id -u purr)" ] || chown purr:purr /home/purr
   export HOME=/home/purr USER=purr LOGNAME=purr SHELL=/bin/bash
@@ -55,8 +63,8 @@ if [ "$(id -u)" = 0 ]; then
   export PURRCLAWS_USER=purr PURRBOT_DATA_DIR=$own/data PURRCLAWS_OPEN_DIR="$HOME/.config/purrbot"
   export PURRBOT_PLUGIN_DIRS="/app/plugins:$own/plugins" PURRCLAWS_GLM_KEY_FILE=- PURRBOT_HOST=0.0.0.0
   # shellcheck disable=SC2086
-  if $become test -r "$secret"; then
-    say "warning: the agents' commands can read the key's file, $secret: its folder could not be closed to them"
+  if $become test -r "$secret" || $become ls "${secret%/*}/keys" > /dev/null 2>&1; then
+    say "warning: the agents' commands can read the keys' files in ${secret%/*}: that folder could not be closed to them"
   fi
   # shellcheck disable=SC2086
   $become thclaws __confine --selftest < /dev/null > /dev/null 2>&1 ||
@@ -65,9 +73,10 @@ if [ "$(id -u)" = 0 ]; then
   server="$(command -v purrclaws)${PURRCLAWS_SERVER#purrclaws}"
   # last: what an agent puts there is found, but never in place of a program the server starts (bun, git, direnv)
   export PATH="$PATH:$HOME/.local/bin"
-  # shellcheck disable=SC2086 # a command line, split on purpose. A text this short is a pipe in dash, never a file
+  # shellcheck disable=SC2086 # a command line, split on purpose. dash hands such a text over in a pipe, never in a file
   exec $server << KEY
 $glm
+$others
 KEY
 fi
 

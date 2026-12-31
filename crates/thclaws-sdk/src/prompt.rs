@@ -32,7 +32,13 @@ pub struct Parts<'a> {
     /// the names of the tools this turn has
     pub tools: &'a [&'static str],
     pub append: Option<&'a str>,
+    /// tokens the model takes at once, when that is little or known: the list of skills is cut to fit
+    pub context: Option<u32>,
 }
+
+/// The most tokens the list of skills may have. A person may have hundreds: on one computer their list alone was 130,000,
+/// in every request, and no model on a server of one's own takes that.
+const SKILLS: usize = 8_000;
 
 pub fn build(p: &Parts) -> String {
     let (project_instructions, left_out) = if p.fenced { (own_instructions(p.cwd), vec![]) } else { instructions(p.cwd) };
@@ -59,7 +65,7 @@ pub fn build(p: &Parts) -> String {
     {
         add(format!("# Memory (things you noted yourself; may be stale; no source)\n{notes}"));
     }
-    add(skills(p.skills));
+    add(skills(p.skills, p.context.map_or(SKILLS, |c| (c as usize / 16).min(SKILLS))));
     add(p.append.unwrap_or_default().into());
     out
 }
@@ -144,8 +150,9 @@ fn tools(p: &Parts) -> String {
     s
 }
 
-/// The skill list in thClaws' words.
-fn skills(store: &SkillStore) -> String {
+/// The skill list in thClaws' words, in at most so many tokens: each with what it is for, else with the beginning of that,
+/// else by its name only. What is left out is found with the skill tools, and the list says so.
+fn skills(store: &SkillStore, most: usize) -> String {
     if store.skills.is_empty() {
         return String::new();
     }
@@ -157,13 +164,42 @@ fn skills(store: &SkillStore) -> String {
     );
     let mut all: Vec<_> = store.skills.values().collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
-    for s in all {
-        out.push_str(&format!("\n- **{}** — {}", s.name, s.description));
-        if !s.when_to_use.is_empty() {
-            out.push_str(&format!("\n  Trigger: {}", s.when_to_use));
-        }
+    let size = thclaws_core::tokens::estimate_tokens;
+    let whole = all.iter().map(|s| {
+        let when = if s.when_to_use.is_empty() { String::new() } else { format!("\n  Trigger: {}", s.when_to_use) };
+        format!("\n- **{}** — {}{when}", s.name, s.description)
+    });
+    let whole: String = whole.collect();
+    if size(&whole) <= most {
+        return out + &whole;
     }
-    out
+    out.push_str(&format!(
+        "There are {} skills, more than have room here. `SkillSearch` finds one by what it is for, `SkillList` tells about all.\n",
+        all.len()
+    ));
+    let begins = |text: &str| {
+        let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let cut: String = one.chars().take(100).collect();
+        if cut.len() < one.len() { cut + "…" } else { cut }
+    };
+    let short: String = all.iter().map(|s| format!("\n- **{}** — {}", s.name, begins(&s.description))).collect();
+    if size(&short) <= most {
+        return out + &short;
+    }
+    let mut names = String::from("\nTheir names: ");
+    let mut told = 0;
+    for s in &all {
+        if size(&names) + size(&s.name) + 2 > most {
+            break;
+        }
+        names.push_str(if told == 0 { "" } else { ", " });
+        names.push_str(&s.name);
+        told += 1;
+    }
+    if told < all.len() {
+        names.push_str(&format!(" and {} more", all.len() - told));
+    }
+    out + &names
 }
 
 /// The folder's to-do list, when something on it is still open.
@@ -239,7 +275,9 @@ mod tests {
         std::fs::write(cwd.join("AGENTS.md"), "rule of the folder").unwrap();
         std::fs::write(cwd.join(".thclaws/memory/MEMORY.md"), "remember the milk").unwrap();
         let none = SkillStore::default();
-        let of = |fenced| build(&Parts { cwd: &cwd, fenced, skills: &none, tools: &["Read", "Task"], append: Some("You are Mai.") });
+        let of = |fenced| {
+            build(&Parts { cwd: &cwd, fenced, skills: &none, tools: &["Read", "Task"], append: Some("You are Mai."), context: None })
+        };
         let open = of(false);
         for part in ["You are thClaws", "rule from above", "rule of the folder", "remember the milk", "exactly these tools: Read, Task."] {
             assert!(open.contains(part), "missing: {part}");
@@ -312,10 +350,46 @@ mod tests {
         for l in links {
             symlink(root.join("diary"), cwd.join(l)).unwrap();
         }
-        let text = build(&Parts { cwd: &cwd, fenced: false, skills: &SkillStore::default(), tools: &["Read"], append: None });
+        let text =
+            build(&Parts { cwd: &cwd, fenced: false, skills: &SkillStore::default(), tools: &["Read"], append: None, context: None });
         assert!(!text.contains("TOP SECRET") && todos(&cwd).is_none(), "{text}");
         assert_eq!(text.matches("rule of the folder").count(), 2, "a link that stays in the repo is fine");
         assert!(text.contains("AGENTS.local.md leads out of this repository"), "{text}");
+    }
+
+    /// Hundreds of skills must not fill the model before the first word.
+    #[test]
+    fn a_long_list_of_skills_is_cut_to_its_room() {
+        let (_d, root) = dir();
+        let store = |n: usize| {
+            for i in 0..n {
+                let d = root.join(format!(".thclaws/skills/skill-{i:03}"));
+                std::fs::create_dir_all(&d).unwrap();
+                let text = format!(
+                    "---\nname: skill-{i:03}\ndescription: number {i} {}\n---\nDo it.\n",
+                    "is for a thing that comes up. ".repeat(20)
+                );
+                std::fs::write(d.join("SKILL.md"), text).unwrap();
+            }
+            let mut s = SkillStore::discover_in(&root, &[]);
+            s.skills.retain(|name, _| name.starts_with("skill-"));
+            assert_eq!(s.skills.len(), n);
+            s
+        };
+        let size = thclaws_core::tokens::estimate_tokens;
+        let head = size(&skills(&store(1), SKILLS));
+        let few = skills(&store(20), SKILLS);
+        assert!(few.contains("skill-019") && few.matches("comes up.").count() == 400 && !few.contains("more than have room"), "{few}");
+        let more = skills(&store(100), SKILLS);
+        assert!(more.contains("There are 100 skills") && more.contains("**skill-099** — number 99 is for") && more.contains('…'), "{more}");
+        let all = store(500);
+        let many = skills(&all, SKILLS);
+        assert!(many.contains("Their names: skill-000, skill-001") && many.contains("skill-499") && !many.contains(" more\n"), "{many}");
+        let little = skills(&all, 500);
+        assert!(little.contains("skill-000") && little.ends_with(" more") && !little.contains("skill-499"), "{little}");
+        for (text, most) in [(few, SKILLS), (more, SKILLS), (many, SKILLS), (little, 500)] {
+            assert!(size(&text) <= most + head + 50, "{} of {most}", size(&text));
+        }
     }
 
     #[test]

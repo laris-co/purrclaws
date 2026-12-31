@@ -55,6 +55,8 @@ pub struct Settings {
     /// the model key itself, when `PURRCLAWS_GLM_KEY_FILE` is `-`: read from standard input once, at the start. Then it is in
     /// no file that a command of an agent could open. A new key needs a new start
     pub glm_key: Option<Secret>,
+    /// the keys of the model services, by the name of the address each belongs to, when they came the same way
+    pub keys: std::collections::BTreeMap<String, Secret>,
     /// Z.ai's address, for the calls this server passes on (`http::model`). Not from the environment: only a test changes it
     pub model_host: String,
     /// `ZAI_BASE_URL`, the name thClaws' own program reads: where GLM is asked, when that is not Z.ai's coding plan. Only
@@ -66,6 +68,8 @@ pub struct Settings {
     pub omp_base_url: Option<String>,
     /// `PURRCLAWS_GLM_KEY_ON_HOST`: where that file is on the computer around the container, for what a chat says without a key
     pub glm_key_on_host: Option<String>,
+    /// `PURRCLAWS_KEYS_ON_HOST`: the same for the folder with the keys of the model services
+    pub keys_on_host: Option<String>,
     /// `PURRCLAWS_CONTAINER=1`, which the image sets. There no browser is ever "this computer" for the server, and the
     /// `tailscale` of the computer around it is out of sight. Listening on `0.0.0.0` alone says nothing of that: where
     /// others reach the port, any of them can send `Host: 127.0.0.1`.
@@ -159,6 +163,7 @@ impl Settings {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| key_file(Path::new("/run/secrets/glm_key"), &root)),
             glm_key: None,
+            keys: Default::default(),
             model_host: crate::http::model::ZAI.into(),
             zai_base_url: var("ZAI_BASE_URL").and_then(|u| {
                 let taken = model_address(&u);
@@ -175,6 +180,7 @@ impl Settings {
                 taken
             }),
             glm_key_on_host: var("PURRCLAWS_GLM_KEY_ON_HOST"),
+            keys_on_host: var("PURRCLAWS_KEYS_ON_HOST"),
             container: var("PURRCLAWS_CONTAINER").as_deref() == Some("1"),
             published_port: var("PURRCLAWS_PORT").and_then(|p| p.parse().ok()),
             fake_engine: var("PURRCLAWS_FAKE_ENGINE").as_deref() == Some("1"),
@@ -210,10 +216,12 @@ impl Settings {
             peers: vec![],
             glm_key_file: dir.join("glm_key"),
             glm_key: None,
+            keys: Default::default(),
             model_host: "http://127.0.0.1:9".into(), // nobody is there
             zai_base_url: None,
             omp_base_url: None,
             glm_key_on_host: None,
+            keys_on_host: None,
             container: false,
             published_port: None,
             fake_engine: true,
@@ -233,6 +241,11 @@ impl Settings {
     /// The key comes on standard input, not from a file.
     pub fn key_on_stdin(&self) -> bool {
         self.glm_key_file == Path::new("-")
+    }
+
+    /// The keys of the model services, one file each: beside the file with the GLM key.
+    pub fn keys_dir(&self) -> PathBuf {
+        self.glm_key_file.parent().unwrap_or(Path::new(".")).join("keys")
     }
 
     /// A file or folder of purrclaws' own data.

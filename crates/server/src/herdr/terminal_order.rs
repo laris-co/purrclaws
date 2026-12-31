@@ -20,7 +20,7 @@ use super::{args, panes};
 use crate::App;
 use crate::chat::fence;
 use crate::core::env::{self, Auth, GLM_KEY};
-use crate::engines::{self, tickets};
+use crate::engines::{self, services, tickets};
 use crate::http::{Fail, pass};
 use crate::sessions::{index, live, names, origin, writer};
 use crate::workspaces::store::WsBot;
@@ -170,6 +170,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, 
     let turn = env::for_turn(app, &cwd, &auth).await?;
     engines::has_a_key(app, &name, turn.key.as_ref()).await?;
     let model = if given.model { None } else { model.or(turn.model.as_deref()) };
+    services::in_a_terminal(app, e.as_ref(), model)?;
     let lane = session.map(String::from).unwrap_or_else(|| format!("new:{}:{}", e.id(), cwd.display()));
     // a new session gets its id from us: from its first moment it is known who writes it. An engine that cannot do that names
     // it itself, and so does one that runs already in this lane

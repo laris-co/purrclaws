@@ -102,6 +102,51 @@ pub struct Turn {
     /// this turn's own GLM key, when the folder or a provider from Settings brings one; `None` is the engine's own key.
     /// Only an engine that says [`Engine::takes_key`] gets one
     pub key: Option<Key>,
+    /// where [`Turn::model`] is asked, when that is not Z.ai. Only an engine that [`Engine::speaks`] its wire gets one
+    pub service: Option<Service>,
+}
+
+/// A model's size for a picker: `1M tokens of context`
+pub fn context_in_words(tokens: u32) -> String {
+    match tokens {
+        1_000_000.. => format!("{}M tokens of context", tokens / 1_000_000),
+        _ => format!("{}k tokens of context", tokens / 1000),
+    }
+}
+
+/// How one talks to a model service.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wire {
+    /// OpenAI's chat completions, at `<base>/chat/completions`: most services, and a server of one's own (vLLM, llama.cpp,
+    /// Ollama)
+    Chat,
+    /// Anthropic's messages, at `<base>/v1/messages`
+    Messages,
+}
+
+/// A model service of Settings, as a turn gets it. The engine is told everything it needs, so it knows no service by itself:
+/// one that runs inside the server gets the address and the key, one outside would get the server's own door and a ticket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Service {
+    /// what stands before the model's name: `anthropic` in `anthropic/claude-opus-5-6`
+    pub id: String,
+    /// what people call it: `Anthropic`
+    pub name: String,
+    pub wire: Wire,
+    /// what stands before the route of the wire, without a `/` at its end
+    pub base_url: String,
+    /// `None`: a server of one's own that asks for none
+    pub key: Option<Key>,
+    /// tokens this model takes at once, the answer included, when the service says so
+    pub context: Option<u32>,
+}
+
+impl Service {
+    /// The model's name as the service knows it: `anthropic/claude-opus-5-6` → `claude-opus-5-6`
+    pub fn upstream<'a>(&self, model: &'a str) -> &'a str {
+        model.strip_prefix(self.id.as_str()).and_then(|m| m.strip_prefix('/')).unwrap_or(model)
+    }
 }
 
 /// A model key: it cannot be printed or logged by mistake.
@@ -385,9 +430,15 @@ pub trait Engine: Send + Sync {
     fn takes_key(&self) -> bool {
         false
     }
-    /// Not ready, and a key is all that is missing: a turn that brings its own ([`Turn::key`]) can run.
+    /// Not ready, and a key is all that is missing: a turn that brings its own ([`Turn::key`]), or one on another service
+    /// ([`Turn::service`]), can run.
     async fn lacks_only_a_key(&self) -> bool {
         false
+    }
+    /// Which services besides Z.ai it can ask ([`Turn::service`]). The server refuses a turn on any other in words, before
+    /// anything is sent.
+    fn speaks(&self) -> &'static [Wire] {
+        &[]
     }
     /// What it keeps warm now.
     async fn warm(&self) -> Vec<Warm> {
@@ -486,6 +537,12 @@ impl Cutter {
 /// An error of Z.ai in words a person can act on, without a key in it. `raw` is what an engine got: the status and the
 /// service's JSON (`401 {"error":{"message":…}}`), or what the network said.
 pub fn service_error(raw: &str, model: &str, secrets: &[&str]) -> String {
+    error_of(None, raw, model, secrets)
+}
+
+/// The same for the service this turn asked: [`Turn::service`], `None` for Z.ai.
+pub fn error_of(service: Option<&Service>, raw: &str, model: &str, secrets: &[&str]) -> String {
+    let who = service.map_or("Z.ai", |s| s.name.as_str());
     let raw = without_secrets(raw, secrets);
     let raw = raw.trim_start_matches("provider error: ").trim();
     let number = raw.strip_prefix("http ").unwrap_or(raw).split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
@@ -498,13 +555,17 @@ pub fn service_error(raw: &str, model: &str, secrets: &[&str]) -> String {
         .map(|m| format!(" It says: {}", m.trim()))
         .unwrap_or_default();
     match status {
-        Some(s @ (401 | 403)) => format!("Z.ai refused the key ({s}): check it, or make a new one at z.ai.{said}"),
+        Some(s @ (401 | 403)) => match service {
+            None => format!("Z.ai refused the key ({s}): check it, or make a new one at z.ai.{said}"),
+            Some(x) if x.key.is_none() => format!("{who} asks for a key ({s}), and there is none for it here.{said}"),
+            Some(_) => format!("{who} refused the key ({s}): check it.{said}"),
+        },
         Some(402) => format!("The key has no credit left (402).{said}"),
         Some(429) => format!("The key has no quota left right now (429): try again later, or with a smaller model.{said}"),
-        Some(404) => format!("Z.ai does not know {model} (404): pick another model.{said}"),
-        Some(s @ 500..) => format!("Z.ai has a problem of its own ({s}): try again in a moment.{said}"),
-        Some(s) => format!("Z.ai did not take the request ({s}).{said}"),
-        None if no_network(raw) => "Z.ai cannot be reached: this computer has no way to it right now. Check the network.".into(),
+        Some(404) => format!("{who} does not know {model} (404): pick another model.{said}"),
+        Some(s @ 500..) => format!("{who} has a problem of its own ({s}): try again in a moment.{said}"),
+        Some(s) => format!("{who} did not take the request ({s}).{said}"),
+        None if no_network(raw) => format!("{who} cannot be reached: this computer has no way to it right now. Check the network."),
         None if raw.contains("stream idle") => "The model stopped answering in the middle: try again.".into(),
         None => raw.to_string(),
     }
@@ -588,6 +649,35 @@ mod tests {
         for other in ["something else", "500000 tokens are too many", "4 of 5 steps"] {
             assert_eq!(w(other), other);
         }
+    }
+
+    #[test]
+    fn an_error_names_the_service_that_was_asked() {
+        let mut s = Service {
+            id: "own".into(),
+            name: "The box upstairs".into(),
+            wire: Wire::Chat,
+            base_url: "http://127.0.0.1:9/v1".into(),
+            key: None,
+            context: None,
+        };
+        let w = |s: &Service, raw: &str| error_of(Some(s), raw, "own/tiny", &["made-up-key-9"]);
+        assert_eq!(w(&s, "http 401 Unauthorized: no"), "The box upstairs asks for a key (401), and there is none for it here.");
+        assert!(w(&s, "http 404 Not Found: x").starts_with("The box upstairs does not know own/tiny (404)"));
+        assert!(w(&s, "connection refused").starts_with("The box upstairs cannot be reached"));
+        s.key = Some(Key::new("made-up-key-9"));
+        let refused = w(&s, r#"401 {"error":{"message":"bad key made-up-key-9"}}"#);
+        assert_eq!(refused, "The box upstairs refused the key (401): check it. It says: bad key <key>");
+        assert!(!format!("{s:?}").contains("made-up"));
+    }
+
+    #[test]
+    fn a_model_is_asked_by_its_own_name() {
+        let s = Service { id: "own".into(), name: "own".into(), wire: Wire::Chat, base_url: String::new(), key: None, context: None };
+        for (ours, theirs) in [("own/tiny", "tiny"), ("own/Qwen/Qwen3:8b", "Qwen/Qwen3:8b"), ("owner/x", "owner/x"), ("tiny", "tiny")] {
+            assert_eq!(s.upstream(ours), theirs);
+        }
+        assert_eq!(serde_json::to_value([Wire::Chat, Wire::Messages]).unwrap(), serde_json::json!(["chat", "messages"]));
     }
 
     #[test]

@@ -24,7 +24,7 @@ use crate::core::bus::BusEvent;
 use crate::core::env::{self, Auth, GLM_KEY};
 use crate::core::handover;
 use crate::engines::{
-    self,
+    self, services,
     tickets::{self, Ticket},
 };
 use crate::herdr::ask_menu::{self, AskMenu};
@@ -285,6 +285,7 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
     let member = store::member_at(app, cwd).map(|f| f.bot);
     let last = index::transcript_of(app, id).and_then(|t| transcripts::last_model(&t.file));
     let model = prefs::pane_model(app, e.id(), cwd, member.as_ref()).or(last).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
+    services::in_a_terminal(app, e.as_ref(), model.as_deref())?;
     let Some(run) = e.terminal(dir, Some(id), model.as_deref()) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session goes on in the chat only", e.label())));
     };

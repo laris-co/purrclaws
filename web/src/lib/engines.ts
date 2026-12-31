@@ -88,7 +88,7 @@ export const engineStatus = (e: EngineView): string => {
 };
 // what each of the two is, for the pickers; an engine plugin brings its own line
 const NOTE: Record<string, string> = {
-  thclaws: t("The first engine. Answers on GLM"),
+  thclaws: t("The first engine. Answers on GLM, and on your model services"),
   omp: t("oh-my-pi, the second engine. Answers on GLM"),
 };
 export const engineNote = (e: EngineView): string => NOTE[e.id] ?? e.note ?? t("An engine plugin");
@@ -106,5 +106,10 @@ export const isGlmProvider = (p: { baseUrl: string }): boolean => {
 };
 /** where a turn's calls went, for a row that has room for a host: "api.z.ai (Z.ai)" is api.z.ai; null when the server could not tell */
 export const goesTo = (dest: string | null | undefined): string | null => (!dest || dest === "?" || dest === "the engine's own provider" ? null : dest.replace(/\s*\(.*\)$/, ""));
+/** does the whole name of a model say no more than its short one? "upstairs/qwen3-8b" beside "qwen3-8b" (its note names the
+ * service) does not, "zai/glm-5.4" beside "GLM-5.4" does */
+export const saysTheSame = (whole: string, short: string): boolean => whole === short || whole.endsWith(`/${short}`);
+/** a model in one line, for a plain list: "GLM-5.4 · zai/glm-5.4", "upstairs/qwen3-8b" */
+export const modelInALine = (m: { value: string; displayName: string }): string => (saysTheSame(m.value, m.displayName) ? m.value : `${m.displayName} · ${m.value}`);
 /** "zai/glm-5.4:high" -> "glm-5.4": a model as a card has room for it (its whole name is in the tooltip) */
 export const shortModel = (m: string) => m.replace(/^.*\//, "").replace(/:.*$/, "");
