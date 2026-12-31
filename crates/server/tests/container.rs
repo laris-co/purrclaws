@@ -283,8 +283,15 @@ async fn the_program_takes_what_the_image_and_the_entrypoint_set() {
         ])
         .current_dir(&repo)
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    // what `docker compose logs` shows besides
+    let logged = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (errors, log) = (p.stderr.take().unwrap(), logged.clone());
+    std::thread::spawn(move || {
+        BufReader::new(errors).lines().map_while(Result::ok).for_each(|l| log.lock().unwrap().push(l));
+    });
     let mut said = BufReader::new(p.stdout.take().unwrap()).lines().map_while(Result::ok);
     let port = said.find_map(|l| l.strip_prefix("purrclaws ")?.rsplit_once(':').map(|(_, p)| p.to_string())).expect("it says its port");
     let mut p = Running(p, format!("http://127.0.0.1:{port}"));
@@ -303,6 +310,12 @@ async fn the_program_takes_what_the_image_and_the_entrypoint_set() {
     assert_eq!((&v["port"], &v["container"]), (&json!(4750), &json!(true)));
     // the page asks this once, and promises no desktop
     assert_eq!(get("/api/info").await["container"], true);
+    // a new code: the log's last link holds it, so `grep pair= | tail -1` does not end at a dead one
+    let r: Value = web.post(format!("{}/api/pair", p.1)).json(&json!({ "renew": true })).send().await.unwrap().json().await.unwrap();
+    let new = r["token"].as_str().unwrap().to_string();
+    let link = format!("http://127.0.0.1:4750/?pair={new}");
+    let last = || logged.lock().unwrap().iter().rev().find(|l| l.contains("pair=")).cloned();
+    purrclaws::testing::until_so("the new link in the log", || last().is_some_and(|l| l.ends_with(&link))).await;
     // the team that comes with it
     let teams = get("/api/workspaces").await;
     let charter = teams.as_array().unwrap().iter().find(|w| w["source"]["type"] == "charter").expect("the charter's team");

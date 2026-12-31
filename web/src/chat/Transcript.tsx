@@ -9,6 +9,7 @@ import { zoom } from "../components/Lightbox";
 import { apiUrl } from "../lib/host";
 import { PURPLE } from "./look";
 import { ApprovalCard, Recall, Thinking, Tool } from "./TranscriptItems";
+import { WhyLine } from "./WhyLine";
 
 export const Transcript = memo(function Transcript({
   items,
@@ -55,6 +56,7 @@ export const Transcript = memo(function Transcript({
         {items.map((it, i) => (
           <Row key={it.id} item={it} latest={i === latest} />
         ))}
+        {!busy && <WhyLine pinned={pinned} />}
         {busy && <LiveStatus phase={waitsFor(items, phase)} />}
         <div ref={end} />
       </div>
