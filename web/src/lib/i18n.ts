@@ -24,7 +24,9 @@ const STRINGS: Record<Exclude<Lang, "en">, Record<string, string>> = {
 };
 
 const stored = typeof localStorage === "undefined" ? null : localStorage.getItem("purrbot-lang");
-export const LANG: Lang = LANGS.some((l) => l.id === stored) ? (stored as Lang) : "en";
+// nothing picked yet: a browser that asks for Thai gets it
+const asked: Lang = typeof navigator !== "undefined" && navigator.language?.startsWith("th") ? "th" : "en";
+export const LANG: Lang = LANGS.some((l) => l.id === stored) ? (stored as Lang) : asked;
 
 export function t(source: string, args?: Record<string, string | number>): string {
   const text = LANG === "en" ? source : (STRINGS[LANG][source] ?? source);

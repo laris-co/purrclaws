@@ -326,7 +326,7 @@ export const TH: Record<string, string> = {
   "Every turn": "ทุก turn",
   "Everyone answers in turn": "ทุกคนตอบตามลำดับ",
   "Everyone answers in turn; write @name to ask only that bot.": "ทุกคนตอบตามลำดับ พิมพ์ @name เพื่อถามแค่ bot ตัวนั้น",
-  "Everything purrclaws keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.": "ทุกอย่างที่ purrclaws เก็บ เป็นไฟล์ธรรมดาในเครื่องนี้ ไม่มี cloud database ไม่ต้อง sign in คัดลอก backup หรือเปิดอ่านด้วยเครื่องมือไหนก็ได้",
+  "Everything purrclaws keeps is a plain file on the machine it runs on (in Docker: in its volumes). No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.": "(ถ้าใช้ Docker ไฟล์อยู่ใน volume) ทุกอย่างที่ purrclaws เก็บ เป็นไฟล์ธรรมดาในเครื่องนี้ ไม่มี cloud database ไม่ต้อง sign in คัดลอก backup หรือเปิดอ่านด้วยเครื่องมือไหนก็ได้",
   "Everything runs without asking. For sandboxes and work you trust": "รันทุกอย่างโดยไม่ถาม ใช้กับ sandbox และงานที่ไว้ใจ",
   "Exited": "ออกแล้ว",
   "Extra pieces purrclaws runs beside itself, each in its own process. Off means not running at all.": "ส่วนเสริมที่ purrclaws รันไว้ข้างตัว แยก process กัน ถ้าปิดก็คือไม่รันเลย",
@@ -1409,4 +1409,7 @@ export const TH: Record<string, string> = {
   "you": "คุณ",
   "Z.ai answers nothing on this key until there is money on it.": "Z.ai จะไม่ตอบอะไรด้วย key นี้จนกว่าจะเติมเงิน",
   "Z.ai is busy, or several chats asked at the same moment.": "Z.ai กำลังยุ่ง หรือมีหลายแชตถามพร้อมกัน",
+  "Waiting for an admin's OK": "รอ admin อนุญาต",
+  "Waiting for your OK": "รอคุณอนุญาต",
+  "This turn waits for your OK": "turn นี้รอคุณอนุญาต",
 };

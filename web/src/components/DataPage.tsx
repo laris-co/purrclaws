@@ -81,7 +81,7 @@ export function DataPage() {
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 max-sm:basis-full">
             <a href="#/settings" className="hit w-fit text-[13px] leading-4 text-mute hover:text-ink">{t("← Settings")}</a>
             <h2 className="page-title text-[34px] leading-10">{t("Your data")}</h2>
-            <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrclaws keeps is a plain file on this machine. No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
+            <p className="max-w-[640px] text-[14px] leading-5 text-mute">{t("Everything purrclaws keeps is a plain file on the machine it runs on (in Docker: in its volumes). No cloud database, nothing to sign in to. Copy it, back it up, or read it with any tool.")}</p>
           </div>
           {machine && (
             <span className="flex h-[30px] shrink-0 items-center gap-2 rounded-full bg-code px-3 text-[13px] leading-4">
