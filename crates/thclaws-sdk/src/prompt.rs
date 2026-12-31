@@ -59,7 +59,13 @@ pub fn build(p: &Parts) -> String {
     }
     add(secret_redact::prompt_section().into());
     add(tools(p));
-    let notes = || MemoryStore::new(inside(p.cwd, &p.cwd.join(".thclaws/memory"))?).system_prompt_section();
+    // thClaws reads every file in there. On Linux the kernel stops at a link that leads out of the folder; a Mac has no such
+    // wall, so each is looked at first: one that leads out, and there are no notes
+    let notes = || {
+        let dir = inside(p.cwd, &p.cwd.join(".thclaws/memory"))?;
+        let all_in_here = std::fs::read_dir(&dir).ok()?.flatten().all(|f| inside(p.cwd, &f.path()).is_some());
+        if all_in_here { MemoryStore::new(dir).system_prompt_section() } else { None }
+    };
     if !p.fenced
         && let Some(notes) = walls::run(&Reach::reading(p.cwd), notes).ok().flatten()
     {
