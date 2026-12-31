@@ -123,6 +123,8 @@ public struct WireSession: Codable, Sendable {
   /// bytes of its transcript
   public var fileSize: Double?
   public var tag: String?
+  /// "thclaws", "omp"
+  public var engine: String?
   public var title: String {
     let t = [customTitle, summary, firstPrompt].compactMap { $0 }.first { !$0.isEmpty } ?? ""
     return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
@@ -142,10 +144,8 @@ public struct WireSessionState: Decodable, Sendable {
   /// ms since epoch when this state began; purrbot does not send it yet
   public var since: Double?
 }
-public struct WireAgent: Decodable, Sendable { public var sessionId: String?; public var pane: String?; public var hsession: String?; public var status: String?; public var title: String?; public var cwd: String?; public var workspace: String? }
 public struct WireApproval: Codable, Equatable, Sendable { public var id: String; public var session: String?; public var cwd: String?; public var tool: String; public var input: JSON?; public var at: Double }
 public struct WireWriter: Decodable, Sendable { public var by: String; public var pane: String?; public var hsession: String? }
-public struct WireWriterAnswer: Decodable, Sendable { public var writer: WireWriter? }
 /// on: a box to tick, and whether it is
 public struct WireAskOption: Codable, Equatable, Sendable { public var n: Int; public var label: String; public var sub: String?; public var text: Bool?; public var on: Bool? }
 public struct WireMenu: Codable, Equatable, Sendable {
@@ -153,6 +153,8 @@ public struct WireMenu: Codable, Equatable, Sendable {
   public var options: [WireAskOption]
   /// seconds until Claude Code answers it with a no by itself
   public var left: Int?
+  /// it is a card of a purrclaws server: the tool that wants to run, and all it was given
+  public var card: WireApproval?
   /// the same question, whatever is ticked by now, and wherever its lines break
   public func asks(_ m: WireMenu?) -> Bool {
     // (words of one's own are typed into their choice, and an answered question gets a tick: it is the same one)
@@ -177,11 +179,6 @@ public struct WireMenu: Codable, Equatable, Sendable {
     return (out, nil)
   }
 }
-public struct WireAskAnswer: Codable, Sendable { public var ask: WireMenu? }
-public struct WireHealthCheck: Decodable, Sendable { public var key: String; public var level: String; public var text: String; public var vars: [String: String]? }
-public struct WireHealth: Decodable, Sendable { public var level: String; public var checks: [WireHealthCheck] }
-public struct WireStatus: Decodable, Sendable { public var kind: String?; public var status: String?; public var model: String? }
-public struct WireModel: Decodable, Sendable { public var value: String; public var displayName: String?; public var description: String? }
 public struct WireBot: Codable, Sendable { public var id: String; public var name: String; public var title: String?; public var team: String?; public var chief: Bool?; public var model: String?; public var cwd: String?; public var mainSession: String? }
 public struct WireTeam: Codable, Sendable { public var id: String; public var name: String; public var kind: String?; public var bots: [WireBot]?; public var teams: [WireTeamBrief]? }
 public struct WireTeamBrief: Codable, Sendable { public var name: String?; public var brief: String? }
@@ -207,7 +204,3 @@ public struct WireEvent: Decodable, Sendable { public var type: String; public v
 /// was: the number it had where it went wrong, when somebody else hands it on (Door). (purrbot has a `status` of its own there, a word)
 public struct WireError: Decodable, Sendable { public var error: String?; public var writer: WireWriter?; public var was: Int? }
 
-/// one oracle of the live Oracle Chat's list (~/.config/oracle-chat/oracles.json, read only)
-public struct WireContact: Decodable, Sendable { public var id: String; public var name: String; public var emoji: String?; public var color: String?; public var cwd: String; public var session: String?; public var blurb: String? }
-/// one topic of the live Oracle Chat (rooms.json, read only)
-public struct WireTopic: Decodable, Sendable { public var id: String; public var oracle: String; public var title: String; public var session: String?; public var at: Double? }

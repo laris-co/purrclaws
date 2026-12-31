@@ -138,11 +138,8 @@ public enum Transcript {
   static let noAnswer = "(no answer)"
   /// purrbot's word for a no, and the beginning of one with a reason (`answer`)
   static let refused = "The human said no"
-  /// What stands in the place of a result when a tool was not allowed to run: a no here or on purrbot's page, a request that waited too
-  /// long or whose turn was stopped, a no in the terminal, a rule of Claude Code
-  static func isRefusal(_ s: String) -> Bool {
-    [refused, "No answer in 15 minutes", "The turn was stopped", "The user doesn't want to ", "Permission to use ", "Permission for this ", "Claude requested permissions to "].contains { s.hasPrefix($0) }
-  }
+  /// What stands in the place of a result when a tool was not allowed to run: a no here or on the server's page, or a card that waited too long or whose turn was stopped
+  static func isRefusal(_ s: String) -> Bool { [refused, "did not run: the answer was no", "No answer in 15 minutes", "The turn was stopped"].contains { s.localizedCaseInsensitiveContains($0) } }
   static func reason(_ s: String) -> String { let opening = "could not answer: "; return s.hasPrefix(opening) ? String(s.dropFirst(opening.count)) : s }
   /// The words a speaker of a group had written when a person stopped them. purrbot calls that a failure and puts them behind its own.
   static func soFar(_ s: String) -> String {
@@ -152,22 +149,6 @@ public enum Transcript {
     return t.count < 120 && failure(from: t).kind == .stopped ? "" : t
   }
 
-  /// the newest line someone can read, for a list
-  public static func last(_ messages: [Message]) -> LastLine? {
-    guard let m = messages.last(where: { $0.author != .note }) else { return nil }
-    if let f = m.failure { return LastLine(id: m.id, author: .oracle, name: m.name, text: oneLine(f.detail), failed: true) }
-    // "You: [garden: Homekeeper] …" would be a lie: that was another oracle
-    if m.author == .me {
-      let (by, words) = hand(m.text), id = m.id + "·\(m.text.count)"
-      switch by {
-      case .oracle(let name, _): return LastLine(id: id, author: .oracle, name: name, text: oneLine(plain(words)))
-      case .pane(let name, let code): return LastLine(id: id, author: .oracle, name: name, text: code == 0 ? "OK" : "rc=\(code)")
-      case .skill(let name): return LastLine(id: id, author: .me, text: "/" + name)
-      case .person: if words != m.text { return LastLine(id: id, author: .me, text: oneLine(plain(words))) }
-      }
-    }
-    return LastLine(id: m.id + "·\(m.text.count)", author: m.author, name: m.name, text: line(m))
-  }
   /// a message in one line: its words, else its first file, else what it did last
   static func line(_ m: Message) -> String { oneLine(plain(m.text.isEmpty ? (m.files.first?.name ?? m.steps.last?.detail ?? "") : m.text)) }
 
@@ -189,6 +170,10 @@ public enum Transcript {
     return t.utf8.count > max && t.count > max ? String(t.prefix(max - 1)) + "…" : t
   }
 
+  /// omp calls its tools by small names. The pages know them by the ones of thClaws, which are Claude Code's
+  static func known(_ tool: String) -> String {
+    ["bash": "Bash", "read": "Read", "edit": "Edit", "write": "Write", "grep": "Grep", "search": "Grep", "find": "Glob", "glob": "Glob", "ls": "Glob", "fetch": "WebFetch", "web_search": "WebSearch", "task": "Task", "todo_write": "TodoWrite", "ask": "AskUserQuestion"][tool] ?? tool
+  }
   /// one short line for a tool call: the command, the file, the search words
   public static func detail(_ tool: String, _ input: JSON?) -> String {
     let file = (input?["file_path"] ?? input?["notebook_path"] ?? input?["path"])?.string
@@ -287,8 +272,8 @@ public enum Transcript {
       // what it says about the command, and how long that may take, decide nothing
       _ = take("description")
       _ = take("timeout")
-    case "Write": add(.file, take("file_path")); add(.content, take("content"))
-    case "Edit": add(.file, take("file_path")); change(&left); usual = ["replace_all"]
+    case "Write": add(.file, take("file_path") ?? take("path")); add(.content, take("content"))
+    case "Edit": add(.file, take("file_path") ?? take("path")); change(&left); usual = ["replace_all"]
     case "NotebookEdit": add(.file, take("notebook_path")); add(.content, take("new_source"))
     case "MultiEdit":
       add(.file, take("file_path"))

@@ -54,11 +54,7 @@ extension MarkdownStyle {
 extension View {
   /// on the Mac words are picked right in the message; on a phone a long press belongs to the message's menu, which has "select text"
   func picksText() -> some View {
-    #if os(macOS)
-    textSelection(.enabled)
-    #else
     self
-    #endif
   }
 }
 
@@ -141,14 +137,9 @@ struct Sideways<C: View>: View {
 struct CodeBox: View {
   let code: String, lang: String?, style: MarkdownStyle, find: String
   @State private var copied = false
-  #if os(iOS)
   /// a finger needs 44 points: the first line of code moves up into the empty part of them
   private static let head: CGFloat = 44, pulled: CGFloat = -6
   private var small: CGFloat { style.codeSize }
-  #else
-  private static let head: CGFloat = 30, pulled: CGFloat = 0
-  private var small: CGFloat { 12 }
-  #endif
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {

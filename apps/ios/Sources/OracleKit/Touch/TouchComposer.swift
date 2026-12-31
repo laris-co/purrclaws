@@ -1,17 +1,20 @@
-#if os(iOS)
 import GameController
 import OracleCore
 import SwiftUI
 import UIKit
 
-/// put the cursor into a text field, or words into it, from anywhere (a shortcut, a menu, a picked name)
+/// what the field does with two keys of a real keyboard. escape: true = done
+public struct ComposerKeys {
+  var send: () -> Void, escape: () -> Bool
+  public init(send: @escaping () -> Void, escape: @escaping () -> Bool) { (self.send, self.escape) = (send, escape) }
+}
+
+/// put the cursor into a text field from anywhere
 @MainActor @Observable public final class ComposerFocus {
   @ObservationIgnored weak var view: UITextView?
   /// true while the cursor is in the field
   public internal(set) var isOn = false
   public var hasCursor: Bool { isOn }
-  /// "@pe" at the cursor: what comes after the @, else nil
-  public internal(set) var mention: String?
   @ObservationIgnored private var wanted: Date?
   /// when the app put the cursor into the field, not the person
   @ObservationIgnored private var took: Date?
@@ -22,6 +25,8 @@ import UIKit
   /// iOS brought up its own keyboard although one is connected
   fileprivate static var showsOwn = false
   /// a chat was opened, a card was answered: the cursor goes back into the field, unless that would bring the on-screen keyboard up
+  /// The field is held while nothing stands in it: where the finger is, in the window, from its beginning to its end. nil: the field has only what iPadOS gives it
+  @ObservationIgnored public var held: ((UIGestureRecognizer.State, CGPoint) -> Void)?
   public func take() { if Self.hasKeys { took = .now; want() } }
   /// the person wants to type now (a reply, a suggestion to change)
   public func call() { took = nil; want() }
@@ -34,10 +39,9 @@ import UIKit
   }
   /// a finger in the field: from here on a keyboard is wished for
   fileprivate func touched() { took = nil }
-  /// what Return does on a real keyboard (for a picture that has none)
-  func pressReturn() { (view as? PasteTextView)?.owner?.parent.keys.send() }
   /// the on-screen keyboard goes away
   public func drop() { wanted = nil; view?.resignFirstResponder() }
+  public func pastes() { call(); Task { @MainActor in self.view?.paste(nil) } }
   func settle() {
     guard let since = wanted, let v = view, v.window != nil else { return }
     wanted = nil
@@ -46,14 +50,6 @@ import UIKit
     guard !v.isFirstResponder else { return }
     v.becomeFirstResponder()
     v.selectedRange = NSRange(location: (v.text as NSString).length, length: 0)
-  }
-  public func insert(_ s: String) { call(); Task { @MainActor in if let v = self.view { v.insertText(ComposerKeys.spaced(s, in: v.text, at: v.selectedRange.location)) } } }
-  /// put a picked name where "@pe" stands
-  public func complete(_ name: String) {
-    guard let v = view, let m = mention else { return }
-    let end = v.selectedRange.location, n = (m as NSString).length + 1
-    if let a = v.position(from: v.beginningOfDocument, offset: end - n), let b = v.position(from: a, offset: n), let r = v.textRange(from: a, to: b) { v.replace(r, withText: "@\(name) ") }
-    mention = nil
   }
 }
 
@@ -95,6 +91,7 @@ private struct Field: UIViewRepresentable {
     v.delegate = context.coordinator
     v.owner = context.coordinator
     v.watchKeyboards()
+    v.listensForHold()
     v.text = text
     context.coordinator.wrote = text
     context.coordinator.view = v
@@ -149,35 +146,21 @@ private struct Field: UIViewRepresentable {
       wrote = text
       dress(v)
     }
-    func textViewDidChange(_ v: UITextView) { if !isReplacing { wrote = v.text; parent.text = v.text; mention(v) } }
-    func textViewDidChangeSelection(_ v: UITextView) { mention(v) }
+    func textViewDidChange(_ v: UITextView) { if !isReplacing { wrote = v.text; parent.text = v.text } }
+    func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { (v as? PasteTextView)?.isHeld == true ? UIMenu(children: []) : nil }
     func textViewDidBeginEditing(_ v: UITextView) { parent.focus.isOn = true }
     func textViewDidEndEditing(_ v: UITextView) { parent.focus.isOn = false }
-    private func mention(_ v: UITextView) {
-      let at = v.selectedRange
-      var found: String?
-      if at.length == 0, let r = Range(NSRange(location: 0, length: at.location), in: v.text), let m = v.text[r].firstMatch(of: /(?:^|\s)@([^\s@]{0,24})$/) { found = String(m.1) }
-      if parent.focus.mention != found { let f = parent.focus; Task { @MainActor in f.mention = found } }
-    }
     /// a key of a real keyboard; true = used up
     func key(_ k: UIKey) -> Bool {
       guard let v = view, v.markedTextRange == nil else { return false }
-      let keys = parent.keys, listed = parent.focus.mention != nil || keys.lists()
-      let plain = k.modifierFlags.intersection([.command, .alternate, .control]).isEmpty
+      let keys = parent.keys
       switch k.keyCode {
       case .keyboardReturnOrEnter, .keypadEnter:
-        guard plain else { return false }
-        if listed, keys.pick(.take) { return true }
-        if k.modifierFlags.contains(.shift) { return false }
+        guard k.modifierFlags.isDisjoint(with: [.command, .alternate, .control, .shift]) else { return false }
         keys.send()
         return true
-      case .keyboardTab: return listed && keys.pick(.take)
-      case .keyboardUpArrow: return plain && (listed && keys.pick(.up) || (v.text.isEmpty && keys.up()))
-      case .keyboardDownArrow: return plain && listed && keys.pick(.down)
       case .keyboardEscape: return keys.escape()
-      default:
-        guard v.text.isEmpty, plain, let n = Int(k.characters), (1...9).contains(n) else { return false }
-        return keys.digit(n)
+      default: return false
       }
     }
     func paste() -> Bool {
@@ -187,8 +170,25 @@ private struct Field: UIViewRepresentable {
   }
 }
 
-private final class PasteTextView: UITextView {
+private final class PasteTextView: UITextView, UIGestureRecognizerDelegate {
   weak var owner: Field.Coordinator?
+  private var hold: UILongPressGestureRecognizer?
+  /// (what iPadOS brings for the same hold, a loupe or a line with AutoFill, stays away that once)
+  private(set) var isHeld = false
+  func listensForHold() {
+    let g = UILongPressGestureRecognizer(target: self, action: #selector(holds(_:)))
+    g.minimumPressDuration = 0.32; g.delegate = self; hold = g
+    addGestureRecognizer(g)
+  }
+  override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+    if g === hold { return text.isEmpty && markedTextRange == nil && owner?.parent.focus.held != nil }
+    return super.gestureRecognizerShouldBegin(g)
+  }
+  @objc private func holds(_ g: UILongPressGestureRecognizer) {
+    if g.state == .began { isHeld = true; for o in gestureRecognizers ?? [] where o !== g && o.isEnabled { o.isEnabled = false; o.isEnabled = true } }
+    owner?.parent.focus.held?(g.state, g.location(in: window))
+    if g.state == .ended || g.state == .cancelled || g.state == .failed { Task { @MainActor [weak self] in try? await Task.sleep(for: .seconds(0.6)); self?.isHeld = false } }
+  }
   override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { Task { @MainActor [weak self] in self?.owner?.parent.focus.settle() } } }
   func watchKeyboards() {
     NotificationCenter.default.addObserver(self, selector: #selector(keyboardComes(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
@@ -207,29 +207,3 @@ private final class PasteTextView: UITextView {
   override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool { (a == #selector(paste(_:)) && Attacher.file(UIPasteboard.general.types, named: false) != nil) || super.canPerformAction(a, withSender: s) }
   override func paste(_ sender: Any?) { if owner?.paste() != true { super.paste(sender) } }
 }
-
-/// a one-line search field without a look: on a real keyboard ↑ ↓ Return and Esc go to the list under it
-public struct KeyField: View {
-  public enum Key: Equatable { case up, down, take, escape, backspaceOnEmpty }
-  let placeholder: String
-  @Binding var text: String
-  let size: CGFloat, color: Color, hint: Color, takesFocus: Bool, keys: (Key) -> Bool
-  @FocusState private var on: Bool
-  @Environment(\.dynamicTypeSize) private var reader
-  public init(_ placeholder: String, text: Binding<String>, size: CGFloat = 17, color: Color = .primary, hint: Color = .secondary, takesFocus: Bool = true, keys: @escaping (Key) -> Bool = { _ in false }) {
-    self.placeholder = placeholder; _text = text; self.size = size; self.color = color; self.hint = hint; self.takesFocus = takesFocus; self.keys = keys
-  }
-  public var body: some View {
-    TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(hint)).focused($on)
-      .font(.system(size: Role.scaled(size, reader))).foregroundStyle(color).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
-      .onSubmit { _ = keys(.take) }
-      // with ⌘ or ⌥ held an arrow is the menu's: the next chat, not the next hit
-      .onKeyPress(keys: [.upArrow, .downArrow]) { p in
-        p.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) && keys(p.key == .upArrow ? .up : .down) ? .handled : .ignored
-      }
-      .onKeyPress(.escape) { keys(.escape) ? .handled : .ignored }
-      .accessibilityLabel(placeholder)
-      .onAppear { if takesFocus { on = true } }
-  }
-}
-#endif

@@ -242,7 +242,8 @@ async fn awake_asleep_and_who_writes() {
     // what was typed: no key in it, the session's own model, and the question the folder's permission says
     let line = s.panes.typed("w1:p1")[0].clone();
     assert!(
-        line.starts_with("sh -c ") && line.ends_with(&format!(" thclaws --model zai/glm-5.3 --resume {A} --permission-mode ask⏎")),
+        line.starts_with(&format!("{}sh -c ", purrclaws::sessions::live::told("thclaws")))
+            && line.ends_with(&format!(" thclaws --model zai/glm-5.3 --resume {A} --permission-mode ask⏎")),
         "{line}"
     );
     assert!(!line.contains("made-up-key"));

@@ -1,4 +1,3 @@
-#if os(iOS)
 import OracleCore
 import SwiftUI
 import VisionKit
@@ -23,12 +22,11 @@ public struct ConnectStyle {
   public var steps: [String]
   @MainActor public init(name: String, about: String, tint: Color, onTint: Color = .white, ground: Color, card: Color, text: Color = .primary, second: Color = .secondary, steps: [String]? = nil, @ViewBuilder mark: () -> some View) {
     self.name = name; self.about = about; self.tint = tint; self.onTint = onTint; self.ground = ground; self.card = card; self.text = text; self.second = second; self.mark = AnyView(mark())
-    self.steps = steps ?? [L("เปิด purrclaws บนคอมที่ oracle ของคุณทำงานอยู่", "Start purrclaws on the computer your oracles work on"), L("เปิด Tailscale ทั้งสองเครื่อง บัญชีเดียวกัน", "Turn Tailscale on, here and there, with one account"), L("สั่ง purrclaws pair บนคอม จะได้ QR และลิงก์", "Run purrclaws pair on the computer: it shows a code and a link")]
+    self.steps = steps ?? [L("เปิด purrclaws บนเครื่องที่แมวของคุณอยู่", "Start purrclaws on the computer your cats live on"), L("เปิด Tailscale ทั้งสองเครื่อง บัญชีเดียวกัน", "Turn Tailscale on, here and there, with one account"), L("สั่ง purrclaws pair บนคอม จะได้ QR และลิงก์", "Run purrclaws pair on the computer: it shows a code and a link")]
   }
 }
 
-/// the first screen: scan the code that `purrbot pair` shows on the computer, or paste its link, or look around with
-/// made-up chats
+/// the first screen: scan the code that `purrclaws pair` shows on the computer, or paste its link
 struct ConnectView: View {
   let style: ConnectStyle
   init(_ style: ConnectStyle) { self.style = style }
@@ -53,12 +51,7 @@ struct ConnectView: View {
             Label { Txt(Connector.words(p), Role(15, line: 21, thai: 24), style.text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
               .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(style.card, in: .rect(cornerRadius: 16, style: .continuous)).accessibilityElement(children: .combine)
           }
-          #if targetEnvironment(simulator)
-          if !Boot.shared.places { quiet(L("ใช้ purrclaws บนเครื่อง Mac นี้", "Use the purrclaws on this Mac")) { link.connect("http://127.0.0.1:4747") } }
-          #endif
         }
-        // (before the steps: whoever has nothing yet can only do this, and on a small phone what stands last is not seen)
-        Button { Boot.shared.tryDemo() } label: { Label(L("ลองด้วยข้อมูลตัวอย่าง", "Try it with made-up data"), systemImage: "theatermasks").font(.body.weight(.semibold)).foregroundStyle(style.tint).frame(maxWidth: .infinity, minHeight: 52).background(style.card, in: .capsule) }.buttonStyle(.plain).mark(.demo)
         how
       }
       .frame(maxWidth: 440).padding(.horizontal, 24).padding(.vertical, 32).frame(maxWidth: .infinity)
@@ -96,7 +89,6 @@ struct ConnectView: View {
   private func big(_ s: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
     Button(action: run) { Label(s, systemImage: symbol).font(.body.weight(.semibold)).foregroundStyle(style.onTint).frame(maxWidth: .infinity, minHeight: 56).background(style.tint, in: .capsule) }.buttonStyle(.plain)
   }
-  private func quiet(_ s: String, _ run: @escaping () -> Void) -> some View { Button(s, action: run).font(.body.weight(.medium)).foregroundStyle(style.tint).frame(minHeight: 44) }
 }
 
 /// the camera, looking for one QR code
@@ -139,4 +131,3 @@ private struct Scanner: UIViewControllerRepresentable {
     }
   }
 }
-#endif

@@ -50,9 +50,19 @@ A phone reaches the server over the tailnet (`tailscale serve`, HTTPS) and is pa
 
 ## The app for iPhone and iPad
 
-`apps/ios` is all native (SwiftUI), made from OC Next's code: the team and every chat in a list, the chat beside it with its
-Allow and Deny cards, tasks, groups, settings, in Thai and English. It is `co.laris.purrclaws` with `purrclaws://` links and
-lies beside purrbot's app. It has no terminal, no Live board and no office: those are in the web page.
+`apps/ios` is all native (SwiftUI). It looks and works like Oracle Desk of OC Next, on a purrclaws server: every cat of your teams with its
+face, a ring that turns while it works and is orange while it waits for you. In Thai and English, light and dark.
+
+| | |
+|---|---|
+| **Teams** | who is there, who works, whom you talked to last. A press opens a cat at the side, two of them stand side by side; hold one for its menu, hold a team to write to everybody in it |
+| **Chats** | every chat, the last one on top |
+| **Tasks** | write down what there is to do, choose a cat, and let it begin now or later; what came out stays with the task |
+| **A cat's card** | its chats, the answer as it is written, pictures and files, Stop. A tool that wants to run shows all of what it would do before there is an Allow; *Do not allow* takes a reason in your own words |
+
+It is `co.laris.purrclaws` with `purrclaws://chat/<id>` links and lies beside purrbot's app. It has no terminal, no Live board and no
+office, and it does not make groups: those are in the web page. (A group that is there can be read and written to.) It tells nothing
+while it is closed: there are no notifications yet.
 
 ```
 xcrun devicectl list devices                                                   # the id of your iPhone or iPad
@@ -69,7 +79,7 @@ that is in it and not revoked. Where there is none, Xcode makes one. A new build
 
 ### Talking instead of typing
 
-The wave beside the send button starts it: you talk, it goes out when you pause, the answer is read aloud, and it listens again. A
+The wave in the empty text field starts it: you talk, it goes out when you pause, the answer is read aloud, and it listens again. A
 tap on the big button stops the reading, sends at once, or rests. The device's own recognizer makes the words, in the language of the
 app; where it has no model for that language Apple's server does, and the bar says so. The server gets words, never sound. A card
 that asks for permission is answered with a finger, never by voice. It ends when you open another chat or leave the app.

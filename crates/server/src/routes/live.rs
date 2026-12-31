@@ -291,7 +291,13 @@ async fn fork_into_herdr(State(app): State<Arc<App>>, SessionId(id): SessionId, 
     if let Some(no) = crate::chat::fence::scratch_refusal(std::path::Path::new(&row.cwd)) {
         return Err(Fail::new(403, no));
     }
-    let running = panes::sessions(&app).await;
+    let mut running = panes::sessions(&app).await;
+    // nothing runs yet (a new install, a computer that started again): the unnamed session starts here, as it does for a
+    // team member
+    let unnamed = hsession.as_deref().is_none_or(|h| h == herdr_sdk::DEFAULT);
+    if running.is_empty() && unnamed && panes::ensure_session(&app, herdr_sdk::DEFAULT).await {
+        running.push(herdr_sdk::DEFAULT.into());
+    }
     match &hsession {
         Some(h) if !running.contains(h) => {
             return Err(Fail::conflict(format!("herdr session \"{h}\" is not running: start it in herdr first")));

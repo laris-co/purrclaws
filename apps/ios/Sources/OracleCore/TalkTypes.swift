@@ -89,35 +89,6 @@ public struct Message: Identifiable, Equatable, Sendable {
   public init(id: String, author: Author, name: String? = nil, text: String, at: Date? = nil) { self.id = id; self.author = author; self.name = name; self.text = text; self.at = at }
 }
 
-/// the answer being made now
-public struct LiveTurn: Identifiable, Equatable, Sendable {
-  public var id: String
-  public var since: Date
-  public var doing: Doing
-  /// the answer so far (Markdown)
-  public var text = ""
-  public var steps: [Step] = []
-  public var plan: [Todo] = []
-  /// true: this app started it, so its text streams. false: followed through the transcript
-  public var own: Bool
-  /// the session purrbot can stop a followed turn by (another app's turn, a group's round); nil: unknown, or a pane holds it
-  public var stopBy: String?
-  /// in a group: who answers
-  public var name: String?
-  public init(id: String, since: Date, doing: Doing, own: Bool) { self.id = id; self.since = since; self.doing = doing; self.own = own }
-}
-
-/// a message in line: it goes out by itself when the oracle is free
-public struct Queued: Identifiable, Equatable, Codable, Sendable {
-  public var id: String
-  public var text: String
-  public var files: [Attachment]
-  public var at: Date
-  /// the newest own message that was there when this one went out (Conversation.after)
-  var after: String?
-  public init(id: String = UUID().uuidString, text: String, files: [Attachment], at: Date = Date()) { self.id = id; self.text = text; self.files = files; self.at = at }
-}
-
 public struct AskOption: Identifiable, Equatable, Sendable {
   public var id: Int
   public var label: String
@@ -192,27 +163,6 @@ public enum AskAnswer: Equatable, Sendable {
 }
 
 // ── around a conversation ──
-
-public struct Health: Equatable, Sendable {
-  public var level: String
-  /// 0...1
-  public var context: Double?
-  public var used: Int?
-  public var window: Int?
-  public var limit: String?
-  public var login: String?
-  public var model: String?
-  public init(level: String, context: Double? = nil, used: Int? = nil, window: Int? = nil, limit: String? = nil, login: String? = nil, model: String? = nil) {
-    self.level = level; self.context = context; self.used = used; self.window = window; self.limit = limit; self.login = login; self.model = model
-  }
-}
-
-public struct ModelChoice: Identifiable, Hashable, Sendable {
-  public var id: String
-  public var name: String
-  public var about: String?
-  public init(id: String, name: String, about: String? = nil) { self.id = id; self.name = name; self.about = about }
-}
 
 public struct Job: Identifiable, Equatable, Sendable {
   public enum State: String, Sendable, CaseIterable { case todo, doing, done, failed }

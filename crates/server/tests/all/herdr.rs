@@ -690,3 +690,68 @@ async fn behind_the_fence_a_woken_member_gets_a_pass_that_no_screen_shows() {
     assert_eq!(ask(Method::GET, "/api/orchestra/tree?ws=clowder&bot=kru", pass.clone()).await.status(), 200);
     assert_eq!(ask(Method::GET, "/api/config", pass).await.status(), 403);
 }
+
+/// thClaws as far as waking needs it: herdr does not know it by itself.
+struct Claws(Omp);
+#[async_trait]
+impl Engine for Claws {
+    fn id(&self) -> &'static str {
+        "thclaws"
+    }
+    fn label(&self) -> &'static str {
+        "thClaws"
+    }
+    fn note(&self) -> &'static str {
+        ""
+    }
+    async fn status(&self) -> Status {
+        self.0.status().await
+    }
+    async fn models(&self) -> purr_engine::Result<Vec<Model>> {
+        self.0.models().await
+    }
+    fn run(&self, t: Turn, a: Arc<dyn Approver>, c: CancellationToken) -> Events {
+        self.0.run(t, a, c)
+    }
+    async fn sessions(&self, dir: Option<&Path>, n: usize) -> Vec<Kept> {
+        self.0.sessions(dir, n).await
+    }
+    async fn history(&self, id: &str) -> Option<Vec<Message>> {
+        self.0.history(id).await
+    }
+    fn terminal(&self, _: &Path, session: Option<&str>, model: Option<&str>) -> Option<TerminalCommand> {
+        let more = [("--resume", session), ("--model", model)].into_iter().filter_map(|(k, v)| Some([k.to_string(), v?.to_string()]));
+        Some(TerminalCommand { argv: [vec!["thclaws".to_string()], more.flatten().collect()].concat(), env: Default::default() })
+    }
+}
+
+#[tokio::test]
+async fn a_session_woken_from_its_chat_says_who_it_is_and_takes_the_model_the_page_chose() {
+    let b = Box_::new().await;
+    b.program("exit 1");
+    let herdr = b.herdr("demo");
+    let mali = b.folder("mali");
+    let talk = Kept { id: TALK.into(), cwd: mali.clone().into(), title: None, first_prompt: "hi".into(), created_at: 1, modified_at: 1 };
+    b.0.app.engines.add(Arc::new(Claws(Omp(vec![talk]))));
+    std::fs::write(&b.0.app.settings.glm_key_file, "made-up-key-for-a-test").unwrap();
+    let prefs = json!({ "model": { "thclaws:*": "zai/glm-4.5" } }).to_string();
+    let r = b.0.ask(Method::PUT, "/api/prefs", &[("content-type", "application/json")], Some(&prefs)).await;
+    assert_eq!(r.status(), 200);
+    herdr.on("workspace.create", move |_| {
+        let pane = json!({ "pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "t1", "cwd": mali });
+        result(json!({ "workspace": { "workspace_id": "w1", "label": "mali" }, "root_pane": pane, "tab": { "tab_id": "t1" } }))
+    });
+    for method in ["pane.list", "agent.list", "workspace.list"] {
+        herdr.on(method, |_| result(json!({ "panes": [], "agents": [], "workspaces": [] })));
+    }
+    herdr.on("pane.process_info", |_| {
+        let program = json!({ "pid": 9, "name": "thclaws", "argv": ["thclaws", "--cli"] });
+        result(json!({ "process_info": { "shell_pid": 5, "foreground_processes": [program] } }))
+    });
+
+    let r = b.post(&format!("/api/sessions/{TALK}/summon"), json!({ "show": false })).await;
+    assert_eq!(r["pane"], "w1:p1", "{r}");
+    let typed = herdr.asked("pane.send_input")[0]["text"].as_str().unwrap().to_string();
+    assert!(typed.starts_with(purrclaws::sessions::live::told("thclaws")) && typed.contains("--agent thclaws"), "{typed}");
+    assert!(typed.contains("zai/glm-4.5"), "{typed}");
+}

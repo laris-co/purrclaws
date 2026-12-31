@@ -22,7 +22,7 @@ public struct TurnFold: Sendable {
       switch b.type {
       case "text": if let t = b.text, !t.isEmpty { tail += (tail.isEmpty ? "" : "\n\n") + t }
       case "thinking": if let t = b.text, !t.isEmpty { steps.append(Step(id: "\(id)-t\(steps.count)", kind: .think, text: t.cut(4000))) }
-      case "tool_use": if let name = b.name { tool(id: b.id ?? "\(id)-\(steps.count)", name: name, input: b.input) }
+      case "tool_use": if let name = b.name.map(Transcript.known) { tool(id: b.id ?? "\(id)-\(steps.count)", name: name, input: b.input) }
       default: break
       }
     }

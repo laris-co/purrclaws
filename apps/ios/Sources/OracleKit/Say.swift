@@ -16,28 +16,12 @@ import OracleCore
     if s < 3600 { return L("\(s / 60) นาที", "\(s / 60) min") }
     return L("\(s / 3600) ชม. \(s / 60 % 60) นาที", "\(s / 3600) h \(s / 60 % 60) min")
   }
-  /// เพิ่งขอ · รอมา 3 นาที: in whole minutes, for words that are written anew once a minute (`.periodic(from: ask.at, by: 60)`)
-  public static func waits(_ since: Date, _ now: Date) -> String {
-    let s = now.timeIntervalSince(since)
-    return s < 60 ? L("เพิ่งขอ", "just now") : L("รอมา \(took(s))", "waiting \(took(s))")
-  }
   private static func format(_ f: String, _ d: Date) -> String {
     let x = DateFormatter()
     x.calendar = Calendar(identifier: .gregorian)
     x.locale = Locale(identifier: Prefs.shared.lang == .th ? "th_TH" : "en_GB")
     x.dateFormat = f
     return x.string(from: d)
-  }
-  /// for a list: 14:05 today, "เมื่อวาน", the weekday this week, else 21 ธ.ค.
-  public static func time(_ d: Date?) -> String {
-    // a chat in which nothing was said yet has no time
-    if let d, d.timeIntervalSince1970 <= 0 { return "" }
-    guard let d else { return "" }
-    let cal = Calendar.current
-    // shortly after midnight the evening before is still told by its hour
-    if cal.isDateInToday(d) || (0..<6 * 3600).contains(Date.now.timeIntervalSince(d)) { return format("HH:mm", d) }
-    if cal.isDateInYesterday(d) { return L("เมื่อวาน", "Yesterday") }
-    return Date.now.timeIntervalSince(d) < 6 * 86400 ? format("EEE", d) : format("d MMM", d)
   }
   /// for a line in a chat: วันนี้ 14:05 · เมื่อวาน 09:12 · 21 ธ.ค. 18:30
   public static func hour(_ d: Date) -> String { format("HH:mm", d) }
@@ -47,12 +31,6 @@ import OracleCore
     if cal.isDateInToday(d) { return L("วันนี้ ", "Today ") + hour }
     if cal.isDateInYesterday(d) { return L("เมื่อวาน ", "Yesterday ") + hour }
     return format("d MMM", d) + " " + hour
-  }
-  /// a time a message gets above it: only when there is one and it is a new day or 15 minutes later than the one before
-  public static func stamp(_ m: Message, after before: Message?) -> Date? {
-    guard let at = m.at else { return nil }
-    guard let last = before?.at else { return at }
-    return !Calendar.current.isDate(at, inSameDayAs: last) || at.timeIntervalSince(last) > 900 ? at : nil
   }
 
   // ── what an oracle does ──
@@ -73,14 +51,6 @@ import OracleCore
       let server = n.split(separator: "_", omittingEmptySubsequences: true).dropFirst().first.map(String.init) ?? "MCP"
       return Tool(now: L("กำลังใช้ \(server)", "Using \(server)"), done: L("ใช้ \(server)", "Used \(server)"), symbol: "puzzlepiece.extension")
     case let n: return Tool(now: L("กำลังใช้ \(n)", "Using \(n)"), done: L("ใช้ \(n)", "Used \(n)"), symbol: "wrench.and.screwdriver")
-    }
-  }
-  /// "กำลังรัน bun test"
-  public static func doing(_ d: Doing) -> String {
-    switch d.kind {
-    case .think: return L("กำลังคิด", "Thinking")
-    case .write: return d.detail.map { L("\($0) กำลังตอบ", "\($0) is answering") } ?? L("กำลังตอบ", "Writing")
-    case .tool: return [tool(d.tool).now, d.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
   }
   /// one line of the opened steps: words and a symbol
@@ -110,9 +80,6 @@ import OracleCore
     let steps = L("\(n) ขั้น", n == 1 ? "1 step" : "\(n) steps") + (no == 0 ? "" : L(" · ไม่อนุญาต \(no)", " · \(no) not allowed"))
     return m.took.map { L("ทำงาน \(took($0)) · \(steps)", "Worked \(took($0)) · \(steps)") } ?? L("ทำงาน \(steps)", steps)
   }
-  /// the row "who does it" of a new task while nobody is picked, and the line under it
-  public static var noWorker: String { L("เลือกว่าให้ใครทำ", "Choose who does it") }
-  public static var whoCan: String { L("รับงานได้เฉพาะ oracle ที่อยู่ในทีม", "Only oracles in a team can take a task") }
   public static func failedSteps(_ m: Message) -> String? {
     let n = m.steps.filter { $0.state == .failed }.count
     return n == 0 ? nil : L("\(n) ผิดพลาด", "\(n) failed")
@@ -120,33 +87,11 @@ import OracleCore
 
   // ── a row of the list ──
   public enum Tone: Sendable { case needs, failed, working, draft, plain }
-  /// the second line of a row and what kind of line it is. The app colours the tone.
-  public static func line(_ c: Chat) -> (text: String, tone: Tone) {
-    if let a = c.asks.first { return (ask(a), .needs) }
-    if c.state == .needsYou { return (L("รอคุณตอบ", "Waiting for you"), .needs) }
-    if case .working(let d, _) = c.state { return (doing(d), .working) }
-    if let d = c.draft { return (L("ร่าง: ", "Draft: ") + d, .draft) }
-    if c.state == .failed || c.last?.failed == true { return (failure(Transcript.failure(from: c.last?.text ?? ""), c.name).title, .failed) }
-    guard let l = c.last else { return (c.about ?? "", .plain) }
-    let who = l.author == .me ? L("คุณ: ", "You: ") : l.name.map { "\($0): " } ?? ""
-    return (who + (l.author == .me && l.text == "image" ? L("รูป", "Picture") : l.text), .plain)
-  }
-  /// "ขอรัน git push origin main" · "ให้เลือก: เริ่มจากงานไหนก่อนดี"
-  public static func ask(_ a: Ask) -> String {
-    switch a.kind {
-    case .approval(let tool, let detail, _, _): return by(a) + [askVerb(tool), detail].filter { !$0.isEmpty }.joined(separator: " ")
-    case .menu(let q, _): return by(a) + L("ให้เลือก: ", a.boxes.isEmpty ? "Pick one: " : "Pick: ") + Transcript.oneLine(q, 80)
-    }
-  }
-  /// "Pulse: " for one of a group, "งาน สรุปบิล: " for a task; nothing when it is the chat itself that asks
-  static func by(_ a: Ask) -> String { a.from.map { "\($0): " } ?? a.job.map { L("งาน \(Transcript.oneLine($0, 40)): ", "Task \(Transcript.oneLine($0, 40)): ") } ?? "" }
-  /// who asks, for the title of a card: the chat itself, the one of a group, or an oracle at work on a task
-  public static func asker(_ a: Ask, _ c: Chat, called: String? = nil) -> String { (a.from ?? called ?? speaker(c)) + (a.job.map { L(" (งาน \(Transcript.oneLine($0, 40)))", " (task \(Transcript.oneLine($0, 40)))") } ?? "") }
-  /// The button for "and do not ask again". purrbot remembers the tool by its name and nothing else: a yes to one command is
+  /// The button for "and do not ask again". purrclaws remembers the tool by its name and nothing else: a yes to one command is
   /// from then on a yes to every command. So the words say what is let through, and never only "allow this for the chat".
   public static func always(_ a: Ask, short: Bool = false) -> String {
     guard case .approval(let tool, _, _, _) = a.kind else { return "" }
-    let here = a.job != nil ? L("ในงานนี้", "in this task") : a.from != nil ? L("ในกลุ่มนี้", "in this group") : L("ในแชทนี้", "in this chat")
+    let here = a.job != nil ? L("ในงานนี้", "in this task") : a.from != nil ? L("ในกลุ่มนี้", "in this group") : L("ในแชตนี้", "in this chat")
     switch tool {
     case "Bash": return short ? L("อนุญาตทุกคำสั่ง", "Allow all commands") : L("อนุญาตทุกคำสั่ง\(here)", "Allow every command \(here)")
     case "Edit", "MultiEdit", "NotebookEdit": return short ? L("ให้แก้ไฟล์ทุกครั้ง", "Allow all edits") : L("ให้แก้ไฟล์ได้ทุกครั้ง\(here)", "Allow every edit \(here)")
@@ -170,17 +115,6 @@ import OracleCore
     if let folder, !folder.isEmpty, p.hasPrefix(folder + "/") { return String(p.dropFirst(folder.count + 1)) }
     return (p as NSString).abbreviatingWithTildeInPath
   }
-  /// "ขอรัน", "ขอแก้ไฟล์"
-  public static func askVerb(_ tool: String) -> String {
-    switch tool {
-    case "Bash": return L("ขอรัน", "Wants to run")
-    case "Edit", "MultiEdit", "NotebookEdit": return L("ขอแก้ไฟล์", "Wants to edit")
-    case "Write": return L("ขอเขียนไฟล์", "Wants to write")
-    case "Read": return L("ขออ่าน", "Wants to read")
-    case "WebFetch", "WebSearch": return L("ขอเปิดเว็บ", "Wants to open")
-    default: return L("ขอใช้ \(toolName(tool))", "Wants to use \(toolName(tool))")
-    }
-  }
   /// the title of an approval card: "Homekeeper ขอรันคำสั่งนี้"
   public static func askTitle(_ tool: String, _ name: String) -> String {
     switch tool {
@@ -195,92 +129,33 @@ import OracleCore
     guard p.count > 2, p[0] == "mcp" else { return tool }
     return p.dropFirst(2).joined(separator: " ").replacingOccurrences(of: "_", with: " ") + " (\(p[1]))"
   }
-  public static func state(_ c: Chat) -> String {
-    switch c.state {
-    case .needsYou: return L("รอคุณตอบ", "Waiting for you")
-    case .failed: return L("ตอบไม่ได้", "Could not answer")
-    case .working(let d, _): return doing(d)
-    case .awake: return L("ตื่นอยู่", "Awake")
-    case .asleep: return L("หลับ พิมพ์เพื่อปลุก", "Asleep, type to wake")
-    }
-  }
 
   // ── when something did not work ──
-  /// the line above the text field. What purrbot said itself is shown as it said it
-  /// "silent for 2 min": an account that answered a while ago and does not now. nil: it answers
-  public static func quiet(_ a: AccountState) -> String? { a.quiet.map { s in s < 60 ? L("เงียบมา \(Int(s)) วินาที", "silent for \(Int(s)) s") : L("เงียบมา \(Int(s / 60)) นาที", "silent for \(Int(s / 60)) min") } }
-  /// why a computer does not answer: what ssh says of it, in words for a person
-  public static func silence(_ why: String) -> String {
-    func has(_ all: String...) -> Bool { all.contains { why.localizedCaseInsensitiveContains($0) } }
-    if has("refused by peer", "banner exchange", "no answer", "kex_exchange", "connection reset", "closed by remote") { return L("เครื่องเปิดอยู่ แต่ยุ่งจนไม่ทันตอบ กำลังลองใหม่ให้เอง", "It is on, but too busy to answer. It is asked again by itself.") }
-    if has("permission denied", "host key", "too many authentication") { return L("เครื่องไม่ยอมให้เข้า ดูกุญแจ ssh ของมัน", "It does not let this Mac in: look at its ssh key.") }
-    if has("timed out", "no route", "host is down", "could not resolve", "connection refused", "network is unreachable") { return L("ต่อไม่ถึงเครื่อง อาจปิดอยู่ หรือ Tailscale บนเครื่องนั้นปิดอยู่", "It cannot be reached: it may be off, or its Tailscale is off.") }
-    return why
-  }
+
+  // ── when something did not work ──
+  /// What the app or the server calls it, in words for a person, with what to do about it. What nobody here knows is told as the server says it
   public static func problem(_ s: String) -> String {
     switch s {
-    // Oracle One: the line to one of many computers broke, or to the Mac that goes there. Nobody knows whether the words arrived
-    case "no connection" where Boot.shared?.reach != nil: return L("ต่อเครื่องนั้นไม่ติด ข้อความอาจไปไม่ถึง ดูในแชทก่อนส่งซ้ำ", "No connection to that computer. The message may not have arrived: look before you send it again.")
-    case PurrError.unpaired where Boot.shared?.reach != nil: return L("Mac ไม่รู้จักเครื่องนี้แล้ว สแกน QR ใหม่จาก Oracle One บน Mac", "The Mac does not know this device any more. Scan the code of Oracle One on the Mac again.")
-    case "it is not there any more": return L("แชทนี้ไม่อยู่แล้ว", "This chat is not there any more.")
-    case "it is not in that pane any more": return L("pane นี้เปลี่ยนไปเป็นเซสชันอื่นแล้ว ยังไม่ได้ส่งอะไร", "Another session runs in that pane by now. Nothing was sent.")
-    case PurrError.notWhole: return L("ไฟล์ไปไม่ถึงเครื่องนั้น ยังไม่ได้ส่งอะไร ลองส่งอีกครั้ง", "The file did not get to that computer, and nothing was sent. Try it again.")
-    case PurrError.noPicture: return L("agent ไม่ได้รับรูป ข้อความอาจค้างอยู่ในช่องพิมพ์ของเทอร์มินัล ดูหน้าจอก่อนส่งซ้ำ", "agent did not take the picture. Your words may still stand in the terminal's field: look at its screen before you send them again.")
-    case PurrError.asks: return L("มันกำลังถามคุณอยู่ ตอบคำถามก่อน แล้วค่อยส่ง", "It is asking you something. Answer that first, then send this.")
-    case PurrError.sleeps: return L("มันหลับอยู่ ปลุกก่อน แล้วค่อยส่งรูปหรือไฟล์", "It sleeps. Wake it first, then send a picture or a file.")
-    case "it sleeps": return L("มันหลับอยู่", "It sleeps.")
-    case PurrError.trust: return L("มันถามก่อนว่าเชื่อถือโฟลเดอร์นี้ไหม กดปลุกเพื่อตอบ", "It asks first whether it may trust its folder. Press Wake to answer.")
-    case "somebody else has taken it up": return L("มีโปรเซสอื่นเปิดบทสนทนานี้ไปแล้ว ไม่ได้เปลี่ยนอะไร", "Another process has taken up this conversation. Nothing was changed.")
-    case "its conversation is not there any more": return L("ไฟล์บทสนทนานี้ไม่อยู่บนเครื่องนั้นแล้ว", "Its conversation is not on that computer any more.")
-    case "its herdr session does not run": return L("herdr ของทีมนี้ไม่ได้เปิดอยู่บนเครื่องนั้น เปิดก่อนแล้วค่อยปลุก", "The herdr of its team does not run on that computer. Start it there, then wake it.")
-    case "it did not end": return L("agent ยังไม่ยอมปิด มันยังตื่นอยู่เหมือนเดิม", "agent did not end. It is awake as before.")
-    case "only Claude Code can sleep": return L("ให้หลับได้เฉพาะ agent", "Only agent can sleep.")
-    case "it did not wake": return L("มีอะไรรอคำตอบอยู่บนจอของมัน ตอบที่เทอร์มินัลก่อน", "Something on its screen waits for an answer. Answer it in its terminal first.")
-    case "needs a purrbot there": return L("ปลุกหรือให้หลับได้เมื่อมี purrclaws บนเครื่องนั้น", "Only a purrclaws on that computer can wake it, or let it sleep.")
-    case "too long to read while it sleeps": return L("แชทนี้ยาวเกินไปที่จะอ่านตอนหลับ", "This chat is too long to read while it sleeps.")
-    case "no transcript": return L("ยังไม่มีบทสนทนาในแชทนี้", "There is no transcript of this chat yet.")
-    case "no connection": return L("ต่อ purrclaws ไม่ติด กำลังลองใหม่ให้เอง", "No connection to purrclaws. It keeps trying by itself.")
-    case PurrError.unpaired: return L("purrclaws ไม่รู้จักเครื่องนี้ สั่ง purrclaws pair บนคอมที่มันทำงานอยู่ แล้วจับคู่ใหม่", "purrclaws does not know this device. Run purrclaws pair on its computer and pair again.")
-    case PurrError.unreadable.message: return L("อ่านไฟล์นั้นไม่ได้ ลองเลือกใหม่", "That file could not be read. Try choosing it again.")
-    case PurrError.tooMany.message: return L("ข้อความหนึ่งแนบได้ไม่เกิน 10 ไฟล์ ที่เหลือส่งในข้อความถัดไป", "One message takes up to 10 files. Send the rest with the next one.")
-    case PurrError.tooLarge.message where Boot.shared?.reach != nil: return L("ไฟล์นั้นใหญ่เกินไป ส่งได้ไม่เกิน 20 MB", "That file is too large. One may have up to 20 MB.")
-    case PurrError.tooLarge.message: return L("ไฟล์นั้นใหญ่เกินไป purrclaws รับได้ไม่เกิน 20 MB", "That file is too large. purrclaws takes up to 20 MB.")
-    case PurrError.late.message, "it does not ask any more": return L("ตอบไปแล้ว หรือรอนานเกินไป คำตอบนี้ไม่มีผลอะไร", "It was answered already, or it waited too long. This answer changed nothing.")
-    case PurrError.another.message: return L("จอถามเรื่องอื่นแล้ว คำตอบนี้ยังไม่ได้ส่ง อ่านคำถามใหม่ก่อน", "It asks something else by now. Your answer was not sent. Read the new question first.")
-    case "there is no such folder": return L("โฟลเดอร์นี้ไม่อยู่บนเครื่องนั้นแล้ว", "That folder is not on that computer any more.")
-    case "there is no repository": return L("โฟลเดอร์ของตัวนี้ไม่ใช่ git จึงแยก worktree ไม่ได้", "Its folder is no git repository, so it can have no worktree.")
-    case "there is one of that name already": return L("มีงานชื่อนี้อยู่แล้ว ตั้งชื่ออื่น", "There is one of that name already. Give it another one.")
-    case "this is not a worktree": return L("นี่คือแชทหลักของมัน ปิดจากแอปไม่ได้", "This is its own chat. It is not closed from an app.")
-    case "its shell did not start": return L("สร้างโฟลเดอร์แล้ว แต่เทอร์มินัลไม่ตอบ ดูที่ herdr บนเครื่องนั้น", "Its folder is there, but its terminal does not answer. Look at herdr on that computer.")
-    case "its folder is not there any more": return L("โฟลเดอร์ของงานนี้ไม่อยู่แล้ว", "The folder of this work is not there any more.")
-    case PurrError.noPlace: return L("ทีมนี้ปิดไปแล้วบนเครื่องนั้น เลือกใหม่", "That team is not open there any more. Pick another one.")
-    case PurrError.oldMac: return L("Oracle One บน Mac เก่าเกินไปสำหรับเรื่องนี้ อัปเดตที่ Mac ก่อน", "Oracle One on the Mac is too old for this. Update it there first.")
-    case "the question did not take the answer": return L("เทอร์มินัลไม่รับคำตอบ ไปตอบที่เทอร์มินัลนั้นแทน", "The terminal did not take the answer. Answer it there.")
-    case "no folder": return L("ยังไม่รู้ว่า oracle นี้อยู่โฟลเดอร์ไหน", "The folder of this oracle is not known")
-    case "not in a team": return L("มอบงานได้เฉพาะ oracle ที่อยู่ในทีม", "Only an oracle in a team can take a task")
-    default: return s
+    case PurrError.noConnection.message: L("ต่อเซิร์ฟเวอร์ไม่ติด ดูในแชตก่อนส่งซ้ำ อาจไปถึงแล้ว", "No connection to the server. Look into the chat before you send it again: it may have arrived.")
+    case PurrError.unpaired: L("เซิร์ฟเวอร์ไม่รู้จักเครื่องนี้ สั่ง purrclaws pair บนนั้น แล้วใส่ลิงก์ที่ได้ในตั้งค่า", "The server does not know this device. Run purrclaws pair there, and open the link it gives you.")
+    case PurrError.shut: L("เครื่องเปิดอยู่ แต่ purrclaws บนนั้นยังไม่ทำงาน", "The computer is on, but purrclaws does not run there.")
+    case PurrError.gone: L("แชตนี้ไม่อยู่แล้ว", "This chat is not there any more.")
+    case PurrError.noPlace: L("ไม่มีแมวตัวนี้ในทีมแล้ว เลือกใหม่", "This cat is not in the team any more. Choose another one.")
+    case PurrError.asks: L("กำลังถามคุณอยู่ ตอบก่อน แล้วค่อยส่ง", "It is asking you something. Answer that first, then send this.")
+    case PurrError.late.message: L("ตอบไปแล้ว หรือรอนานเกินไป คำตอบนี้ไม่มีผลอะไร", "It was answered already, or it waited too long. This answer changed nothing.")
+    case PurrError.another.message: L("ตอนนี้ถามเรื่องอื่นแล้ว คำตอบนี้ยังไม่ได้ส่ง อ่านคำถามใหม่ก่อน", "It asks something else by now. Your answer was not sent. Read the new question first.")
+    case PurrError.unreadable.message: L("อ่านไฟล์นั้นไม่ได้ ลองเลือกใหม่", "That file could not be read. Try choosing it again.")
+    case PurrError.tooMany.message: L("ข้อความหนึ่งแนบได้ไม่เกิน 10 ไฟล์ ที่เหลือส่งในข้อความถัดไป", "One message takes up to 10 files. Send the rest with the next one.")
+    case PurrError.tooLarge.message: L("ไฟล์นั้นใหญ่เกินไป ส่งได้ไม่เกิน 20 MB", "That file is too large. One may have up to 20 MB.")
+    default: s
     }
   }
-
-  public static func long(_ bytes: Double) -> String {
-    let n = String(format: "%.1f", bytes / 1e9)
-    return L("แชทนี้ยาว \(n) GB ยาวเกินกว่าที่ purrclaws จะอ่านไหว เริ่มหัวข้อใหม่ หรือเริ่มแชทใหม่ที่คอม", "This chat has grown to \(n) GB, too long for purrclaws to read. Start a new topic, or a new session at the computer.")
-  }
-
-  // ── when there is no answer ──
-  public enum Fix: Sendable { case retry, model, none }
-  public struct Trouble { public var title: String; public var why: String; public var fix: Fix; public var symbol: String }
-  public static func failure(_ f: Failure, _ name: String) -> Trouble {
+  /// why a turn gave no answer
+  public static func failure(_ f: Failure) -> String {
     switch f.kind {
-    case .limit where f.isOver: return Trouble(title: L("ตอนนั้นโควตาหมด", "The usage limit was reached then"), why: L("ใช้ได้อีกครั้งแล้ว ส่งใหม่ได้เลย", "It is open again. Send once more."), fix: .retry, symbol: "hourglass")
-    case .limit:
-      let when = f.resetDate.map { L("ใช้ได้อีกครั้ง \(day($0))", "Opens again \(day($0))") } ?? f.resets.map { L("ใช้ได้อีกครั้ง \($0)", "Opens again \($0)") } ?? L("ลองใหม่ภายหลัง", "Try again later")
-      return Trouble(title: L("โควตาหมดแล้ว", "Usage limit reached"), why: L("\(when) ข้อความของคุณยังไม่ได้เริ่มทำ", "\(when). Your message has not been started."), fix: .model, symbol: "hourglass")
-    case .login: return Trouble(title: L("ต้องล็อกอินใหม่", "Needs a new login"), why: L("เปิดเทอร์มินัลแล้วพิมพ์ claude /login จากนั้นส่งอีกครั้ง", "Open a terminal, run claude /login, then send again."), fix: .retry, symbol: "person.badge.key")
-    case .model: return Trouble(title: L("ใช้โมเดลนี้ไม่ได้", "This model is not available"), why: L("เลือกโมเดลอื่นแล้วส่งอีกครั้ง", "Pick another model and send again."), fix: .model, symbol: "cpu")
-    case .stopped: return Trouble(title: L("คุณหยุดไว้", "You stopped this"), why: L("ส่งข้อความใหม่เพื่อทำต่อ", "Send a message to go on."), fix: .retry, symbol: "stop.circle")
-    case .offline: return Trouble(title: L("ต่อไม่ติด", "No connection"), why: L("กำลังต่อใหม่ให้เอง", "Reconnecting by itself."), fix: .retry, symbol: "wifi.slash")
-    case .other: return Trouble(title: L("ตอบไม่สำเร็จ", "No answer"), why: Transcript.oneLine(f.detail.isEmpty ? L("ไม่มีรายละเอียด", "No details") : f.detail, 160), fix: .retry, symbol: "exclamationmark.triangle")
+    case .limit: L("โควตาของโมเดลหมด", "The model's limit is reached") + " · " + (f.resets.map { L("ใช้ได้อีกครั้ง \($0)", "opens again \($0)") } ?? L("ลองใหม่ภายหลัง", "try again later"))
+    case .stopped: L("คุณหยุดไว้ ส่งข้อความใหม่เพื่อทำต่อ", "You stopped this. Send a message to go on.")
+    default: f.detail.isEmpty ? L("ตอบไม่สำเร็จ ลองส่งใหม่", "No answer came. Send it again.") : f.detail
     }
   }
   /// a line in a chat that nobody said
@@ -295,34 +170,7 @@ import OracleCore
     }
   }
 
-  // ── the text field ──
-  /// what the empty field says
-  public static func placeholder(_ c: Chat, busy: Bool) -> String {
-    if !c.asks.isEmpty { return L("ตอบด้านบนก่อน หรือพิมพ์รอไว้", "Answer above first, or type ahead") }
-    if busy { return L("พิมพ์ต่อได้เลย จะส่งให้เมื่อว่าง", "Keep typing, it goes out when ready") }
-    if c.kind == .group { return L("พิมพ์ถึงทุกคน หรือ @ชื่อ", "Message everyone, or @name") }
-    if c.kind == .topic, c.name.isEmpty { return L("พิมพ์ข้อความแรกของเรื่องนี้", "Write the first message of this topic") }
-    return c.state == .asleep ? L("พิมพ์เพื่อปลุก \(speaker(c))", "Type to wake \(speaker(c))") : L("พิมพ์ถึง \(speaker(c))", "Message \(speaker(c))")
-  }
-
   // ── small things ──
-  /// the agents that run now and are nobody's chat yet
-  public static var runningHere: String {
-    #if os(macOS)
-    L("กำลังรันบนเครื่องนี้", "Running on this Mac")
-    #else
-    L("กำลังรันบนคอมของคุณ", "Running on your computer")
-    #endif
-  }
-  public static func starters(_ c: Chat) -> [String] {
-    c.kind == .group ? [L("ทุกคนทำอะไรอยู่บ้าง", "What is everyone doing?"), L("ช่วยกันคิดเรื่องนี้หน่อย", "Help me think about this")]
-      : [L("ตอนนี้ทำอะไรค้างอยู่บ้าง", "What are you in the middle of?"), L("สรุปงานล่าสุดให้หน่อย", "Summarise your latest work"), L("ช่วยอะไรได้บ้าง", "What can you help with?")]
-  }
-  /// a topic that has no name yet
-  public static func name(_ c: Chat) -> String { c.name.isEmpty ? L("เรื่องใหม่", "New topic") : c.name }
-  /// Who answers there. A running session's own row is called by the first words of its talk: the one who works, asks and is woken is
-  /// the oracle whose folder it runs in
-  public static func speaker(_ c: Chat) -> String { c.kind == .session ? c.about ?? name(c) : name(c) }
   /// "claude-opus-5-6" as people say it
   public static func model(_ id: String?) -> String {
     guard let id else { return L("ค่าเริ่มต้น", "Default") }
@@ -332,10 +180,6 @@ import OracleCore
     guard let n = p.first else { return id }
     let v = p.dropFirst().prefix { Int($0) != nil && $0.count < 4 }.joined(separator: ".")
     return (n.prefix(1).uppercased() + n.dropFirst()) + (v.isEmpty ? "" : " " + v)
-  }
-  public static func thousands(_ n: Int?) -> String { n.map { $0 >= 1_000_000 ? String(format: "%.1fM", Double($0) / 1_000_000) : "\($0 / 1000)K" } ?? "" }
-  public static func job(_ s: Job.State) -> String {
-    switch s { case .todo: return L("รอทำ", "To do"); case .doing: return L("กำลังทำ", "Doing"); case .done: return L("เสร็จ", "Done"); case .failed: return L("ไม่สำเร็จ", "Failed") }
   }
 }
 

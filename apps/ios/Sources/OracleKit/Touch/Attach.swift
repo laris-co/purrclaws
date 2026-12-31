@@ -1,4 +1,3 @@
-#if os(iOS)
 import OracleCore
 import PhotosUI
 import SwiftUI
@@ -86,10 +85,7 @@ public struct AttachMenu<Mark: View>: View {
   @State private var photos = false
   @State private var files = false
   @State private var camera = false
-  @State private var records = false
   @State private var picked: [PhotosPickerItem] = []
-  /// to the chat it was picked for, whatever is open when it is here
-  public init(_ nav: Nav, @ViewBuilder label: () -> Mark) { self.init(add: { name, fetch in if let c = nav.chat { nav.store.attach(name, to: c, from: fetch) } }, done: { nav.focus.take() }, label: label) }
   /// add: a file under this name, which may still have to come here. done: all that was picked is handed on
   public init(add: @escaping (String, @escaping Fetch) -> Void, done: @escaping () -> Void, @ViewBuilder label: () -> Mark) { self.add = add; self.done = done; mark = label() }
   public var body: some View {
@@ -97,7 +93,6 @@ public struct AttachMenu<Mark: View>: View {
       if UIImagePickerController.isSourceTypeAvailable(.camera) { Button(L("ถ่ายรูป", "Take a photo"), systemImage: "camera") { camera = true } }
       Button(L("รูปในเครื่อง", "Photos"), systemImage: "photo.on.rectangle") { photos = true }
       Button(L("ไฟล์", "Files"), systemImage: "folder") { files = true }
-      Button(L("อัดเสียง", "Record your voice"), systemImage: "mic") { records = true }
     } label: { mark }
     .mark(OracleKit.Mark.attach).accessibilityLabel(L("แนบรูปหรือไฟล์", "Attach a picture or a file"))
     .photosPicker(isPresented: $photos, selection: $picked, maxSelectionCount: 10, matching: .images, preferredItemEncoding: .compatible)
@@ -116,14 +111,6 @@ public struct AttachMenu<Mark: View>: View {
       guard case .success(let all) = $0 else { return }
       for f in all { add(f.lastPathComponent) { await Attacher.file(f) } }
       done()
-    }
-    .sheet(isPresented: $records) {
-      RecorderSheet { f in
-        records = false
-        guard let f else { return }
-        add(f.lastPathComponent) { f }
-        done()
-      }
     }
     .fullScreenCover(isPresented: $camera) {
       Camera { i in
@@ -149,4 +136,3 @@ private struct Camera: UIViewControllerRepresentable {
     func imagePickerControllerDidCancel(_ p: UIImagePickerController) { done(nil) }
   }
 }
-#endif

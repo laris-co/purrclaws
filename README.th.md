@@ -108,7 +108,8 @@ PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # ที่อยู�
 จะอยู่กับ engine เดิมไปจนจบ
 
 ระหว่างที่ไม่มีข้อความเข้ามา แชตจะหลับ ไม่เสียค่าโมเดล ถ้าอยากให้ตื่นอยู่ตลอด กด **รันใน herdr** แชตจะไปเปิดค้างใน terminal ของ
-[herdr](https://herdr.dev) เครื่องรีสตาร์ตก็กลับมาเปิดต่อให้ และยังดูจากหน้าเว็บได้เหมือนเดิม
+[herdr](https://herdr.dev) และยังดูจากหน้าเว็บได้เหมือนเดิม ถ้า restart purrclaws หรือเครื่อง terminal นั้นจะปิดไป แชตยังอยู่
+กด **รันใน herdr** อีกครั้งก็เปิดใหม่ได้ ส่วนสมาชิกที่ตั้งให้รันยาวจะถูกปลุกขึ้นมาเอง
 
 นอกจากนี้ยังมี plugin [MQTT](plugins/mqtt/README.md), [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md) (ต้องมี `cloudflared` ซึ่ง image ไม่ได้ใส่มาให้)
 หรือจะ[เขียนเอง](plugins/README.md) ก็ได้ และมี [HTTP API](docs/api.md) ที่ต่อ MCP ได้ด้วย

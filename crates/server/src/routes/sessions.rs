@@ -77,11 +77,19 @@ async fn whole_table(State(app): State<Arc<App>>, Q(q): Q<TableQuery>) -> Result
     .await
 }
 
-async fn messages(State(app): State<Arc<App>>, SessionId(id): SessionId, h: HeaderMap) -> Result<Response, Fail> {
+#[derive(Deserialize)]
+struct Times {
+    /// `1`: every message says when it was written (`at`, ms). The app shows it; the page never asked
+    times: Option<String>,
+}
+async fn messages(State(app): State<Arc<App>>, SessionId(id): SessionId, Q(q): Q<Times>, h: HeaderMap) -> Result<Response, Fail> {
     let seen = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     let a = history::of(&app, &id, seen).await?;
     let mut r = match a.body {
-        Some(talk) => ([(header::CONTENT_TYPE, "application/json")], talk.into_body()).into_response(),
+        Some(mut talk) => {
+            talk.times = q.times.is_some_and(|t| t == "1");
+            ([(header::CONTENT_TYPE, "application/json")], talk.into_body()).into_response()
+        }
         None => StatusCode::NOT_MODIFIED.into_response(),
     };
     if let Some(e) = a.etag.and_then(|e| HeaderValue::from_str(&e).ok()) {
