@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarCheck, Plus, Search, SquareTerminal } from "lucide-react";
 import type { SessionInfo } from "../lib/api";
 import { apiUrl } from "../lib/host";
-import { groupByBot } from "../lib/bots";
+import { botCount, groupByBot } from "../lib/bots";
 import seal from "../assets/cats/seal.jpg";
 import { BRAND } from "../lib/look";
 import { LookButton } from "../app/ThemeMenu";
@@ -15,12 +15,13 @@ import { LANG, t } from "../lib/i18n";
 
 const hello = (h: number) => (h < 5 ? t("Good night") : h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : h < 22 ? t("Good evening") : t("Good night"));
 
-export function MobileToday({ sessions, loose, working, waiting, machine, onSearch, onLive }: {
+export function MobileToday({ sessions, loose, working, waiting, machine, team, onSearch, onLive }: {
   sessions: SessionInfo[] | null;
   loose: SessionInfo[]; // in a team: the chats that belong to no team. They ask, work and are yours like the others
   working: string[];
   waiting: string[];
   machine: string | null;
+  team?: number; // in a team: how many bots it has
   onSearch: () => void;
   onLive: () => void;
 }) {
@@ -29,6 +30,7 @@ export function MobileToday({ sessions, loose, working, waiting, machine, onSear
   const busy = list.filter((s) => working.includes(s.sessionId) && !waiting.includes(s.sessionId));
   const bots = groupByBot(list).slice(0, 12);
   const opened = openedHere();
+  const count = botCount(list, team);
   const mine = list.filter((s) => isMine(s, opened)).slice(0, 5);
   const day = new Date().toLocaleDateString(LANG === "th" ? "th-TH" : undefined, { weekday: "long", month: "long", day: "numeric" });
   const head = asks.length ? (asks.length === 1 ? t("@n session needs you", { "@n": asks.length }) : t("@n sessions need you", { "@n": asks.length })) : busy.length ? t("Nothing needs you") : t("All quiet");
@@ -77,7 +79,7 @@ export function MobileToday({ sessions, loose, working, waiting, machine, onSear
         <div className="flex flex-col gap-1">
           <h1 className="text-[32px] leading-[38px] font-black tracking-[-0.025em] text-ink">{hello(new Date().getHours())}</h1>
           <p className="text-[15px] leading-5 text-soft">
-            {day} · {bots.length === 1 ? t("@n bot", { "@n": bots.length }) : t("@n bots", { "@n": bots.length })}
+            {day} · {count === 1 ? t("@n bot", { "@n": count }) : t("@n bots", { "@n": count })}
           </p>
         </div>
 

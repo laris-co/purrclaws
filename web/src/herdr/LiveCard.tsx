@@ -1,4 +1,5 @@
 // One live agent on the Live board: its bot, state, folder, branch and pane, and a way into its chat or terminal.
+import { place } from "../lib/place";
 import { BotAvatar, useIdentity } from "../components/identity";
 import { shortPath } from "../lib/util";
 import { go } from "../lib/lib";
@@ -27,7 +28,7 @@ export function LiveCard({ c, note, onPane, onCopy }: { c: Live; note: string; o
   );
   // the pane: one click raises it in WezTerm on this machine; a remote one gives its herdr command instead
   const pane = local ? (
-    <button type="button" title={t("Open this pane in WezTerm")} onClick={onPane} className="relative z-[1] min-w-0 truncate text-left hover:text-ink hover:underline">
+    <button type="button" title={place.container ? t("Focus this pane in herdr") : t("Open this pane in WezTerm")} onClick={onPane} className="relative z-[1] min-w-0 truncate text-left hover:text-ink hover:underline">
       {note || t("pane @pane", { "@pane": a.pane })}
     </button>
   ) : (

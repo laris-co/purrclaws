@@ -469,7 +469,7 @@ fn finish(app: &App, id: &str, t: &Turn, said: Result<Said, Fail>) -> Result<(),
     Ok(())
 }
 
-// The first words ("You are … in the purrbot room …") are how the native apps tell a room's session from a bot's own chat.
+// The first words ("You are … in the purrclaws room …") are how the native apps tell a room's session from a bot's own chat.
 fn prompt(r: &Room, bot: &WsBot, bots: &[WsBot], here: &str) -> String {
     let first = !r.sessions.contains_key(&bot.id);
     // A bot with no session here (a new member, or a room from another machine) gets the whole room, its own earlier
@@ -494,7 +494,7 @@ fn prompt(r: &Room, bot: &WsBot, bots: &[WsBot], here: &str) -> String {
             .collect();
         let ids: Vec<_> = bots.iter().map(|b| format!("{}={}", b.name, b.id)).collect();
         intro = format!(
-            "You are {name} in the purrbot room \"{room}\". People in the room: you ({name}), the human (named \"you\"){others}.\n\
+            "You are {name} in the purrclaws room \"{room}\". People in the room: you ({name}), the human (named \"you\"){others}.\n\
              Answer as {name}, short and to the point, in the language of the room. To hand work to another bot, write its @name in your answer and say what you want from it. \
              Every @name wakes that bot for an answer: when you only talk about it, write its name without the @. \
              To give a bot a task that runs on its own, POST to $PURRBOT_URL/api/tasks with JSON {{\"workspace\":\"{ws}\",\"bot\":\"<bot id>\",\"title\":\"...\",\"detail\":\"...\",\"by\":\"{name}\",\"run\":true}}. \
@@ -608,7 +608,7 @@ mod tests {
             ..Default::default()
         };
         let p = prompt(&r, &bots[0], &bots, "here");
-        assert!(p.starts_with("You are Ann in the purrbot room \"Desk\". People in the room: you (Ann), the human (named \"you\"), @Bo (counts).\nAnswer as Ann"));
+        assert!(p.starts_with("You are Ann in the purrclaws room \"Desk\". People in the room: you (Ann), the human (named \"you\"), @Bo (counts).\nAnswer as Ann"));
         assert!(p.ends_with("Bot ids: Ann=a, Bo=b.\n\nThe room so far:\n\n[YOU]: one\n\n[A]: two\n\n[A]: three\n\n[B]: four"), "{p}");
         r.sessions.insert("a".into(), "s".into());
         r.seen.insert("a".into(), 1);

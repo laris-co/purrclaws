@@ -1,5 +1,6 @@
 // The Live board (the newer looks' herdr page, their Paper designs): a card for every live agent, grouped or in one grid,
 // the ones that are not live under it, and the full herdr tree folded at the end.
+import { place } from "../lib/place";
 import { ChevronRight, Monitor, RotateCw } from "lucide-react";
 import { type WsBot } from "../lib/api";
 import { copyText } from "../lib/util";
@@ -169,7 +170,7 @@ export function LiveBoard({ data, error, loading, note, showStopped, setShowStop
         <ChevronRight size={14} className={`shrink-0 transition-transform ${tree ? "rotate-90" : ""}`} />
         {t("herdr sessions")} · {t("@n running", { "@n": live.length })}
         {stopped.length ? `, ${t("@n stopped", { "@n": stopped.length })}` : ""}
-        <span className="font-normal text-faint">· {t("copy a command, open one in WezTerm")}</span>
+        <span className="font-normal text-faint">· {place.container ? t("copy a command") : t("copy a command, open one in WezTerm")}</span>
       </button>
       {tree && <div>{machines.map(machineBlock)}</div>}
     </section>

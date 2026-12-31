@@ -32,6 +32,15 @@ fn size(path: &Path) -> (u64, u64) {
         .fold((0, 0), |(n, b), m| (n + 1, b + m.len()))
 }
 
+/// A computer keeps a key in `pass`; in a container there is none, a key is a file of the computer around it.
+fn settings_row(container: bool) -> &'static str {
+    if container {
+        "Settings (providers, defaults; no key is kept in this file)"
+    } else {
+        "Settings (providers, defaults; keys stay in pass)"
+    }
+}
+
 /// Walks folders that may hold thousands of transcripts: not on an async thread.
 pub fn map(app: &App) -> Vec<Kept> {
     let ours = |what, p: DenPath| (what, den::inside(|| size(p.path())), p.path().to_path_buf());
@@ -40,7 +49,7 @@ pub fn map(app: &App) -> Vec<Kept> {
         ours("Workspaces and bots", app.settings.data("workspaces")),
         ours("Rooms (group and one-to-one chats)", rooms::dir(app)),
         ours("Tasks", tasks::file(app)),
-        ours("Settings (providers, defaults; keys stay in pass)", app.settings.data("config.json")),
+        ours(settings_row(app.settings.container), app.settings.data("config.json")),
         theirs("Every conversation (thClaws and omp transcripts, JSONL)", app.settings.transcripts.join("projects")),
     ]
     .into_iter()
@@ -198,4 +207,15 @@ fn merged(mut here: Room, theirs: Vec<RoomMsg>) -> (Room, usize) {
         }
     }
     (here, n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_container_does_not_speak_of_pass() {
+        assert!(!settings_row(true).contains(" pass"));
+        assert!(settings_row(false).contains("keys stay in pass"));
+    }
 }
