@@ -322,7 +322,8 @@ makes a new link and signs out every browser that used the old one.
   that reads it first gets them (on either engine; not tried). Closing that pipe would not be enough while the server, the
   pane's shell and the command are one user: the command also reads the same values from the running program
   (`/proc/<pid>/environ`, omp's screen is bun), and it writes the files the pane's shell starts from (`~/.bashrc`).
-  `scripts/proof/pane-ticket.sh` shows the first two facts.
+  `scripts/proof/pane-ticket.sh` shows the first two facts. thClaws' shell can do neither itself; it gets there through a
+  herdr pane that it opens (below; not tried for these two).
 - **Type into a herdr pane, or open one.** herdr is a program of the same user and asks nobody. A command gets the rights of
   the pane: everything `purr` may do, **also on thClaws, whose folder limit does not hold in a pane** (tried: it wrote a
   file in the home from a pane it had opened). In a pane with an engine in it, it can also say yes to that engine's
@@ -346,8 +347,9 @@ Not held at all: a kernel with a hole in it, somebody with Docker rights on your
 ### Without the container
 
 `cargo run`, or the program on your own computer, has no fence: `GET /api/info` says `"fenced": false`, and a request from
-this computer is its owner, as it always was. An agent's command has your rights on that computer anyway: it can read
-the model key's file, so it has no use for a forged row in `model-tickets.json`, and the server does not sign that file.
+this computer is its owner, as it always was. An agent's command has your rights on that computer anyway, so a forged row
+in `model-tickets.json` gives it nothing more: it can already ask the model as the owner, and read the key's file if there
+is one. The server does not sign the list.
 
 ### Try it
 
