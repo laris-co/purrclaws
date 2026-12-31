@@ -1,6 +1,6 @@
 // Terminal view: the session's own engine in a terminal (`thclaws --resume <id>`, `omp --resume <id>`), rendered by ghostty-web
 // (Ghostty's VT parser in WASM, the web sibling of the libghostty Heeler uses on iOS).
-import { FitAddon, init, Terminal } from "ghostty-web";
+import { FitAddon, Ghostty, Terminal } from "ghostty-web";
 import { Power, RotateCcw, TerminalSquare } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { report } from "../lib/telemetry";
@@ -18,9 +18,6 @@ type Status =
   | { s: "exited"; code: number }
   | { s: "takenover" }
   | { s: "closed"; reason: string };
-
-let ready: Promise<void> | null = null;
-const ghostty = () => (ready ??= init());
 
 // the server's words for a terminal it refused; null when it would open it now, or does not answer at all
 async function whyNot(address: string): Promise<string | null> {
@@ -77,9 +74,12 @@ export function TerminalView({
     let term: Terminal | null = null;
     let fit: FitAddon | null = null;
     (async () => {
-      await ghostty();
+      // a WebAssembly instance of its own for each terminal: one shared instance gives a new terminal the memory of the last
+      // one unwiped, and that one's text showed in the blank parts of this one's screen
+      const vt = await Ghostty.load();
       if (disposed || !host.current) return;
       term = new Terminal({
+        ghostty: vt,
         fontSize: 13,
         fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
         cursorBlink: true,

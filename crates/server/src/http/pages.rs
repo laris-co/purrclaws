@@ -49,6 +49,13 @@ async function passkey(){const o=await post('/api/auth/passkey/options',{});cons
 const r=c.response;await post('/api/auth/passkey/verify',{id:c.id,rawId:b2u(c.rawId),type:c.type,clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment,response:{clientDataJSON:b2u(r.clientDataJSON),authenticatorData:b2u(r.authenticatorData),signature:b2u(r.signature),userHandle:r.userHandle?b2u(r.userHandle):undefined}})}
 const err=e=>document.getElementById('e').textContent=e.message||String(e);"#;
 
+// The two pages below in Thai, by the same choice the app keeps (web/src/lib/i18n.ts), else the browser's language. A page
+// that still has `?pair=` in its address was opened with a link that signs nobody in any more.
+const THAI: &str = r#"const th=(localStorage.getItem('purrbot-lang')||(navigator.language.startsWith('th')?'th':'en'))==='th';
+const W={'Sign in':'เข้าสู่ระบบ','Set your password':'ตั้งรหัสผ่านของคุณ','Sign in with a passkey':'เข้าสู่ระบบด้วย passkey','Set password and open purrclaws':'ตั้งรหัสผ่านแล้วเปิด purrclaws','Name':'ชื่อ','Password':'รหัสผ่าน','New password':'รหัสผ่านใหม่','Same again':'พิมพ์อีกครั้ง'};
+if(th){document.querySelectorAll('button,a.b,h2').forEach(e=>{if(W[e.textContent])e.textContent=W[e.textContent]});document.querySelectorAll('input[placeholder]').forEach(e=>{if(W[e.placeholder])e.placeholder=W[e.placeholder]})}
+if(new URLSearchParams(location.search).has('pair'))document.getElementById('e').textContent=th?'ลิงก์นี้ใช้ไม่ได้แล้ว มีลิงก์ใหม่กว่านี้':'That link signs nobody in any more: a newer one was made.';"#;
+
 /// The sign-in page: only the ways the sign-in mode leaves open. In "owner only" none: pair, or open it on the computer.
 pub fn sign_in(app: &App) -> String {
     let mode = signin::mode(app);
@@ -66,14 +73,22 @@ pub fn sign_in(app: &App) -> String {
         _ => String::new(),
     };
     // in a container no browser is ever "the computer itself": the start prints the link instead
-    let owners_way = if app.settings.container {
-        "The owner of this computer: <code>docker compose exec purrclaws purrbot pair</code>, in the purrclaws folder, prints the link that opens it."
+    let (owners_way, in_thai) = if app.settings.container {
+        (
+            "The owner of this computer: <code>docker compose exec purrclaws purrbot pair</code>, in the purrclaws folder, prints the link that opens it.",
+            "เจ้าของเครื่องนี้: รัน <code>docker compose exec purrclaws purrbot pair</code> ในโฟลเดอร์ purrclaws จะได้ลิงก์ที่เปิดเข้าได้",
+        )
     } else {
-        "The computer's owner: open purrclaws there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code."
+        (
+            "The computer's owner: open purrclaws there and pick <b>Pair a phone</b> (or run <code>purrbot pair</code>), then scan its QR code.",
+            "เจ้าของเครื่อง: เปิด purrclaws บนเครื่องนั้น เลือก <b>จับคู่มือถือ</b> (หรือรัน <code>purrbot pair</code>) แล้วสแกน QR code",
+        )
     };
     format!(
         r#"{owner}{form}{ways}{passkey}<hr><small>{owners_way}</small>
 <script>{WEBAUTHN}
+{THAI}
+if(th)document.querySelector('small').innerHTML='{in_thai}';
 const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{{ev.preventDefault();const d=new FormData(ev.target);try{{await post('/api/auth/login',{{login:d.get('login'),password:d.get('password')}});location.reload()}}catch(e){{err(e)}}}};
 const pk=document.getElementById('pk');if(pk){{if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{{try{{await passkey();location.reload()}}catch(e){{err(e)}}}}}};</script>"#
     )
@@ -86,6 +101,7 @@ pub fn set_password(name: &str, login: &str) -> String {
         r#"<p>Hello <b>{name}</b>. Your sign-in name is <code>{login}</code>. Pick a password (at least 10 characters).</p>
 <form id=f><input type=text name=username value="{login}" autocomplete=username hidden><input name=password type=password autocomplete=new-password placeholder="New password" required minlength=10><input name=again type=password autocomplete=new-password placeholder="Same again" required><div class=e id=e></div><button>Set password and open purrclaws</button></form>
 <script>{WEBAUTHN}
+{THAI}
 document.getElementById('f').onsubmit=async ev=>{{ev.preventDefault();const f=new FormData(ev.target);if(f.get('password')!==f.get('again'))return err(new Error('the two passwords differ'));
 const t=new URLSearchParams(location.search).get('invite');try{{await post('/api/auth/invite',{{token:t,password:f.get('password')}});location.replace('/')}}catch(e){{err(e)}}}};</script>"#
     )
