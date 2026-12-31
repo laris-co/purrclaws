@@ -280,9 +280,11 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
     let e = engines::pick_for(app, engine, &auth).await?;
     let env = env::for_turn(app, dir, &auth).await?;
     engines::has_a_key(app, engine, env.key.as_ref()).await?;
-    // the model it last answered on, else the folder's. Names without a provider (`sonnet`) mean nothing to our engines
+    // the choice for this bot, then the one it last answered on, then the folder's variables: as a chat turn takes them.
+    // Names without a provider (`sonnet`) mean nothing to our engines
+    let member = store::member_at(app, cwd).map(|f| f.bot);
     let last = index::transcript_of(app, id).and_then(|t| transcripts::last_model(&t.file));
-    let model = last.or_else(|| prefs::read(app).model.get(cwd).cloned()).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
+    let model = prefs::pane_model(app, e.id(), cwd, member.as_ref()).or(last).or_else(|| env.model.clone()).filter(|m| m.contains('/'));
     let Some(run) = e.terminal(dir, Some(id), model.as_deref()) else {
         return Err(Fail::conflict(format!("{} has no terminal of its own: this session goes on in the chat only", e.label())));
     };
@@ -299,7 +301,17 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
         more.extend([pass, ("PURRBOT_URL".into(), app.own_url()), ("PURRBOT_SESSION".into(), id.into())]);
     }
     let line = handover::line(app, &argv, &env, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
-    Ok(Opens { line, ticket })
+    Ok(Opens { line: format!("{}{line}", told(e.id())), ticket })
+}
+
+/// What is typed in front of the program, so that herdr knows who sits in the pane. It knows omp when it sees it and
+/// thClaws not: without this nothing can attach to it, the page's Terminal view included (the Bun server's
+/// engine-screen.ts types the same).
+pub fn told(engine: &str) -> &'static str {
+    match engine {
+        "thclaws" => r#"herdr pane report-agent "$HERDR_PANE_ID" --source purrclaws --agent thclaws --state idle; "#,
+        _ => "",
+    }
 }
 
 /// The folder's permission as the program's own flag. Said each time: without it thClaws and omp run every command without a
