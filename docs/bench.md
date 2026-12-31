@@ -45,28 +45,56 @@ The arenas alone, same binary, only the variable changed:
 | sessions table at 200: answers a second | 2,912 | 2,436 | 1,978 | 1,274 |
 | sessions table at 200: p95, ms | 137 | 143 | 211 | 299 |
 
-A server that runs without the image (no container) does not have the variable: it keeps the larger numbers.
+A server that runs without the image (no container) does not have the variable unless whoever starts it sets it
+(`MALLOC_ARENA_MAX=8`, as the README's command does). The program does not set it for itself: glibc reads it when a program
+starts, and the call that changes it later needs `unsafe` code, which this repository does not allow.
 
 Also: more than 128 pages that came back in the same moment found the queue of the port full (it is 1024 now).
 
 ## Where Bun is better
 
-Fifty terminals opened in the same moment take the Rust server two to five times as long (113 and 193 ms in two runs, Bun 54
-and 40), and a typed line comes back later (p95 2.1 and 7.4 ms, Bun 0.59 and 0.54). A few small routes are a fraction of a
+Fifty terminals opened in the same moment take the Rust server about three times as long as the Bun one, and in the tables
+below a typed line comes back later (p95 2.1 and 7.4 ms, Bun 0.59 and 0.54). A few small routes are a fraction of a
 millisecond slower at one request at a time (the teams, the tasks, about this server). The Rust server runs more threads
 after a burst (168, Bun 14). Not looked into further.
 
+One cause of the slow terminals was found and mended (#96): the server started one terminal at a time, so the fiftieth
+waited for the 49 before it. Now only two asks for the same terminal wait for each other. Measured later, on the build
+machine (32 threads, busy with other builds, load about 60), the server on 4 cores, the middle of 21 runs each:
+
+| 50 terminals open, ms | one at a time | at the same time |
+|---|---:|---:|
+| Rust | 206 | 169 |
+
+In three further runs of 7 on the same busy machine the Bun server's middle was 46, 51 and 84 ms. Where the rest of the time goes
+inside one start was not traced. The typed line was not decided by these runs: its p95 swung between 2 and 8 ms for both
+servers. The tables below are older than this change.
+
 ## Does it grow with turns?
 
-Yes, and where it keeps what it keeps was not found, so a leak is not ruled out (#96). The release build with the scripted
-engine, resident memory of the server alone, asked on the build machine (32 threads) one turn after another:
+It does, and what grows was counted (#96): every block of the heap that was still in use after 2,000 and after 5,000 turns,
+by the line of code that asked for it. No leak was found, and no cache without an end.
+
+| what was still in use more, after 3,000 further turns | a new session each | all in one session |
+|---|---:|---:|
+| the scripted engine's talks (it keeps them in memory; only tests have it) | 5.0 MB | 3.8 MB |
+| the list of sessions, a row each | 2.2 MB | 0 |
+| which transcript belongs to which session, a row each | 1.1 MB | 0 |
+| the server's log (at most 4,000 lines) | 0.2 MB | under 0.1 MB |
+| everything else | under 0.1 MB | under 0.1 MB |
+
+So a session costs the server about 1.1 KB for as long as it runs, and a turn in a session it knows costs nothing that stays.
+The resident memory is more than what is in use (at 5,000 turns: 24 MB of heap in use, 65 to 71 MB resident): the program's
+own pages, and what glibc keeps after it was freed. The release build with the scripted engine, resident memory of the server
+alone, one turn after another:
 
 | turns | 0 | 1,000 | 5,000 | 10,000 |
 |---|---:|---:|---:|---:|
-| a new session each, MB | 26 | 48 | 71 | 105 |
-| all in one session, MB | 26 | 41 | 49 | 54 |
+| a new session each, MB | 26 | 47 | 65 | 96 |
+| all in one session, MB | 27 | 40 | 45 | 50 |
 
-The scripted engine holds each session's talk in memory, so a part of this is its own.
+A turn that begins a new session gets slower as there are more sessions (10,000 such turns took 186 s, 10,000 turns in one
+session 17 s): the list is put in order again for each.
 
 A second full run of the benchmark, on the same machine as below, showed the same picture: start 14 ms against 410, 90 MB
 against 833 at the end of the pressed hour (149 for Bun ten seconds later), 50 terminals open in 116 ms against 52. Memory

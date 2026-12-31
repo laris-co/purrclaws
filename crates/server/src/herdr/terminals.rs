@@ -31,7 +31,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc as threads;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
@@ -180,8 +180,11 @@ pub struct Terminals {
     /// sessions whose terminal is about to start, or whose last words are written down: a chat turn has to wait for both.
     /// One may be in here twice
     held: Mutex<Vec<String>>,
-    /// one start at a time, so two pages that open the same session get the same terminal
-    starting: tokio::sync::Mutex<()>,
+    /// one start at a time for a lane and for a session, so two pages that open the same one get the same terminal.
+    /// Different ones start at the same time
+    turns: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
+    /// every start under way holds it: the server's end waits for them
+    starting: tokio::sync::RwLock<()>,
     stopping: AtomicBool,
     /// what was said in ended terminals, on its way into the transcripts
     writing: TaskTracker,
@@ -192,6 +195,19 @@ impl Terminals {
     /// The one that runs this session, in whatever lane: it may have been opened as a new one.
     fn find(&self, session: &str) -> Option<Arc<Term>> {
         lock(&self.all).values().find(|t| t.session.as_deref() == Some(session) && t.runs()).cloned()
+    }
+    /// Wait for whoever starts a terminal under this name. Names nobody holds any more are forgotten.
+    async fn turn(&self, name: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let one = {
+            let mut all = lock(&self.turns);
+            all.retain(|_, w| w.strong_count() > 0);
+            all.get(name).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let one = Arc::default();
+                all.insert(name.into(), Arc::downgrade(&one));
+                one
+            })
+        };
+        one.lock_owned().await
     }
     pub(super) fn has_lane(&self, lane: &str) -> bool {
         lock(&self.all).get(lane).is_some_and(|t| t.runs())
@@ -269,7 +285,7 @@ impl Terminals {
     /// Wait until every terminal has ended (after [`Self::stop_all`]).
     pub async fn stopped(&self) {
         // a start that was under way when the server was told to stop
-        let _none_starts = tokio::time::timeout(PATIENCE, self.starting.lock()).await;
+        let _none_starts = tokio::time::timeout(PATIENCE, self.starting.write()).await;
         self.stop_all();
         let all: Vec<Arc<Term>> = lock(&self.all).values().cloned().collect();
         let over = futures::future::join_all(all.iter().map(|t| async {
@@ -594,7 +610,13 @@ struct Seat {
 async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
     let all = &app.terminals;
     let (cols, rows) = (o.cols, o.rows);
-    let one = all.starting.lock().await;
+    let going = all.starting.read().await;
+    // the lane first, then the session, so two never wait for each other
+    let lane = all.turn(&o.lane).await;
+    let session = match o.session.as_deref().filter(|s| *s != o.lane) {
+        Some(s) => Some(all.turn(s).await),
+        None => None,
+    };
     anyhow::ensure!(!all.stopping.load(Ordering::SeqCst), "the server is stopping");
     let in_lane = lock(&all.all).get(&o.lane).filter(|t| t.runs()).cloned();
     let running = in_lane.or_else(|| all.find(o.session.as_deref()?));
@@ -626,7 +648,7 @@ async fn sit(app: &Arc<App>, o: Order) -> anyhow::Result<Seat> {
             t
         }
     };
-    drop(one);
+    drop((session, lane, going));
 
     let (out, out_rx) = mpsc::channel(QUEUE);
     let (gone, gone_rx) = mpsc::unbounded_channel();
@@ -853,5 +875,63 @@ mod tests {
             S::with_signal("Bus error"),
         ];
         assert_eq!(codes.map(|s| exit_code(&s)), [3, 143, 143, 137, 129, 1]);
+    }
+
+    /// An engine that never lets go of a session.
+    struct Stuck;
+    #[async_trait::async_trait]
+    impl purr_engine::Engine for Stuck {
+        fn id(&self) -> &'static str {
+            "stuck"
+        }
+        fn label(&self) -> &'static str {
+            "Stuck"
+        }
+        fn note(&self) -> &'static str {
+            ""
+        }
+        async fn status(&self) -> purr_engine::Status {
+            purr_engine::Status { ready: true, text: String::new() }
+        }
+        async fn models(&self) -> purr_engine::Result<Vec<purr_engine::Model>> {
+            Ok(Vec::new())
+        }
+        fn run(&self, _: purr_engine::Turn, _: Arc<dyn purr_engine::Approver>, _: purr_engine::CancellationToken) -> purr_engine::Events {
+            futures::stream::empty().boxed()
+        }
+        async fn release(&self, _: &str) {
+            std::future::pending().await
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_terminal_does_not_wait_for_another_that_is_slow_to_start() {
+        let (app, dir) = App::for_test();
+        app.engines.add(Arc::new(Stuck));
+        let order = |lane: &str, session: Option<String>| Order {
+            key: lane.into(),
+            lane: lane.into(),
+            session,
+            cwd: dir.path().into(),
+            argv: vec!["/bin/sleep".into(), "30".into()],
+            env: BTreeMap::new(),
+            ticket: None,
+            pass: None,
+            label: "sleep".into(),
+            cols: 80,
+            rows: 24,
+            full_screen: false,
+        };
+        let id = purr_engine::new_session_id();
+        let slow = order(&id, Some(id.clone()));
+        let a = app.clone();
+        let stuck = tokio::spawn(async move { sit(&a, slow).await.map(drop) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let quick = tokio::time::timeout(Duration::from_secs(5), sit(&app, order("new:other", None))).await;
+        assert_eq!(quick.expect("it waited for the other").err().map(|e| e.to_string()), None);
+        assert!(!stuck.is_finished());
+        stuck.abort();
+        app.terminals.stop_all();
     }
 }

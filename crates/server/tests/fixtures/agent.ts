@@ -71,6 +71,14 @@ async function prompt(s: string, blocks: any[]) {
     say(s, `it is ${secret.slice(0, 5)}`);
     say(s, `${secret.slice(5)}, and it begins with ${secret.slice(0, 5)}`);
   }
+  if (text.includes("parted")) {
+    const secret = Object.entries(process.env).find(([k]) => k.startsWith("PURRBOT_SECRET_"))![1]!;
+    say(s, `it is ${secret.slice(0, 5)}`);
+    update(s, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } });
+    update(s, { sessionUpdate: "tool_call", toolCallId: "p", title: "Look", kind: "read", status: "completed" });
+    await ask("session/request_permission", { sessionId: s, toolCall: { toolCallId: "q", kind: "execute" }, options: [{ optionId: "no", kind: "reject_once" }] });
+    say(s, `${secret.slice(5)}, done `);
+  }
   // until its reader is gone: without that check it stays behind after the tests and keeps two cores busy
   if (text.includes("flood")) for (;;) await new Promise((r) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: s, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "x".repeat(200) } } } })}\n`.repeat(500), (e) => (e ? process.exit(1) : r(null))));
   if (text.includes("slow")) {
