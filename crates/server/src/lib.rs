@@ -145,6 +145,12 @@ impl App {
         format!("http://127.0.0.1:{}", self.port())
     }
 
+    /// The address a browser on the computer itself opens, for links that people get. A container's port may be published
+    /// under another number (`PURRCLAWS_PORT`); [`Self::own_url`] is for what runs beside this server.
+    pub fn browser_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.settings.published_port.unwrap_or_else(|| self.port()))
+    }
+
     /// An app on a fresh temporary folder with the scripted engine. The folder goes when the second value is dropped.
     pub fn for_test() -> (Arc<Self>, tempdir::Dir) {
         let d = tempdir::Dir::new();

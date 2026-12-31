@@ -301,7 +301,7 @@ async fn invite(State(app): Server, who: Who, h: HeaderMap, B(b): B<NewPerson>) 
     let base = match tailnet::served_base(&app).await {
         Some(b) => b,
         None if page.starts_with("http") && !here(page) => page.into(),
-        None => app.own_url(),
+        None => app.browser_url(),
     };
     let link = format!("{base}/?invite={token}");
     Ok(Json(json!({ "user": users::public(&u), "qr": pair::qr_svg(&link), "link": link, "expiresAt": u.invite.map(|i| i.expires) })))
