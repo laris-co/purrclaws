@@ -41,9 +41,17 @@ async fn count(e: &Arc<dyn Engine>, id: &str) -> usize {
 /// Type these words where the session is open, and wait for its answer. How long that takes is its own matter (it may wait for
 /// a person's yes); it ends when the pane closes, or when it sits there and says nothing.
 pub async fn ask(app: &Arc<App>, id: &str, text: &str) -> Result<String, Fail> {
-    let row = index::get(app, id).await.ok_or_else(|| Fail::not_found("no such session"))?;
-    let engine = app.engines.get(&row.engine).ok_or_else(|| Fail::conflict(format!("no engine \"{}\" here", row.engine)))?;
+    // a new talk in a pane that nothing was said in yet is in no list: its pane says which engine it is
+    let kind = match index::get(app, id).await {
+        Some(row) => row.engine.clone(),
+        None => live::agent(app, id, false).await.ok_or_else(|| Fail::not_found("no such session"))?.engine,
+    };
+    let engine = app.engines.get(&kind).ok_or_else(|| Fail::conflict(format!("no engine \"{kind}\" here")))?;
     let until = Instant::now() + PATIENCE;
+    let asking = app.lives.asking(id);
+    let _one = tokio::time::timeout_at(until, asking.lock())
+        .await
+        .map_err(|_| Fail::conflict("it is still answering another question: send it again when it is done"))?;
     let (had, before, place) = loop {
         let now = (count(&engine, id).await, engine.changed_at(id).await);
         match live::send(app, id, text).await {

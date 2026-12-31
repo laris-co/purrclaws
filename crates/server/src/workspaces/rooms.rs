@@ -1,7 +1,7 @@
 //! Rooms: a chat between you and one or more bots of a workspace, one JSON file each in `rooms/` of the data folder.
 //!
 //! Each bot keeps a session of its own per room, so it remembers the room, and on its turn it is sent everything said since
-//! its last one. Who answers:
+//! its last one. A bot with a talk open in a pane is asked in that one, which is the room's from then on. Who answers:
 //!
 //! - the bots @mentioned in the message, else every member in order
 //! - a bot that @mentions another member hands the word to it (at most [`HANDOFFS`] times after one message of yours)
@@ -25,6 +25,7 @@ use crate::core::bus::BusEvent;
 use crate::core::debug::now_ms;
 use crate::core::den::DenPath;
 use crate::core::files;
+use crate::herdr::team_control::talk_in_pane;
 use crate::http::Fail;
 
 /// bot-to-bot hand-offs after one message of yours
@@ -372,7 +373,7 @@ async fn run_chain(app: Arc<App>, room: String, first: Turn) {
             Some(t) => Ok(Some(t)),
             None => off(&app, move |app| Ok(begin(app, &mut app.rooms.lock(), &id))).await,
         };
-        let turn = match next {
+        let mut turn = match next {
             Ok(Some(t)) => t,
             Ok(None) => return,
             Err(e) => {
@@ -381,6 +382,16 @@ async fn run_chain(app: Arc<App>, room: String, first: Turn) {
                 return app.log.add("rooms.error", None, json!({ "room": room, "message": e.message }));
             }
         };
+        if let Some(talk) = talk_in_pane(&app, &turn.workspace, &turn.bot).await {
+            let id = room.clone();
+            match off(&app, move |app| Ok(in_pane(app, &id, turn, talk))).await {
+                Ok(t) => turn = t,
+                Err(e) => {
+                    app.rooms.lock().remove(&room);
+                    return app.log.add("rooms.error", None, json!({ "room": room, "message": e.message }));
+                }
+            }
+        }
         let said = bot_turn(&app, turn.workspace.clone(), turn.bot.clone(), turn.prompt.clone(), turn.session.clone()).await;
         let id = room.clone();
         if let Err(e) = off(&app, move |app| finish(app, &id, &turn, said)).await {
@@ -429,6 +440,24 @@ fn begin(app: &App, chains: &mut HashMap<String, Chain>, id: &str) -> Option<Tur
             workspace: r.workspace,
         });
     }
+}
+
+/// The same turn, asked in the talk the bot has open in a pane. One that is not the room's talk has not heard the room, so it
+/// is sent all of it. One that is may be other rooms' too: it is told which room speaks.
+fn in_pane(app: &App, id: &str, mut t: Turn, talk: String) -> Turn {
+    let _one = app.rooms.lock();
+    let Some(mut r) = get(app, id) else { return t };
+    let bots = bots_of(app, &r);
+    let known = r.sessions.get(&t.bot.id) == Some(&talk);
+    if !known {
+        r.sessions.shift_remove(&t.bot.id);
+        r.seen.shift_remove(&t.bot.id);
+    }
+    let said = prompt(&r, &t.bot, &bots, &app.settings.machine);
+    t.prompt = if known { format!("In the purrclaws room \"{}\".\n\n{said}", r.name) } else { said };
+    t.sent = r.messages.iter().map(|m| m.id.clone()).collect();
+    t.session = Some(talk);
+    t
 }
 
 /// Write down what the bot said (or why it could not), and hand the word on to the ones it names.
