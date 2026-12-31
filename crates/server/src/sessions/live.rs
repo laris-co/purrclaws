@@ -5,7 +5,7 @@
 //! session, no copy. One writer: whoever wants to write asks [`super::writer::of`] first, and while a session is woken it
 //! is held as a chat turn holds it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -105,9 +105,15 @@ pub async fn agent(app: &App, id: &str, fresh: bool) -> Option<LiveAgent> {
     panes::agents(app, fresh).await.into_iter().find(|a| a.session_id == id)
 }
 
-/// All that hold it: more than one when somebody opened it a second time by hand.
+/// All that hold it: more than one when somebody opened it a second time by hand. Whoever is about to write it asks here,
+/// so it never looks at every pane ([`panes::holding`]).
 pub async fn agents_of(app: &App, id: &str, fresh: bool) -> Vec<LiveAgent> {
-    panes::agents(app, fresh).await.into_iter().filter(|a| a.session_id == id).collect()
+    if !fresh && let Some(all) = panes::kept(app) {
+        return all.into_iter().filter(|a| a.session_id == id).collect();
+    }
+    // what the index has now; one it does not know yet is looked for everywhere
+    let folder = index::by_prefix(app, id).map(|r| r.cwd.clone()).filter(|c| !c.is_empty());
+    panes::holding(app, id, folder.as_deref()).await
 }
 
 /// This session was opened in this pane now: the pane counts as its writer before its program shows itself.
@@ -131,14 +137,16 @@ pub async fn left_its_pane(app: &Arc<App>, id: &str) {
 pub async fn waking_in(app: &App, id: &str) -> Option<(String, String)> {
     let w = lock(&app.lives.woken).get(id).cloned()?;
     let age = w.at.elapsed();
-    let on_its_way = age < COMES_UP
-        && match panes::client(app, &w.hsession) {
-            Ok(h) => match h.running(&w.pane).await {
-                Ok(r) => age < SHELL_ONLY || r.programs.iter().any(|p| Some(p.pid) != r.shell_pid),
-                Err(_) => h.pane(&w.pane).await.is_ok(),
-            },
-            Err(_) => false,
-        };
+    let look = async {
+        let Ok(h) = panes::client(app, &w.hsession) else { return false };
+        match h.running(&w.pane).await {
+            Ok(r) => age < SHELL_ONLY || r.programs.iter().any(|p| Some(p.pid) != r.shell_pid),
+            Err(_) => h.pane(&w.pane).await.is_ok(),
+        }
+    };
+    // a herdr that does not say in time: we did open that pane, so it still counts
+    let limit = app.settings.limit(panes::WRITER_LOOK);
+    let on_its_way = age < COMES_UP && tokio::time::timeout(limit, look).await.unwrap_or(true);
     if !on_its_way {
         // not one that was woken while we looked
         let mut all = lock(&app.lives.woken);
@@ -147,7 +155,7 @@ pub async fn waking_in(app: &App, id: &str) -> Option<(String, String)> {
         }
         return None;
     }
-    Some((w.hsession, w.pane))
+    Some((w.hsession.clone(), w.pane.clone()))
 }
 
 // ── waking ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -293,16 +301,39 @@ pub async fn command(app: &App, engine: &str, cwd: &str, id: &str) -> Result<Ope
     if e.history(id).await.is_none_or(|h| h.is_empty()) {
         return Err(Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label())));
     }
-    let ticket = tickets::for_pane(app, e.id(), env.key.as_ref(), cwd);
-    let mode = Mode::of(&prefs::permission_of(app, cwd));
-    let argv = [run.argv, permission(e.id(), mode).iter().map(|a| a.to_string()).collect()].concat();
     // its commands find the hub, as this session, for as long as it is in the pane
     let mut more = run.env;
     if let Some(pass) = pass::for_pane(app, cwd, id) {
         more.extend([pass, ("PURRBOT_URL".into(), app.own_url()), ("PURRBOT_SESSION".into(), id.into())]);
     }
-    let line = handover::line(app, &argv, &env, &more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
-    Ok(Opens { line: format!("{}{line}", told(e.id())), ticket })
+    pane_line(app, e.id(), cwd, run.argv, &env, &more, "")
+}
+
+/// The line that opens this program in a pane, for a session ([`command`]) and for a team member (`herdr::team_control`):
+/// the folder's permission, the way to the model, the variables (through `core::handover`) and thClaws' word to herdr are
+/// put together here and nowhere else. `more`: variables beside the folder's. `tail`: typed behind the arguments, as it is.
+pub fn pane_line(
+    app: &App,
+    engine: &str,
+    cwd: &str,
+    mut argv: Vec<String>,
+    env: &env::TurnEnv,
+    more: &BTreeMap<String, String>,
+    tail: &str,
+) -> Result<Opens, Fail> {
+    let mode = Mode::of(&prefs::permission_of(app, cwd));
+    argv.extend(permission(engine, mode).iter().map(|a| a.to_string()));
+    // it asks the model with a ticket, never with the key. The ticket and the folder's variables come through a pipe: they
+    // are in no command line, no log, and herdr never has them
+    let ticket = tickets::for_pane(app, engine, env.key.as_ref(), cwd);
+    let line = handover::line(app, &argv, env, more, ticket.as_ref().map(|t| (GLM_KEY, t.token())))?;
+    let line = format!("{}{line}{tail}", told(engine));
+    // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands behind it
+    // is a command of its own. A team file is often somebody else's
+    if line.chars().any(char::is_control) {
+        return Err(Fail::bad("the command that opens it has a control character in it (its folder, its model or its .envrc): not typed"));
+    }
+    Ok(Opens { line, ticket })
 }
 
 /// What is typed in front of the program, so that herdr knows who sits in the pane. It knows omp when it sees it and
