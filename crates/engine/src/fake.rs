@@ -47,7 +47,7 @@ impl Engine for FakeEngine {
         Status { ready: true, text: "fake 1.0".into() }
     }
     async fn models(&self) -> Result<Vec<Model>> {
-        Ok(vec![Model { value: "fake/echo".into(), display_name: "Echo".into(), description: Some("says it back".into()) }])
+        Ok(vec![Model { value: "fake/echo".into(), display_name: "Echo".into(), description: Some("says it back".into()), context: None }])
     }
     fn takes_key(&self) -> bool {
         true

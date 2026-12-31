@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::Routes;
+use crate::chat::choice::{self, Choice};
 use crate::core::env::{self, Auth, AuthOptions};
 use crate::engines::{self, EngineView, services};
 use crate::http::{B, Fail, P, Q};
@@ -30,6 +31,7 @@ pub fn routes() -> Routes {
         .route("/api/model-services", get(list_services))
         .route("/api/model-services/{id}", put(put_service).delete(remove_service))
         .route("/api/models", get(default_models))
+        .route("/api/model-choice", get(read_choice).put(write_choice))
         .route("/api/omp/models", get(omp_models))
 }
 
@@ -109,6 +111,23 @@ async fn default_models(State(app): State<Arc<App>>, Q(q): Q<Folder>) -> Result<
         return Err(Fail::new(502, format!("no provider \"{id}\" in Settings → Engines")));
     }
     engines::models(&app, &engines::default_id(&app)).await.map(Json)
+}
+#[derive(Deserialize)]
+struct Chat {
+    cwd: String,
+    session: Option<String>,
+}
+async fn read_choice(State(app): State<Arc<App>>, Q(q): Q<Chat>) -> Result<Json<Choice>, Fail> {
+    choice::of(&app, &q.cwd, q.session.as_deref()).await.map(Json)
+}
+#[derive(Deserialize)]
+struct Chosen {
+    cwd: String,
+    session: Option<String>,
+    model: Option<String>,
+}
+async fn write_choice(State(app): State<Arc<App>>, B(b): B<Chosen>) -> Result<Json<Choice>, Fail> {
+    choice::choose(&app, &b.cwd, b.session.as_deref(), b.model.as_deref().filter(|m| !m.is_empty())).await.map(Json)
 }
 async fn omp_models(State(app): State<Arc<App>>) -> Result<Json<Vec<Model>>, Fail> {
     match app.engines.get("omp") {
