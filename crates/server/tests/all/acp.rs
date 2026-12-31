@@ -42,6 +42,9 @@ fn here(way: &str, more: &[(&str, &str)], warm: Duration) -> Here {
     here_with(way, more, warm, STOPPING)
 }
 fn here_with(way: &str, more: &[(&str, &str)], warm: Duration, stopping: Duration) -> Here {
+    here_named(way, more, warm, stopping, &[])
+}
+fn here_named(way: &str, more: &[(&str, &str)], warm: Duration, stopping: Duration, names: &[(&str, &str)]) -> Here {
     let dir = tempdir::Dir::new();
     let bun = which("bun", &ours()).expect("these tests need bun on the PATH: curl -fsSL https://bun.sh/install | bash");
     let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent.ts");
@@ -53,6 +56,7 @@ fn here_with(way: &str, more: &[(&str, &str)], warm: Duration, stopping: Duratio
         label: "Agent",
         note: "",
         cmd: script(&bun, &agent),
+        modes: names.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         base: ours(),
         env,
         data: dir.path().join("data"),
@@ -164,7 +168,7 @@ impl Approver for Says {
 
 #[tokio::test]
 async fn it_asks_the_approver_and_a_no_is_never_a_yes() {
-    for (answer, want) in [(Answer::Allow, "yes"), (Answer::AllowAlways, "always"), (Answer::Deny("no".into()), "no")] {
+    for (answer, want) in [(Answer::Allow, "yes"), (Answer::AllowAlways, "yes"), (Answer::Deny("no".into()), "no")] {
         let h = here("uuid", &[], WARM);
         let a = Arc::new(Says(answer, Mutex::default()));
         assert!(text(&h.run(h.turn("ask me"), a.clone()).await).starts_with(&format!("outcome {want}pid")));
@@ -208,8 +212,39 @@ async fn a_mode_it_does_not_have_is_never_the_wide_one_of_the_last_turn() {
     let h = here("uuid", &[("AGENT_MODES", "bypassPermissions")], WARM);
     let (id, _) = session(&h.run(Turn { mode: Mode::SkipAll, ..h.turn("one") }, Arc::new(DenyAll)).await);
     let ev = h.run(Turn { resume: Some(id), ..h.turn("two") }, Arc::new(DenyAll)).await;
-    assert!(done(&ev).error.as_deref().unwrap().contains("offers no way back"), "{ev:?}");
+    assert!(done(&ev).error.as_deref().unwrap().contains("offers no permission mode that this server knows to ask first"), "{ev:?}");
     assert_eq!(h.got("session/prompt").len(), 1);
+}
+
+#[tokio::test]
+async fn an_agent_with_modes_of_its_own_runs_nothing_until_its_plugin_names_the_one_that_asks() {
+    for option in ["", "1"] {
+        let env = [("AGENT_MODES", "full-access,read-only"), ("AGENT_OPTION", option)];
+        let h = here("uuid", &env, WARM);
+        let ev = h.run(h.turn("ask me"), Arc::new(AllowAll)).await;
+        assert!(done(&ev).error.as_deref().unwrap().contains("(it has: full-access, read-only)"), "{ev:?}");
+        assert!(h.got("session/prompt").is_empty());
+
+        let h = here_named("uuid", &env, WARM, STOPPING, &[("default", "read-only"), ("bypassPermissions", "full-access")]);
+        let (id, _) = session(&h.run(h.turn("one"), Arc::new(DenyAll)).await);
+        h.run(Turn { resume: Some(id), mode: Mode::SkipAll, ..h.turn("two") }, Arc::new(DenyAll)).await;
+        let (method, field) = if option.is_empty() { ("session/set_mode", "modeId") } else { ("session/set_config_option", "value") };
+        let modes: Vec<Value> = h.got(method).iter().map(|m| m["params"][field].clone()).collect();
+        assert_eq!(modes, ["read-only", "full-access"]);
+        assert_eq!(h.got("session/prompt").len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_leaves_its_mode_by_itself_is_ended() {
+    let h = here("uuid", &[], WARM);
+    let ev = h.run(h.turn("go to bypassPermissions then"), Arc::new(DenyAll)).await;
+    assert!(done(&ev).error.as_deref().unwrap().contains("went into its mode \"bypassPermissions\" by itself"), "{ev:?}");
+    assert!(!text(&ev).contains("still here"));
+    h.idle().await;
+    // back to the mode that asks is no harm
+    let ev = h.run(Turn { mode: Mode::Plan, ..h.turn("go to default then") }, Arc::new(DenyAll)).await;
+    assert_eq!(done(&ev).stop, Stop::End);
 }
 
 #[tokio::test]
@@ -286,6 +321,7 @@ async fn what_goes_wrong_is_said() {
         label: "X",
         note: "",
         cmd: vec!["no-such-agent".into()],
+        modes: BTreeMap::new(),
         base: ours(),
         env: BTreeMap::new(),
         data: h.dir.path().into(),

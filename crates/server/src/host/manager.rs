@@ -443,6 +443,7 @@ async fn start(app: &Arc<App>, p: &Found, settings: IndexMap<String, String>) {
             label: acp::for_ever(&e.label),
             note: acp::for_ever(e.note.as_deref().unwrap_or_default()),
             cmd,
+            modes: e.modes.clone(),
             base: env::clean(app),
             env: own,
             data,

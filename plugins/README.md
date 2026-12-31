@@ -149,6 +149,11 @@ it, `session/set_config_option` for a model named `provider/id`, then `session/p
   the plugin's `PURRBOT_PLUGIN_ID`, `PURRBOT_PLUGIN_DATA`, `PURRBOT_PLUGIN_SETTINGS` and `PURRBOT_SECRET_*`.
 - `engine.ownModel` (default true): the engine picks its own model. The model picker asks the plugin for its list
   (the `engine/models` call: `[{ value: "provider/id", displayName }]`), and keeps that choice apart from the other engines'.
+- `engine.modes`: what the agent calls the four permission modes, when it has names of its own:
+  `{ "default": "read-only", "bypassPermissions": "full-access" }` (`default` = ask before everything that changes something,
+  `acceptEdits`, `bypassPermissions` = skip all, `plan`). An agent that offers modes but none that asks first runs no turn, and
+  one that goes into another mode by itself has its turn ended.
+- "Always allow" is kept by purrclaws, not by the agent: it hears a yes to one call and asks again.
 - The plugin's own process only reports (`status`: `on` when the agent can run) and answers `engine/models`.
 - The engine's id is the plugin's id: `purrbot ask . --engine thclaws "hi"`, Settings → Engines, the composer's
   engine picker, `purrbot engines`. An engine plugin that is off or not ready refuses a turn (409); it never falls
