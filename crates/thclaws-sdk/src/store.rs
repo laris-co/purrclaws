@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use purr_engine::{EngineError, Image, Kept, Message, Part, Result, Role, is_session_id, new_session_id};
-use serde_json::Value;
+use serde_json::{Value, json};
 use thclaws_core::session::Session;
 use thclaws_core::types::{self, ContentBlock, ImageSource, ToolResultBlock, ToolResultContent};
 
@@ -206,7 +206,9 @@ impl Store {
         let home = home_of(&path).ok_or_else(|| EngineError::NoSession(id.into()))?;
         let mut session = walls::run(&Reach::reading(&home), || Session::load_from(&path)).map_err(failed)?.map_err(failed)?;
         session.id = id.into();
-        Ok(Open { session, path, home })
+        let mut open = Open { session, path, home };
+        open.recover().map_err(failed)?;
+        Ok(open)
     }
 
     /// A new session with nothing said yet, on the disk: `thclaws --resume <id>` in `cwd` begins it. Without the file thClaws
@@ -345,7 +347,69 @@ impl Open {
             messages.pop();
         }
         self.session.sync(messages);
-        self.write(|s, path| s.append_to(path))
+        self.write(|s, path| s.append_to(path))?;
+        // the file has it all now
+        let _ = std::fs::remove_file(self.step_file());
+        Ok(())
+    }
+
+    /// Beside the session: what the running step has and the file has not. The file only grows, and a message that is
+    /// half said cannot be written into it twice.
+    fn step_file(&self) -> PathBuf {
+        self.path.with_extension("step")
+    }
+
+    /// `messages`: the whole talk as it is right now. Only what comes after the saved ones is written.
+    pub fn save_step(&self, mut messages: Vec<types::Message>) -> Result<()> {
+        let after = self.session.messages.len();
+        if messages.len() <= after {
+            return Ok(());
+        }
+        let mut new = messages.split_off(after);
+        // pictures are megabytes: their words are enough
+        for b in new.iter_mut().flat_map(|m| &mut m.content) {
+            if let ContentBlock::ToolResult { content, .. } = b {
+                *content = ToolResultContent::Text(content.to_text());
+            }
+        }
+        let text = serde_json::to_vec(&json!({ "after": after, "messages": new })).map_err(failed)?;
+        let file = self.step_file();
+        let part = file.with_extension("step-part");
+        walls::run(&Reach::writing(&self.home), || {
+            let here = file.parent().and_then(|p| p.canonicalize().ok()).is_some_and(|p| p.starts_with(&self.home));
+            if !here {
+                return Err(failed(format!("{} leads somewhere else now", file.display())));
+            }
+            // new, so no link is followed
+            let _ = std::fs::remove_file(&part);
+            let mut to = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(failed)?;
+            to.write_all(&text).map_err(failed)?;
+            std::fs::rename(&part, &file).map_err(failed)
+        })
+        .map_err(failed)?
+    }
+
+    /// A server that was killed in the middle of a step left it beside the session: it goes into the session, if that
+    /// has not moved on since (a terminal may have gone on with it).
+    fn recover(&mut self) -> Result<()> {
+        let file = self.step_file();
+        if !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+            return Ok(());
+        }
+        let text = walls::run(&Reach::reading(&self.home), || std::fs::read(&file)).map_err(failed)?.map_err(failed)?;
+        let mut step: Value = serde_json::from_slice(&text).unwrap_or_default();
+        let fits = step["after"].as_u64() == Some(self.session.messages.len() as u64);
+        match serde_json::from_value::<Vec<types::Message>>(step["messages"].take()) {
+            Ok(new) if fits => {
+                let mut all = self.session.messages.clone();
+                all.extend(new);
+                self.save(all)
+            }
+            _ => {
+                let _ = std::fs::remove_file(&file);
+                Ok(())
+            }
+        }
     }
 
     /// The model of this turn, when the session had another one.
@@ -373,7 +437,7 @@ impl Open {
     }
 }
 
-fn has_pictures(m: &types::Message) -> bool {
+pub fn has_pictures(m: &types::Message) -> bool {
     m.content.iter().any(|b| {
         matches!(b, ContentBlock::ToolResult { content: ToolResultContent::Blocks(b), .. }
             if b.iter().any(|b| matches!(b, ToolResultBlock::Image { .. })))
@@ -416,6 +480,10 @@ fn message(session: &str, n: usize, line: &str) -> Option<Message> {
         _ => return None,
     };
     let content: Vec<ContentBlock> = serde_json::from_value(v["content"].take()).ok()?;
+    // ours, for the model only: nobody said it
+    if role == Role::Assistant && matches!(&content[..], [ContentBlock::Text { text }] if text == crate::turn::STOPPED) {
+        return None;
+    }
     Some(Message {
         id: format!("{session}:{n}"),
         role,

@@ -2,11 +2,9 @@
 //! Here is the HTTP side, on a server that is told it has a fence. That the kernel holds it, and that a command cannot read
 //! the keys, is tried in the real container: `scripts/proof/fence.sh`.
 
-mod common;
-
 use std::sync::{Arc, Mutex};
 
-use common::{Server, error};
+use crate::common::{self, Server, error};
 use futures::StreamExt;
 use purr_engine::{Approver, CancellationToken, Engine, Event, Events, Outcome, Status, TerminalCommand, Turn, Usage, new_session_id};
 use purrclaws::http::{pair, pass};

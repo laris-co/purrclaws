@@ -14,6 +14,7 @@ mod charter;
 mod debug;
 mod docs;
 mod engine_plugin;
+mod fence;
 mod herdr;
 mod live;
 mod mcp;

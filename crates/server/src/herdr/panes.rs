@@ -700,6 +700,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_look_that_began_after_we_asked_will_do() {
+        let (app, _d, herdr) = demo();
+        // three ask for a new look at once. The first looks; the second asked after that look began, so it looks again; the
+        // third asked before that second look began, and takes it
+        let (a, b, c) = tokio::join!(agents(&app, true), agents(&app, true), agents(&app, true));
+        assert_eq!((a.len(), b.len(), c.len()), (2, 2, 2));
+        assert_eq!(herdr.asked("pane.list").len(), 2);
+    }
+
+    #[tokio::test]
     async fn who_writes_is_not_held_up_by_a_herdr_that_hangs() {
         let (app, d, herdr) = demo_with(|s| s.slack = 1);
         let stuck = FakeHerdr::start(&d.path().join(".config/herdr"), "stuck");

@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine as _;
 use futures::StreamExt;
@@ -16,6 +17,7 @@ use thclaws_core::agent::{Agent, AgentEvent, TOOL_RESULT_CONTEXT_LIMIT};
 use thclaws_core::types::{ContentBlock, ImageSource, Message, Role, ToolResultContent};
 use thclaws_core::workdir;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::time::{Instant, sleep_until};
 
 use crate::gate::{Calls, Gate, Gated, Runs, cut};
 use crate::model::{self, Meter};
@@ -25,6 +27,13 @@ use crate::{Inner, blocking, lock, prompt, shell, store, tools};
 
 /// Pictures over this go as a file: the service refuses bodies that are too large.
 const MAX_IMAGE: u64 = 5 << 20;
+
+/// The running step is put beside the session so often, at most: what a server that is killed hard loses.
+const STEP: Duration = Duration::from_secs(1);
+
+/// The word from the assistant's side when a turn was stopped before it said anything. Without it the model finds two
+/// messages of the person in a row, and may do the stopped one. The page never shows it ([`store`]).
+pub const STOPPED: &str = "(This was stopped before an answer. I leave it unless I am asked again.)";
 
 pub fn run(inner: Arc<Inner>, turn: Turn, approver: Arc<dyn Approver>, cancel: CancellationToken) -> Events {
     async_stream::stream! {
@@ -221,6 +230,8 @@ impl Ready {
         let mut called: Vec<Event> = Vec::new();
         let mut total = None;
         let (before, message) = (agent.history_snapshot().len(), content.clone());
+        // when what the running step has so far goes to the disk; none: nothing new
+        let mut due: Option<Instant> = None;
         let (stop, error) = {
             let mut events = Box::pin(agent.run_turn_multipart(content));
             loop {
@@ -230,10 +241,28 @@ impl Ready {
                     _ = self.inner.closing.cancelled() => break (Stop::Cancelled, None),
                     _ = calls.begun.notified() => {
                         called.drain(..).for_each(|e| self.say(e));
+                        // the message that called it is in the talk only now: a long one was still coming at the last write
+                        due.get_or_insert_with(|| Instant::now() + STEP);
+                        continue;
+                    }
+                    _ = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                        due = None;
+                        let mut step = agent.history_snapshot();
+                        close(&mut step, &said, &results, "the server ended before this did");
+                        open = keep_step(open, step).await?;
                         continue;
                     }
                     e = events.next() => e,
                 };
+                if matches!(
+                    e,
+                    Some(Ok(AgentEvent::Text(_)
+                        | AgentEvent::ToolCallStart { .. }
+                        | AgentEvent::ToolCallResult { .. }
+                        | AgentEvent::ToolCallDenied { .. }))
+                ) {
+                    due.get_or_insert_with(|| Instant::now() + STEP);
+                }
                 if !matches!(
                     e,
                     Some(Ok(AgentEvent::Text(_) | AgentEvent::Thinking(_) | AgentEvent::ToolCallStart { .. } | AgentEvent::Progress(_)))
@@ -248,8 +277,15 @@ impl Ready {
                     Some(Ok(AgentEvent::IterationStart { .. })) => {
                         said.clear();
                         results.clear();
+                        due = None;
                         // also before the first answer: a server that dies now still has what the person wrote
-                        open = keep(open, agent.history_snapshot()).await?;
+                        let talk = agent.history_snapshot();
+                        // pictures nobody has seen wait outside the file (`Open::save`): their words are beside it
+                        let waits = talk.last().is_some_and(store::has_pictures).then(|| talk.clone());
+                        open = keep(open, talk).await?;
+                        if let Some(talk) = waits {
+                            open = keep_step(open, talk).await?;
+                        }
                     }
                     Some(Ok(AgentEvent::Text(t))) => {
                         said.push_str(&t);
@@ -308,6 +344,10 @@ impl Ready {
             history.push(Message { role: Role::User, content: message });
         }
         close(&mut history, &said, &results, why);
+        // a message whose pictures the model has not seen stays last: it waits (`Open::save`)
+        if stop == Stop::Cancelled && history.last().is_some_and(|m| m.role == Role::User && !store::has_pictures(m)) {
+            history.push(Message::assistant(STOPPED));
+        }
         open = keep(open, history).await?;
         let (budget, usage) = (agent.budget_tokens, meter.with_helpers(&total.unwrap_or_else(|| agent.partial_turn_usage())));
         let (gone, _open) = blocking(move || (open.compact(budget), open)).await?;
@@ -331,6 +371,15 @@ async fn keep(mut open: Open, history: Vec<Message>) -> Result<Open> {
     blocking(move || open.save(history).map(|_| open))
         .await?
         .map_err(|e| EngineError::Failed(format!("the session could not be written: {e}")))
+}
+
+async fn keep_step(open: Open, step: Vec<Message>) -> Result<Open> {
+    // not written: the turn goes on, and the whole step is saved when it ends
+    blocking(move || {
+        let _ = open.save_step(step);
+        open
+    })
+    .await
 }
 
 /// Make the talk whole after a cut: the words that were on their way, and a result for every call that has none. A

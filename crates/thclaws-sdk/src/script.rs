@@ -10,6 +10,7 @@
 //! | `tell` | says what the last tools gave back, as the model got it |
 //! | `system` | says its system prompt |
 //! | `slow` | says a word every 20 ms and never ends |
+//! | `wait <ms>` | sends nothing for so long, in the middle of its answer |
 //! | `fail <text>` | the service answers with this error |
 
 use std::sync::Mutex;
@@ -63,6 +64,7 @@ impl Provider for Script {
                         yield Ok(ProviderEvent::TextDelta("word ".into()));
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     },
+                    "wait" => tokio::time::sleep(Duration::from_millis(rest.parse().unwrap_or(0))).await,
                     "call" => {
                         let (name, input) = rest.split_once(' ').unwrap_or((rest, "{}"));
                         yield Ok(ProviderEvent::ToolUseStart { id: format!("call-{at}-{step}-{n}"), name: name.into(), thought_signature: None });

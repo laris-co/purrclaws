@@ -156,7 +156,7 @@ async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, 
     let e = engines::pick_for(app, &name, &auth).await?;
     // both programs would start another, empty talk without a word, under the name of this one
     if let Some(s) = session
-        && tokio::time::timeout(HISTORY, e.history(s)).await.ok().flatten().is_none_or(|h| h.is_empty())
+        && tokio::time::timeout(app.settings.limit(HISTORY), e.history(s)).await.ok().flatten().is_none_or(|h| h.is_empty())
     {
         return Err(if known {
             Fail::conflict(format!("{} has nothing of this session yet: write to it here first", e.label()))

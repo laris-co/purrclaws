@@ -341,7 +341,9 @@ async fn a_host_that_does_not_load_says_why() {
         assert!(why.contains(says) && !why.contains(KEY), "{why}");
         assert!(b.omp.models().await.is_err());
     }
-    let b = bed().omp.host_command(vec!["/nothing/here".into()]);
+    // the whole bed stays: taken out of it alone, the client would write into a folder that is gone already, and leave it
+    let nowhere = bed();
+    let b = nowhere.omp.host_command(vec!["/nothing/here".into()]);
     let ev: Vec<_> = b.run(Turn::default(), Arc::new(AllowAll), CancellationToken::new()).collect().await;
     assert!(end(&told(ev)).error.as_ref().unwrap().contains("/nothing/here"));
 }
