@@ -25,4 +25,13 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         INFOPLIST_FILE: Info.plist
         PURRCLAWS_SERVER: "" # install.sh fills it in: the server that the first start opens
-schemes: { Purrclaws: { build: { targets: { Purrclaws: all } }, run: { config: Debug } } }
+  # what the server told, and what the pages make of it: no server and no screen needed
+  Checks:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ package: OracleParts, product: OracleCore }]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: co.laris.purrclaws.checks, GENERATE_INFOPLIST_FILE: true } }
+schemes:
+  Purrclaws: { build: { targets: { Purrclaws: all } }, run: { config: Debug } }
+  Checks: { build: { targets: { Checks: [test] } }, test: { targets: [Checks] } }

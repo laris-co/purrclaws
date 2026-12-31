@@ -88,7 +88,7 @@ public final class PurrReach: @unchecked Sendable {
         let there = Set(c.map(\.sessionId)); house.chats = c + house.chats.filter { !there.contains($0.sessionId) && flows[$0.sessionId] != nil }
       }
       if let s { house.works = Set(s.filter { $0.state == "work" }.map(\.session)).union(flows.keys) }
-      if let a { house.asks = a }
+      if let a { house.asks = a.map { var a = $0; a.tool = Transcript.known(a.tool); return a } }
       if let g { house.groups = g }
       if let t { house.tasks = t }
     }

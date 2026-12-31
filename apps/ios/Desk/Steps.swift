@@ -42,6 +42,9 @@ extension Desk {
     case "hold": if let s = who(v) { openMenu(s, from: .face, box: CGRect(x: 330, y: 360, width: Hand.orbit, height: 170), at: CGPoint(x: 390, y: 430), look: .ring); _ = menu.lift() }
     case "list": if let s = who(v) { openMenu(s, from: .row, box: CGRect(x: 60, y: 700, width: 300, height: 60), at: CGPoint(x: 160, y: 730)); _ = menu.lift() }
     case "horn": if let m = workspaces.first { call(m) }
+    case "turn": // =flat or =upright: the device is turned
+      for case let w as UIWindowScene in UIApplication.shared.connectedScenes { w.requestGeometryUpdate(.iOS(interfaceOrientations: v == "flat" ? .landscapeRight : .portrait)) }
+      try? await Task.sleep(for: .seconds(1.2))
     case "tell": // what stands on the page, in words
       print("STAGE page", page.rawValue, "cats", cats.count, "chats", chats.count, "jobs", reach.board.jobs.count)
       for m in corner.lines { print("STAGE", m.author, m.failure?.detail ?? Transcript.oneLine(Watch.words(m), 220)) }

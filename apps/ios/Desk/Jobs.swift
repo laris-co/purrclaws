@@ -139,6 +139,7 @@ private extension String { var nonEmpty: String? { isEmpty ? nil : self } }
 /// Something to do is written here. soul: it is for this one, and nobody else is to be chosen
 struct GiveField: View {
   let desk: Desk, soul: String?
+  @Environment(\.isNarrow) private var narrow
   @FocusState private var on: Bool
   var body: some View {
     @Bindable var g = desk.giving
@@ -147,8 +148,9 @@ struct GiveField: View {
       TextField(L("มีอะไรให้ทำ", "What is there to do?"), text: $g.words, prompt: Text(L("มีอะไรให้ทำ บรรทัดแรกเป็นชื่องาน", "What is there to do? The first line is its name")).foregroundStyle(T.text2), axis: .vertical)
         .textFieldStyle(.plain).font(Role.chat.font).foregroundStyle(T.text).lineLimit(1...8).focused($on)
       if let p = g.problem { Txt(p, .small, T.danger).fixedSize(horizontal: false, vertical: true) }
+      if narrow, soul == nil { cats(to) }
       HStack(spacing: 8) {
-        if soul == nil { ScrollView(.horizontal) { HStack(spacing: 6) { ForEach(desk.cats.sorted { ($0.isLead ? 0 : 1, desk.names[$0.id] ?? "") < ($1.isLead ? 0 : 1, desk.names[$1.id] ?? "") }) { one($0, desk.soul($0) == to) } } }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal) }
+        if !narrow, soul == nil { cats(to) }
         Spacer(minLength: 0)
         if g.isBusy { SpinArc(T.works, width: 2, part: 0.6).frame(width: 18, height: 18) }
         Button(L("จดไว้", "Keep")) { if let to { on = false; g.give(desk, to: to, runs: false) } }.buttonStyle(Pill(height: 40)).disabled(isEmpty || g.isBusy || to == nil)
@@ -156,6 +158,10 @@ struct GiveField: View {
       }
     }.padding(16).background(T.ink(0.05), in: .rect(cornerRadius: 22, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(T.ink(on ? 0.35 : 0.14), lineWidth: 1)).contentShape(Rectangle()).onTapGesture { on = true }
       .task { if desk.giving.isOpen { on = true } }
+  }
+  /// everybody it can be for, the lead first
+  private func cats(_ to: String?) -> some View {
+    ScrollView(.horizontal) { HStack(spacing: 6) { ForEach(desk.cats.sorted { ($0.isLead ? 0 : 1, desk.names[$0.id] ?? "") < ($1.isLead ? 0 : 1, desk.names[$1.id] ?? "") }) { one($0, desk.soul($0) == to) } } }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
   }
   private func one(_ s: Session, _ isOn: Bool) -> some View {
     Button { desk.giving.to = desk.soul(s) } label: {

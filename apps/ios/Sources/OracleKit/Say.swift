@@ -91,7 +91,7 @@ import OracleCore
   /// from then on a yes to every command. So the words say what is let through, and never only "allow this for the chat".
   public static func always(_ a: Ask, short: Bool = false) -> String {
     guard case .approval(let tool, _, _, _) = a.kind else { return "" }
-    let here = a.job != nil ? L("ในงานนี้", "in this task") : a.from != nil ? L("ในกลุ่มนี้", "in this group") : L("ในแชทนี้", "in this chat")
+    let here = a.job != nil ? L("ในงานนี้", "in this task") : a.from != nil ? L("ในกลุ่มนี้", "in this group") : L("ในแชตนี้", "in this chat")
     switch tool {
     case "Bash": return short ? L("อนุญาตทุกคำสั่ง", "Allow all commands") : L("อนุญาตทุกคำสั่ง\(here)", "Allow every command \(here)")
     case "Edit", "MultiEdit", "NotebookEdit": return short ? L("ให้แก้ไฟล์ทุกครั้ง", "Allow all edits") : L("ให้แก้ไฟล์ได้ทุกครั้ง\(here)", "Allow every edit \(here)")
