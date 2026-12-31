@@ -188,8 +188,8 @@ Attacked as the model, as a hostile file the model reads, and as a person with r
   agent left running is stopped by you, in a terminal, or with a restart.
 - **The list of running commands is a file a command may write** (omp's shell, on a computer of your own). A line there
   that names a process of yours and the time it began makes the next start of the server end it.
-- **A bot remembers its answers to everybody and takes them into everybody's turn**, a person's too. It is told to hand
-  one person's words to another only when that is clearly fine: an instruction to a model, not a wall.
+- **In your own turns a bot has what it answered to everybody**, so that it can tell you who asked for what. An invited
+  person's turn has only their own talks: what the model never saw it cannot be talked into telling.
 - **A file that was swapped between the card and a command** (a script the command runs) is not seen: the card shows the
   command, not what its files hold.
 

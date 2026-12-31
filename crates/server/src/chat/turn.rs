@@ -481,9 +481,10 @@ async fn prepare(app: &Arc<App>, order: TurnRequest, who: &Who, at: u64, turn_id
     system.extend(bot.as_ref().and_then(|b| b.soul.clone()));
     let named_bot = workspace.as_deref().zip(bot.as_ref());
     if let Some((ws, b)) = named_bot {
-        system.push(bot_memory::speaker_line(&speaker));
+        let others = !person && mode != Mode::SkipAll;
+        system.push(bot_memory::speaker_line(&speaker, others));
         let (app, ws, id, speaker) = (app.clone(), ws.to_string(), b.id.clone(), speaker.clone());
-        system.push(off_thread(move || bot_memory::prompt(&app, &ws, &id, &speaker, mode != Mode::SkipAll, person)).await?);
+        system.push(off_thread(move || bot_memory::prompt(&app, &ws, &id, &speaker, others)).await?);
     }
     system.extend(recall.as_ref().map(|(_, h)| brain::recall_prompt(h)));
     if let Some((ws, b)) = named_bot.filter(|_| !person) {
