@@ -1,4 +1,5 @@
 // What a right-click offers on a session or a workspace bot (ContextMenu's actions).
+import { place } from "../lib/place";
 import { type Dispatch, type SetStateAction } from "react";
 import { Archive as ArchiveIcon, Copy as CopyIcon, Crown, EyeOff, GitFork, Pencil, Play, Settings as Gear, Sparkles, SquareTerminal, Star as StarIcon, FolderOpen } from "lucide-react";
 import { type HerdrAgent, type Prefs, type SessionInfo, type WsBot, getHerdr, moveFromHerdr, fileSession, forkSessionApi, openInHerdr, summonToHerdr, setMainSession } from "../lib/api";
@@ -57,7 +58,7 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
               {
                 label: t("Open in herdr"),
                 icon: <SquareTerminal size={14} />,
-                hint: t("WezTerm · @where", { "@where": `${inHerdr.hsession ?? ""} ${inHerdr.pane}`.trim() }),
+                hint: place.container ? `${inHerdr.hsession ?? ""} ${inHerdr.pane}`.trim() : t("WezTerm · @where", { "@where": `${inHerdr.hsession ?? ""} ${inHerdr.pane}`.trim() }),
                 onSelect: () => openInHerdr(s.sessionId).catch((e) => alert((e as Error).message)),
               } as MenuItem,
             ]

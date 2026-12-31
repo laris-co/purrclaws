@@ -1,4 +1,5 @@
 // Making a room: pick one bot (a direct chat) or several (a group).
+import { said } from "../lib/errors";
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { type WsBot } from "../lib/api";
@@ -13,7 +14,7 @@ export function NewRoom({ bots, wsId, onDone }: { bots: WsBot[]; wsId: string; o
   const make = async () => {
     const r = await fetch("/api/rooms", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workspace: wsId, members: pick, name }) });
     const d = await r.json();
-    if (!r.ok) return setError(d.error ?? t("HTTP @status", { "@status": r.status }));
+    if (!r.ok) return setError(said(d.error ?? t("HTTP @status", { "@status": r.status })));
     onDone(d.id);
   };
   // the designs have no "new room" screen: this one is drawn in each look's own fields, cards and buttons

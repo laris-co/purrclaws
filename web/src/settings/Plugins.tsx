@@ -1,6 +1,7 @@
 // The plugin library in Settings (and on its own page, #/plugins): every plugin purrbot found, a switch that turns it on
 // or off at once, and, opened, its settings, its buttons, what it reports and its log. Drawn from plugin.json and the
 // plugin's own status (plugin-manager.ts): nothing here knows MQTT or Cloudflare by name.
+import { said } from "../lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
@@ -27,7 +28,7 @@ export function usePlugins() {
     () =>
       getPlugins()
         .then((l) => (setLib(l), setError(null)))
-        .catch((e: Error) => setError(e.message === "not found" ? t("This server has no plugin library yet: restart it on the new version.") : e.message)),
+        .catch((e: Error) => setError(e.message === said("not found") ? t("This server has no plugin library yet: restart it on the new version.") : e.message)),
     [],
   );
   const busy = lib?.plugins.some((p) => p.status.state === "starting" || (p.on && p.status.state === "off")) ?? false;

@@ -28,8 +28,12 @@ const stored = typeof localStorage === "undefined" ? null : localStorage.getItem
 const asked: Lang = typeof navigator !== "undefined" && navigator.language?.startsWith("th") ? "th" : "en";
 export const LANG: Lang = LANGS.some((l) => l.id === stored) ? (stored as Lang) : asked;
 
+// Key names are written the Mac way in the source; a browser on another system reads the keys it has (App binds both)
+const OTHER_KEYS = typeof document !== "undefined" && !/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+export const keys = (text: string, other = OTHER_KEYS): string => (other ? text.replace(/⇧⌘ ?/g, "Ctrl+Shift+").replace(/⌘ ?/g, "Ctrl+") : text);
+
 export function t(source: string, args?: Record<string, string | number>): string {
-  const text = LANG === "en" ? source : (STRINGS[LANG][source] ?? source);
+  const text = keys(LANG === "en" ? source : (STRINGS[LANG][source] ?? source));
   if (!args) return text;
   return text.replace(/@[A-Za-z_][\w]*/g, (m) => (m in args ? String(args[m]) : m));
 }

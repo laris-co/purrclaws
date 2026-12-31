@@ -78,6 +78,12 @@ struct CatHouseTests {
     h.chats = read("[\(row("a", 5, tag: "clowder-siam"))]")
     #expect(body(h, "a")?.seat == "new-1")
   }
+  @Test func theWordsOfBeforeAndOfNowBothMeanAnErrand() {
+    for house in ["purrbot", "purrclaws"] {
+      let s: [WireSession] = read("[\(row("t", 5, said: "Task from you (\(house) task t9): write it")),\(row("r", 6, said: "You are Siam in the \(house) room \\\"Desk\\\". People"))]")
+      #expect(s[0].task == "t9" && s[0].isErrand && s[1].isErrand && s[1].task == nil)
+    }
+  }
   @Test func aTaskHasNoChatOfItsOwnUnlessItWorksOrAsks() {
     var h = house("[\(row("t", 5, tag: "clowder-manee", said: "Task from you (purrbot task t1): write it"))]")
     h.tasks = [read(#"{"id":"t1","title":"Write it","workspace":"clowder","bot":"clowder-manee","status":"doing","createdAt":1}"#)]

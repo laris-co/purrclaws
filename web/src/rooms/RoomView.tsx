@@ -1,5 +1,6 @@
 // One open room: polls it, scrolls to the newest message, sends yours; Classic draws it here, the newer looks in
 // SiteRoomView.
+import { said } from "../lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLive } from "../lib/data";
 import type { BusEventType } from "../lib/bus";
@@ -49,7 +50,7 @@ export function RoomView({ roomId, bots, onChange }: { roomId: string; bots: WsB
     if (!trimmed) return;
     setText("");
     const r = await fetch(`/api/rooms/${roomId}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: trimmed }) });
-    if (!r.ok) setError((await r.json()).error ?? t("HTTP @status", { "@status": r.status }));
+    if (!r.ok) setError(said((await r.json()).error ?? t("HTTP @status", { "@status": r.status })));
     void load();
     onChange();
   };
