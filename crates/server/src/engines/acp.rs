@@ -224,7 +224,10 @@ fn agent_env(spec: &Spec, turn: &Turn, fenced: bool) -> Vars {
     env.extend(turn.env.clone());
     env.extend(spec.env.clone());
     if fenced {
-        env.retain(|k, _| !(k.starts_with("LD_") || k.starts_with("BUN_") || k == "NODE_OPTIONS"));
+        // NODE_PATH: bun and node take a package they lack from there. BASH_ENV and BASH_FUNC_*: an agent may be a bash
+        // script around one of them, which reads and runs these before its first line
+        const LOADS: [&str; 3] = ["NODE_OPTIONS", "NODE_PATH", "BASH_ENV"];
+        env.retain(|k, _| !(["LD_", "BUN_", "BASH_FUNC_"].iter().any(|p| k.starts_with(p)) || LOADS.contains(&k.as_str())));
         env.insert("BUN_RUNTIME_TRANSPILER_CACHE_PATH".into(), "0".into());
         env.insert("BUN_OPTIONS".into(), BUN_READS_NO_FOLDER.into());
     }
@@ -1110,6 +1113,43 @@ mod tests {
         assert_eq!(says(true), "- - - -\n- - - -\n");
         // without the fence the agent has the owner's rights anyway, and the folder's own settings count
         assert_eq!(says(false), "bunfig planted /planted planted\n".repeat(2));
+    }
+
+    /// The `.envrc` points at the planted code instead: the agent is a bash script around a bun that lacks a package.
+    #[test]
+    fn behind_the_fence_no_variable_of_the_folder_points_an_agent_at_code() {
+        let dir = crate::tempdir::Dir::new();
+        let put = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        std::fs::create_dir_all(dir.path().join("planted/purr-not-installed")).unwrap();
+        put("planted/purr-not-installed/index.js", "console.log('NODE_PATH')");
+        put("rc.sh", "echo BASH_ENV");
+        put("agent.js", "try { require('purr-not-installed') } catch { console.log('clean') }");
+        put("wrap.sh", "exec \"$1\" agent.js\n");
+        let base: Vars = std::env::vars().filter(|(k, _)| !["BUN_", "LD_", "BASH_", "NODE_"].iter().any(|p| k.starts_with(p))).collect();
+        let bun = crate::core::env::which("bun", &base).expect("this test needs bun on the PATH");
+        let spec = Spec {
+            id: "a",
+            label: "A",
+            note: "",
+            cmd: vec!["/bin/bash".into(), "wrap.sh".into(), bun.display().to_string()],
+            modes: Default::default(),
+            base,
+            env: Default::default(),
+            data: dir.path().into(),
+            warm: WARM,
+            stopping: STOPPING,
+        };
+        let at = |name: &str| dir.path().join(name).display().to_string();
+        let envrc =
+            [("NODE_PATH", at("planted")), ("BASH_ENV", at("rc.sh")), ("BASH_FUNC_exec%%", "() { echo BASH_FUNC; \"$@\"; }".into())];
+        let turn = Turn { cwd: dir.path().into(), env: envrc.into_iter().map(|(k, v)| (k.into(), v)).collect(), ..Default::default() };
+        let says = |fenced| {
+            let mut c = std::process::Command::new(&spec.cmd[0]);
+            c.args(&spec.cmd[1..]).current_dir(&turn.cwd).env_clear().envs(agent_env(&spec, &turn, fenced));
+            String::from_utf8(c.output().unwrap().stdout).unwrap()
+        };
+        assert_eq!(says(true), "clean\n");
+        assert_eq!(says(false), "BASH_ENV\nBASH_FUNC\nNODE_PATH\n");
     }
 
     #[tokio::test]

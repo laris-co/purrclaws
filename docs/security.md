@@ -289,12 +289,16 @@ holes, both used in the container before they were closed:
 
 The same goes for an engine plugin's agent, which stands in the chat's folder, and for every bun it starts from there:
 no `bunfig.toml` and no `.env` of the folder (`BUN_OPTIONS="--no-env-file --config=/dev/null"`), and of the folder's
-`.envrc` no `LD_*`, `BUN_*` or `NODE_OPTIONS`. Tried in the container with a stand-in agent and planted files: before
-`BUN_OPTIONS` was set, the planted `bunfig.toml` ran inside an agent given as a command (`["bun", "agent.ts"]`) and in
-any bun that any agent started. The commands such an agent runs have the variable too, so their `bun` passes over the
-folder's `bunfig.toml` and `.env` unless they name them (`--config=bunfig.toml`, `--env-file=.env`). A program built with
-`bun build --compile` still reads the folder's `.env`. For plugins, bun fetches no package. "Start over" walks your
-uploads as anybody would, so a link or a folder swapped under it leads to nothing of the server's.
+`.envrc` no `LD_*`, `BUN_*`, `NODE_OPTIONS`, `NODE_PATH`, `BASH_ENV` or `BASH_FUNC_*`. Tried in the container with a
+stand-in agent and planted files: before `BUN_OPTIONS` was set, the planted `bunfig.toml` ran inside an agent given as a
+command (`["bun", "agent.ts"]`) and in any bun that any agent started. The commands such an agent runs have the variable
+too, so their `bun` passes over the folder's `bunfig.toml` and `.env` unless they name them (`--config=bunfig.toml`,
+`--env-file=.env`). A program built with `bun build --compile` still reads the folder's `.env`. Two ways through the
+home are not closed (both tried outside the container): a bun that is not started with `--no-install`, with no
+`node_modules` beside its script, takes a package it imports from the cache in the home; and node looks for a package it
+lacks in `~/.node_modules`. An agent installed with all its packages meets neither. For plugins, bun fetches no package.
+"Start over" walks your uploads as anybody would, so a link or a folder swapped under it leads to nothing of the
+server's.
 
 ### Where things are, and why there
 
