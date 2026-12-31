@@ -15,6 +15,12 @@ pub fn welcome(app: &App) {
         Err(e) => return eprintln!("purrclaws: the keys of this server cannot be written: {e}"),
     };
     eprintln!("purrclaws: the fence is on: the commands of an agent are not the owner here (docs/security.md)");
+    say_links(app, &token);
+}
+
+/// The links with the pairing token in them, to the log. At the start, and again after a new code: `docker compose logs |
+/// grep pair= | tail -1` must not end at a dead one.
+pub fn say_links(app: &App, token: &str) {
     eprintln!("purrclaws: ready. Open this link in a browser on this computer: {}/?pair={token}", app.browser_url());
     if let Some(base) = app.settings.pair_base.clone().or_else(|| pair::saved_base(app)) {
         eprintln!("purrclaws: from another device: {base}/?pair={token}");

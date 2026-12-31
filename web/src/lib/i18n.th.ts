@@ -551,6 +551,8 @@ export const TH: Record<string, string> = {
   "Other names, separated by commas: a nickname, a Thai name, its old name. Search finds it by any of them.": "ชื่ออื่น คั่นด้วยจุลภาค: ชื่อเล่น ชื่อไทย ชื่อเก่า ค้นด้วยชื่อไหนก็เจอ",
   "Other sessions": "session อื่น",
   "Pair a phone": "จับคู่มือถือ",
+  "A new code is made on the computer that runs purrclaws, in the purrclaws folder:": "โค้ดใหม่สร้างได้ที่คอมพิวเตอร์ที่รัน purrclaws ในโฟลเดอร์ purrclaws:",
+  "Then put the https address it printed into the file .env in the purrclaws folder, and start purrclaws again:": "จากนั้นใส่ที่อยู่ https ที่มันพิมพ์ออกมาลงในไฟล์ .env ในโฟลเดอร์ purrclaws แล้วเปิด purrclaws ใหม่:",
   "Path to the file": "path ของไฟล์",
   "Pause": "หยุดชั่วคราว",
   "Permissions": "สิทธิ์",
