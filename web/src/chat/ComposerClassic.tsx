@@ -147,7 +147,8 @@ export function ComposerClassic({ folder, folderEditable, onFolder, onChangeFold
                 { value: "bypassPermissions", label: t("Skip all"), note: t("Everything runs without asking. For sandboxes and work you trust") },
               ]}
             />
-          ) : (
+          ) : terminal ? null : (
+            // (a terminal's program says on its own screen what it may do: the folder's choice, not a default)
             <span className="flex items-center gap-1.5 pl-1">
               <Lock size={13} /> <span className="@max-2xl:hidden">{t("Default permissions")}</span>
             </span>

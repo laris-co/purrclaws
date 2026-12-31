@@ -1,19 +1,20 @@
 // Loading a session's transcript: on a route change (or a reset for a new one), and back from the terminal.
 import { useCallback, useEffect } from "react";
 import { cachedHistory, loadSession } from "../lib/api";
+import { useBus } from "../lib/data";
 import { type Route, type View } from "../lib/lib";
 import { t } from "../lib/i18n";
 import { fromHistory, lastModel } from "../lib/transcript";
 import { viewOf } from "./routing";
 import { type AppState } from "./useAppState";
 
-type Deps = Pick<AppState, "setLoading" | "setItems" | "setModel" | "abort" | "turn" | "setBusy" | "setNewCwd" | "setView" | "refreshInfo"> & {
+type Deps = Pick<AppState, "setLoading" | "setItems" | "setModel" | "abort" | "turn" | "busy" | "setBusy" | "setNewCwd" | "setView" | "refreshInfo"> & {
   route: Route;
   view: View;
   sessionId: string | null;
 };
 
-export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo }: Deps) {
+export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, busy, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo }: Deps) {
   const loadHistory = useCallback(async (id: string) => {
     // what this page already has of it is shown at once; the load below replaces it with the latest
     const cached = cachedHistory(id);
@@ -36,6 +37,9 @@ export function useRouteHistory({ setLoading, setItems, setModel, abort, turn, s
       setLoading(false);
     }
   }, []);
+
+  // the server came back (a restart): the open session is read again, unless this page streams a turn of it
+  useBus([], (e) => e.type === "reconnected" && route.page === "session" && !busy && void loadHistory(route.id));
 
   // route changes: load the session, or reset for a new one
   useEffect(() => {
