@@ -3,6 +3,8 @@
 All native (SwiftUI): who is in each team and what they do, every chat, what there is to do, and a cat open beside it, to talk to by
 typing or by voice. There is no web page in it.
 
+![A cat asks before it runs a command; every chat by the clock](../../docs/proof/desk-app/1-ask-and-chats.png)
+
 ```
 xcrun devicectl list devices                                         # the id of your device
 ./install.sh <device-id> https://<machine>.<tailnet>.ts.net:<port>   # build, sign, install, open (docs/mobile.md)
