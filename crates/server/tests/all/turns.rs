@@ -707,14 +707,15 @@ async fn a_folder_set_to_skip_all_answers_the_card_that_waits() {
 async fn skip_all_taken_back_counts_for_the_turn_that_runs() {
     let r = Rig::start().await;
     let set = |mode: &str| purrclaws::workspaces::prefs::write(r.app(), &json!({ "perm": { r.dir.to_str().unwrap(): mode } })).unwrap();
-    let go = Arc::new(tokio::sync::Notify::new());
-    let wait = go.clone();
+    let (go, first) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+    let (wait, told) = (go.clone(), first.clone());
     r.add(Script::new("fake", move |t, a, _| {
-        let wait = wait.clone();
+        let (wait, told) = (wait.clone(), told.clone());
         async_stream::stream! {
             yield begin(&t);
             for n in 0..2 {
                 if n == 1 {
+                    told.notify_one();
                     yield Event::Text("first done".into());
                     wait.notified().await;
                 }
@@ -731,10 +732,8 @@ async fn skip_all_taken_back_counts_for_the_turn_that_runs() {
     for (sent, then, cards) in [(None, "default", 1), (Some("bypassPermissions"), "default", 1), (None, "bypassPermissions", 0)] {
         set("bypassPermissions");
         let resp = r.open(json!({ "prompt": "x", "permissionMode": sent, "turnId": "t" })).await;
-        while r.app().chat.busy().is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // the first command is through, however busy this computer is
+        first.notified().await;
         set(then);
         go.notify_one();
         if cards == 1 {

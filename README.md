@@ -2,8 +2,8 @@
 
 **English** · [ภาษาไทย](README.th.md)
 
-purrclaws is a web page for your own AI agents: talk to them, give them rooms and tasks, open their terminals, from your desk
-or from your phone. The agents run on [thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi),
+purrclaws is a web page, and an app for iPhone and iPad, for your own AI agents: talk to them, give them rooms and tasks, open
+their terminals, from your desk or from your phone. The agents run on [thClaws](https://github.com/thClaws/thClaws) or [omp](https://github.com/can1357/oh-my-pi),
 both on the model GLM, with one key from [Z.ai](https://z.ai). Everything else stays on your computer, in one container.
 
 ![The team page: five cats, each with a job and an engine](docs/proof/13-docs/team.png)
@@ -56,7 +56,9 @@ container and chats, and its `down --volumes` deletes them.
 5. **Workspaces → Tasks** gives a member a job and shows its result when it is done.
 6. The switch **Chat | Terminal** at the top opens the same chat in the engine's own program, and back.
 
-![Before a file is written: the card with Allow and Deny](docs/proof/13-docs/allow.png)
+One small job on every screen it can be on. The arrows start at the button that was pressed:
+
+[![One job: pick a cat, say what you want, press Allow when it asks, read the answer; then the same chat on an iPad, on an iPhone, and by voice](docs/flow.webp)](docs/flow.webp)
 
 The page is there in Thai and in four looks: Settings → This browser.
 
@@ -64,8 +66,12 @@ The page is there in Thai and in four looks: Settings → This browser.
 
 purrclaws listens on this computer only. Other devices come through [Tailscale](https://tailscale.com), a private network of
 your own machines; with it on both, go to **Settings → Pair a phone**. It shows one command to run on this computer, a
-field for the address that command prints, and then a QR code for the phone. A phone that opened it once stays signed in, and "Add to Home Screen" makes it an app. There is also a
-native app for iPhone and iPad, which you build with Xcode yourself: [`apps/ios`](apps/ios/README.md).
+field for the address that command prints, and then a QR code for the phone. A phone that opened it once stays signed in, and "Add to Home Screen" makes it an app. 
+
+The **app for iPhone and iPad** is all native: who is in the team and what each cat does, every chat, the tasks, the card that
+asks before a command, two cats side by side, and talking instead of typing: it listens, sends when you pause, and reads the answer
+aloud. It is not in the App Store: you build it with Xcode, [`apps/ios`](apps/ios/README.md) has the one command. It opens the same
+address, or scans the same QR code.
 
 To let your own Tailscale login in without a code, put these two lines into `.env` and run `docker compose up -d`:
 
@@ -223,21 +229,22 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
 ## How it is built
 
 ```
- browser, phone            the container
+ your screens              the container
 ┌──────────────┐  HTTP    ┌───────────────────────────────────────────────┐
 │ the page     │ ───────▶ │ purrclaws, one program in Rust                │
 │ React, web/  │ ◀─────── │   people, chats, teams, rooms, tasks          │       GLM
-└──────────────┘  events  │   the model key: only this program has it ────┼────▶ api.z.ai
- command line,            │   ├─ thClaws     a library inside it          │
- MCP          ──────────▶ │   ├─ omp         one host, with its own SDK   │
-                          │   ├─ herdr       its socket: terminals        │
-                          │   └─ plugins     a program for each           │
+├──────────────┤  events  │   the model key: only this program has it ────┼────▶ api.z.ai
+│ iPhone, iPad │          │   ├─ thClaws     a library inside it          │
+│ apps/ios/    │ ◀──────▶ │   ├─ omp         one host, with its own SDK   │
+└──────────────┘          │   ├─ herdr       its socket: terminals        │
+ command line, MCP ─────▶ │   └─ plugins     a program for each           │
                           │ /home/purr: chats, folders, the team          │
                           └───────────────────────────────────────────────┘
 ```
 
-The page and the ideas are [purrbot](https://github.com/nat-build-with-oracle/purrbot)'s, a web chat for Claude Code. purrclaws
-has other engines and a new server under it. purrbot's server, in TypeScript on Bun, is still in [`server/`](server): what it
+The page and the ideas are [purrbot](https://github.com/nat-build-with-oracle/purrbot)'s, a web chat for Claude Code; the app's
+screens are those of Oracle Desk in [OC Next](https://github.com/nat-build-with-oracle/oc-next). purrclaws has other engines and a
+new server under them. purrbot's server, in TypeScript on Bun, is still in [`server/`](server): what it
 answered is recorded, and the Rust one is [checked against it](docs/contract/README.md), route by route.
 [`docs/rust.md`](docs/rust.md) explains the new one.
 
