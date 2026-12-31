@@ -110,7 +110,7 @@ PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # ที่อยู�
 ระหว่างที่ไม่มีข้อความเข้ามา แชตจะหลับ ไม่เสียค่าโมเดล ถ้าอยากให้ตื่นอยู่ตลอด กด **รันใน herdr** แชตจะไปเปิดค้างใน terminal ของ
 [herdr](https://herdr.dev) เครื่องรีสตาร์ตก็กลับมาเปิดต่อให้ และยังดูจากหน้าเว็บได้เหมือนเดิม
 
-นอกจากนี้ยังมี plugin [MQTT](plugins/mqtt/README.md), [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md)
+นอกจากนี้ยังมี plugin [MQTT](plugins/mqtt/README.md), [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md) (ต้องมี `cloudflared` ซึ่ง image ไม่ได้ใส่มาให้)
 หรือจะ[เขียนเอง](plugins/README.md) ก็ได้ และมี [HTTP API](docs/api.md) ที่ต่อ MCP ได้ด้วย
 
 ## สั่งจาก command line

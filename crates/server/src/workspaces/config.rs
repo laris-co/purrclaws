@@ -83,6 +83,27 @@ pub fn read(app: &App) -> Config {
     files::read_json(&file(app))
 }
 
+/// The settings to change them: a file that cannot be read whole is an error, or the next switch would write the defaults
+/// over everything a slip of an editor made unreadable (providers, the sign-in mode, the folder permission).
+fn read_all(app: &App) -> Result<Config, Fail> {
+    let f = file(app);
+    let bytes = match files::read(&f) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
+        Err(e) => return Err(e.into()),
+    };
+    if bytes.trim_ascii().is_empty() {
+        return Ok(Config::default());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| {
+        let f = f.display();
+        Fail::new(
+            500,
+            format!("the settings file is broken ({e}), so nothing was changed. Repair it, or start a new one:\n  mv '{f}' '{f}.broken'"),
+        )
+    })
+}
+
 fn save(app: &App, c: Config) -> Result<Config, Fail> {
     files::write_json(&file(app), &c)?;
     Ok(c)
@@ -98,7 +119,7 @@ pub fn is_engine_name(s: &str) -> bool {
 /// in, so an old page never undoes a switch.
 pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
     let _saving = app.saving();
-    let was = read(app);
+    let was = read_all(app)?;
     let text = |k: &str| input[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(1000).collect::<String>());
     let up = if input["userPermission"].is_null() && input.get("userPermission").is_none() {
         was.user_permission.clone()
@@ -132,7 +153,7 @@ pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
 /// holds.
 pub fn set_plugin(app: &App, id: &str, patch: PluginConfig) -> Result<Config, Fail> {
     let _saving = app.saving();
-    let mut c = read(app);
+    let mut c = read_all(app)?;
     let all = c.plugins.get_or_insert_default();
     let was = all.get(id).cloned().unwrap_or_default();
     all.insert(id.into(), PluginConfig { on: patch.on.or(was.on), settings: Some(patch.settings.or(was.settings).unwrap_or_default()) });
@@ -141,7 +162,7 @@ pub fn set_plugin(app: &App, id: &str, patch: PluginConfig) -> Result<Config, Fa
 
 pub fn set_signin(app: &App, patch: SigninConfig) -> Result<Config, Fail> {
     let _saving = app.saving();
-    let mut c = read(app);
+    let mut c = read_all(app)?;
     let was = c.signin.unwrap_or_default();
     c.signin = Some(SigninConfig { mode: patch.mode.or(was.mode), admins: patch.admins.or(was.admins) });
     save(app, c)
@@ -154,7 +175,7 @@ pub fn user_permission(app: &App) -> &'static str {
 }
 pub fn set_user_permission(app: &App, mode: Option<&str>) -> Result<Config, Fail> {
     let _saving = app.saving();
-    let mut c = read(app);
+    let mut c = read_all(app)?;
     c.user_permission = mode.filter(|m| *m == "default" || *m == "acceptEdits").map(String::from);
     save(app, c)
 }
@@ -188,6 +209,19 @@ fn clean_provider(v: &Value) -> Option<Provider> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_broken_file_is_left_as_it_is() {
+        let (app, _d) = App::for_test();
+        write(&app, &json!({ "engine": "omp" })).unwrap();
+        let at = file(&app);
+        let slip = String::from_utf8(files::read(&at).unwrap()).unwrap() + ",";
+        files::write(&at, slip.as_bytes(), false).unwrap();
+        let no = set_plugin(&app, "hello", PluginConfig { on: Some(true), settings: None }).unwrap_err();
+        assert!(no.message.contains("the settings file is broken"), "{}", no.message);
+        assert!(set_user_permission(&app, Some("acceptEdits")).is_err() && write(&app, &json!({})).is_err());
+        assert_eq!(files::read(&at).unwrap(), slip.as_bytes(), "nothing was written over it");
+    }
 
     #[test]
     fn saving_the_page_keeps_plugins_signin_and_the_users_mode() {

@@ -24,6 +24,8 @@ use serde_json::Value;
 pub use tokio_util::sync::CancellationToken;
 
 pub mod fake;
+mod keys;
+pub use keys::is_model_key;
 
 /// What an engine may do without a person, as the page names it (Ask me, Accept edits, Skip all).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

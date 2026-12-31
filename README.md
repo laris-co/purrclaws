@@ -112,7 +112,7 @@ under a chat, for a member in its settings, for everything in Settings → Engin
 A chat sleeps between two messages and costs nothing then. **Run in herdr** keeps one awake in a terminal of
 [herdr](https://herdr.dev), also over restarts, and the page still shows it.
 
-More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md), or
+More: plugins for [MQTT](plugins/mqtt/README.md) and a [Cloudflare tunnel](plugins/cloudflare-tunnel/README.md) (it needs `cloudflared`, which the image does not have), or
 [your own](plugins/README.md); an [HTTP API](docs/api.md) with MCP.
 
 ## Command line

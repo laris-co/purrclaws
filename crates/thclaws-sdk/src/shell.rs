@@ -28,27 +28,9 @@ const MAX_TIMEOUT_MS: u64 = 600_000;
 const SERVER_START: Duration = Duration::from_secs(5);
 const KEEP: usize = 16 << 20;
 
-/// Keys of model providers and thClaws' own tokens: no command needs them, and a command can print its environment.
-const NEVER: &[&str] = &[
-    "ZAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-    "DASHSCOPE_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "MOONSHOT_API_KEY",
-    "MINIMAX_API_KEY",
-    "XAI_API_KEY",
-    "THCLAWS_CLOUD_HMAC_SECRET",
-    "THCLAWS_GATEWAY_API_KEY",
-    "THCLAWS_CLOUD_TOKEN",
-    "THCLAWS_SERVE_TOKEN",
-    "THCLAWS_SERVE_ADDR_FILE",
-    "THCLAWS_API_TOKEN",
-];
+/// thClaws' own tokens, which no command needs. Model services' keys are [`purr_engine::is_model_key`]'s: no command needs
+/// those either, and a command can print its environment.
+const NEVER: &[&str] = &["THCLAWS_CLOUD_HMAC_SECRET", "THCLAWS_CLOUD_TOKEN", "THCLAWS_SERVE_TOKEN", "THCLAWS_SERVE_ADDR_FILE"];
 
 /// Nobody can answer a prompt here: programs that ask are told so, as thClaws tells them.
 const QUIET: &[(&str, &str)] = &[
@@ -145,6 +127,10 @@ impl Bash {
         }
         cmd.envs(QUIET.iter().copied());
         cmd.envs(self.env.iter().filter(|(_, v)| !self.holds_the_key(v)));
+        let inherited = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok());
+        for k in inherited.chain(self.env.keys().cloned()).filter(|k| purr_engine::is_model_key(k)) {
+            cmd.env_remove(k);
+        }
         for k in NEVER {
             cmd.env_remove(k);
         }
@@ -377,7 +363,7 @@ mod tests {
 
     #[test]
     fn the_environment_has_the_folders_variables_and_no_key() {
-        let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other")];
+        let env = [("FROM_ENVRC", "yes"), ("SNEAKY", "x made-up-key-1234 y"), ("ZAI_API_KEY", "other"), ("HF_TOKEN", "other")];
         let b = Bash {
             env: env.map(|(k, v)| (k.into(), v.into())).into(),
             key: "made-up-key-1234".into(),
@@ -391,6 +377,7 @@ mod tests {
         assert_eq!(set["FROM_ENVRC"].as_deref(), Some("yes"));
         assert!(!set.contains_key("SNEAKY"));
         assert_eq!(set["ZAI_API_KEY"], None, "taken away");
+        assert_eq!(set["HF_TOKEN"], None, "a key of any model service the server knows");
         assert_eq!(set["TERM"].as_deref(), Some("dumb"));
     }
 }
