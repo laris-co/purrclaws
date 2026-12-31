@@ -309,7 +309,10 @@ impl Engine for ThClaws {
         if let Some(s) = session {
             argv.extend(["--resume".into(), s.into()]);
         }
-        let env: BTreeMap<_, _> = self.inner.screen_asks.iter().map(|a| ("ZAI_BASE_URL".to_string(), a())).collect();
+        let mut env: BTreeMap<_, _> = self.inner.screen_asks.iter().map(|a| ("ZAI_BASE_URL".to_string(), a())).collect();
+        // each screen listens for its own tools. With no port named they all take 18443, and the second one says "loopback
+        // listener not started"; port 0 will not do, thClaws then tells its tools "port 0"
+        env.extend(free_port().map(|p| ("THCLAWS_LOOPBACK_PORT".to_string(), p.to_string())));
         Some(TerminalCommand { argv, env })
     }
 
@@ -326,6 +329,11 @@ impl Engine for ThClaws {
         // each turn writes what was said so far, then ends
         let _ = tokio::time::timeout(Duration::from_secs(5), self.inner.turns.wait()).await;
     }
+}
+
+/// A port of this computer that nobody listens on now.
+fn free_port() -> Option<u16> {
+    std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).ok().map(|a| a.port())
 }
 
 /// The example in the README is compiled with the tests.

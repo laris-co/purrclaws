@@ -17,7 +17,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::keep::{self, Keep, Sleep};
-use super::{catch_up, index, transcripts, writer};
+use super::{catch_up, index, names, transcripts, writer};
 use crate::App;
 use crate::chat::{Claim, fence};
 use crate::core::bus::BusEvent;
@@ -232,6 +232,7 @@ async fn woken(app: &Arc<App>, id: &str, how: Wake) -> Result<Awake, Fail> {
         }));
     }
     let Opens { line, ticket } = command(app, &row.engine, &row.cwd, id).await?;
+    names::keep_title(app, id).await;
     let hs = place(app, &row.cwd, how.hsession.as_deref()).await?;
     // what the engine keeps warm for this session would go on from an old copy
     for e in app.engines.list() {

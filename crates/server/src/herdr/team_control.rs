@@ -33,7 +33,7 @@ use crate::http::Fail;
 use crate::http::pass;
 use crate::sessions::keep::{self, Keep, Sleep};
 use crate::sessions::writer::{self, Writer};
-use crate::sessions::{home, index, live};
+use crate::sessions::{home, index, live, names};
 use crate::workspaces::prefs;
 use crate::workspaces::store::{Workspace, WsBot, slug};
 use crate::workspaces::teams::{Charter, Member};
@@ -327,6 +327,9 @@ impl Crew {
             Some(s) => Some(live::hold(app, s).await),
             None => None,
         };
+        if let Some(s) = start.session.as_deref().filter(|_| !is_new) {
+            names::keep_title(app, s).await;
+        }
         let claim = match &start.session {
             Some(s) => {
                 let busy = || Fail::conflict("it answers in the chat right now: open it when that is done");
