@@ -171,7 +171,7 @@ async fn everybody_answers_in_order_and_each_is_sent_what_is_new() {
     assert_eq!(r["seen"], json!({ "beta": 1, "alpha": 2 }));
     assert_eq!((&r["messages"][1]["on"], &r["messages"][1]["engine"]), (&json!("testbox"), &json!("fake")));
     // the native apps know a room's session by these words
-    assert!(d.script.prompt(0).starts_with("You are Beta in the purrbot room \"Release room\"."));
+    assert!(d.script.prompt(0).starts_with("You are Beta in the purrclaws room \"Release room\"."));
     post(&d.s, &format!("/api/rooms/{id}/messages"), json!({ "text": "@Beta and now?" })).await;
     let r = quiet(&d.s, &id, 5).await;
     assert_eq!(r["seen"]["beta"], 4);
@@ -341,7 +341,9 @@ async fn a_task_runs_once_and_its_report_is_kept() {
     assert_eq!((&t["status"], &t["result"], &t["sessionId"]), (&json!("done"), &json!("Done: 3 files."), &json!("s-alpha")));
     // the native apps know a task's session by these words
     assert!(
-        d.script.prompt(0).starts_with(&format!("Task from beta (purrbot task {id}): Write the notes\n\n(no more detail)\n\nDo the task."))
+        d.script
+            .prompt(0)
+            .starts_with(&format!("Task from beta (purrclaws task {id}): Write the notes\n\n(no more detail)\n\nDo the task."))
     );
     ok(send(&d.s, Method::PUT, &path, json!({ "title": "SLOW work" })).await).await;
     let again = post(&d.s, &format!("{path}/run"), json!({})).await;
@@ -580,7 +582,7 @@ async fn a_bot_answers_through_a_real_turn() {
     let t = post(&s, "/api/tasks", json!({ "workspace": "demo-team", "bot": "alpha", "title": "count", "run": true })).await;
     let t = until(&s, &format!("/api/tasks/{}", t["id"].as_str().unwrap()), |t| t["status"] != "doing").await;
     if ported {
-        assert!(texts(&r)[1].starts_with("alpha: You said: You are Alpha in the purrbot room"), "{r:#}");
+        assert!(texts(&r)[1].starts_with("alpha: You said: You are Alpha in the purrclaws room"), "{r:#}");
         assert_eq!(r["sessions"].as_object().unwrap().len(), 2);
         assert!(t["status"] == "done" && t["sessionId"].is_string(), "{t:#}");
     } else {

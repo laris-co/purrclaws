@@ -230,7 +230,7 @@ The notes in a member's folder (`ψ/`), searched inside the server.
 
 | route | who | takes | does |
 |---|---|---|---|
-| `GET /api/info` | user |  | machine, version, default engine, folders |
+| `GET /api/info` | user |  | machine, version, default engine, folders; `container: true` when it runs in one |
 | `GET /api/config` | admin |  | the settings |
 | `PUT /api/config` | admin | the whole object | saves them; fields it does not know, or with a bad value, are left out |
 | `GET /api/prefs` | admin |  | pins, hidden sessions, and each folder's engine, model and permission |

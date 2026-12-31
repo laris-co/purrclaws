@@ -308,6 +308,8 @@ async fn the_program_takes_what_the_image_and_the_entrypoint_set() {
     assert!(r["token"].as_str().is_some_and(|t| t.len() == 32), "{r}");
     let v = get("/api/pair").await;
     assert_eq!((&v["port"], &v["container"]), (&json!(4750), &json!(true)));
+    // the page asks this once, and promises no desktop
+    assert_eq!(get("/api/info").await["container"], true);
     // a new code: the log's last link holds it, so `grep pair= | tail -1` does not end at a dead one
     let r: Value = web.post(format!("{}/api/pair", p.1)).json(&json!({ "renew": true })).send().await.unwrap().json().await.unwrap();
     let new = r["token"].as_str().unwrap().to_string();
