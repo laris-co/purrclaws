@@ -132,7 +132,7 @@ const SAID: &[(&str, &str)] = &[
     ("claude -p", "a headless turn"),
 ];
 
-/// Two routes the recording does not have: the Bun server never put them in its document (#92).
+/// Routes the recording does not have: two the Bun server never put in its document (#92), and those that are new here.
 fn unrecorded(paths: &mut Value) {
     let id = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } });
     let last = json!({ "name": "last", "in": "query", "required": false, "schema": { "type": "number", "description": "how many of the newest messages; 25, at most 2000" } });
@@ -142,6 +142,13 @@ fn unrecorded(paths: &mut Value) {
         "tags": ["Sessions"], "summary": "The end of a session", "operationId": "getApiSessionsByIdTail",
         "description": "The newest messages, each with its time, and which engine and folder. Reads only the end of the transcript.",
         "parameters": [id, last], "responses": ok("The newest messages.")
+    });
+    let which = json!({ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } });
+    paths["/api/engines/{id}"]["put"] = json!({
+        "tags": ["Settings"], "summary": "Switch an engine on or off", "operationId": "putApiEnginesById",
+        "description": "{ on }: for thClaws, omp or an engine plugin. One that is off runs no new turn and opens no terminal (409); its chats stay readable, and what runs goes on to its end. 409 for the default engine: pick another one first.",
+        "parameters": [which], "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["on"], "properties": { "on": { "type": "boolean" } } } } }, "required": true },
+        "responses": ok("The engine as GET /api/engines shows it.")
     });
     paths["/api/brain/build/stop"]["post"] = json!({
         "tags": ["Brain"], "summary": "Stop a brain build", "operationId": "postApiBrainBuildStop",

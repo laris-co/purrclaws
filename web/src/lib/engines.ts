@@ -46,7 +46,13 @@ export const enginePlugins = (v: EngineView[]) => v.filter((e) => e.kind === "pl
 /** the engine of a turn that names none: Settings' choice, else the one the server marks, else thClaws */
 export const defaultEngine = (v: EngineView[], chosen?: string) => chosen || v.find((e) => e.default)?.id || "thclaws";
 /** what a picker offers: every engine that is on, and the folder's own choice even when it is off */
-export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) => e.kind === "builtin" || e.on || e.id === chosen);
+export const engineChoices = (v: EngineView[], chosen?: string) => v.filter((e) => (e.kind === "builtin" ? e.on !== false : e.on) || e.id === chosen);
+/** the switch of an engine, ours or a plugin's: what the server says when it refuses is the error */
+export async function switchEngine(id: string, on: boolean): Promise<void> {
+  const r = await fetch(`/api/engines/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) });
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${r.status}`);
+  await loadEngines(true);
+}
 /** an engine that picks its own model and lists its own (omp, thClaws): its model choice is kept apart from the others' */
 export const ownModel = (v: EngineView[], id: string) => id === "omp" || id === "thclaws" || Boolean(v.find((e) => e.id === id)?.ownModel);
 const NAME: Record<string, string> = { thclaws: "thClaws" }; // before the server's list is here, or for a person who may not ask
@@ -78,7 +84,7 @@ export const engineProgram = (engine: string | undefined): string | null => (!en
 export const engineStatus = (e: EngineView): string => {
   const own = e.status && !/^(on|off|running|starting|stopped|ready)$/i.test(e.status) ? e.status : "";
   if (e.ready) return own || t("ready");
-  return own || (e.status === "starting" ? t("starting…") : e.on === false || e.status === "off" ? t("off: turn it on in Settings → Plugins") : t("not ready"));
+  return own || (e.status === "starting" ? t("starting…") : e.on === false || e.status === "off" ? t("off: turn it on in Settings → Engines") : t("not ready"));
 };
 // what each of the two is, for the pickers; an engine plugin brings its own line
 const NOTE: Record<string, string> = {

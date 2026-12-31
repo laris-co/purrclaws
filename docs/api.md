@@ -236,6 +236,7 @@ The notes in a member's folder (`ψ/`), searched inside the server.
 | `GET /api/prefs` | admin |  | pins, hidden sessions, and each folder's engine, model and permission |
 | `PUT /api/prefs` | admin | the fields that change | saves them |
 | `GET /api/engines` | admin |  | the engines, the default one first, and whether each is `ready` |
+| `PUT /api/engines/:id` | admin | `on` | switches an engine off or on, thClaws and omp too. One that is off refuses turns and terminals (409), its chats stay readable; the default engine cannot go off (409) |
 | `GET /api/engines/:id/models` | admin |  | the models of one, as `provider/id` |
 | `GET /api/models` | user | `?cwd=&auth=` | the default engine's models |
 | `GET /api/omp/models` | admin |  | omp's models |

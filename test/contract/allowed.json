@@ -55,6 +55,8 @@
     {"case": "brain/build-without-maw", "at": "body.log", "why": "what the build prints is the server's own (#23)"},
     {"case": "brain/build-streamed-without-maw", "at": "events", "why": "a brain is built inside the server, maw is not needed: its own lines, then done (#23)"},
     {"case": "roles/the-table", "at": "body.routes[route=GET /api/sessions/:id/tail]", "why": "the end of a session with times, for the command line: the old one read Claude Code's transcripts itself (#13)"},
+    {"case": "roles/the-table", "at": "body.routes[route=PUT /api/engines/:id]", "why": "an engine of this server has a switch, as an engine plugin has: a route the old backend did not have (#111)"},
+    {"case": "shell/document", "at": "body.operations[162]", "why": "the same route in the API document (#111)"},
     {"case": "roles/the-table", "at": "body.routes[route=POST /api/brain/build/stop]", "why": "a build can be stopped: a route the old backend did not have (#23)"},
     {"case": "settings/auth*", "at": "body.tokens", "instead": [], "why": "what a turn can run on is what thClaws or omp can use: Claude logins are gone (#20)"},
     {"case": "settings/models-unknown-provider", "instead": {"status": 502, "headers": {"content-type": "application/json"}, "body": {"error": "no provider \"nosuch\" in Settings → Engines"}}, "why": "a key that Settings does not have is said so, as POST /api/turn says it; the old backend answered an empty list, because it had no Claude Code here to ask (#50)"},

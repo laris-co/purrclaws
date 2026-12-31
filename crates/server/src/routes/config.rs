@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use purr_engine::Model;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ pub fn routes() -> Routes {
         .route("/api/reset", post(start_over))
         .route("/api/auth", get(credentials))
         .route("/api/engines", get(list_engines))
+        .route("/api/engines/{id}", put(switch_engine))
         .route("/api/engines/{id}/models", get(engine_models))
         .route("/api/models", get(default_models))
         .route("/api/omp/models", get(omp_models))
@@ -77,6 +78,10 @@ async fn list_engines(State(app): State<Arc<App>>) -> Json<Vec<EngineView>> {
 #[derive(Deserialize)]
 struct Named {
     id: String,
+}
+async fn switch_engine(State(app): State<Arc<App>>, P(p): P<Named>, B(body): B<Value>) -> Result<Json<EngineView>, Fail> {
+    let on = body["on"].as_bool().ok_or_else(|| Fail::bad("on is true or false"))?;
+    engines::switch(&app, &p.id, on).await.map(Json)
 }
 async fn engine_models(State(app): State<Arc<App>>, P(p): P<Named>) -> Result<Json<Vec<Model>>, Fail> {
     engines::models(&app, &p.id).await.map(Json)

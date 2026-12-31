@@ -64,6 +64,9 @@ pub struct Config {
     /// the engine of a turn that names none; none here: the first one (thClaws)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<String>,
+    /// engines of this server that are switched off (an engine plugin's switch stands with the plugins)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub engines_off: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<Provider>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -137,10 +140,14 @@ pub fn write(app: &App, input: &Value) -> Result<Config, Fail> {
         default_permission: text("defaultPermission"),
         engine: input["engine"].as_str().filter(|e| is_engine_name(e)).map(String::from),
         providers: input["providers"].as_array().map(|a| a.iter().filter_map(clean_provider).take(20).collect()),
+        engines_off: was.engines_off,
         plugins: was.plugins,
         signin: was.signin,
         user_permission: up.filter(|u| u == "default" || u == "acceptEdits"),
     };
+    if let Some(e) = next.engine.as_ref().filter(|e| next.engines_off.contains(e)) {
+        return Err(Fail::conflict(format!("the engine {e} is off: turn it on before it can be the default")));
+    }
     if let Some(p) = &next.claude_path
         && !std::path::Path::new(p).exists()
     {
@@ -157,6 +164,17 @@ pub fn set_plugin(app: &App, id: &str, patch: PluginConfig) -> Result<Config, Fa
     let all = c.plugins.get_or_insert_default();
     let was = all.get(id).cloned().unwrap_or_default();
     all.insert(id.into(), PluginConfig { on: patch.on.or(was.on), settings: Some(patch.settings.or(was.settings).unwrap_or_default()) });
+    save(app, c)
+}
+
+/// The switch of an engine of this server.
+pub fn set_engine(app: &App, id: &str, on: bool) -> Result<Config, Fail> {
+    let _saving = app.saving();
+    let mut c = read_all(app)?;
+    c.engines_off.retain(|e| e != id);
+    if !on {
+        c.engines_off.push(id.into());
+    }
     save(app, c)
 }
 

@@ -104,3 +104,30 @@ async fn the_api_document() {
     assert_eq!((d["info"]["version"].as_str(), d["openapi"].as_str()), (Some(purrclaws::VERSION), Some("3.1.2")));
     assert_eq!(s.ask(Method::GET, "/openapi/json", &[REMOTE], None).await.status(), 401);
 }
+
+#[tokio::test]
+async fn an_engine_of_ours_has_a_switch() {
+    let s = Server::start().await;
+    let put = async |path: &str, b: &str| s.ask(Method::PUT, path, &[], Some(b)).await;
+    let row = async || body(s.get("/api/engines").await).await[0].clone();
+    assert!(row().await.get("on").is_none(), "on needs no word");
+    let v = body(put("/api/engines/fake", r#"{"on":false}"#).await).await;
+    assert_eq!((&v["id"], &v["on"], &v["ready"], &v["status"]), (&json!("fake"), &json!(false), &json!(false), &json!("off")));
+    // no turn, no models, and it says where the switch is; saving the page does not undo it
+    let says = "is off: turn it on in Settings → Engines, or pick another engine";
+    let dir = s.app.settings.home.display().to_string();
+    let turn = json!({ "prompt": "hi", "cwd": dir, "engine": "fake" }).to_string();
+    let no = error(s.ask(Method::POST, "/api/turn", &[], Some(&turn)).await).await;
+    assert!(no.0 == 409 && no.1.ends_with(says), "{no:?}");
+    assert_eq!(s.get("/api/engines/fake/models").await.status(), 409);
+    assert_eq!(put("/api/config", r#"{"engine":"fake"}"#).await.status(), 409, "off cannot be the default");
+    assert_eq!(put("/api/config", "{}").await.status(), 200);
+    assert_eq!(row().await["on"], false);
+    // on again, and then the default: that one stays on
+    assert!(body(put("/api/engines/fake", r#"{"on":true}"#).await).await.get("on").is_none());
+    assert_eq!(s.get("/api/engines/fake/models").await.status(), 200);
+    put("/api/config", r#"{"engine":"fake"}"#).await;
+    assert!(error(put("/api/engines/fake", r#"{"on":false}"#).await).await.1.contains("pick another default first"));
+    assert_eq!(put("/api/engines/nosuch", r#"{"on":false}"#).await.status(), 404);
+    assert_eq!(put("/api/engines/fake", r#"{"on":"no"}"#).await.status(), 422);
+}
