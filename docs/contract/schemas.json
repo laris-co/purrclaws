@@ -951,6 +951,42 @@
   },
   "parse": "strict400"
  },
+ "GET /api/model-choice": {
+  "query": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "type": "string"
+    },
+    "session": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "cwd"
+   ]
+  }
+ },
+ "PUT /api/model-choice": {
+  "body": {
+   "type": "object",
+   "properties": {
+    "cwd": {
+     "type": "string"
+    },
+    "session": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "cwd"
+   ]
+  },
+  "parse": "strict400"
+ },
  "GET /api/model-services": {
   "query": {
    "type": "object",

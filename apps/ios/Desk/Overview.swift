@@ -54,7 +54,7 @@ struct Overview<Top: View>: View {
     }
   }
   private func foot(_ narrow: Bool) -> some View {
-    HStack { if desk.isFirst { Txt(L("หนึ่งขีด = แมวหนึ่งตัว", "One tick = one cat"), .small, T.text2); Spacer(minLength: 12); if !narrow { Txt(L("กดค้างที่ทีมเพื่อส่งถึงทุกตัว กดค้างที่แมวเพื่อดูเมนู", "Hold a team to message everybody in it, and a cat for its menu"), .small, T.text2) } } }
+    HStack { if desk.isFirst { Txt(L("หนึ่งขีด = แหมวหนึ่งตัว", "One tick = one cat"), .small, T.text2); Spacer(minLength: 12); if !narrow { Txt(L("กดค้างที่ทีมเพื่อส่งถึงทุกตัว กดค้างที่แหมวเพื่อดูเมนู", "Hold a team to message everybody in it, and a cat for its menu"), .small, T.text2) } } }
       .padding(.horizontal, narrow ? 24 : 40).padding(.top, 22).padding(.bottom, 26)
   }
 }
@@ -87,7 +87,7 @@ private struct Summary: View {
   }
   private func figures(_ cats: [Session]) -> (Int, String, String) {
     switch desk.page {
-    case .teams: let n = desk.workspaces.filter { !$0.isLoose }.flatMap(\.teams).count; return (cats.count, L("แมว", cats.count == 1 ? "cat" : "cats"), L("ใน \(n) ทีม", n == 1 ? "in 1 team" : "in \(n) teams"))
+    case .teams: let n = desk.workspaces.filter { !$0.isLoose }.flatMap(\.teams).count; return (cats.count, L("แหมว", cats.count == 1 ? "cat" : "cats"), L("ใน \(n) ทีม", n == 1 ? "in 1 team" : "in \(n) teams"))
     case .chats: let n = desk.chats.count; return (n, L("แชต", n == 1 ? "chat" : "chats"), L("ล่าสุดอยู่บนสุด", "the last one on top"))
     case .tasks: let n = desk.openJobs.count; return (n, L("งานที่ยังไม่เสร็จ", n == 1 ? "task to do" : "tasks to do"), L("จากทั้งหมด \(desk.reach.board.jobs.count)", "of \(desk.reach.board.jobs.count)"))
     }
@@ -164,7 +164,7 @@ private struct WorkspaceRow: View {
   private var aside: some View { Txt(about, .small, T.text2).lineLimit(1) }
   private var count: some View { Txt("\(m.sessions.count)", .count, T.text).monospacedDigit() }
   private var about: String {
-    if m.id == Place.others { return L("แชตที่ไม่ใช่ของแมวในทีม", "chats of nobody in a team") }
+    if m.id == Place.others { return L("แชตที่ไม่ใช่ของแหมวในทีม", "chats of nobody in a team") }
     if m.id == Place.rooms { return L("คุยพร้อมกันหลายตัว", "several cats at once") }
     let works = m.sessions.count(.works), needs = m.sessions.count(.needs), n = m.teams.count
     let what = [needs > 0 ? L("รอคุณ \(needs)", "\(needs) waiting for you") : nil, works > 0 ? L("กำลังทำ \(works)", "\(works) at work") : nil].compactMap { $0 }
@@ -226,7 +226,7 @@ private struct ChatsPage: View {
   var body: some View {
     let all = desk.chats, names = desk.names
     VStack(alignment: .leading, spacing: 0) {
-      if all.isEmpty { Txt(L("ยังไม่มีแชต กด “แชตใหม่” แล้วเลือกแมวสักตัว", "No chat yet. Press “New chat” and choose a cat"), .body, T.text2).padding(.horizontal, narrow ? 16 : 16).padding(.vertical, 26) }
+      if all.isEmpty { Txt(L("ยังไม่มีแชต กด “แชตใหม่” แล้วเลือกแหมวสักตัว", "No chat yet. Press “New chat” and choose a cat"), .body, T.text2).padding(.horizontal, narrow ? 16 : 16).padding(.vertical, 26) }
       LazyVStack(spacing: 0) {
         ForEach(all.prefix(most)) { s in
           Hover { over in

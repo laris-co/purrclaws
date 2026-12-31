@@ -118,7 +118,7 @@ struct Finder: View {
         }
         .background(T.bar, in: .rect(cornerRadius: 24, style: .continuous)).clipShape(.rect(cornerRadius: 24, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(T.ink(0.12), lineWidth: 0.5)).shadow(color: .black.opacity(0.35), radius: 26, y: 10)
         .frame(width: max(280, min(600, g.size.width - (narrow ? 20 : 80)))).padding(.top, top)
-        .accessibilityElement(children: .contain).accessibilityLabel(L("หาแมวหรือแชต", "Find a cat or a chat"))
+        .accessibilityElement(children: .contain).accessibilityLabel(L("หาแหมวหรือแชต", "Find a cat or a chat"))
       }
     }
     // (also when the field has lost the keys)
@@ -131,7 +131,7 @@ struct Finder: View {
   private func field(_ all: [Found]) -> some View {
     HStack(spacing: 11) {
       Image(systemName: seek.carries == nil ? "magnifyingglass" : "arrowshape.turn.up.right").font(.system(size: 17, weight: .medium)).foregroundStyle(T.text2)
-      TextField(L("ชื่อแมว หรือเรื่องที่คุย", "A cat, or what you talked about"), text: $seek.words, prompt: Text(seek.carries == nil ? L("ชื่อแมว หรือเรื่องที่คุย", "A cat, or what you talked about") : L("ส่งต่อให้ใคร", "Forward to whom?")).foregroundStyle(T.text2)).textFieldStyle(.plain).font(.system(size: 19)).foregroundStyle(T.text).focused($on).autocorrectionDisabled().submitLabel(.go)
+      TextField(L("ชื่อแหมว หรือเรื่องที่คุย", "A cat, or what you talked about"), text: $seek.words, prompt: Text(seek.carries == nil ? L("ชื่อแหมว หรือเรื่องที่คุย", "A cat, or what you talked about") : L("ส่งต่อให้ใคร", "Forward to whom?")).foregroundStyle(T.text2)).textFieldStyle(.plain).font(.system(size: 19)).foregroundStyle(T.text).focused($on).autocorrectionDisabled().submitLabel(.go)
         .onSubmit { if all.indices.contains(seek.at) { desk.take(all[seek.at]) } else { on = true } }
         .onKeyPress(keys: [.upArrow, .downArrow, .escape], phases: [.down, .repeat]) { k in
           if k.key == .escape { if !desk.menuKey(.escape) { desk.seek = nil } } else if !all.isEmpty { seek.at = min(all.count - 1, max(0, seek.at + (k.key == .downArrow ? 1 : -1))) }
@@ -217,6 +217,6 @@ struct SeekButton: View {
   @State private var over = false
   var body: some View {
     Button { desk.seeks() } label: { Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(T.text).frame(width: 44, height: 44).background(T.ink(over ? 0.13 : 0.08), in: .circle).contentShape(Circle()) }
-      .buttonStyle(.plain).hand().onHover { over = $0 }.help(L("หา ⌘K", "Find ⌘K")).accessibilityLabel(L("หาแมวหรือแชต", "Find a cat or a chat"))
+      .buttonStyle(.plain).hand().onHover { over = $0 }.help(L("หา ⌘K", "Find ⌘K")).accessibilityLabel(L("หาแหมวหรือแชต", "Find a cat or a chat"))
   }
 }
