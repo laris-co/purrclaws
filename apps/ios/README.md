@@ -1,6 +1,7 @@
 # purrclaws for iPhone and iPad
 
-All native (SwiftUI): the list, the chat with its Allow and Deny cards, tasks, groups, settings. There is no web page in it.
+All native (SwiftUI): who is in each team and what they do, every chat, what there is to do, and a cat open beside it, to talk to by
+typing or by voice. There is no web page in it.
 
 ```
 xcrun devicectl list devices                                         # the id of your device
@@ -9,11 +10,39 @@ xcrun devicectl list devices                                         # the id of
 
 Needs Xcode 27, xcodegen, and iOS or iPadOS 26.
 
+## What is where
+
+| | |
+|---|---|
+| `App/` | the app itself, its settings, and talking instead of typing (`VoiceTalk.swift`) |
+| `Desk/` | the pages: teams, chats, tasks, the card of a cat, its menu, the finder, two cats side by side |
+| `Sources/OracleCore` | asks the server and keeps what it said. `Reach/CatHouse.swift` makes of it what the pages show, `Reach/PurrReach.swift` does the asking, `ServerLine.swift` holds the line |
+| `Sources/OracleKit` | parts that have behaviour but no look: Markdown, the text field, the scroll of a chat, words and times |
+| `Tests/` | what the pages make of the server's answers |
+
+Where the pages say oracle, computer and session, there is a cat, a workspace and a chat here: the head of `CatHouse.swift` says what
+stands where.
+
+## Checking it
+
+```
+xcodegen
+xcodebuild -project Purrclaws.xcodeproj -scheme Checks -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' test
+```
+
+The app itself can be driven from the command line, and says what it did (`Desk/Steps.swift` has the steps):
+
+```
+xcrun simctl launch --console booted co.laris.purrclaws --server http://127.0.0.1:4747 --look dark --lang th \
+  --do "settled;fresh=Siam;reply=Run date with Bash;asks;answer=1;still;tell"
+```
+
+A simulator has no microphone, and often no speech recognizer: `SIMCTL_CHILD_PURRCLAWS_VOICE="say:hello"` before it gives the step
+`talk` its words, or a path there a sound file.
+
 ## Where it comes from
 
-The code is from [OC Next](https://github.com/nat-build-with-oracle/oc-next) at `b6d79e7` (MIT, see LICENSE; its own thanks are in
-THIRD-PARTY-NOTICES.txt): `Sources/OracleCore` (the client, sessions, the queue), `Sources/OracleKit` (parts without a look) and
-`App` (the look "Maus"). OC Next is a client of purrbot, and this server answers the same routes.
-
-Changed here: the name, icon and words; the first start opens the server that install.sh was given; the team stands first in
-the list; GLM's names. Parts of OracleCore that serve OC Next's other apps came along and are not used.
+`Desk/` and `Sources/` are from [OC Next](https://github.com/nat-build-with-oracle/oc-next) at `e70512a` (MIT, see LICENSE): the pages are
+its Oracle Desk, which shows oracles on many computers and asks a Mac about them. Here they ask a purrclaws server. What that server has
+no use for is gone (computers and ssh, sleep, tokens, canvases, plugins, notes); new are the chats and the tasks as pages, the card that
+asks for permission, and the voice.

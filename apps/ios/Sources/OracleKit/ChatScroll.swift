@@ -171,33 +171,19 @@ public struct ChatScroll<Content: View>: View {
         let tall = Self.tall(g)
         return Seen(offset: g.contentOffset.y + Self.top(g.contentInsets), height: g.contentSize.height, view: tall - Self.bars(g.contentInsets), foot: g.contentSize.height + g.contentInsets.bottom - (g.contentOffset.y + tall), width: g.containerSize.width)
       } action: { old, new in if new.width != old.width, scroller.turned(new.foot, new.height, new.view) { return }; if fills, hasOlder, new.height > 0, new.view > 0, new.height <= new.view { loadOlder() }; scroller.saw(offset: new.offset, foot: new.foot, moved: new.height == old.height && new.view == old.view, up: new.offset < old.offset, height: new.height, view: new.view, hasOlder: hasOlder, loadOlder: loadOlder) }
-      #if os(iOS)
       .onScrollPhaseChange { _, now in scroller.isHeld = now == .tracking || now == .interacting || now == .decelerating }
       .scrollDismissesKeyboard(.interactively)
-      #endif
   }
   /// on iOS containerSize is what is left between the bars; the messages also run on behind them
   private static func tall(_ g: ScrollGeometry) -> CGFloat {
-    #if os(iOS)
     g.visibleRect.height
-    #else
-    g.containerSize.height
-    #endif
   }
   /// scrollTo(y:) counts from under the upper bar, contentOffset from the upper edge of the screen
   private static func top(_ i: EdgeInsets) -> CGFloat {
-    #if os(iOS)
     i.top
-    #else
-    0
-    #endif
   }
   private static func bars(_ i: EdgeInsets) -> CGFloat {
-    #if os(iOS)
     i.top + i.bottom
-    #else
-    0
-    #endif
   }
 }
 
@@ -227,29 +213,7 @@ private struct MarkedWords: View {
 
 extension View {
   fileprivate func hearsHand(_ scroller: ChatScroller) -> some View {
-    #if os(macOS)
-    background(HandScroll { scroller.byHand = .now }.frame(width: 0, height: 0))
-    #else
     self
-    #endif
   }
 }
 
-#if os(macOS)
-/// tells when a person scrolls: wheel, trackpad or the scroller's knob
-private struct HandScroll: NSViewRepresentable {
-  let then: () -> Void
-  final class Ear: NSView {
-    var then: () -> Void = {}
-    override func viewDidMoveToWindow() {
-      super.viewDidMoveToWindow()
-      NotificationCenter.default.removeObserver(self)
-      guard window != nil, let s = enclosingScrollView else { return }
-      for n in [NSScrollView.willStartLiveScrollNotification, NSScrollView.didLiveScrollNotification] { NotificationCenter.default.addObserver(self, selector: #selector(hand), name: n, object: s) }
-    }
-    @objc func hand() { then() }
-  }
-  func makeNSView(context: Context) -> Ear { let v = Ear(); v.then = then; return v }
-  func updateNSView(_ v: Ear, context: Context) { v.then = then }
-}
-#endif

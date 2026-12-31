@@ -68,6 +68,22 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put the last picture of your screen into a chat, when you ask for it."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แนบภาพหน้าจอล่าสุดลงในแชต เมื่อคุณสั่ง"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -1,0 +1,151 @@
+import OracleCore
+import OracleKit
+import SwiftUI
+
+// How one holds somebody, with a finger or with the left button of a mouse: an oracle brings out its satellites (Satellites.swift), a computer or a team the megaphone. The right button
+// brings the menu of an oracle as a list (OracleMenu.swift).
+
+extension View {
+  /// from: what it is that is pressed, and so where the menu stands
+  /// alone: it is one of its places, pressed by its own name; atSide: it is a face at a side, that can be carried anywhere
+  func holds(_ desk: Desk, _ s: Session, from: OracleMenu.From = .row, alone: Bool = false, atSide: Bool = false) -> some View { modifier(Holds(desk: desk, s: s, from: from, alone: alone, atSide: atSide)) }
+  /// a computer or a team that is held: one message to everybody in it
+  func calls(_ desk: Desk, _ m: Workspace, _ c: Team? = nil) -> some View { modifier(Calls(desk: desk, all: c?.sessions ?? m.sessions, call: { desk.call(m, c) })) }
+  /// the look of a button that can be held, too
+  func holdable() -> some View { buttonStyle(Tapped()) }
+}
+
+/// An ordinary button has the finger from the moment it comes down, and a hold never begins on it. This one asks for it only when it goes up again
+private struct Tapped: PrimitiveButtonStyle {
+  func makeBody(configuration c: Configuration) -> some View { Drawn(c: c) }
+  private struct Drawn: View {
+    let c: Configuration
+    @Environment(\.held) private var held
+    var body: some View {
+      c.label.contentShape(Rectangle())
+        .onTapGesture { c.trigger() }.accessibilityAction { c.trigger() }
+    }
+  }
+}
+/// What a hold on a button does. On a Mac it listens inside of the button: of two that listen on one thing the inner one comes first, and a tap outside of it gives up only after three
+/// quarters of a second. So a hold begins after a third of a second, and a mouse that is up before is a click, as ever
+struct Hold {
+  var isOn = true
+  let then: (Press.Stage, _ here: CGPoint, _ there: CGPoint) -> Void
+}
+extension EnvironmentValues { @Entry var held: Hold? = nil }
+extension View {
+  /// for a button that is `holdable`; bare: for anything else that listens to nothing but this
+  @ViewBuilder func held(bare: Bool = false, isOn: Bool = true, _ then: @escaping (Press.Stage, _ here: CGPoint, _ there: CGPoint) -> Void) -> some View {
+    gesture(Press(isOn: isOn, then: then))
+  }
+}
+
+private struct Holds: ViewModifier {
+  let desk: Desk, s: Session, from: OracleMenu.From, alone: Bool, atSide: Bool
+  @State private var size = CGSize.zero
+  /// here: on it, there: in the window. So its box is known without asking for it at every turn of the wheel
+  private func begins(_ here: CGPoint, _ there: CGPoint, _ look: OracleMenu.Look) { desk.openMenu(s, from: from, box: CGRect(origin: CGPoint(x: there.x - here.x, y: there.y - here.y), size: size), at: there, look: look) }
+  /// A face at a side is carried by the mouse that is down on it, and that one does its hold, too (Sides.swift). Two that listen for a press on one face wait for each other, and neither begins
+  private var listens: Bool {
+    true
+  }
+  func body(content: Content) -> some View {
+    content.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+      .held(bare: from == .card, isOn: listens) { state, here, there in
+        // (always its menu, at how many places it may be: they stand in it, each with the state it is in)
+        switch state {
+        // (the head of a card goes to a side by itself, drawn or by its menu)
+        case .began: if from != .card { desk.holds(s, alone: alone, at: there) }; begins(here, there, .ring)
+        case .changed: if !desk.takes(there) { desk.menu.drag(there) }
+        case .ended: if !desk.letsGo(), let id = desk.menu.lift() { desk.chooses(id) }
+        default: desk.taking.ends(); desk.menu.close()
+        }
+      }
+      // (A face is drawn off at once, too, without waiting for its menu: a tap opens it, a pull takes it to a side or to the pins, a hold brings what one can do)
+      .gesture(Pull(isOn: from == .face && !atSide) { state, there in
+        switch state {
+        case .began: if desk.taking.held == nil, !desk.menu.isOpen { desk.holds(s, alone: alone, at: there, goes: true) }
+        case .changed: if desk.taking.goes { _ = desk.takes(there) }
+        case .ended: if desk.taking.goes { _ = desk.letsGo() }
+        default: desk.taking.ends()
+        }
+      })
+      // (without a finger: the same things by name)
+      .accessibilityActions {
+        let spots = desk.spots(of: s)
+        ForEach(spots.count > 1 ? spots : []) { p in Button(p.words) { desk.look(p.session) } }
+        if desk.fitsTwo, from != .card { Button(L("เปิดซ้าย", "Open left")) { desk.opens(s, at: .left, alone: alone) }; Button(L("เปิดขวา", "Open right")) { desk.opens(s, at: .right, alone: alone) } }
+        Button(desk.isPinned(s) ? L("เลิกปักหมุด", "Unpin") : L("ปักหมุดไว้ด้านบน", "Pin to the top")) { desk.pin(s, !desk.isPinned(s)) }
+        Button(L("เมนู", "Menu")) { let c = CGPoint(x: 200, y: 200); desk.openMenu(s, from: from == .face ? .row : from, box: .zero, at: c); _ = desk.menu.lift() }
+      }
+  }
+}
+
+private struct Calls: ViewModifier {
+  let desk: Desk, all: [Session], call: () -> Void
+  func body(content: Content) -> some View {
+    if all.isEmpty { content } else {
+      content.held { state, _, _ in if state == .began { call() } }
+        // (a finger has the second line on the card that comes up: HornCard)
+        .accessibilityAction(named: L("ส่งถึงทุกคนที่นี่", "Message everybody here")) { call() }
+    }
+  }
+}
+
+/// a long press that goes on as a drag. UIKit's own: a list that scrolls keeps its finger, and gives it up once the press has begun
+struct Press: UIGestureRecognizerRepresentable {
+  typealias Stage = UIGestureRecognizer.State
+  var isOn = true
+  let then: (Stage, _ here: CGPoint, _ there: CGPoint) -> Void
+  func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { let r = UILongPressGestureRecognizer(); r.minimumPressDuration = 0.32; r.allowableMovement = 12; r.isEnabled = isOn; return r }
+  func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { then(r.state, context.converter.localLocation, context.converter.location(in: .named(Desk.space))) }
+}
+/// A finger that rests for a blink and then goes sideways. One that swipes at once moves the row it is in. One that goes up or down moves the page, as ever; and the page waits until that is clear, which it is after a few points
+struct Pull: UIGestureRecognizerRepresentable {
+  let isOn: Bool, then: (UIGestureRecognizer.State, _ there: CGPoint) -> Void
+  final class Way: NSObject, UIGestureRecognizerDelegate {
+    private var down = 0.0
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { down = CACurrentMediaTime(); return true }
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+      guard let p = g as? UIPanGestureRecognizer else { return true }
+      let v = p.velocity(in: p.view)
+      // (how long it lay still: the time since it came down, less what it took for the way at the speed it has now. A slow swipe has been on its way all the time, and moves the row)
+      let far = p.translation(in: p.view), still = CACurrentMediaTime() - down - hypot(far.x, far.y) / max(1, hypot(v.x, v.y))
+      return still > 0.14 && abs(v.x) > abs(v.y) * 1.2
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer && other.view is UIScrollView }
+  }
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Way { Way() }
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer { let r = UIPanGestureRecognizer(); r.maximumNumberOfTouches = 1; r.delegate = context.coordinator; r.isEnabled = isOn; return r }
+  func updateUIGestureRecognizer(_ r: UIPanGestureRecognizer, context: Context) { if r.isEnabled != isOn { r.isEnabled = isOn } }
+  func handleUIGestureRecognizerAction(_ r: UIPanGestureRecognizer, context: Context) { then(r.state, context.converter.location(in: .named(Desk.space))) }
+}
+/// the keys of a keyboard on the desk, while the menu is up
+struct MenuKeys: UIViewRepresentable {
+  let isOn: Bool, then: (Desk.MenuKey) -> Bool
+  final class Ear: UIView {
+    var isOn = true, then: (Desk.MenuKey) -> Bool = { _ in false }
+    override var canBecomeFirstResponder: Bool { true }
+    func listen() { if isOn, window != nil, !isFirstResponder { becomeFirstResponder() } }
+    // (without a keyboard there is nothing to hear, and what is being written keeps its field)
+    override func didMoveToWindow() { super.didMoveToWindow(); if Hand.hasKeys { Task { @MainActor [weak self] in self?.listen() } } }
+    override func pressesBegan(_ all: Set<UIPress>, with e: UIPressesEvent?) {
+      for p in all { if let k = p.key, k.modifierFlags.isDisjoint(with: [.command, .control, .alternate]), let what = Self.key(k), then(what) { return } }
+      super.pressesBegan(all, with: e)
+    }
+    private static func key(_ k: UIKey) -> Desk.MenuKey? {
+      switch k.keyCode {
+      case .keyboardUpArrow: .up
+      case .keyboardDownArrow: .down
+      case .keyboardLeftArrow: .left
+      case .keyboardRightArrow: .right
+      case .keyboardReturnOrEnter, .keypadEnter: .take
+      case .keyboardEscape: .escape
+      default: k.characters.count == 1 ? k.characters.first.map(Desk.MenuKey.letter) : nil
+      }
+    }
+  }
+  func makeUIView(context: Context) -> Ear { let v = Ear(); (v.isOn, v.then) = (isOn, then); return v }
+  func updateUIView(_ v: Ear, context: Context) { let was = v.isOn; (v.isOn, v.then) = (isOn, then); if isOn, !was, Hand.hasKeys { v.listen() } }
+}

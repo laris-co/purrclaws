@@ -75,7 +75,7 @@ export function paneText(label: string, pane: string, lines = 60): string {
 
 // Peers (Nat 2026-11-29, agent box should see white's nsm): other purrbot servers whose machines are merged into this
 // list, so a box that cannot ssh to white still sees white through a purrbot that can. PURRBOT_PEERS is a comma list
-// of tailnet https URLs (https://m5.follow-rankine.ts.net:4748). A peer lets us in by our tailnet login (pair.ts), or
+// of tailnet https URLs (https://<host>.<tailnet>.ts.net:4748). A peer lets us in by our tailnet login (pair.ts), or
 // by PURRBOT_PEER_TOKEN. Each peer machine is labelled "<peer>__<label>" (the peer's first host name).
 type PeerMachine = Machine & { via: string };
 let peerCache: { at: number; list: PeerMachine[] } | null = null;

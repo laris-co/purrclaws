@@ -128,7 +128,7 @@ fn rows_of(m: &Message) -> Vec<Row> {
     let id = |n: usize| if n == 0 { m.id.clone() } else { format!("{}-{n}", m.id) };
     out.into_iter()
         .enumerate()
-        .map(|(n, (role, b))| Row::new(role, &id(n), m.model.as_deref().filter(|_| role == "assistant").map(|m| json!(m)), b))
+        .map(|(n, (role, b))| Row::new(role, &id(n), m.at, m.model.as_deref().filter(|_| role == "assistant").map(|m| json!(m)), b))
         .collect()
 }
 
@@ -137,12 +137,14 @@ fn rows_of(m: &Message) -> Vec<Row> {
 /// A message, ready to send.
 struct Row {
     json: String,
+    /// when it was written, ms: told only to an asker who wants it (`?times=1`), so that every other answer stays as it was
+    at: Option<u64>,
     /// a person's words, to find the message a recall was made for
     asked: Option<String>,
 }
 
 impl Row {
-    fn new(role: &str, uuid: &str, model: Option<Value>, blocks: Vec<Value>) -> Self {
+    fn new(role: &str, uuid: &str, at: Option<u64>, model: Option<Value>, blocks: Vec<Value>) -> Self {
         let asked = (role == "user").then(|| {
             let t: Vec<&str> = blocks.iter().filter(|b| b["type"] == "text").map(|b| b["text"].as_str().unwrap_or_default()).collect();
             t.join(" ")
@@ -152,7 +154,7 @@ impl Row {
             m.insert("model".into(), model);
         }
         m.insert("blocks".into(), Value::Array(blocks));
-        Self { json: Value::Object(m).to_string(), asked: asked.filter(|a| !a.is_empty()) }
+        Self { json: Value::Object(m).to_string(), at, asked: asked.filter(|a| !a.is_empty()) }
     }
 
     /// A line of a transcript; `None`: it holds no message.
@@ -162,13 +164,14 @@ impl Row {
             #[serde(rename = "type")]
             kind: String,
             uuid: Option<String>,
+            at: Option<u64>,
             message: Option<Value>,
         }
         let l: Line = from_line(line)?;
         let mut m = l.message.filter(|m| !m.is_null() && (l.kind == "user" || l.kind == "assistant"))?;
         let content = m.get_mut("content").map(Value::take).unwrap_or_default();
         let model = m.get_mut("model").map(Value::take).filter(Value::is_string);
-        Some(Self::new(&l.kind, l.uuid.as_deref().unwrap_or_default(), model, blocks(content)))
+        Some(Self::new(&l.kind, l.uuid.as_deref().unwrap_or_default(), l.at, model, blocks(content)))
     }
 }
 
@@ -197,12 +200,15 @@ const PIECE: usize = 64 * 1024;
 pub struct Talk {
     rows: Vec<Arc<Row>>,
     recalls: Vec<Recall>,
+    /// every message with its time
+    pub times: bool,
 }
 
 impl Talk {
     /// The answer as one JSON list, a piece at a time: each saved recall stands right after the message it was made for (in
     /// order, found by its words).
     fn pieces(self) -> impl Iterator<Item = Bytes> {
+        let times = self.times;
         let mut rows = self.rows.into_iter();
         let mut recalls = self.recalls.into_iter().enumerate().peekable();
         let (mut open, mut over) = (b'[', false);
@@ -221,7 +227,11 @@ impl Talk {
                     break;
                 };
                 out.push(std::mem::replace(&mut open, b','));
-                out.extend_from_slice(r.json.as_bytes());
+                match r.at.filter(|_| times) {
+                    // (a row is an object with a role at least: the time goes behind its first brace)
+                    Some(at) => out.extend_from_slice(format!("{{\"at\":{at},{}", &r.json[1..]).as_bytes()),
+                    None => out.extend_from_slice(r.json.as_bytes()),
+                }
                 let for_this =
                     |c: &Recall| !c.prompt.is_empty() && r.asked.as_ref().is_some_and(|asked| asked.contains(cut(&c.prompt, 60)));
                 if let Some((k, c)) = recalls.next_if(|(_, c)| for_this(c)) {
@@ -392,7 +402,7 @@ pub async fn of(app: &Arc<App>, id: &str, if_none_match: Option<&str>) -> std::i
         }
     };
     let rows = loaded.rows.iter().chain(&loaded.last).cloned().collect();
-    Ok(Answer { etag: Some(etag(loaded.version, recalls.len())), body: Some(Talk { rows, recalls }) })
+    Ok(Answer { etag: Some(etag(loaded.version, recalls.len())), body: Some(Talk { rows, recalls, times: false }) })
 }
 
 // a talk we have no transcript of (it was started in a terminal): what its engine kept. Nobody knows it: no messages
@@ -403,8 +413,11 @@ async fn of_engine(app: &Arc<App>, id: &str) -> std::io::Result<Answer> {
             Ok(None) => {}
             Ok(Some(all)) => {
                 let sid = id.to_string();
-                let talk =
-                    move |app: &App| Talk { rows: all.iter().flat_map(rows_of).map(Arc::new).collect(), recalls: recalls(app, &sid) };
+                let talk = move |app: &App| Talk {
+                    rows: all.iter().flat_map(rows_of).map(Arc::new).collect(),
+                    recalls: recalls(app, &sid),
+                    times: false,
+                };
                 return Ok(Answer { etag: None, body: Some(index::off(app, talk).await) });
             }
             Err(_) => silent = Some(e.label().to_string()),
@@ -474,6 +487,17 @@ mod tests {
         transcript(&app, &id(1), "/x", "thclaws", &[user("n1", &"new ".repeat(200))]);
         assert_eq!(json_of(of(&app, &id(1), None).await.unwrap())[0]["uuid"], "n1");
         assert_eq!(json_of(of(&app, &id(8), None).await.unwrap()), json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_time_of_a_message_only_for_who_asks() {
+        let (app, _d) = App::for_test();
+        transcript(&app, &id(1), "/x", "thclaws", &[user("u1", "hello"), assistant("a1", "hi")]);
+        let mut talk = of(&app, &id(1), None).await.unwrap().body.unwrap();
+        talk.times = true;
+        let all = talk.json();
+        assert_eq!((&all[0]["at"], &all[1]["at"], &all[1]["uuid"]), (&json!(2), &json!(3), &json!("a1")));
+        assert_eq!(json_of(of(&app, &id(1), None).await.unwrap())[0].get("at"), None);
     }
 
     #[test]

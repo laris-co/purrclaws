@@ -15,8 +15,11 @@ import SwiftUI
   /// false: Apple's server turns the voice into words, because this device has no model for the language
   private(set) var isLocal = true
 
-  @ObservationIgnored private let nav: Nav
-  let chat: ChatID
+  /// the card it stands in, and what that one asks
+  let card: Watch
+  @ObservationIgnored private let reach: PurrReach
+  /// whom one talks to: another one in the same card ends it
+  @ObservationIgnored private let who: String
   @ObservationIgnored private let engine = AVAudioEngine()
   @ObservationIgnored private let reader = Reader()
   @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -24,13 +27,18 @@ import SwiftUI
   @ObservationIgnored private var loop: Task<Void, Never>?
   @ObservationIgnored private var watch: Task<Void, Never>?
   @ObservationIgnored private var heard = Date.now
+  /// The device says that it can do the language by itself, and fails: its model is not there (any more). From then on Apple's server
+  @ObservationIgnored private var localFails = false
+  /// rounds that failed one after the other, without a word heard
+  @ObservationIgnored private var fails = 0
+  @ObservationIgnored private var wasHeard = false
   /// the microphone is on its way into the request
   @ObservationIgnored private var taps = false
   /// a pause this long ends what one says
   static let pause = 1.6
   private var locale: String { Prefs.shared.lang == .th ? "th-TH" : "en-US" }
 
-  init(_ nav: Nav, _ chat: ChatID) { (self.nav, self.chat) = (nav, chat) }
+  init(_ card: Watch, _ reach: PurrReach) { (self.card, self.reach, who) = (card, reach, card.seat) }
 
   func begin() {
     guard loop == nil else { return }
@@ -40,7 +48,7 @@ import SwiftUI
       while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(300))
         guard let self else { return }
-        if self.nav.chat != self.chat || UIApplication.shared.applicationState == .background { VoiceDoor.shared.close(); return }
+        if self.card.stand != .open || self.card.seat != self.who || UIApplication.shared.applicationState == .background { VoiceDoor.shared.close(); return }
       }
     }
   }
@@ -77,23 +85,24 @@ import SwiftUI
 
   /// nil: nothing was said, or it rests
   private func listen() async -> String? {
+    if let s = Self.script { return await hear(s) }
     guard let r = SFSpeechRecognizer(locale: Locale(identifier: locale)), r.isAvailable else {
       phase = .refused(L("เครื่องนี้แปลงเสียงภาษานี้ไม่ได้ตอนนี้", "This device cannot turn this language into words now")); loop?.cancel(); return nil
     }
     let q = SFSpeechAudioBufferRecognitionRequest()
     q.shouldReportPartialResults = true; q.addsPunctuation = true
-    isLocal = r.supportsOnDeviceRecognition; q.requiresOnDeviceRecognition = isLocal
+    isLocal = r.supportsOnDeviceRecognition && !localFails; q.requiresOnDeviceRecognition = isLocal
     words = ""; heard = .now; request = q
-    var isOver = false
+    var isOver = false, trouble: NSError?
     task = r.recognitionTask(with: q) { @Sendable [weak self] got, error in
       let text = got?.bestTranscription.formattedString, ends = error != nil || got?.isFinal == true
       Task { @MainActor in
         guard let self, self.request === q else { return }
         if let text, !text.isEmpty, text != self.words { self.words = text; self.heard = .now }
-        if ends { isOver = true }
+        if ends { isOver = true; trouble = error as NSError? }
       }
     }
-    if let f = Self.tape { play(f, into: q) } else if ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"] != nil { phase = .rests; return nil } else {
+    if let f = Self.tape { if wasHeard { phase = .rests; return nil }; play(f, into: q) } else {
     // asking for the node of a microphone that is not there ends the app
     guard AVAudioSession.sharedInstance().isInputAvailable else { phase = .refused(L("ไม่เจอไมค์", "No microphone here")); loop?.cancel(); return nil }
     let input = engine.inputNode, format = input.outputFormat(forBus: 0)
@@ -115,14 +124,35 @@ import SwiftUI
     if phase == .listens, !isOver, !words.isEmpty { q.endAudio(); let since = Date.now; while !isOver, since.timeIntervalSinceNow > -1.5 { try? await Task.sleep(for: .milliseconds(50)) } }
     let said = words.trimmingCharacters(in: .whitespacesAndNewlines), rests = phase == .rests
     stopListening()
-    if said.isEmpty, isOver { try? await Task.sleep(for: .milliseconds(400)) }
+    if said.isEmpty, isOver, !rests, !Task.isCancelled {
+      // (kAFAssistantErrorDomain 1110: nobody said anything. That is no failure)
+      if let t = trouble, t.code != 1110 {
+        print("VOICE \(isLocal ? "device" : "server") \(t.domain) \(t.code) \(t.localizedDescription)")
+        if isLocal { localFails = true } else { fails += 1 }
+        if fails >= 3 { phase = .refused(L("แปลงเสียงเป็นข้อความไม่ได้ตอนนี้ ดูว่าต่อเน็ตอยู่ และเปิด Siri กับการป้อนตามคำบอกไว้", "Speech cannot be turned into words now. Check the network, and that Siri and dictation are on")); loop?.cancel(); return nil }
+      }
+      try? await Task.sleep(for: .milliseconds(400))
+    } else if !said.isEmpty { fails = 0 }
+    if !said.isEmpty { wasHeard = true }
     return said.isEmpty || rests || Task.isCancelled ? nil : said
   }
-  /// PURRCLAWS_VOICE names a sound file that is heard in the place of the microphone, once: a simulator has nobody who talks
-  private static var tape = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"].flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
+  /// For a check: PURRCLAWS_VOICE names a sound file that is heard in the place of the microphone, once; or, with "say:" before them, the words themselves, where a simulator
+  /// has no recognizer
+  private static let given = ProcessInfo.processInfo.environment["PURRCLAWS_VOICE"]
+  private static let script = given.flatMap { $0.hasPrefix("say:") ? String($0.dropFirst(4)) : nil }
+  private static let tape = given.flatMap { try? AVAudioFile(forReading: URL(fileURLWithPath: $0)) }
+  private func hear(_ s: String) async -> String? {
+    if wasHeard { phase = .rests; return nil }
+    (words, phase, wasHeard) = ("", .listens, true)
+    try? await Task.sleep(for: .seconds(1.5))
+    for i in stride(from: 0, through: s.count, by: 3) { words = String(s.prefix(i)); loud = .random(in: 0.2...0.8); try? await Task.sleep(for: .milliseconds(110)) }
+    (words, loud) = (s, 0)
+    try? await Task.sleep(for: .seconds(Self.pause))
+    return s
+  }
   private func play(_ f: AVAudioFile, into q: SFSpeechAudioBufferRecognitionRequest) {
-    Self.tape = nil
-    Task { while let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096), (try? f.read(into: b)) != nil, b.frameLength > 0 { q.append(b); loud = 0.5; try? await Task.sleep(for: .seconds(Double(b.frameLength) / f.processingFormat.sampleRate)) }; loud = 0 }
+    f.framePosition = 0
+    Task { while request === q, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 4096), (try? f.read(into: b)) != nil, b.frameLength > 0 { q.append(b); loud = 0.5; try? await Task.sleep(for: .seconds(Double(b.frameLength) / f.processingFormat.sampleRate)) }; loud = 0 }
   }
   private func stopListening() {
     if taps { taps = false; engine.stop(); engine.inputNode.removeTap(onBus: 0) }
@@ -132,29 +162,28 @@ import SwiftUI
   }
 
   private func answer(to said: String) async {
-    let store = nav.store
-    let c = store.conversation(chat)
-    let before = Set(c.messages.map(\.id))
+    let w = card, before = Set(w.lines.map(\.id))
     phase = .thinks
-    store.say(said, to: chat)
+    w.says(said, reach)
     // until it has answered, or could not. A card waits for a finger, and says so once
     var toldOfCard = false, idle = 0
     while !Task.isCancelled {
       try? await Task.sleep(for: .milliseconds(200))
-      if let a = store.chat(chat)?.asks.first {
+      if w.asks != nil {
         phase = .asks
-        if !toldOfCard { toldOfCard = true; await reader.read(L("มีเรื่องให้อนุญาต แตะที่การ์ดก่อนนะ", "Something needs your permission. Tap the card."), locale); _ = a }
+        if !toldOfCard { toldOfCard = true; await reader.read(L("มีเรื่องให้อนุญาต แตะที่การ์ดก่อนนะ", "Something needs your permission. Tap the card."), locale) }
         idle = 0
         continue
       }
       if phase == .asks { phase = .thinks; toldOfCard = false }
-      if c.problem != nil { break }
-      idle = c.isBusy || !c.queue.isEmpty ? 0 : idle + 1
+      if w.problem != nil { break }
+      // (its last words are read a moment after it has stopped)
+      idle = w.isSending || w.session.map(Mood.init) == .works || w.session.map(Mood.init) == .needs ? 0 : idle + 1
       if idle >= 5 { break }
     }
     guard !Task.isCancelled else { return }
-    let new = c.messages.filter { !before.contains($0.id) && $0.author == .oracle }.map { Self.aloud($0.text) }.filter { !$0.isEmpty }
-    let text = c.problem.map(Say.problem) ?? (new.isEmpty ? L("ไม่มีคำตอบกลับมา", "No answer came back") : new.joined(separator: "\n"))
+    let new = w.lines.filter { !before.contains($0.id) && $0.author == .oracle }.map { $0.failure.map(Say.failure) ?? Self.aloud($0.text) }.filter { !$0.isEmpty }
+    let text = w.problem ?? (new.isEmpty ? L("ไม่มีคำตอบกลับมา", "No answer came back") : new.joined(separator: "\n"))
     words = text; phase = .speaks
     await reader.read(text, locale)
     words = ""
@@ -175,7 +204,9 @@ import SwiftUI
 @MainActor @Observable final class VoiceDoor {
   static let shared = VoiceDoor()
   private(set) var talk: VoiceTalk?
-  func open(_ nav: Nav, _ chat: ChatID) { close(); talk = VoiceTalk(nav, chat); talk?.begin() }
+  func open(_ card: Watch, _ reach: PurrReach) { close(); talk = VoiceTalk(card, reach); talk?.begin() }
+  /// the talk in this card
+  func at(_ card: Watch) -> VoiceTalk? { talk.flatMap { $0.card === card ? $0 : nil } }
   func close() { talk?.end(); talk = nil }
 }
 
@@ -199,24 +230,25 @@ import SwiftUI
   nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { Task { @MainActor in self.end() } }
 }
 
-/// It takes the place of the text field, so the chat and its cards stay in sight and can be tapped.
+/// It takes the place of the text field, so the chat and its cards stay in sight and can be tapped
 struct VoiceBar: View {
-  let chat: Chat, v: VoiceTalk, close: () -> Void
+  let name: String, tint: Color, v: VoiceTalk
   var body: some View {
-    let t = Tint.of(chat)
     HStack(spacing: 14) {
-      Button { v.tap(); Touch.sent() } label: {
-        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(t.onFill).frame(width: 60, height: 60).background(t.fill, in: .circle)
-          .background { Circle().fill(t.fill.opacity(0.25)).scaleEffect(1 + (v.phase == .listens ? v.loud * 0.5 : 0)).animation(.easeOut(duration: 0.12), value: v.loud) }
-      }.buttonStyle(Press(shape: Circle(), fades: false)).accessibilityLabel(state)
+      Button { v.tap() } label: {
+        Image(systemName: symbol).font(.system(size: 22, weight: .semibold)).foregroundStyle(T.onText).frame(width: 60, height: 60).background(T.text, in: .circle)
+          .background { Circle().fill(tint.opacity(0.35)).scaleEffect(1 + (v.phase == .listens ? v.loud * 0.5 : 0)).animation(.easeOut(duration: 0.12), value: v.loud) }
+          .overlay { if v.phase == .thinks || v.phase == .starting { SpinArc(T.works, width: 3, part: 0.6, seconds: 1.4).padding(-5) } }.contentShape(Circle())
+      }.buttonStyle(.plain).accessibilityLabel(state)
       VStack(alignment: .leading, spacing: 2) {
-        Txt(state, .label.weight(.semibold), T.text)
-        if !v.words.isEmpty { Txt(v.words, .preview, T.text2).lineLimit(3) }
+        Txt(state, .row, T.text).fixedSize(horizontal: false, vertical: true)
+        if !v.words.isEmpty { Txt(v.words, .body, T.text2).lineLimit(3) }
         else if v.phase == .listens { Txt(v.isLocal ? L("หยุดพูดครู่หนึ่งแล้วจะส่งเอง", "It goes out when you pause") : L("หยุดพูดแล้วส่งเอง · Apple ช่วยแปลงเสียง", "It goes out when you pause · Apple's server hears it"), .small, T.text2) }
-        if case .refused = v.phase { Button(L("เปิดตั้งค่า", "Open Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }.font(.body.weight(.semibold)).foregroundStyle(T.accentText).frame(minHeight: 36) }
+        if case .refused = v.phase { Button(L("เปิดตั้งค่า", "Open Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }.buttonStyle(Pill(height: 36)).padding(.top, 4) }
       }.frame(maxWidth: .infinity, alignment: .leading)
-      RoundButton("xmark", L("กลับไปพิมพ์", "Back to typing"), size: 36, action: close)
-    }.padding(12).fieldShape()
+      Button { VoiceDoor.shared.close() } label: { Image(systemName: "keyboard").font(.system(size: 16, weight: .medium)).foregroundStyle(T.text).frame(width: 44, height: 44).background(T.ink(0.08), in: .circle).contentShape(Circle()) }
+        .buttonStyle(.plain).accessibilityLabel(L("กลับไปพิมพ์", "Back to typing"))
+    }.padding(.horizontal, 16).padding(.vertical, 12)
   }
   private var symbol: String {
     switch v.phase {
@@ -231,8 +263,8 @@ struct VoiceBar: View {
     switch v.phase {
     case .starting: L("กำลังเปิดไมค์", "Starting")
     case .listens: L("พูดได้เลย", "Go ahead, I am listening")
-    case .thinks: L("\(Say.name(chat)) กำลังคิด", "\(Say.name(chat)) is thinking")
-    case .speaks: L("\(Say.name(chat)) ตอบ · แตะเพื่อหยุดฟัง", "\(Say.name(chat)) answers · tap to stop")
+    case .thinks: L("\(name) กำลังคิด", "\(name) is thinking")
+    case .speaks: L("\(name) ตอบ · แตะเพื่อหยุดฟัง", "\(name) answers · tap to stop")
     case .asks: L("แตะที่การ์ดด้านบนก่อน", "Tap the card above first")
     case .rests: L("พักอยู่ · แตะเพื่อพูดต่อ", "Resting · tap to go on")
     case .refused(let why): why

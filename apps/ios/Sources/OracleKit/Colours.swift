@@ -12,11 +12,7 @@ public struct RGB: Hashable, Sendable {
   public static let white = RGB(1, 1, 1), black = RGB(0, 0, 0)
   public var color: Color { Color(.sRGB, red: r, green: g, blue: b) }
   var platform: PlatformColor {
-    #if os(macOS)
-    NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
-    #else
     UIColor(red: r, green: g, blue: b, alpha: 1)
-    #endif
   }
   public var luminance: Double {
     func l(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
@@ -50,10 +46,6 @@ extension Color {
   public init(light: String, dark: String, lightAlpha: Double = 1, darkAlpha: Double = 1) { self.init(light: RGB(light), dark: RGB(dark), lightAlpha: lightAlpha, darkAlpha: darkAlpha) }
   public init(light: RGB, dark: RGB, lightAlpha: Double = 1, darkAlpha: Double = 1) { 
     let l = light.platform.withAlphaComponent(lightAlpha), d = dark.platform.withAlphaComponent(darkAlpha)
-    #if os(macOS)
-    self.init(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? d : l })
-    #else
     self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? d : l })
-    #endif
   }
 }
