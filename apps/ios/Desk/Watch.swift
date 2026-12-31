@@ -68,7 +68,7 @@ import SwiftUI
   /// what was read last, and of whom: it is asked for again only when it has changed
   @ObservationIgnored private var mark: (of: String, etag: String?) = ("", nil)
   /// a conversation begun anew in the same pane is still the one that is looked at
-  private static func seat(_ s: Session) -> String { "\(s.place) \(s.pane)" }
+  private static func seat(_ s: Session) -> String { "\(s.place) \(s.seat)" }
 
   /// where the one stands that is looked at
   var seat: String { session.map(Self.seat) ?? "" }
@@ -119,7 +119,7 @@ import SwiftUI
     talk = all
     // words that went out from here are in the transcript by now
     mine.removeAll { m in
-      guard m.seat == Self.seat(s) || m.session == s.session, let there = all.first(where: { $0.author == .me && !m.known.contains($0.id) && Self.same($0.text, m.message.text) && $0.files.isEmpty == m.message.files.isEmpty }) else { return false }
+      guard m.seat == Self.seat(s) || m.chat == s.id, let there = all.first(where: { $0.author == .me && !m.known.contains($0.id) && Self.same($0.text, m.message.text) && $0.files.isEmpty == m.message.files.isEmpty }) else { return false }
       if !m.message.files.isEmpty { sentFiles[there.id] = m.message.files }
       return true
     }
@@ -144,7 +144,7 @@ import SwiftUI
   /// what can be read of it, without what it only did
   var lines: [Message] {
     let seat = session.map(Self.seat)
-    return talk.filter(Self.isRead) + mine.filter { $0.seat == seat || $0.session == session?.session }.map(\.message)
+    return talk.filter(Self.isRead) + mine.filter { $0.seat == seat || $0.chat == session?.id }.map(\.message)
   }
 
   // ── pictures and files for the next message ──
@@ -206,8 +206,7 @@ import SwiftUI
   var draft = ""
   private static var drafts: [String: String] = [:]
   /// words that went out and do not stand in the transcript yet. known: messages of the same words that stood there before
-  /// session: one that was asleep has another pane when it has heard them
-  private struct Mine { let seat: String, session: String; var message: Message; let known: Set<String> }
+  private struct Mine { let seat: String, chat: String; var message: Message; let known: Set<String> }
   private var mine: [Mine] = []
   /// words, pictures or an answer are still on their way
   var isSending: Bool { answering != nil || mine.contains { $0.message.delivery == .sending } }
@@ -248,7 +247,7 @@ import SwiftUI
     var m = Message(id: "mine-\(UUID().uuidString)", author: .me, text: text, at: .now)
     m.delivery = .sending
     m.files = with.map(\.file)
-    mine.append(Mine(seat: seat, session: s.session, message: m, known: Set(talk.filter { $0.author == .me && Self.same($0.text, text) }.map(\.id))))
+    mine.append(Mine(seat: seat, chat: s.id, message: m, known: Set(talk.filter { $0.author == .me && Self.same($0.text, text) }.map(\.id))))
     scroller.jump()
     Task {
       do {
@@ -266,7 +265,7 @@ import SwiftUI
       } catch {
         mine.removeAll { $0.message.id == m.id }
         // nothing is lost: words and pictures stand in the field again
-        if session.map(Self.seat) == seat || session?.session == s.session {
+        if session.map(Self.seat) == seat || session?.id == s.id {
           draft = draft.isEmpty || text.isEmpty ? text + draft : text + "\n" + draft
           bags = with + bags
           problem = Say.problem((error as? PurrError)?.message ?? error.localizedDescription)
@@ -388,7 +387,7 @@ private struct Reads: View {
   var body: some View {
     Color.clear.frame(width: 0, height: 0)
       // (opened again it is read at once, not when the slow round of its face is over)
-      .task(id: "\(w.session?.pane ?? "") \(w.session?.place ?? "")") { await w.follow(desk.reach) { desk.isSeen } }
+      .task(id: "\(w.session?.seat ?? "") \(w.session?.place ?? "")") { await w.follow(desk.reach) { desk.isSeen } }
   }
 }
 
@@ -544,7 +543,7 @@ private struct WatchCard: View {
           HStack(spacing: 7) { if mood == .works { SpinArc(mood.ink, width: 2, part: 0.7).frame(width: 13, height: 13) } else { Circle().fill(mood == .free ? Color.white.opacity(0.5) : mood.ink).frame(width: 9, height: 9) }; Txt(mood.words, .small.weight(.semibold), .white).lineLimit(1) }
             .padding(.horizontal, 12).frame(height: Hand.level + 4).background(.black.opacity(0.5), in: .capsule)
           Spacer(minLength: 0)
-          if s.host != Place.rooms { round("square.and.pencil", L("แชตใหม่กับ \(name)", "New chat with \(name)")) { desk.begins(with: s) } }
+          if s.space != Place.rooms { round("square.and.pencil", L("แชตใหม่กับ \(name)", "New chat with \(name)")) { desk.begins(with: s) } }
           // (its pin, and the way to the other side, are in its menu: a right click or a hold on this head)
           // (the left one goes to the right one, or back; which of them it is does not change)
           if two, desk.joined == nil ? w.edge == .left : w.edge != desk.joined, desk.hasPage(desk.width) {
@@ -689,7 +688,7 @@ private struct WatchTalk: View {
   /// nobody has said anything yet: whom one talks to, and what for
   private var begins: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Txt(L("แชตใหม่กับ \(desk.names[s.id] ?? "")", "A new chat with \(desk.names[s.id] ?? "")"), .crew, T.text)
+      Txt(L("แชตใหม่กับ \(desk.names[s.id] ?? "")", "A new chat with \(desk.names[s.id] ?? "")"), .team, T.text)
       if !s.about.isEmpty { Txt(s.about, .body, T.text2).fixedSize(horizontal: false, vertical: true) }
       Txt(L("พิมพ์ข้างล่าง หรือกดปุ่มคลื่นเสียงแล้วพูด", "Type below, or press the wave and talk"), .body, T.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
     }.padding(.top, 6)

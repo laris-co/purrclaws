@@ -13,46 +13,45 @@ typealias Session = OracleCore.Body
 extension [OracleCore.Body] {
   func count(_ m: Mood) -> Int { count { Mood($0) == m } }
   /// what presses stands on top, then by name
-  func sorted(names: [String: String]) -> [Session] { sorted { (Mood($0).rawValue, (names[$0.id] ?? "").lowercased(), $0.place, $0.pane) < (Mood($1).rawValue, (names[$1.id] ?? "").lowercased(), $1.place, $1.pane) } }
+  func sorted(names: [String: String]) -> [Session] { sorted { (Mood($0).rawValue, (names[$0.id] ?? "").lowercased(), $0.place, $0.seat) < (Mood($1).rawValue, (names[$1.id] ?? "").lowercased(), $1.place, $1.seat) } }
 }
 
 /// one team of a workspace
-struct Crew: Identifiable {
-  let account: Account, host: String, session: String
+struct Team: Identifiable {
+  /// the workspace, by its id
+  let space: String, name: String
   let sessions: [Session]
-  var id: String { "@\(host)/\(session)" }
-  /// it is no team: the chats in folders that are nobody's, or the groups
-  var isLoose: Bool { [Place.others, Place.rooms].contains(host) }
+  var id: String { "\(space)/\(name)" }
 }
 
 /// A workspace with its teams. A cat stands in it once, with the chat that presses most; all its others are in its card
-struct Machine: Identifiable {
-  let id: String
-  let account: Account
-  let crews: [Crew]
-  var sessions: [Session] { crews.flatMap(\.sessions) }
+struct Workspace: Identifiable {
+  let id: String, called: String
+  let teams: [Team]
+  var sessions: [Session] { teams.flatMap(\.sessions) }
   /// the one team of a workspace that has no other: a list of one is no list, and its cats stand there at once
-  var only: Crew? { crews.count == 1 ? crews[0] : nil }
-  var isLoose: Bool { [Place.others, Place.rooms].contains(id) }
+  var only: Team? { teams.count == 1 ? teams[0] : nil }
+  /// it is none: the chats in folders that are nobody's, or the groups
+  var isLoose: Bool { Place.isLoose(id) }
   var symbol: String { Place.symbol(id) }
-  @MainActor var name: String { Place.name(id) }
+  @MainActor var name: String { Place.name(id, called) }
 }
 /// what the places are called that are no workspace
 enum Place {
   static let others = "others", rooms = "rooms"
-  @MainActor static func name(_ host: String) -> String { host == others ? L("โฟลเดอร์อื่น", "Other folders") : host == rooms ? L("กลุ่ม", "Groups") : host }
-  static func symbol(_ host: String) -> String { host == others ? "folder" : host == rooms ? "bubble.left.and.bubble.right" : "person.2" }
+  static func isLoose(_ id: String) -> Bool { id == others || id == rooms }
+  @MainActor static func name(_ id: String, _ called: String) -> String { id == others ? L("โฟลเดอร์อื่น", "Other folders") : id == rooms ? L("กลุ่ม", "Groups") : called }
+  static func symbol(_ id: String) -> String { id == others ? "folder" : id == rooms ? "bubble.left.and.bubble.right" : "person.2" }
 }
 
-/// a session, and the computer it is on
-struct Placed: Identifiable { let session: Session, machine: Machine; var id: String { session.id } }
-/// An oracle that works or waits, or did so a while ago: once, in however many places it does. all: those places, and first the one that waits for the person
-/// or was the last to stop
+/// a chat, and the workspace it is in
+struct Placed: Identifiable { let session: Session, workspace: Workspace; var id: String { session.id } }
+/// A cat that works or waits, or did so a while ago: once, in however many of its chats it does. all: those chats, and first the one that waits for the person or was the last to stop
 struct Busy: Identifiable {
   let id: String, all: [Placed]
   var first: Session { all[0].session }
   /// "Clowder"
-  @MainActor var hosts: String { var seen: Set<String> = []; return all.map(\.machine.name).filter { seen.insert($0).inserted }.joined(separator: ", ") }
+  @MainActor var hosts: String { var seen: Set<String> = []; return all.map(\.workspace.name).filter { seen.insert($0).inserted }.joined(separator: ", ") }
 }
 
 extension OracleCore.Body {
@@ -133,48 +132,45 @@ struct Spot: Identifiable {
 
   /// The workspaces, the one with most cats on top; then the folders that are nobody's, and the groups. Put together once for everything that asks: the pins, those at work, whom one talks to a
   /// lot and who stopped last all go through it, with every bit of news
-  var machines: [Machine] {
-    let b = reach.board, now = Heard(souls: b.souls, accounts: b.accounts)
+  var workspaces: [Workspace] {
+    let b = reach.board, now = Heard(souls: b.souls, spaces: b.spaces)
     if let g = grouped, g.of == now { return g.all }
     let all = groups()
     grouped = (now, all)
     return all
   }
-  private struct Heard: Equatable { let souls: [Soul], accounts: [AccountState] }
-  @ObservationIgnored private var grouped: (of: Heard, all: [Machine])?
-  private func groups() -> [Machine] {
+  private struct Heard: Equatable { let souls: [Soul], spaces: [OracleCore.Space] }
+  @ObservationIgnored private var grouped: (of: Heard, all: [Workspace])?
+  private func groups() -> [Workspace] {
     let b = reach.board, every = b.souls.flatMap(\.bodies), names = names
-    return b.accounts.map { a in
-      var own = every.filter { $0.account == a.account }
+    return b.spaces.map { a in
+      var own = every.filter { $0.space == a.id }
       // (of a cat with several chats the one that presses most, and then the newest)
-      if ![Place.others, Place.rooms].contains(a.host) {
-        own = Dictionary(grouping: own, by: \.soul).values.compactMap { $0.min { (Mood($0).rawValue, -changed($0), $0.id) < (Mood($1).rawValue, -changed($1), $1.id) } }
-      }
-      let crews = (a.sessions ?? []).map { t in Crew(account: a.account, host: a.host, session: t, sessions: own.filter { $0.hsession == t }.sorted(names: names)) }
-      return Machine(id: a.host, account: a.account, crews: crews)
+      if !Place.isLoose(a.id) { own = Dictionary(grouping: own, by: \.soul).values.compactMap { $0.min { (Mood($0).rawValue, -changed($0), $0.id) < (Mood($1).rawValue, -changed($1), $1.id) } } }
+      return Workspace(id: a.id, called: a.name, teams: a.teams.map { t in Team(space: a.id, name: t, sessions: own.filter { $0.team == t }.sorted(names: names)) })
     }.sorted { ($0.isLoose ? 1 : 0, $1.sessions.count, $0.id) < ($1.isLoose ? 1 : 0, $0.sessions.count, $1.id) }
   }
   private func changed(_ s: Session) -> Double { reach.board.changes[s.id] ?? s.changed }
   /// the cats: those of the workspaces, each once
-  var cats: [Session] { machines.filter { !$0.isLoose }.flatMap(\.sessions) }
+  var cats: [Session] { workspaces.filter { !$0.isLoose }.flatMap(\.sessions) }
   /// every chat there is, the last one on top
   var chats: [Session] { reach.board.souls.flatMap(\.bodies).filter { !$0.isNew }.sorted { (changed($1), $0.id) < (changed($0), $1.id) } }
 
-  func isOpen(_ m: Machine) -> Bool { !turned.contains(m.id) }
-  func isOpen(_ c: Crew) -> Bool { turned.contains(c.id) }
+  func isOpen(_ m: Workspace) -> Bool { !turned.contains(m.id) }
+  func isOpen(_ c: Team) -> Bool { turned.contains(c.id) }
   func turn(_ id: String) { turned.formSymmetricDifference([id]) }
   func show(_ l: Level) { page = l }
   /// on to the next page, for the button of the left thumb
   func walk() { page = nextPage }
   var nextPage: Level { let all = Level.allCases; return all[(all.firstIndex(of: page)! + 1) % all.count] }
-  func face(_ s: Session) -> Face { (reach.board.soul(of: s.chat) ?? Soul(id: s.soul, name: names[s.id] ?? s.soul, bodies: [])).face(reach.board) }
-  func face(_ f: Folder) -> Face { Soul(id: f.soul, name: f.name, bodies: []).face(reach.board) }
+  func face(_ s: Session) -> Face { reach.board.face(s.soul, called: s.name) }
+  func face(_ f: Folder) -> Face { reach.board.face(f.soul, called: f.name) }
 
   // ── who works, and who is pinned ──
   /// whoever waits for the person comes first
   var busy: [Busy] {
     let names = names
-    let all = machines.flatMap { m in m.sessions.filter { [.needs, .works].contains(Mood($0)) }.map { Placed(session: $0, machine: m) } }
+    let all = workspaces.flatMap { m in m.sessions.filter { [.needs, .works].contains(Mood($0)) }.map { Placed(session: $0, workspace: m) } }
       .sorted { (Mood($0.session).rawValue, (names[$0.id] ?? "").lowercased(), $0.id) < (Mood($1.session).rawValue, (names[$1.id] ?? "").lowercased(), $1.id) }
     return once(all)
   }
@@ -189,8 +185,8 @@ struct Spot: Identifiable {
     _ = passed
     let now = busy
     // (whoever is there when the server answers for the first time was there before)
-    let all = inFront.stand(now, still: still, asks: reach.board.accounts.isEmpty, isMet: { met.contains($0.first.account) }, began: began) { id in self.once(self.machines.flatMap { m in m.sessions.filter { self.soul($0) == id }.map { Placed(session: $0, machine: m) } }.sorted { self.said($0.session) > self.said($1.session) }).first { $0.id == id } }
-    met.formUnion(reach.board.accounts.filter { $0.answer == .ok }.map(\.account))
+    let all = inFront.stand(now, still: still, asks: reach.board.spaces.isEmpty, isMet: { _ in isMet }, began: began) { id in self.once(self.workspaces.flatMap { m in m.sessions.filter { self.soul($0) == id }.map { Placed(session: $0, workspace: m) } }.sorted { self.said($0.session) > self.said($1.session) }).first { $0.id == id } }
+    isMet = isMet || !reach.board.spaces.isEmpty
     // (one who has stopped goes after a moment, and nobody has to say anything for that)
     if let s = inFront.next, waker == nil { waker = Task { try? await Task.sleep(for: .seconds(s + 0.1)); waker = nil; passed += 1 } }
     return all
@@ -200,8 +196,8 @@ struct Spot: Identifiable {
   /// When what it does now began, ms, as far as anybody here knows: when something was said there last
   private func began(_ b: Busy) -> Double { b.all.map { said($0.session) }.max() ?? 0 }
   @ObservationIgnored private let inFront = InFront()
-  /// the accounts that have answered already
-  @ObservationIgnored private var met: Set<Account> = []
+  /// the server has told who there is
+  @ObservationIgnored private var isMet = false
   @ObservationIgnored private var waker: Task<Void, Never>?
   private var passed = 0
   /// somebody is looked for by name (Finder.swift)
@@ -213,7 +209,7 @@ struct Spot: Identifiable {
   /// them away. Behind them the others, the last to stop first. Not those who are at work: they stand before all of these
   func recent(besides busy: [Busy]) -> [Busy] {
     let at = Set(busy.map(\.id)), since = (Date.now.timeIntervalSince1970 - 86400) * 1000
-    let all = machines.flatMap { m in m.sessions.filter { [.done, .free].contains(Mood($0)) }.map { (Placed(session: $0, machine: m), said($0)) } }.filter { $1 > since }
+    let all = workspaces.flatMap { m in m.sessions.filter { [.done, .free].contains(Mood($0)) }.map { (Placed(session: $0, workspace: m), said($0)) } }.filter { $1 > since }
     let rest = once(all.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0)).filter { !at.contains($0.id) }.map { ($0, written($0)) }
     return rest.filter { $1 > since }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0) + rest.filter { $1 <= since }.map(\.0)
   }
@@ -232,7 +228,7 @@ struct Spot: Identifiable {
   /// Whoever stopped last, within a day, the last one first, each at the place where that was: they stand behind those at work (Front.swift)
   func late(besides line: [Busy]) -> [Busy] {
     let at = Set(line.map(\.id)), since = (Date.now.timeIntervalSince1970 - 86400) * 1000
-    let all = machines.flatMap { m in m.sessions.filter { [.done, .free].contains(Mood($0)) }.map { (Placed(session: $0, machine: m), said($0)) } }.filter { $1 > since }
+    let all = workspaces.flatMap { m in m.sessions.filter { [.done, .free].contains(Mood($0)) }.map { (Placed(session: $0, workspace: m), said($0)) } }.filter { $1 > since }
     return once(all.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0)).filter { !at.contains($0.id) }.prefix(3).map { Busy(id: $0.id, all: [$0.all[0]]) }
   }
   /// when the person wrote to it last from an app, at whichever of its places, ms; 0: never
@@ -260,14 +256,14 @@ struct Spot: Identifiable {
   var files: Files { Boot.shared.link.files }
   var pins: [Placed] {
     let order = Dictionary(files.pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-    return machines.flatMap { m in m.sessions.compactMap { s in order[s.spot] == nil ? nil : Placed(session: s, machine: m) } }.sorted { (order[$0.session.spot]!, $0.session.pane) < (order[$1.session.spot]!, $1.session.pane) }
+    return workspaces.flatMap { m in m.sessions.compactMap { s in order[s.spot] == nil ? nil : Placed(session: s, workspace: m) } }.sorted { (order[$0.session.spot]!, $0.session.seat) < (order[$1.session.spot]!, $1.session.seat) }
   }
   /// Whoever the person talks to a lot, behind those at work, each oracle once, whom one wrote to most in front: at most three. Not who is pinned by hand
   var oftens: [Placed] {
     let now = Date.now.timeIntervalSince1970 * 1000, all = files.talks.compactMap { k, t in Talks.since(t, now: now).map { (k, $0, Talks.count(t, now: now)) } }, heats = heats
     guard !all.isEmpty else { return [] }
     var told = Set(pins.map { soul($0.session) }), some: [Placed] = []
-    let of = Dictionary(machines.flatMap { m in m.sessions.map { ($0.spot, Placed(session: $0, machine: m)) } }) { a, _ in a }
+    let of = Dictionary(workspaces.flatMap { m in m.sessions.map { ($0.spot, Placed(session: $0, workspace: m)) } }) { a, _ in a }
     for (k, _, _) in all.sorted(by: { ($0.2, $1.0) > ($1.2, $0.0) }) where some.count < Talks.most { if let p = of[k], told.insert(soul(p.session)).inserted { some.append(p) } }
     // (by the rank that stands on them: it counts all places of an oracle)
     func rank(_ p: Placed) -> Int { heats[soul(p.session)]?.rank ?? .max }
@@ -304,7 +300,7 @@ struct Spot: Identifiable {
   var pinsAside: Bool { didSet { if remembers { UserDefaults.standard.set(pinsAside, forKey: "pinsAside") }; setPins() } }
   /// one message to many is being written: it stands where the sidebar is
   var horn: Horn?
-  func call(_ m: Machine, _ c: Crew? = nil) { horn = Horn(m, c); horn?.focus.take() }
+  func call(_ m: Workspace, _ c: Team? = nil) { horn = Horn(m, c); horn?.focus.take() }
   /// Something of the person's own is on its way: from a sidebar, to many at once, a session that is being opened. An iPad lets it go before it sleeps
   var isSending: Bool { watches.contains(where: \.isSending) || horn?.isGoing == true || sounding?.isGoing == true || opener?.isBusy == true || giving.isBusy }
   /// the menu of whoever was pressed (OracleMenu.swift)
@@ -318,9 +314,8 @@ struct Spot: Identifiable {
   /// the window's own measure, for a finger that goes from a tile to a line of its menu
   static let space = "desk"
 
-  func at(_ x: Session) -> String { Place.name(x.host) }
-  func at(_ c: Crew) -> String { Place.name(c.host) }
-  func symbol(of x: Session) -> String { Place.symbol(x.host) }
+  func at(_ x: Session) -> String { Place.name(x.space, x.spaceName) }
+  func symbol(of x: Session) -> String { Place.symbol(x.space) }
   /// Every chat of a cat, the newest on top
   func spots(of s: Session) -> [Spot] {
     (reach.board.soul(of: s.chat)?.bodies ?? []).sorted { (changed($1), $0.id) < (changed($0), $1.id) }.map { x in
@@ -362,13 +357,13 @@ struct Spot: Identifiable {
   }
   func pin(_ s: Session, _ on: Bool) { let k = s.spot; files.pin { all in all.removeAll { $0 == k }; if on { all.append(k) } } }
   // ── a new chat ──
-  func start(_ machine: Machine? = nil, _ crew: Crew? = nil) { opener = Opener(self, machine?.id, crew?.id) }
+  func start(_ workspace: Workspace? = nil, _ team: Team? = nil) { opener = Opener(self, workspace?.id, team?.id) }
   func leave() { opener = nil }
   /// it is there: its computer and its herdr session are unfolded, and it is marked for some seconds
   func arrived(_ b: Session) { opener = nil; point(at: b) }
   func point(at b: Session) {
     if !isFirst { page = .teams }
-    if let m = machines.first(where: { $0.id == b.host }) { if !isOpen(m) { turn(m.id) }; if m.only == nil, let c = m.crews.first(where: { $0.session == b.hsession }), !isOpen(c) { turn(c.id) } }
+    if let m = workspaces.first(where: { $0.id == b.space }) { if !isOpen(m) { turn(m.id) }; if m.only == nil, let c = m.teams.first(where: { $0.name == b.team }), !isOpen(c) { turn(c.id) } }
     fresh = b.id
     Task { try? await Task.sleep(for: .seconds(6)); if fresh == b.id { fresh = nil } }
   }

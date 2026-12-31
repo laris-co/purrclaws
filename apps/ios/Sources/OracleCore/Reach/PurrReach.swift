@@ -12,7 +12,8 @@ public final class PurrReach: @unchecked Sendable {
   private var seenFile: URL { folder.deletingLastPathComponent().appending(path: "seen.json") }
   private let lock = NSLock()
   private var house = CatHouse()
-  private var herd = Herd()
+  /// everybody by the id of the chat, as the house had them last
+  private var herd: [String: Body] = [:]
 
   public init(base: URL, token: String?, folder: URL) {
     (line, self.folder) = (HTTPPurr(base: base, token: token), folder)
@@ -93,18 +94,18 @@ public final class PurrReach: @unchecked Sendable {
     }
     if p != nil || c != nil { Task { await fetchFaces() } }
   }
-  private func spaces() async throws -> [CatHouse.Space]? {
+  private func spaces() async throws -> [CatHouse.Members]? {
     let rows = try await line.teams().filter { $0.kind != "local" }
-    return try await withThrowingTaskGroup(of: (Int, CatHouse.Space).self) { g in
-      for (i, r) in rows.enumerated() { g.addTask { let t = try await self.line.team(r.id); return (i, CatHouse.Space(id: t.id, name: t.name, bots: t.bots ?? [])) } }
+    return try await withThrowingTaskGroup(of: (Int, CatHouse.Members).self) { g in
+      for (i, r) in rows.enumerated() { g.addTask { let t = try await self.line.team(r.id); return (i, CatHouse.Members(id: t.id, name: t.name, bots: t.bots ?? [])) } }
       return try await g.reduce(into: []) { $0.append($1) }.sorted { $0.0 < $1.0 }.map(\.1)
     }
   }
   private func publish() async {
-    let (now, places, jobs) = lock.withLock { herd = house.herd(); return (herd, house.places(Array(herd.all.values)), house.jobs) }
+    let (souls, spaces, jobs) = lock.withLock { let all = house.bodies(); herd = Dictionary(all.map { ($0.id, $0) }) { a, _ in a }; return (Soul.all(all), house.places(all), house.jobs) }
     await MainActor.run {
-      board.take(now.souls)
-      if board.accounts != places { board.accounts = places }
+      board.take(souls)
+      if board.spaces != spaces { board.spaces = spaces }
       if board.jobs != jobs { board.jobs = jobs }
       board.looked = .now
     }
@@ -112,7 +113,7 @@ public final class PurrReach: @unchecked Sendable {
   /// The person has this chat before their eyes: what it said by now is no news any more
   public func sees(_ s: String) {
     let all = lock.withLock { () -> [String: Double]? in
-      guard let b = herd.all[s], b.changed > (house.seen[s] ?? 0) else { return nil }
+      guard let b = herd[s], b.changed > (house.seen[s] ?? 0) else { return nil }
       house.seen[s] = b.changed
       return house.seen
     }
@@ -122,7 +123,7 @@ public final class PurrReach: @unchecked Sendable {
 
   // ── pictures ──
   private func fetchFaces() async {
-    let folders = lock.withLock { Array(Set(house.cats.map(\.cwd) + house.bodies().filter { $0.account.target != CatHouse.rooms }.map(\.cwd))) }
+    let folders = lock.withLock { Array(Set(house.cats.map(\.cwd) + house.bodies().filter { $0.space != CatHouse.rooms }.map(\.cwd))) }
     guard !folders.isEmpty, let looks = try? await line.looks(folders) else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     // (the address of a picture has its version in it: another one is another file)
@@ -130,12 +131,12 @@ public final class PurrReach: @unchecked Sendable {
     await withTaskGroup(of: Void.self) { g in
       for a in Set(looks.values.compactMap(\.iconUrl)) where !FileManager.default.fileExists(atPath: file(a).path) { g.addTask { [line] in if let d = try? await line.icon(a) { try? d.write(to: file(a), options: .atomic) } } }
     }
-    let names = lock.withLock { herd.names }
+    let names = lock.withLock { Dictionary(herd.values.map { ($0.soul, $0.name) }) { a, _ in a } }
     let faces = Dictionary(looks.map { f, l in let k = Soul.key(f), u = l.iconUrl.map(file); return (k, Face(emoji: "", color: l.color ?? Called.colour(names[k] ?? k), image: u.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil })) }) { a, _ in a }
     await MainActor.run { if board.faces != faces { board.faces = faces } }
   }
 
-  private func body(_ s: String) -> Body? { lock.withLock { herd.all[s] } }
+  private func body(_ s: String) -> Body? { lock.withLock { herd[s] } }
 
   // ── reading ──
   /// what was read of the chats that were open last. isOld: it has grown since
@@ -191,13 +192,13 @@ public final class PurrReach: @unchecked Sendable {
       return want([.groups])
     }
     guard let b = body(s) else { throw PurrError(status: 404, message: PurrError.gone) }
-    let seat = b.pane, before = lock.withLock { lines[seat] }
+    let seat = b.seat, before = lock.withLock { lines[seat] }
     let mine = Task { [self] () throws -> Void in
       await before?.value
       while true {
         try Task.checkCancellation()
         // (the first words gave it its id meanwhile)
-        let now = lock.withLock { herd.all.values.first { $0.pane == seat && $0.place == b.place } } ?? b
+        let now = lock.withLock { herd.values.first { $0.seat == seat && $0.place == b.place } } ?? b
         if lock.withLock({ house.works.contains(now.id) || flows[now.id] != nil }) { try await Task.sleep(for: .milliseconds(400)); continue }
         do { return try await begin(text, files, now) } catch let e as PurrError where e.status == 409 && e.writer != nil { try await Task.sleep(for: .seconds(1)) }
       }
@@ -207,8 +208,8 @@ public final class PurrReach: @unchecked Sendable {
     try await withTaskCancellationHandler { try await mine.value } onCancel: { mine.cancel() }
   }
   private func begin(_ text: String, _ files: [String], _ b: Body) async throws {
-    let isNew = b.changed == 0, bot = lock.withLock { house.cats.first { $0.space == b.account.target && $0.cwd == b.cwd }?.bot }
-    let r = TurnRequest(prompt: text.isEmpty ? Transcript.noWords : text, cwd: b.cwd, sessionId: isNew ? nil : b.session, workspace: bot == nil ? nil : b.account.target, bot: bot, model: nil, engine: nil,
+    let isNew = b.changed == 0, bot = lock.withLock { house.cats.first { $0.space == b.space && $0.cwd == b.cwd }?.bot }
+    let r = TurnRequest(prompt: text.isEmpty ? Transcript.noWords : text, cwd: b.cwd, sessionId: isNew ? nil : b.id, workspace: bot == nil ? nil : b.space, bot: bot, model: nil, engine: nil,
       attachments: files.isEmpty ? nil : files.map { TurnFile(path: $0, mediaType: Transcript.mediaType($0)) }, turnId: UUID().uuidString, via: "purrclaws-app")
     try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
       Task { [self] in
@@ -216,7 +217,7 @@ public final class PurrReach: @unchecked Sendable {
         do {
           for try await e in line.turn(r) {
             if session == nil, e.type == "error" { throw PurrError(status: e.was ?? 500, message: e.message ?? "") }
-            if session == nil, let s = e.sessionId ?? (e.type == "init" ? b.session : nil) { session = s; await begun(s, r, b, isNew); k.resume() }
+            if session == nil, let s = e.sessionId ?? (e.type == "init" ? b.id : nil) { session = s; await begun(s, r, b, isNew); k.resume() }
             if let s = session { flow(e, s) }
           }
           if session == nil { k.resume(throwing: PurrError.noConnection) }
@@ -233,7 +234,7 @@ public final class PurrReach: @unchecked Sendable {
       house.works.insert(s)
       house.drafts.removeAll { $0.id == b.id }
       guard isNew else { return }
-      house.seats[s] = b.pane
+      house.seats[s] = b.seat
       if !house.chats.contains(where: { $0.sessionId == s }) { house.chats.insert(WireSession(sessionId: s, firstPrompt: r.prompt, cwd: r.cwd, lastModified: Date.now.timeIntervalSince1970 * 1000, tag: r.bot.map { "purrbot:\(r.workspace ?? ""):\($0)" }), at: 0) }
     }
     await publish()
@@ -282,18 +283,18 @@ public final class PurrReach: @unchecked Sendable {
   }
 
   // ── a new chat ──
-  public func folders(of a: Account) async throws -> [Folder] {
-    let all = lock.withLock { herd.all.values.filter { $0.account == a } }
+  public func folders(of space: String) async throws -> [Folder] {
+    let all = lock.withLock { herd.values.filter { $0.space == space } }
     func used(_ cwd: String) -> Double { all.filter { $0.cwd == cwd }.map(\.changed).max() ?? 0 }
-    let cats = lock.withLock { house.cats.filter { $0.space == a.target } }
+    let cats = lock.withLock { house.cats.filter { $0.space == space } }
     if !cats.isEmpty { return cats.map { Folder(path: $0.cwd, used: used($0.cwd), name: $0.name) } }
     return Set(all.map(\.cwd)).map { c in Folder(path: c, used: used(c), name: all.first { $0.cwd == c }?.name ?? "") }.sorted { ($1.used, $0.path) < ($0.used, $1.path) }
   }
   /// an empty chat. The server hears of it with its first words
-  public func open(_ f: Folder, of a: Account) async throws -> Body {
+  public func open(_ f: Folder, of space: String) async throws -> Body {
     let id = "new-" + UUID().uuidString.prefix(8).lowercased()
     lock.withLock {
-      let w = house.cats.first { $0.space == a.target && $0.cwd == f.path } ?? CatHouse.Whose(space: a.target, place: a.target, bot: nil, team: a.target, cwd: f.path, name: f.name)
+      let w = house.cats.first { $0.space == space && $0.cwd == f.path } ?? CatHouse.Whose(space: space, place: space, bot: nil, team: space, cwd: f.path, name: f.name)
       house.drafts.append(CatHouse.Draft(id: id, whose: w))
     }
     await publish()

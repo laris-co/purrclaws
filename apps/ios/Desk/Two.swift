@@ -150,7 +150,7 @@ extension Desk {
   func comeTwo(_ all: [Session]) {
     guard waitingTwo.count == 2, width >= Self.twoFrom, !corner.isBeside, horn == nil, opener == nil else { return }
     let found = waitingTwo.compactMap { t in all.first { $0.spot == t.spot }.map { ($0, Watch.Side(rawValue: t.side) ?? .right) } }
-    guard found.count == 2 || !found.isEmpty && !reach.board.accounts.contains(where: { $0.answer == .asking }) else { return }
+    guard found.count == 2 || !found.isEmpty && !reach.board.spaces.isEmpty else { return }
     for (s, _) in found { read(s, beside: true) }
     for (s, edge) in found { if let w = looked(s) { w.edge = edge; if !w.isKept { w.side = edge } } }
     evens()

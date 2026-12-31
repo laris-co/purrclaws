@@ -4,8 +4,8 @@ import Observation
 /// what the pages read: everybody there is, and what they were given to do
 @MainActor @Observable public final class ReachBoard {
   public internal(set) var souls: [Soul] = []
-  /// the workspaces with their teams (CatHouse)
-  public internal(set) var accounts: [AccountState] = []
+  /// the workspaces with their teams
+  public internal(set) var spaces: [Space] = []
   /// by a soul's id: its picture and its colour
   public internal(set) var faces: [String: Face] = [:]
   /// what each cat was given to do, the newest first; `bot` is the id of its soul

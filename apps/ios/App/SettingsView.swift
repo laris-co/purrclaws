@@ -20,7 +20,7 @@ struct SettingsView: View {
             .confirmationDialog(L("ออกจาก \(boot.server?.name ?? "purrclaws")?", "Leave \(boot.server?.name ?? "purrclaws")?"), isPresented: $leaves, titleVisibility: .visible) { Button(L("ใช้เซิร์ฟเวอร์อื่น", "Use another server")) { boot.leave() } } message: { Text(L("จะกลับมาต้องใส่ที่อยู่อีกครั้ง", "To come back, type its address once more.")) }
         } header: { Text(L("เซิร์ฟเวอร์", "Server")) }
         Section {
-          ForEach(desk.machines) { m in
+          ForEach(desk.workspaces) { m in
             LabeledContent { Text(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats")) } label: { Label(m.name, systemImage: m.symbol) }
           }
         } header: { Text(L("ใครอยู่ที่นั่น", "Who is there")) } footer: { Text(L("ทีมมาจากไฟล์ charter บนเซิร์ฟเวอร์", "The teams come from the charter on the server")) }

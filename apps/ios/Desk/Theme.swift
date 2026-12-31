@@ -60,9 +60,9 @@ extension Role {
   static let totalNarrow = Role(76, .semibold, line: 74, thai: 74)
   static let title = of(30, .semibold, 38, 44)
   static let beside = of(20, .semibold, 27, 30)
-  static let machine = of(20, .semibold, 26, 29)
+  static let workspace = of(20, .semibold, 26, 29)
   static let count = of(28, .semibold, 34, 34)
-  static let crew = of(16, .semibold, 22, 25)
+  static let team = of(16, .semibold, 22, 25)
   static let crewCount = of(19, .semibold, 24, 24)
   static let row = of(14.5, .medium, 20, 23)
   static let body = of(14, .regular, 20, 23)
@@ -114,7 +114,7 @@ struct Chevron: View {
 
 /// what differs between a mouse and a finger
 @MainActor enum Hand {
-  static let row: CGFloat = 48, tile: CGFloat = 60, crew: CGFloat = 60, machine: CGFloat = 94, level: CGFloat = 34, tiny: CGFloat = 26, pin: CGFloat = 44, face: CGFloat = 88, orbit: CGFloat = 122, host: CGFloat = 52
+  static let row: CGFloat = 48, tile: CGFloat = 60, team: CGFloat = 60, workspace: CGFloat = 94, level: CGFloat = 34, tiny: CGFloat = 26, pin: CGFloat = 44, face: CGFloat = 88, orbit: CGFloat = 122, host: CGFloat = 52
   /// the screen's own keyboard never comes up unasked
   static var hasKeys: Bool { ComposerFocus.hasKeys }
 }

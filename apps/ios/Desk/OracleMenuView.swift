@@ -138,7 +138,7 @@ private struct MenuCard: View {
     return HStack(spacing: 13) {
       MenuFace(face: face, mood: w.mood, size: Hand.whose)
       VStack(alignment: .leading, spacing: 0) {
-        Txt(name, .crew, T.text).lineLimit(1)
+        Txt(name, .team, T.text).lineLimit(1)
         Txt(w.what, .small.weight(.medium), w.ink).lineLimit(1)
         HStack(spacing: 5) { Image(systemName: w.symbol).font(.system(size: 12)).foregroundStyle(T.text3); Txt(w.at, .small, T.text2).lineLimit(1) }
       }

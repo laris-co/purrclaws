@@ -6,7 +6,7 @@ import Foundation
 ///   a group is a soul with one body, at a place of its own.
 /// Nothing in here asks anybody anything.
 struct CatHouse: Sendable {
-  struct Space: Sendable { var id: String, name: String, bots: [WireBot] }
+  struct Members: Sendable { var id: String, name: String, bots: [WireBot] }
   /// a chat that was begun here and has no words yet: the server does not know it
   struct Draft: Sendable, Equatable { var id: String, whose: Whose }
   /// whose chat it is: a cat's in its team, or that of a folder that belongs to nobody
@@ -19,7 +19,7 @@ struct CatHouse: Sendable {
   /// so many chats of a cat stand in its card, and any more that are at work or wait
   static let most = 8
 
-  var spaces: [Space] = []
+  var spaces: [Members] = []
   var chats: [WireSession] = []
   /// a turn runs in these
   var works: Set<String> = []
@@ -60,37 +60,30 @@ struct CatHouse: Sendable {
       let all = all.sorted { ($1.lastModified, $0.sessionId) < ($0.lastModified, $1.sessionId) }
       for (i, s) in all.enumerated() where i < Self.most || works.contains(s.sessionId) || waits[s.sessionId] != nil {
         let id = s.sessionId, status = waits[id] != nil ? "blocked" : works.contains(id) ? "working" : s.lastModified > (seen[id] ?? 0) ? "done" : "idle"
-        out.append(body(id, w, seat: seats[id] ?? id, title: title(s), engine: s.engine, status: status, changed: s.lastModified))
+        out.append(body(id, w, seat: seats[id] ?? id, title: title(s), status: status, changed: s.lastModified))
       }
     }
-    out += drafts.map { body($0.id, $0.whose, seat: $0.id, title: "", engine: nil, status: "idle", changed: 0) }
+    out += drafts.map { body($0.id, $0.whose, seat: $0.id, title: "", status: "idle", changed: 0) }
     let there = Set(of.keys).union(drafts.map(\.whose.key))
-    out += cats.filter { !there.contains($0.key) }.map { w in let id = "new:\(w.space)/\(w.bot!)"; return body(id, w, seat: id, title: "", engine: nil, status: "idle", changed: 0) }
+    out += cats.filter { !there.contains($0.key) }.map { w in let id = "new:\(w.space)/\(w.bot!)"; return body(id, w, seat: id, title: "", status: "idle", changed: 0) }
     out += groups.map { g in
       let id = "g:" + g.id, at = g.last?.at ?? g.createdAt, last = g.last.map { Transcript.oneLine(Transcript.plain($0.text), 90) } ?? ""
-      return Body(id: id, session: id, account: Account(Self.rooms), user: "", host: Self.rooms, hsession: Self.rooms, pane: id, name: g.name, title: last, agent: "room", status: g.busy != nil ? "working" : at > (seen[id] ?? 0) && g.last != nil ? "done" : "idle", cwd: "/rooms/" + g.id, changed: at)
+      return Body(id: id, space: Self.rooms, spaceName: Self.rooms, team: Self.rooms, seat: id, name: g.name, title: last, status: g.busy != nil ? "working" : at > (seen[id] ?? 0) && g.last != nil ? "done" : "idle", cwd: "/rooms/" + g.id, changed: at)
     }
     return out
   }
-  private func body(_ id: String, _ w: Whose, seat: String, title: String, engine: String?, status: String, changed: Double) -> Body {
-    Body(id: id, session: id, account: Account(w.space), user: "", host: w.place, hsession: w.team, pane: seat, name: w.name, title: title, agent: engine ?? "", status: status, cwd: w.cwd, changed: changed, isLead: w.isLead, role: w.about)
+  private func body(_ id: String, _ w: Whose, seat: String, title: String, status: String, changed: Double) -> Body {
+    Body(id: id, space: w.space, spaceName: w.place, team: w.team, seat: seat, name: w.name, title: title, status: status, cwd: w.cwd, changed: changed, isLead: w.isLead, role: w.about)
   }
   private func title(_ s: WireSession) -> String {
     if let t = s.task { return tasks.first { $0.id == t }?.title ?? Transcript.oneLine(s.title, 90) }
     return Transcript.oneLine(s.title, 90)
   }
 
-  func herd() -> Herd {
-    var h = Herd()
-    for b in bodies() { h.all[b.id] = b; if let n = b.name { h.names[b.soul] = n } }
-    return h
-  }
   /// each workspace with its teams, also those without anybody; and the two other places where there is somebody
-  func places(_ all: [Body]) -> [AccountState] {
-    func state(_ id: String, _ name: String, _ teams: [String]) -> AccountState { AccountState(account: Account(id), user: "", host: name, answer: .ok, bodies: all.count { $0.account.target == id }, sessions: teams, kind: .server) }
-    var out = spaces.map { p in var had: Set<String> = []; return state(p.id, p.name, p.bots.map { $0.team ?? p.name }.filter { had.insert($0).inserted }) }
-    for id in [Self.others, Self.rooms] where all.contains(where: { $0.account.target == id }) { out.append(state(id, id, [id])) }
-    return out
+  func places(_ all: [Body]) -> [Space] {
+    spaces.map { p in var had: Set<String> = []; return Space(id: p.id, name: p.name, teams: p.bots.map { $0.team ?? p.name }.filter { had.insert($0).inserted }) }
+      + [Self.others, Self.rooms].filter { id in all.contains { $0.space == id } }.map { Space(id: $0, name: $0, teams: [$0]) }
   }
   /// what each cat was given to do, by the id of its soul
   var jobs: [Job] {

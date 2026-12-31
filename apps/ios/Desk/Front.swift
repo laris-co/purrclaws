@@ -27,10 +27,10 @@ private struct PinChip: View {
         FaceView(desk.face(s), size: Hand.tiny + 4).overlay { if mood == .works { SpinArc(mood.ink, width: 2, part: 0.35, seconds: 1.6).padding(-3) } }
           .overlay(alignment: .bottomTrailing) { if mood != .works { Circle().fill(mood.ink).frame(width: 8, height: 8).padding(2).background(T.card, in: .circle).offset(x: 3, y: 3) } }
         Txt(name, .small.weight(.medium), T.text).lineLimit(1)
-        Txt(p.machine.name, .small, T.text2).lineLimit(1)
+        Txt(p.workspace.name, .small, T.text2).lineLimit(1)
         if let heat { HeatBadge(heat: heat, ground: T.card).padding(.horizontal, -2) }
       }.padding(.leading, 7).padding(.trailing, 13).frame(height: Hand.pin).background(T.card, in: .capsule).overlay(Capsule().fill(T.ink(over ? 0.06 : 0))).contentShape(Capsule())
-    }.holdable().hand().onHover { over = $0 }.holds(desk, s).accessibilityLabel("\(name), \(p.machine.name), \(mood.words)" + (heat.map { ", " + $0.spoken } ?? ""))
+    }.holdable().hand().onHover { over = $0 }.holds(desk, s).accessibilityLabel("\(name), \(p.workspace.name), \(mood.words)" + (heat.map { ", " + $0.spoken } ?? ""))
   }
 }
 
@@ -122,8 +122,8 @@ struct Working: View {
     return VStack(alignment: .leading, spacing: 14) {
       Button { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { desk.showsWork.toggle() } } label: {
         HStack(spacing: 8) {
-          Txt(moods.isEmpty ? L("คุยล่าสุด", "Lately") : L("กำลังทำงาน", "At work"), .crew, T.text).fixedSize()
-          if works > 0 { Txt("\(works)", .crew.weight(.regular), T.text2).monospacedDigit() }
+          Txt(moods.isEmpty ? L("คุยล่าสุด", "Lately") : L("กำลังทำงาน", "At work"), .team, T.text).fixedSize()
+          if works > 0 { Txt("\(works)", .team.weight(.regular), T.text2).monospacedDigit() }
           // (large, whoever waits says so)
           if needs > 0, !open { Txt(L("รอคุณตอบ \(needs)", "\(needs) waiting for you"), .small.weight(.semibold), T.needsText).lineLimit(1).fixedSize().padding(.leading, 4) }
           Spacer(minLength: 8)
@@ -200,7 +200,7 @@ private struct OrbitFace: View {
           .scaleEffect(over ? 1.04 : 1).animation(.easeOut(duration: 0.14), value: over)
         Txt(name, .row.weight(.semibold), T.text).lineLimit(1).truncationMode(.middle).padding(.top, 8)
         if let stopped { Txt(Self.ago(stopped), .small, T.text2).lineLimit(1).fixedSize() } else { Txt(mood != .works || about.isEmpty ? mood.words : about, .small, mood == .needs ? T.needsText : mood == .works ? T.worksText : T.text2).lineLimit(1) }
-        HStack(spacing: 4) { Image(systemName: b.all[0].machine.symbol).font(.system(size: 10.5)).foregroundStyle(T.text3); Txt(b.hosts, .small, T.text2).lineLimit(1) }.padding(.top, 1)
+        HStack(spacing: 4) { Image(systemName: b.all[0].workspace.symbol).font(.system(size: 10.5)).foregroundStyle(T.text3); Txt(b.hosts, .small, T.text2).lineLimit(1) }.padding(.top, 1)
       }.frame(maxWidth: .infinity).contentShape(Rectangle())
     }.holdable().hand().onHover { over = $0 }.holds(desk, s, from: .face).accessibilityLabel([name, b.hosts, mood.words, about, heat?.spoken ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
   }

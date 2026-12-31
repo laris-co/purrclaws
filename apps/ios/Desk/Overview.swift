@@ -15,7 +15,7 @@ struct Overview<Top: View>: View {
   @ViewBuilder let top: () -> Top
   @State private var heal: CGFloat = 0
   var body: some View {
-    let all = desk.machines, pins = desk.pinsAside ? [] : desk.pins
+    let all = desk.workspaces, pins = desk.pinsAside ? [] : desk.pins
     GeometryReader { g in
       // whoever is looked at stands beside the page, not on it
       let ground = desk.under(g.size.width), isGone = desk.ground(g.size.width).isFull, room = g.size.width - ground.taken, gut = desk.gutters(room), width = room - gut.left - gut.right, narrow = room < 600, slim = width < 480 || g.size.height < 420
@@ -31,7 +31,7 @@ struct Overview<Top: View>: View {
               if desk.isFirst { SoundingLine(desk: desk) }
               VStack(spacing: 0) {
                 switch desk.page {
-                case .teams: ForEach(all) { MachineRow(desk: desk, m: $0) }
+                case .teams: ForEach(all) { WorkspaceRow(desk: desk, m: $0) }
                 case .chats: ChatsPage(desk: desk)
                 case .tasks: JobsPage(desk: desk)
                 }
@@ -65,7 +65,7 @@ private struct Summary: View {
   @Environment(\.isNarrow) private var narrow
   @Environment(\.dynamicTypeSize) private var reader
   var body: some View {
-    let cats = desk.cats, known = !desk.reach.board.accounts.isEmpty, plan = BarPlan(tasks: desk.openJobs.count, moods: MoodLine.widths(cats, reader), width: width), (n, what, about) = figures(cats)
+    let cats = desk.cats, known = !desk.reach.board.spaces.isEmpty, plan = BarPlan(tasks: desk.openJobs.count, moods: MoodLine.widths(cats, reader), width: width), (n, what, about) = figures(cats)
     VStack(alignment: .leading, spacing: narrow ? 16 : 26) {
       HStack(alignment: .bottom, spacing: narrow ? 12 : 16) {
         Text(known ? "\(n)" : "…").tracking(narrow ? -3 : -4).foregroundStyle(T.text).figures(narrow ? Role.totalNarrow : .total).contentTransition(.numericText()).moves(.easeOut(duration: 0.25), n)
@@ -87,7 +87,7 @@ private struct Summary: View {
   }
   private func figures(_ cats: [Session]) -> (Int, String, String) {
     switch desk.page {
-    case .teams: let n = desk.machines.filter { !$0.isLoose }.flatMap(\.crews).count; return (cats.count, L("แมว", cats.count == 1 ? "cat" : "cats"), L("ใน \(n) ทีม", n == 1 ? "in 1 team" : "in \(n) teams"))
+    case .teams: let n = desk.workspaces.filter { !$0.isLoose }.flatMap(\.teams).count; return (cats.count, L("แมว", cats.count == 1 ? "cat" : "cats"), L("ใน \(n) ทีม", n == 1 ? "in 1 team" : "in \(n) teams"))
     case .chats: let n = desk.chats.count; return (n, L("แชต", n == 1 ? "chat" : "chats"), L("ล่าสุดอยู่บนสุด", "the last one on top"))
     case .tasks: let n = desk.openJobs.count; return (n, L("งานที่ยังไม่เสร็จ", n == 1 ? "task to do" : "tasks to do"), L("จากทั้งหมด \(desk.reach.board.jobs.count)", "of \(desk.reach.board.jobs.count)"))
     }
@@ -127,28 +127,28 @@ struct Faces: View {
   static func width(_ n: Int) -> CGFloat { CGFloat(min(n, most)) * (Hand.tiny - 4) + (n > most ? 34 : 4) }
 }
 
-private struct MachineRow: View {
-  let desk: Desk, m: Machine
+private struct WorkspaceRow: View {
+  let desk: Desk, m: Workspace
   @Environment(\.isNarrow) private var narrow
   var body: some View {
-    let some = !m.sessions.isEmpty || m.crews.count > 1, open = desk.isOpen(m) && some
+    let some = !m.sessions.isEmpty || m.teams.count > 1, open = desk.isOpen(m) && some
     VStack(spacing: 0) {
       Hover { over in
         HStack(spacing: 0) {
           Button { if some { desk.turn(m.id) } } label: { (narrow ? AnyView(tight(open)) : AnyView(wide(open))).padding(.leading, Lane.side).frame(maxHeight: .infinity).contentShape(Rectangle()) }
             .holdable().hand(some).calls(desk, m).accessibilityLabel("\(m.name), \(about), \(m.sessions.count)").accessibilityValue(open ? L("กางอยู่", "unfolded") : "")
           if m.id != Place.rooms { Plus(words: L("แชตใหม่ใน \(m.name)", "New chat in \(m.name)"), quiet: false) { desk.start(m, m.only) }.padding(.leading, narrow ? 10 : 20).padding(.trailing, Lane.side) }
-        }.frame(height: narrow ? Hand.machine + 8 : Hand.machine).background(RoundedRectangle(cornerRadius: 14).fill(T.ink(over && !open ? 0.03 : 0)).padding(.vertical, 6))
-          .swiped(desk, "machine:" + m.id, desk.deeds(call: { desk.call(m) }, start: m.id == Place.rooms ? nil : { desk.start(m, m.only) }))
+        }.frame(height: narrow ? Hand.workspace + 8 : Hand.workspace).background(RoundedRectangle(cornerRadius: 14).fill(T.ink(over && !open ? 0.03 : 0)).padding(.vertical, 6))
+          .swiped(desk, "workspace:" + m.id, desk.deeds(call: { desk.call(m) }, start: m.id == Place.rooms ? nil : { desk.start(m, m.only) }))
       }
       if open {
-        VStack(spacing: 0) { if let c = m.only { People(desk: desk, c: c).padding(.top, 4) } else { ForEach(m.crews) { CrewRow(desk: desk, m: m, c: $0) } } }.padding(.vertical, 6).background(T.well, in: .rect(cornerRadius: 16, style: .continuous)).padding(.bottom, 14)
+        VStack(spacing: 0) { if let c = m.only { People(desk: desk, c: c).padding(.top, 4) } else { ForEach(m.teams) { TeamRow(desk: desk, m: m, c: $0) } } }.padding(.vertical, 6).background(T.well, in: .rect(cornerRadius: 16, style: .continuous)).padding(.bottom, 14)
       }
     }.overlay(alignment: .top) { Rectangle().fill(T.line).frame(height: 1) }
   }
   private func wide(_ open: Bool) -> some View {
     HStack(spacing: 0) {
-      HStack(spacing: 0) { Chevron(open: open); sign; VStack(alignment: .leading, spacing: 0) { Txt(m.name, .machine, T.text).lineLimit(1); aside }.padding(.leading, 12); Spacer(minLength: 8) }.frame(width: Lane.names)
+      HStack(spacing: 0) { Chevron(open: open); sign; VStack(alignment: .leading, spacing: 0) { Txt(m.name, .workspace, T.text).lineLimit(1); aside }.padding(.leading, 12); Spacer(minLength: 8) }.frame(width: Lane.names)
       Ticks(sessions: m.sessions, height: 26).overlay(alignment: .trailing) { if !open { FacesBeside(desk: desk, all: m.sessions) } }; count.frame(width: Lane.count, alignment: .trailing)
     }
   }
@@ -156,7 +156,7 @@ private struct MachineRow: View {
     HStack(spacing: 0) {
       Chevron(open: open)
       sign.padding(.trailing, 12)
-      VStack(alignment: .leading, spacing: 6) { HStack(alignment: .firstTextBaseline, spacing: 8) { Txt(m.name, .machine, T.text).lineLimit(1); aside }; Ticks(sessions: m.sessions, height: 18) }
+      VStack(alignment: .leading, spacing: 6) { HStack(alignment: .firstTextBaseline, spacing: 8) { Txt(m.name, .workspace, T.text).lineLimit(1); aside }; Ticks(sessions: m.sessions, height: 18) }
       count.fixedSize().padding(.leading, 14)
     }
   }
@@ -166,14 +166,14 @@ private struct MachineRow: View {
   private var about: String {
     if m.id == Place.others { return L("แชตที่ไม่ใช่ของแมวในทีม", "chats of nobody in a team") }
     if m.id == Place.rooms { return L("คุยพร้อมกันหลายตัว", "several cats at once") }
-    let works = m.sessions.count(.works), needs = m.sessions.count(.needs), n = m.crews.count
+    let works = m.sessions.count(.works), needs = m.sessions.count(.needs), n = m.teams.count
     let what = [needs > 0 ? L("รอคุณ \(needs)", "\(needs) waiting for you") : nil, works > 0 ? L("กำลังทำ \(works)", "\(works) at work") : nil].compactMap { $0 }
     return ([n > 1 ? L("\(n) ทีม", "\(n) teams") : nil].compactMap { $0 } + (what.isEmpty ? [L("ว่างอยู่ทุกตัว", "all of them are free")] : what)).joined(separator: " · ")
   }
 }
 
-private struct CrewRow: View {
-  let desk: Desk, m: Machine, c: Crew
+private struct TeamRow: View {
+  let desk: Desk, m: Workspace, c: Team
   @Environment(\.isNarrow) private var narrow
   var body: some View {
     let open = desk.isOpen(c)
@@ -185,16 +185,16 @@ private struct CrewRow: View {
               HStack(spacing: 0) {
                 Chevron(open: open)
                 Image(systemName: "person.2").font(.system(size: 13, weight: .medium)).foregroundStyle(T.text2).frame(width: 28, alignment: .leading).accessibilityHidden(true)
-                Txt(c.session, .crew, T.text).lineLimit(1).truncationMode(.middle)
+                Txt(c.name, .team, T.text).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
               }.frame(width: narrow ? 176 : Lane.names)
               Ticks(sessions: c.sessions, height: narrow ? 14 : 18).overlay(alignment: .trailing) { if !open, !narrow { FacesBeside(desk: desk, all: c.sessions) } }
               Txt("\(c.sessions.count)", .crewCount, T.text).monospacedDigit().frame(width: narrow ? 34 : Lane.count, alignment: .trailing)
             }.padding(.leading, Lane.side).frame(maxHeight: .infinity).contentShape(Rectangle())
-          }.holdable().hand().calls(desk, m, c).accessibilityLabel("\(c.session), \(c.sessions.count)").accessibilityValue(open ? L("กางอยู่", "unfolded") : "")
-          Plus(words: L("แชตใหม่ใน \(c.session)", "New chat in \(c.session)"), quiet: true) { desk.start(m, c) }.padding(.leading, narrow ? 10 : 20).padding(.trailing, Lane.side)
-        }.frame(height: Hand.crew).background(T.ink(over ? 0.03 : 0))
-          .swiped(desk, "crew:" + c.id, desk.deeds(call: { desk.call(m, c) }, start: { desk.start(m, c) }))
+          }.holdable().hand().calls(desk, m, c).accessibilityLabel("\(c.name), \(c.sessions.count)").accessibilityValue(open ? L("กางอยู่", "unfolded") : "")
+          Plus(words: L("แชตใหม่ใน \(c.name)", "New chat in \(c.name)"), quiet: true) { desk.start(m, c) }.padding(.leading, narrow ? 10 : 20).padding(.trailing, Lane.side)
+        }.frame(height: Hand.team).background(T.ink(over ? 0.03 : 0))
+          .swiped(desk, "team:" + c.id, desk.deeds(call: { desk.call(m, c) }, start: { desk.start(m, c) }))
       }
       if open { People(desk: desk, c: c) }
     }
@@ -203,7 +203,7 @@ private struct CrewRow: View {
 
 /// everybody in a team, each in a box
 private struct People: View {
-  let desk: Desk, c: Crew
+  let desk: Desk, c: Team
   @Environment(\.isNarrow) private var narrow
   var body: some View {
     let names = desk.names

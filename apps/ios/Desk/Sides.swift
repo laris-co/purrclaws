@@ -107,7 +107,7 @@ extension Desk {
     for w in faces {
       guard let s = w.session, !all.contains(where: { $0.id == s.id }) else { w.gone = nil; continue }
       // it goes on somewhere else; or it is nowhere any more, and its computer says so
-      if let other = all.first(where: { soul($0) == soul(s) }) { w.look(other, opens: false); w.gone = nil } else if reach.board.accounts.contains(where: { $0.account == s.account && $0.answer == .ok && $0.quiet == nil }) {
+      if let other = all.first(where: { soul($0) == soul(s) }) { w.look(other, opens: false); w.gone = nil } else if reach.board.spaces.contains(where: { $0.id == s.space }) {
         if let g = w.gone { if g.timeIntervalSinceNow < -60 { leave(w) } } else { w.gone = .now }
       }
     }

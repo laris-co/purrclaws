@@ -60,7 +60,7 @@ extension Desk {
   /// Everybody once: those at work as they stand in their line, then who said something within a day, the last first, then the others by name
   private func everybody() -> [(Busy, Int)] {
     let at = ordered, late = recent(besides: at), known = Set((at + late).map(\.id)), names = names
-    let rest = once(machines.flatMap { m in m.sessions.map { Placed(session: $0, machine: m) } }).filter { !known.contains($0.id) }.map { ($0, (names[$0.first.id] ?? "").lowercased()) }.sorted { ($0.1, $0.0.id) < ($1.1, $1.0.id) }.map(\.0)
+    let rest = once(workspaces.flatMap { m in m.sessions.map { Placed(session: $0, workspace: m) } }).filter { !known.contains($0.id) }.map { ($0, (names[$0.first.id] ?? "").lowercased()) }.sorted { ($0.1, $0.0.id) < ($1.1, $1.0.id) }.map(\.0)
     return at.map { ($0, 0) } + late.map { ($0, 1) } + rest.map { ($0, 2) }
   }
   /// What fits best stands on top: by its name, then by its folder and its team. Behind the cats the chats that are about it, the last one first
@@ -70,7 +70,7 @@ extension Desk {
     guard !q.isEmpty else { return all.map { Found(what: .oracle($0), name: $2, part: $1) } }
     func how(_ q: Letters, _ b: Busy, _ name: String) -> (Int, Range<String.Index>?)? {
       if let f = Letters(name).fits(q) { return (f.how, f.where) }
-      return [b.id, b.first.host, b.first.hsession].compactMap { Letters($0).fits(q)?.how }.min().map { (3 + $0, nil) }
+      return [b.id, b.first.spaceName, b.first.team].compactMap { Letters($0).fits(q)?.how }.min().map { (3 + $0, nil) }
     }
     var out: [(Int, Found)] = all.compactMap { b, part, name in
       if let h = how(q, b, name) { return (h.0, Found(what: .oracle(b), name: name, hit: h.1, part: part)) }
@@ -192,8 +192,8 @@ private struct FoundRow: View {
   }
   private var name: some View {
     var s = AttributedString(f.name)
-    if let h = f.hit, let from = AttributedString.Index(h.lowerBound, within: s), let to = AttributedString.Index(h.upperBound, within: s) { s[from..<to].font = Role.crew.font.weight(.heavy) }
-    return Text(s).font(Role.crew.weight(f.hit == nil ? .semibold : .regular).font).foregroundStyle(T.text).lineLimit(1)
+    if let h = f.hit, let from = AttributedString.Index(h.lowerBound, within: s), let to = AttributedString.Index(h.upperBound, within: s) { s[from..<to].font = Role.team.font.weight(.heavy) }
+    return Text(s).font(Role.team.weight(f.hit == nil ? .semibold : .regular).font).foregroundStyle(T.text).lineLimit(1)
   }
   @ViewBuilder private func oracle(_ b: Busy) -> some View {
     let s = b.first, mood = Mood(s), n = desk.spots(of: s).count, said = desk.said(s), about = s.about

@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor @Observable final class Horn {
   /// waits: its wave has not come yet
   enum Way: Equatable { case waits, going, there, failed(String) }
-  let machine: String, crew: String?
+  let workspace: String, team: String?
   /// who gets it
   var picked: Set<String>
   var draft = ""
@@ -14,8 +14,8 @@ import SwiftUI
   private(set) var said: String?
   private(set) var ways: [String: Way] = [:]
   let focus = ComposerFocus()
-  init(_ m: Machine, _ c: Crew?) {
-    (machine, crew) = (m.id, c?.id)
+  init(_ m: Workspace, _ c: Team?) {
+    (workspace, team) = (m.id, c?.id)
     // whoever asks something takes no words now
     picked = Set((c?.sessions ?? m.sessions).filter { Mood($0) != .needs }.map(\.id))
   }
@@ -57,7 +57,7 @@ import SwiftUI
       while !rest.isEmpty {
         let some = Array(rest.prefix(hurries ? rest.count : Self.wave)); rest = rest.dropFirst(some.count)
         // (somebody may have asked something meanwhile, or is gone, or the person has stopped it)
-        let now = Dictionary(desk.machines.flatMap(\.sessions).map { ($0.id, $0) }) { a, _ in a }
+        let now = Dictionary(desk.workspaces.flatMap(\.sessions).map { ($0.id, $0) }) { a, _ in a }
         var go: [Session] = []
         for s in some where ways[s.id] == .waits { if let t = now[s.id], Mood(t) == .needs { ways[s.id] = .failed(L("รอคำตอบของคุณอยู่ เลยข้ามไป", "It waits for your answer, so it was left out")) } else { go.append(s) } }
         await tells(go, words, reach); told += go.map(\.id)
@@ -81,7 +81,7 @@ import SwiftUI
     while isWaiting, !hurries {
       let gone = -from.timeIntervalSinceNow
       if gone >= Self.pause {
-        let ids = Set(told), busy = desk.machines.flatMap(\.sessions).count { ids.contains($0.id) && Mood($0) == .works }
+        let ids = Set(told), busy = desk.workspaces.flatMap(\.sessions).count { ids.contains($0.id) && Mood($0) == .works }
         if busy < Self.crowd || gone >= Self.pause + Self.patience { break }
         if !isPatient { isPatient = true }
       }
@@ -92,10 +92,10 @@ import SwiftUI
 }
 
 extension Desk {
-  func machine(of h: Horn) -> Machine? { machines.first { $0.id == h.machine } }
-  func sessions(of h: Horn) -> [Session] { machine(of: h).map { m in h.crew.flatMap { c in m.crews.first { $0.id == c }?.sessions } ?? m.sessions } ?? [] }
+  func workspace(of h: Horn) -> Workspace? { workspaces.first { $0.id == h.workspace } }
+  func sessions(of h: Horn) -> [Session] { workspace(of: h).map { m in h.team.flatMap { c in m.teams.first { $0.id == c }?.sessions } ?? m.sessions } ?? [] }
   /// "Clowder", or one team of it
-  func called(_ h: Horn) -> String { h.crew.flatMap { c in machine(of: h)?.crews.first { $0.id == c }?.session } ?? Place.name(h.machine) }
+  func called(_ h: Horn) -> String { h.team.flatMap { c in workspace(of: h)?.teams.first { $0.id == c }?.name } ?? workspace(of: h)?.name ?? "" }
 }
 
 /// when the next wave goes, and the two things one can do about it
@@ -133,7 +133,7 @@ struct HornCard: View {
   let desk: Desk, h: Horn, isBar: Bool
   var body: some View {
     @Bindable var h = h
-    let all = desk.sessions(of: h), to = all.filter { h.picked.contains($0.id) }, m = desk.machine(of: h), there = h.ways.values.count { $0 == .there }, lost = h.ways.values.count { if case .failed = $0 { true } else { false } }
+    let all = desk.sessions(of: h), to = all.filter { h.picked.contains($0.id) }, m = desk.workspace(of: h), there = h.ways.values.count { $0 == .there }, lost = h.ways.values.count { if case .failed = $0 { true } else { false } }
     VStack(spacing: 0) {
       HStack(alignment: .top, spacing: 14) {
         Image(systemName: "megaphone.fill").font(.system(size: 22, weight: .medium)).foregroundStyle(T.onText).frame(width: 54, height: 54).background(T.text, in: .circle)

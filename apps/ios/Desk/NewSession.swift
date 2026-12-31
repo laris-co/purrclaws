@@ -15,8 +15,8 @@ struct NewSession: View {
       ScrollViewReader { to in ScrollView {
         VStack(alignment: .leading, spacing: 24) {
           Txt(L("แชตใหม่", "New chat"), .title, T.text).accessibilityAddTraits(.isHeader)
-          if o.choices.count > 1 { part(L("ที่ไหน", "Where")) { machines } }
-          if let m = o.at, m.crews.count > 1 { part(L("ทีมไหน", "In which team")) { crews(m) } }
+          if o.choices.count > 1 { part(L("ที่ไหน", "Where")) { workspaces } }
+          if let m = o.at, m.teams.count > 1 { part(L("ทีมไหน", "In which team")) { teams(m) } }
           part(o.at?.isLoose == true ? L("โฟลเดอร์ไหน", "Which folder") : L("แมวตัวไหน", "Which cat")) { oracle }.id("who")
           part(L("เริ่มจากอะไร (ไม่ใส่ก็ได้)", "What to begin with (you may leave it empty)")) { words }
         }.disabled(isFixed).opacity(isFixed ? 0.45 : 1).padding(.horizontal, narrow ? 20 : 40).padding(.top, 8).padding(.bottom, 24).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity).thinScrollers()
@@ -33,13 +33,13 @@ struct NewSession: View {
   private var isFixed: Bool { switch o.step { case .choosing, .failed: false; default: true } }
   private func part(_ title: String, @ViewBuilder _ it: () -> some View) -> some View { VStack(alignment: .leading, spacing: 10) { Txt(title, .body, T.text2); it() } }
 
-  private var machines: some View {
+  private var workspaces: some View {
     LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
       ForEach(o.choices) { m in
-        let on = o.machine == m.id, works = m.sessions.count(.works)
-        Choice(on: on, .rect(cornerRadius: 14, style: .continuous)) { o.pick(machine: m.id) } label: {
+        let on = o.workspace == m.id, works = m.sessions.count(.works)
+        Choice(on: on, .rect(cornerRadius: 14, style: .continuous)) { o.pick(workspace: m.id) } label: {
           VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) { Txt(m.name, .machine, T.text).lineLimit(1); Spacer(minLength: 0); Image(systemName: m.symbol).font(.system(size: 18)).foregroundStyle(on ? T.accentText : T.text2) }
+            HStack(spacing: 8) { Txt(m.name, .workspace, T.text).lineLimit(1); Spacer(minLength: 0); Image(systemName: m.symbol).font(.system(size: 18)).foregroundStyle(on ? T.accentText : T.text2) }
             Txt(m.isLoose ? L("\(m.sessions.count) แชต", "\(m.sessions.count) chats") : L("แมว \(m.sessions.count) ตัว", "\(m.sessions.count) cats"), .small, T.text2)
             Txt(works == 0 ? L("ว่างอยู่ทุกตัว", "all of them are free") : L("กำลังทำ \(works)", "\(works) working"), .small, on ? T.accentText : T.text2).lineLimit(1)
           }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
@@ -47,12 +47,12 @@ struct NewSession: View {
       }
     }
   }
-  private func crews(_ m: Machine) -> some View {
+  private func teams(_ m: Workspace) -> some View {
     FlowRow(spacing: 8) {
-      ForEach(m.crews) { c in
-        Choice(on: o.crew == c.id, Capsule(style: .circular)) { o.pick(crew: c.id) } label: {
-          HStack(spacing: 6) { Txt(c.session, .row, T.text); Txt("\(c.sessions.count)", .small, T.text2).monospacedDigit() }.padding(.horizontal, 14).frame(height: 38)
-        }.accessibilityLabel("\(c.session), \(c.sessions.count)")
+      ForEach(m.teams) { c in
+        Choice(on: o.team == c.id, Capsule(style: .circular)) { o.pick(team: c.id) } label: {
+          HStack(spacing: 6) { Txt(c.name, .row, T.text); Txt("\(c.sessions.count)", .small, T.text2).monospacedDigit() }.padding(.horizontal, 14).frame(height: 38)
+        }.accessibilityLabel("\(c.name), \(c.sessions.count)")
       }
     }
   }
@@ -62,13 +62,13 @@ struct NewSession: View {
     if let f = o.folder {
       HStack(spacing: 12) {
         FaceView(desk.face(f), size: 36)
-        VStack(alignment: .leading, spacing: 0) { Txt(f.name, .crew, T.text).lineLimit(1); Txt(about(f), .small, T.text2).lineLimit(1).truncationMode(.middle) }
+        VStack(alignment: .leading, spacing: 0) { Txt(f.name, .team, T.text).lineLimit(1); Txt(about(f), .small, T.text2).lineLimit(1).truncationMode(.middle) }
         Spacer(minLength: 8)
         if o.already(f) > 0 { Txt(already(f), .small, T.text2).fixedSize() }
         Button(L("เปลี่ยน", "Change")) { o.folder = nil; focus = .search }.buttonStyle(Pill(height: 30))
       }.padding(.horizontal, 16).frame(minHeight: 58).background(T.card, in: .rect(cornerRadius: 14, style: .continuous))
     } else {
-      let a = o.to?.account, all = o.found
+      let a = o.to?.space, all = o.found
       VStack(spacing: 0) {
         HStack(spacing: 9) {
           Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium)).foregroundStyle(T.text2)
@@ -131,7 +131,7 @@ struct NewSession: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .top, spacing: 14) {
         Image(systemName: "exclamationmark.shield").font(.system(size: 22)).foregroundStyle(T.needsText).frame(width: 28).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 3) { Txt(title, .crew, T.text).fixedSize(horizontal: false, vertical: true); Txt(more, .body, T.text2).fixedSize(horizontal: false, vertical: true) }
+        VStack(alignment: .leading, spacing: 3) { Txt(title, .team, T.text).fixedSize(horizontal: false, vertical: true); Txt(more, .body, T.text2).fixedSize(horizontal: false, vertical: true) }
       }
       HStack(spacing: 8) { Spacer(minLength: 0); buttons() }
     }

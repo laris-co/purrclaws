@@ -10,7 +10,7 @@ extension View {
   /// alone: it is one of its places, pressed by its own name; atSide: it is a face at a side, that can be carried anywhere
   func holds(_ desk: Desk, _ s: Session, from: OracleMenu.From = .row, alone: Bool = false, atSide: Bool = false) -> some View { modifier(Holds(desk: desk, s: s, from: from, alone: alone, atSide: atSide)) }
   /// a computer or a team that is held: one message to everybody in it
-  func calls(_ desk: Desk, _ m: Machine, _ c: Crew? = nil) -> some View { modifier(Calls(desk: desk, all: c?.sessions ?? m.sessions, call: { desk.call(m, c) })) }
+  func calls(_ desk: Desk, _ m: Workspace, _ c: Team? = nil) -> some View { modifier(Calls(desk: desk, all: c?.sessions ?? m.sessions, call: { desk.call(m, c) })) }
   /// the look of a button that can be held, too
   func holdable() -> some View { buttonStyle(Tapped()) }
 }

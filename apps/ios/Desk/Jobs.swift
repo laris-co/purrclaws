@@ -64,7 +64,7 @@ struct JobsPage: View {
   @ViewBuilder private func part(_ title: String, _ some: [Job], _ ink: Color, of n: Int? = nil) -> some View {
     if !some.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 8) { RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: 8, height: 16); Txt(title, .crew, T.text); Txt("\(n ?? some.count)", .crew.weight(.regular), T.text2).monospacedDigit() }.padding(.horizontal, 8)
+        HStack(spacing: 8) { RoundedRectangle(cornerRadius: 3).fill(ink).frame(width: 8, height: 16); Txt(title, .team, T.text); Txt("\(n ?? some.count)", .team.weight(.regular), T.text2).monospacedDigit() }.padding(.horizontal, 8)
         VStack(spacing: 8) { ForEach(some) { JobRow(desk: desk, j: $0, tellsWho: true) } }
       }
     }

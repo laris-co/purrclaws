@@ -15,7 +15,7 @@ extension Desk {
   func step(_ name: String, _ v: String) async -> Bool {
     switch name {
     // the server has told who there is
-    case "settled": _ = await wait(20) { !reach.board.accounts.isEmpty }; try? await Task.sleep(for: .milliseconds(700))
+    case "settled": _ = await wait(20) { !reach.board.spaces.isEmpty }; try? await Task.sleep(for: .milliseconds(700))
     case "watch", "beside": if let s = who(v) { look(s, beside: name == "beside") } else { print("STAGE nobody is \(v)") }
     case "fresh": if let s = who(v) { begins(with: s); _ = await wait(5) { corner.session?.isNew == true } }
     case "write": corner.draft = v
@@ -41,7 +41,7 @@ extension Desk {
     case "pin": if let s = who(v) { pin(s, true) }
     case "hold": if let s = who(v) { openMenu(s, from: .face, box: CGRect(x: 330, y: 360, width: Hand.orbit, height: 170), at: CGPoint(x: 390, y: 430), look: .ring); _ = menu.lift() }
     case "list": if let s = who(v) { openMenu(s, from: .row, box: CGRect(x: 60, y: 700, width: 300, height: 60), at: CGPoint(x: 160, y: 730)); _ = menu.lift() }
-    case "horn": if let m = machines.first { call(m) }
+    case "horn": if let m = workspaces.first { call(m) }
     case "tell": // what stands on the page, in words
       print("STAGE page", page.rawValue, "cats", cats.count, "chats", chats.count, "jobs", reach.board.jobs.count)
       for m in corner.lines { print("STAGE", m.author, m.failure?.detail ?? Transcript.oneLine(Watch.words(m), 220)) }

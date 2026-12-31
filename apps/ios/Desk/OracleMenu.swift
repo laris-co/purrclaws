@@ -102,7 +102,7 @@ extension Desk {
   private func menuRows(_ s: Session, _ from: OracleMenu.From) -> [MenuRow] {
     let pinned = isPinned(s)
     var all: [MenuRow] = from == .card ? [] : [MenuRow(what: .chat, name: L("แชต", "Chat"), symbol: "bubble.left")]
-    if s.host != Place.rooms { all.append(MenuRow(what: .fresh, name: L("แชตใหม่", "New chat"), symbol: "plus.bubble")) }
+    if s.space != Place.rooms { all.append(MenuRow(what: .fresh, name: L("แชตใหม่", "New chat"), symbol: "plus.bubble")) }
     // (what one has just taken a picture of is mostly what one wants to say something about)
     all.append(MenuRow(what: .shot, name: L("ส่งแคปล่าสุด", "Send the last shot"), symbol: "camera.viewfinder"))
     // (somebody else is open, and there is room for two)
@@ -114,7 +114,7 @@ extension Desk {
     return all
   }
   /// it is in a team, and can be given tasks
-  func isCat(_ s: Session) -> Bool { ![Place.others, Place.rooms].contains(s.host) }
+  func isCat(_ s: Session) -> Bool { !Place.isLoose(s.space) }
   /// "Solis", or "Solis · what the chat is about" where it has several
   func addressed(_ o: OracleMenu.Open) -> String {
     let name = names[o.session.id] ?? o.session.soul
@@ -149,7 +149,7 @@ extension Desk {
   func begins(with s: Session) {
     Task {
       do {
-        let b = try await reach.open(Folder(path: s.cwd, used: 0, name: names[s.id] ?? ""), of: s.account)
+        let b = try await reach.open(Folder(path: s.cwd, used: 0, name: names[s.id] ?? ""), of: s.space)
         read(b); looked(b)?.focus.call()
       } catch { told = Told(face: face(s), who: names[s.id] ?? s.soul, what: Say.problem(error.localizedDescription), undo: nil) }
     }
