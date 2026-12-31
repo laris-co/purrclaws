@@ -10,7 +10,7 @@ import SwiftUI
   var body: some Scene {
     WindowGroup { Doorway(.purrclaws) { Root() } }
       .commands {
-        CommandGroup(replacing: .newItem) { Button(L("แชตใหม่…", "New chat…")) { Root.shown?.start() }.keyboardShortcut("n"); Button(L("หาแมว…", "Find a cat…")) { if let d = Root.shown { if d.seek == nil { d.seeks() } else { d.seek = nil } } }.keyboardShortcut("k") }
+        CommandGroup(replacing: .newItem) { Button(L("แชตใหม่…", "New chat…")) { Root.shown?.start() }.keyboardShortcut("n"); Button(L("หาแหมว…", "Find a cat…")) { if let d = Root.shown { if d.seek == nil { d.seeks() } else { d.seek = nil } } }.keyboardShortcut("k") }
         CommandGroup(replacing: .toolbar) { if let d = Root.shown { PageKeys(desk: d) } }
       }
   }
@@ -77,7 +77,7 @@ private struct Line: View {
 
 extension ConnectStyle {
   @MainActor static var purrclaws: ConnectStyle {
-    ConnectStyle(name: "purrclaws", about: L("คุยกับแมวของคุณ บน thClaws และ omp", "Chat with your cats, on thClaws and omp"), tint: T.accent, ground: T.page, card: T.card, text: T.text, second: T.text2) {
+    ConnectStyle(name: "purrclaws", about: L("คุยกับแหมวของคุณ บน thClaws และ omp", "Chat with your cats, on thClaws and omp"), tint: T.accent, ground: T.page, card: T.card, text: T.text, second: T.text2) {
       AppMark().fill(T.accent).frame(width: 88, height: 84)
     }
   }
