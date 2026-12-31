@@ -53,7 +53,7 @@ const err=e=>document.getElementById('e').textContent=e.message||String(e);"#;
 // that still has `?pair=` in its address was opened with a link that signs nobody in any more.
 const THAI: &str = r#"const th=(localStorage.getItem('purrbot-lang')||(navigator.language.startsWith('th')?'th':'en'))==='th';
 const W={'Sign in':'เข้าสู่ระบบ','Set your password':'ตั้งรหัสผ่านของคุณ','Sign in with a passkey':'เข้าสู่ระบบด้วย passkey','Set password and open purrclaws':'ตั้งรหัสผ่านแล้วเปิด purrclaws','Name':'ชื่อ','Password':'รหัสผ่าน','New password':'รหัสผ่านใหม่','Same again':'พิมพ์อีกครั้ง'};
-if(th){document.querySelectorAll('button,a.b,h2').forEach(e=>{if(W[e.textContent])e.textContent=W[e.textContent]});document.querySelectorAll('input[placeholder]').forEach(e=>{if(W[e.placeholder])e.placeholder=W[e.placeholder]});document.querySelectorAll('[data-th]').forEach(e=>e.innerHTML=e.dataset.th)}
+if(th){document.querySelectorAll('button,a.b,h2').forEach(e=>{if(W[e.textContent])e.textContent=W[e.textContent]});document.querySelectorAll('input[placeholder]').forEach(e=>{if(W[e.placeholder])e.placeholder=W[e.placeholder]})}
 if(new URLSearchParams(location.search).has('pair'))document.getElementById('e').textContent=th?'ลิงก์นี้ใช้ไม่ได้แล้ว มีลิงก์ใหม่กว่านี้':'That link signs nobody in any more: a newer one was made.';"#;
 
 /// The sign-in page: only the ways the sign-in mode leaves open. In "owner only" none: pair, or open it on the computer.
@@ -85,12 +85,12 @@ pub fn sign_in(app: &App) -> String {
         )
     };
     format!(
-        r#"{owner}{form}{ways}{passkey}<hr><small data-th="{thai}">{owners_way}</small>
+        r#"{owner}{form}{ways}{passkey}<hr><small>{owners_way}</small>
 <script>{WEBAUTHN}
 {THAI}
+if(th)document.querySelector('small').innerHTML='{in_thai}';
 const f=document.getElementById('f');if(f)f.onsubmit=async ev=>{{ev.preventDefault();const d=new FormData(ev.target);try{{await post('/api/auth/login',{{login:d.get('login'),password:d.get('password')}});location.reload()}}catch(e){{err(e)}}}};
-const pk=document.getElementById('pk');if(pk){{if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{{try{{await passkey();location.reload()}}catch(e){{err(e)}}}}}};</script>"#,
-        thai = esc(in_thai)
+const pk=document.getElementById('pk');if(pk){{if(!window.PublicKeyCredential)pk.style.display='none';pk.onclick=async()=>{{try{{await passkey();location.reload()}}catch(e){{err(e)}}}}}};</script>"#
     )
 }
 

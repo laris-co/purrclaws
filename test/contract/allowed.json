@@ -106,6 +106,8 @@
     {"case": "claude-code/*", "why": "purrclaws keeps no Claude Code transcripts. These answers are here to show what a rename, a fork, a file and a 304 look like where the old backend could do them"},
     {"case": "shell/a-page-on-this-computer", "at": "status", "instead": 403, "why": "a page on another localhost port (its Origin is not the Host it asks) is another program; the old code trusted any 127.0.0.1/localhost origin, which let a neighbour drive and read the API (#13)"},
     {"case": "shell/a-page-on-this-computer", "at": "body", "instead": {"error": "origin not allowed"}, "why": "a page on another localhost port is another program; the old code trusted any 127.0.0.1/localhost origin (#13)"},
+    {"case": "shell/sign-in-page", "at": "body", "why": "the pages before signing in speak Thai to a Thai reader and say when a pairing link is dead: a few script lines more"},
+    {"case": "shell/invite-page", "at": "body", "why": "the pages before signing in speak Thai to a Thai reader and say when a pairing link is dead: a few script lines more"},
     {"case": "shell/sign-in-page", "at": "body[6]", "why": "the sign-in page's inline script carries a per-request CSP nonce now, so no page can inject one (#13)"},
     {"case": "shell/waiting-page", "at": "body[5]", "why": "the waiting page's inline script carries a per-request CSP nonce now (#13)"},
     {"case": "shell/invite-page", "at": "body[7]", "why": "the set-password page's inline script carries a per-request CSP nonce now (#13)"},
