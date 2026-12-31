@@ -91,6 +91,17 @@ async fn the_folders_variables_and_never_the_key() {
     assert!(said.contains("THCLAWS_MODEL=zai/glm-5.4"));
 }
 
+/// The next server ends only what carries the list's mark: without it on a real command, nothing left over is ever ended.
+async fn a_command_carries_the_mark_of_the_list() {
+    let p = place();
+    let (e, _) = engine();
+    let list = p.root.join("commands");
+    let e = e.commands_file(&list);
+    let turn = turn(&p.folder("work"), &(bash("printf %s \"$PURRCLAWS_COMMANDS\"") + "\nsay ok"));
+    let (ok, said) = ends(&all(&e, turn, Arc::new(AllowAll)).await).remove(0);
+    assert!(ok && said == list.display().to_string(), "{said}");
+}
+
 /// The key's own file, with a yes to everything, and written so that no filter for the plain key would see it.
 async fn no_command_opens_the_file_with_the_key() {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap()).canonicalize().unwrap();
@@ -292,7 +303,7 @@ fn main() {
         }))),*] };
     }
     let all = test! {
-        allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key
+        allowed_and_denied output_and_exit_code a_time_limit the_folders_variables_and_never_the_key a_command_carries_the_mark_of_the_list
         no_command_opens_the_file_with_the_key on_linux_no_shell_in_a_folder_that_holds_a_key on_a_mac_the_key_is_not_moved_or_cloned
         no_app_is_opened_outside_of_the_sandbox the_sandbox_keeps_a_command_in_its_folder stop_kills_the_command_and_its_children a_server_does_not_hold_the_turn
     };

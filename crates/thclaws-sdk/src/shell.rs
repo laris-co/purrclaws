@@ -66,7 +66,8 @@ fn confined(command: &str, closed: &[PathBuf]) -> Result<tokio::process::Command
         return Err(format!(
             "there is no shell in this chat: its folder holds the file of a model key ({}), and Linux cannot close one file in an \
              open folder. The file tools still work. For a shell, pick a folder for this chat that does not hold that file, or move \
-             the key out of the folders of your chats, name its new place in PURRCLAWS_GLM_KEY_FILE and start purrclaws again.",
+             the key (and the folder `keys` beside it) out of the folders of your chats, name the key's new place in \
+             PURRCLAWS_GLM_KEY_FILE and start purrclaws again.",
             file.display()
         ));
     }

@@ -215,7 +215,7 @@ built program (`target/release/purrclaws`) in place of `cargo run`, which needs 
 - Without a container thClaws' shell has the same fence, on a Mac through the system's own (`sandbox-exec`). On Linux a
   chat whose folder holds the key's file has no thClaws shell (this repository, or your home folder when you pick none):
   Landlock cannot close one file in an open folder. The file tools still work there, not on the keys. Pick another folder,
-  or keep the key elsewhere (`PURRCLAWS_GLM_KEY_FILE`). On a Mac that file stays closed, and `open` starts nothing; but
+  or keep the key elsewhere (`PURRCLAWS_GLM_KEY_FILE`; the folder `keys` of other services' keys is looked for beside it, so move that too). On a Mac that file stays closed, and `open` starts nothing; but
   there every program can read what your other programs were started with, so never put a key in a variable such as
   `ZAI_API_KEY=… cargo run`.
 - omp has no such fence: it asks first, unless you choose Skip all, and what it then runs can write anywhere in
