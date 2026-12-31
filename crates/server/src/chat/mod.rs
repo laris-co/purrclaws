@@ -2,6 +2,7 @@
 pub mod approvals;
 pub mod approver;
 pub mod blocks;
+pub mod choice;
 pub mod fence;
 pub mod turn;
 

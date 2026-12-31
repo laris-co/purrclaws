@@ -43,6 +43,12 @@ extension Desk {
     case "pin": if let s = who(v) { pin(s, true) }
     case "hold": if let s = who(v) { openMenu(s, from: .face, box: CGRect(x: 330, y: 360, width: Hand.orbit, height: 170), at: CGPoint(x: 390, y: 430), look: .ring); _ = menu.lift() }
     case "list": if let s = who(v) { openMenu(s, from: .row, box: CGRect(x: 60, y: 700, width: 300, height: 60), at: CGPoint(x: 160, y: 730)); _ = menu.lift() }
+    // =open, or a part of a model's name: the card opens, and that one is chosen
+    case "model":
+      guard let s = corner.session else { return true }
+      _ = await wait(20) { Models.shared.books[s.id] != nil }
+      corner.wantsModel = true
+      if v != "open", let m = Models.shared.books[s.id]?.rows.first(where: { $0.value.contains(v) }) { print("STAGE model", await answers(with: m.value, s), Models.shared.books[s.id]?.now ?? ""); corner.wantsModel = false }
     case "horn": if let m = workspaces.first { call(m) }
     // to everybody in the megaphone, and to both who stand side by side
     case "call": if let h = horn { h.draft = v; h.send(self); print("STAGE call", await wait(60) { !h.isGoing }, h.ways.values.filter { $0 == .there }.count, "of", h.picked.count) }
