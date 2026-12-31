@@ -46,6 +46,8 @@ pub struct Spec {
     pub label: &'static str,
     pub note: &'static str,
     pub cmd: Vec<String>,
+    /// what the agent calls our permission modes, by our names; one that is not here has the same name there
+    pub modes: BTreeMap<String, String>,
     /// the server's variables, without a model key
     pub base: Vars,
     /// the plugin's own variables, on top of the turn's; what a `PURRBOT_SECRET_*` holds is cut out of everything it says
@@ -55,6 +57,13 @@ pub struct Spec {
     pub warm: Duration,
     /// how long a stopped turn is waited for: [`STOPPING`], less in a test
     pub stopping: Duration,
+}
+
+impl Spec {
+    /// What the agent calls this mode.
+    fn mode(&self, m: Mode) -> &str {
+        self.modes.get(m.name()).map_or(m.name(), String::as_str)
+    }
 }
 
 /// Who stands behind the engine: the plugin's own process says whether it is ready and which models it has.
@@ -98,6 +107,8 @@ struct Agent {
 struct Session {
     mode: Option<String>,
     modes: HashSet<String>,
+    /// the option the mode is set with, for an agent that offers it as one of its session options
+    mode_option: Option<String>,
     /// the model the agent named when the session opened, or the one a turn set since
     model: Option<String>,
     /// what it was told about itself (a team member's soul)
@@ -523,10 +534,10 @@ async fn open(spec: &Spec, pool: &Pool, a: &Agent, turn: &Turn, warm: bool) -> s
         None => our_name(spec, pool, &theirs)?,
     };
     let r = &answer["result"];
+    let was_open = answer.is_null();
     a.keep(&theirs, |s| {
-        if let Some(all) = r["modes"]["availableModes"].as_array() {
-            s.modes = all.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
-            s.mode = r["modes"]["currentModeId"].as_str().map(String::from);
+        if let Some((mode, modes, option)) = modes_of(r) {
+            (s.mode, s.modes, s.mode_option) = (mode, modes, option);
         }
         if let Some(m) = r["models"]["currentModelId"].as_str() {
             s.model = Some(m.into());
@@ -546,25 +557,58 @@ async fn open(spec: &Spec, pool: &Pool, a: &Agent, turn: &Turn, warm: bool) -> s
             notes.push(format!("thinking {t}: {e}"));
         }
     }
-    let (wanted, now) = (turn.mode.name(), a.session(&theirs));
+    let (wanted, now) = (spec.mode(turn.mode), a.session(&theirs));
     // an agent without this mode goes to the one that asks, and the approver decides: never on in what the last turn had
-    let mode = if now.modes.contains(wanted) { wanted } else { Mode::Ask.name() };
-    if now.modes.contains(mode) && now.mode.as_deref() != Some(mode) {
-        let m = a.ask("session/set_mode", json!({ "sessionId": theirs, "modeId": mode })).await;
+    let mode = if now.modes.contains(wanted) { wanted } else { spec.mode(Mode::Ask) };
+    // with neither it would run in a mode of its own, which may ask nobody
+    if !now.modes.contains(mode) && now.mode.as_deref() != Some(mode) && (now.mode.is_some() || !now.modes.is_empty()) {
+        let mut all: Vec<&str> = now.modes.iter().map(String::as_str).collect();
+        all.sort_unstable();
+        return Err(format!(
+            "{label} offers no permission mode that this server knows to ask first (it has: {}). Its plugin.json has to name it: \"modes\": {{ \"default\": \"<the mode that asks>\" }}",
+            all.join(", ")
+        ));
+    }
+    // a session that was open may have changed its mode since, on its own
+    if now.modes.contains(mode) && (was_open || now.mode.as_deref() != Some(mode)) {
+        let m = match &now.mode_option {
+            Some(option) => set(option, mode).await,
+            None => a.ask("session/set_mode", json!({ "sessionId": theirs, "modeId": mode })).await,
+        };
         // it would run with what the last turn was allowed: rather not at all
         if let Some(e) = failure(&m) {
             return Err(format!("{label} could not take the permission mode {mode}: {e}"));
         }
         a.keep(&theirs, |s| s.mode = Some(mode.into()));
     }
-    let now_in = a.session(&theirs).mode;
-    if now_in.as_deref() == Some(Mode::SkipAll.name()) && turn.mode != Mode::SkipAll {
-        return Err(format!("{label} skips all questions in this session and offers no way back: start a new session"));
-    }
     if turn.mode == Mode::Plan && !now.modes.contains(wanted) {
         notes.push(format!("{label} has no plan mode: what it asks for is refused, what it does without asking is not seen"));
     }
     Ok(Opened { id, model: a.session(&theirs).model, theirs, notes })
+}
+
+/// The permission modes a session offers: the one it is in, all of them, and the option that sets them when they are one of
+/// its options (ACP has both ways). `None`: it says nothing of modes.
+fn modes_of(r: &Value) -> Option<(Option<String>, HashSet<String>, Option<String>)> {
+    if let Some(all) = r["modes"]["availableModes"].as_array() {
+        let ids = all.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect();
+        return Some((r["modes"]["currentModeId"].as_str().map(String::from), ids, None));
+    }
+    let o = r["configOptions"].as_array()?.iter().find(|o| o["category"] == "mode" || o["id"] == "mode")?;
+    // the values may stand in groups
+    let each = o["options"].as_array().into_iter().flatten();
+    let ids = each.flat_map(|v| v["options"].as_array().map_or_else(|| vec![v], |g| g.iter().collect()));
+    let ids = ids.filter_map(|v| v["value"].as_str().map(String::from)).collect();
+    Some((o["currentValue"].as_str().map(String::from), ids, o["id"].as_str().map(String::from)))
+}
+
+/// The mode an agent says it is in now, when an update of the session says so.
+fn new_mode(u: &Value) -> Option<String> {
+    match u["sessionUpdate"].as_str()? {
+        "current_mode_update" => u["currentModeId"].as_str().map(String::from),
+        "config_option_update" => modes_of(u)?.0,
+        _ => None,
+    }
 }
 
 /// The prompt as ACP content: pictures for an agent that takes them, the names of other files, then the words.
@@ -699,8 +743,9 @@ fn choose(options: &Value, answer: &Answer) -> Option<String> {
         .filter_map(|o| Some((o["optionId"].as_str()?, o["kind"].as_str().unwrap_or_default())))
         .collect();
     let (exact, like) = match answer {
-        Answer::Allow => ("allow_once", "allow"),
-        Answer::AllowAlways => ("allow_always", "allow"),
+        // "always" is kept by this server, which still asks before some calls (a git hook): an agent that kept it would not
+        // ask again. So it hears a yes to this one call, and no "always" where the person said "once"
+        Answer::Allow | Answer::AllowAlways => ("allow_once", "allow_once"),
         Answer::Deny(_) => ("reject_once", "reject"),
     };
     all.iter().find(|o| o.1 == exact).or_else(|| all.iter().find(|o| o.1.starts_with(like))).map(|o| o.0.to_string())
@@ -826,6 +871,8 @@ impl Engine for AcpEngine {
             let mut words = Words::new(&hide);
             let mut cards = FuturesUnordered::new();
             let mut stopping = false;
+            // a mode it went to by itself
+            let mut left = None;
             let deadline = tokio::time::sleep(Duration::from_secs(30 * 24 * 3600));
             tokio::pin!(deadline);
             let result = loop {
@@ -843,6 +890,16 @@ impl Engine for AcpEngine {
                         Heard::Line(l) => yield Event::Note(l),
                         Heard::Message(m) if m["params"]["sessionId"].as_str().is_some_and(|x| x != s.theirs) => agent.refuse(&m),
                         Heard::Message(m) if m["method"] == "session/update" => {
+                            if let Some(new) = new_mode(&m["params"]["update"]) {
+                                let was = agent.session(&s.theirs).mode;
+                                // to the one that asks it may always go; to any other only a person sends it
+                                if was.as_ref() != Some(&new) && new != spec.mode(Mode::Ask) {
+                                    left = Some(new);
+                                    agent.tell("session/cancel", json!({ "sessionId": s.theirs }));
+                                    break None;
+                                }
+                                agent.keep(&s.theirs, |x| x.mode = Some(new));
+                            }
                             for e in reader.update(&m["params"]["update"]) {
                                 for e in words.clean(&hide, e) {
                                     yield e;
@@ -889,7 +946,9 @@ impl Engine for AcpEngine {
                     r = &mut answer => break Some(r),
                 }
             };
-            let error = result.as_ref().and_then(failure).map(|e| match lock(&agent.last_error).clone() {
+            let strayed = left.is_some();
+            let left = left.map(|m: String| format!("{} went into its mode \"{m}\" by itself, where it may ask nobody: the turn was ended", spec.label));
+            let error = left.or_else(|| result.as_ref().and_then(failure)).map(|e| match lock(&agent.last_error).clone() {
                 // it ended in the middle: its last word is the reason
                 last if !last.is_empty() && !agent.program.is_running() => format!("{e} ({last})"),
                 _ => e,
@@ -907,7 +966,8 @@ impl Engine for AcpEngine {
                 yield e;
             }
             // an agent that did not say it stopped may still work: only one that answered waits for the next turn
-            hold.done = !r.is_null() || (error.is_some() && agent.program.is_running());
+            // (and one that left its mode is not kept)
+            hold.done = !strayed && (!r.is_null() || (error.is_some() && agent.program.is_running()));
             if hold.done {
                 *lock(&agent.turn) = None;
                 // its last words are nobody's: an agent that waits to be heard goes on

@@ -4,7 +4,8 @@
 //   named           session ids of its own ("sess-1"), and only session/load, which replays the history first
 //   shy             offers no modes and no "no" on its cards
 //   nosy            asks its client something before it opens a session, and waits for the answer
-// AGENT_MODES (a comma list) are the modes it offers instead of all four.
+// AGENT_MODES (a comma list) are the modes it offers instead of all four, the first is the one it begins in. With AGENT_OPTION
+// it offers them as a session option.
 import { appendFileSync, writeFileSync } from "node:fs";
 
 const way = process.env.AGENT_WAY ?? "uuid";
@@ -22,7 +23,11 @@ const ask = (method: string, params: object) => {
   return new Promise<any>((r) => answers.set(id, r));
 };
 let model = "test/one";
-const opened = way === "shy" ? {} : { modes: { currentModeId: "default", availableModes: (process.env.AGENT_MODES?.split(",") ?? ["default", "acceptEdits", "bypassPermissions", "plan"]).map((id) => ({ id, name: id })) }, models: { currentModelId: model } };
+const modes = process.env.AGENT_MODES?.split(",") ?? ["default", "acceptEdits", "bypassPermissions", "plan"];
+const offers = process.env.AGENT_OPTION
+  ? { configOptions: [{ id: "how", category: "mode", type: "select", currentValue: modes[0], options: [{ group: "all", options: modes.map((value) => ({ value, name: value })) }] }] }
+  : { modes: { currentModeId: modes[0], availableModes: modes.map((id) => ({ id, name: id })) } };
+const opened = way === "shy" ? {} : { ...offers, models: { currentModelId: model } };
 
 async function prompt(s: string, blocks: any[]) {
   const text = blocks.map((b) => b.text ?? "").join("\n");
@@ -31,6 +36,12 @@ async function prompt(s: string, blocks: any[]) {
     process.exit(9);
   }
   if (text.includes("refuse")) throw { code: -32000, message: "x", data: { details: "the provider said no" } };
+  const go = text.match(/go to (\S+)/)?.[1];
+  if (go) {
+    update(s, { sessionUpdate: "current_mode_update", currentModeId: go });
+    await Bun.sleep(50);
+    say(s, "still here ");
+  }
   if (text.includes("think")) update(s, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hm" } });
   if (text.includes("tool")) {
     update(s, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Look", kind: "read", status: "in_progress", rawInput: { path: "." } });

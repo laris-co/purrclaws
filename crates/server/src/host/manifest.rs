@@ -1,9 +1,11 @@
 //! plugin.json, the contract between this server and a plugin folder (plugins/README.md): its types, and [`read`], the one
 //! reader of it. Pure: no program, no settings, no disk. `manager` finds the folders and runs what a manifest describes.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
 
+use purr_engine::Mode;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -88,6 +90,9 @@ pub struct EngineSpec {
     pub script: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
+    /// what the agent calls our permission modes: `{ "default": "read-only" }`
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub modes: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -240,7 +245,19 @@ pub fn read(dir: &Path, o: &Value) -> Result<Manifest, String> {
         if script.is_none() && command.is_none() {
             return bad("an engine needs engine.acp, a script in its folder (\"acp.ts\") or a command ([\"agent\", \"--acp\"])");
         }
+        let mut modes = BTreeMap::new();
+        for (ours, theirs) in e["modes"].as_object().into_iter().flatten() {
+            let Some(theirs) = text(theirs, 60).filter(|_| Mode::of(ours).name() == ours) else {
+                return bad("engine.modes names our modes (default, acceptEdits, bypassPermissions, plan) and what the agent calls each");
+            };
+            modes.insert(ours.clone(), theirs);
+        }
+        let called = |m: Mode| modes.get(m.name()).map_or(m.name(), String::as_str);
+        if [Mode::Ask, Mode::AcceptEdits, Mode::Plan].iter().any(|m| called(*m) == called(Mode::SkipAll)) {
+            return bad("engine.modes: the mode that skips all questions cannot stand for another one");
+        }
         engine = Some(EngineSpec {
+            modes,
             label: text(&e["label"], 40).unwrap_or_else(|| name.clone()),
             own_model: e["ownModel"] != Value::Bool(false),
             note: text(&e["note"], 300),
@@ -333,6 +350,16 @@ mod tests {
             json!({ "label": "Agent", "command": ["agent", "--acp"], "ownModel": false })
         );
         assert!(ok(json!({ "id": "e", "engine": { "acp": "acp.ts" } })).engine.is_none(), "only when it provides one");
+        let named = v(json!({ "acp": "acp.ts", "modes": { "default": "read-only", "bypassPermissions": "full-access" } }));
+        assert_eq!(named["modes"], json!({ "default": "read-only", "bypassPermissions": "full-access" }));
+        for m in [
+            json!({ "ask": "x" }),
+            json!({ "default": 5 }),
+            json!({ "default": "bypassPermissions" }),
+            json!({ "plan": "y", "bypassPermissions": "y" }),
+        ] {
+            assert!(e(json!({ "acp": "acp.ts", "modes": m })).unwrap_err().contains("engine.modes"), "{m}");
+        }
     }
 
     #[test]
