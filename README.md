@@ -42,6 +42,10 @@ On a server without a screen, first run `ssh -L 4747:127.0.0.1:4747 <server>` on
 Every setting is in [`.env.example`](.env.example): copy the lines you want into a file `.env` and run
 `docker compose up -d`.
 
+A second purrclaws on the same computer needs a name and a port of its own in its `.env` **before** its first `up`:
+`COMPOSE_PROJECT_NAME=purrclaws-two` and `PURRCLAWS_PORT=4750`. Without the name, its `up` takes over the first one's
+container and chats, and its `down --volumes` deletes them.
+
 ## First steps
 
 1. The page opens on a team of five cats. Press **Siam**, then **New chat**, and write what you want done, in English or in Thai.
@@ -73,7 +77,7 @@ PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net      # the address that tai
 ## People
 
 Others can have an account of their own: **Settings → People** makes a link that lets them choose a password; they can add a
-passkey. There are two roles:
+passkey. Without a Tailscale address (see [From a phone](#from-a-phone)) the link opens on this computer only. There are two roles:
 
 - **admin** can do everything you can.
 - **user** talks to the members of the team, and sees only their own chats. Their agent works in a folder of their own inside the
@@ -94,7 +98,7 @@ there is a plugin.
 | **Konja** โกนจา | keeps the machine healthy | omp |
 
 They are Thailand's five old cat breeds, and a few YAML files in `~/charter`, a git repository in the container that is yours.
-Change them there and press **Read it again** on the team page, press **Add a member**, or import a team of your own:
+Change them there and press **Read it again** under **Live → Team**, press **Add a member** there, or import a team of your own:
 [`charter/README.md`](charter/README.md).
 
 ## Engines and models

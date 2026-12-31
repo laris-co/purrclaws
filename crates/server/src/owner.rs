@@ -15,9 +15,7 @@ pub fn welcome(app: &App) {
         Err(e) => return eprintln!("purrclaws: the keys of this server cannot be written: {e}"),
     };
     eprintln!("purrclaws: the fence is on: the commands of an agent are not the owner here (docs/security.md)");
-    // the port on the host; compose.yaml says it
-    let port = std::env::var("PURRCLAWS_PORT").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| app.port().to_string());
-    eprintln!("purrclaws: ready. Open this link in a browser on this computer: http://127.0.0.1:{port}/?pair={token}");
+    eprintln!("purrclaws: ready. Open this link in a browser on this computer: {}/?pair={token}", app.browser_url());
     if let Some(base) = app.settings.pair_base.clone().or_else(|| pair::saved_base(app)) {
         eprintln!("purrclaws: from another device: {base}/?pair={token}");
     }
