@@ -9,6 +9,8 @@ use crate::App;
 use crate::core::den::{self, DenPath, Place};
 use crate::core::files;
 use crate::http::Fail;
+use crate::workspaces::member;
+use crate::workspaces::store::WsBot;
 
 type Texts = IndexMap<String, String>;
 
@@ -141,6 +143,14 @@ pub fn models_of(app: &App, engine: &str, cwd: &str) -> Models {
     let mut kept = read(app).model;
     let mut take = |bot: &str| kept.shift_remove(&format!("{engine}:{bot}")).filter(|m| !m.is_empty());
     Models { bot: take(&bot_key(cwd)), engine: take("*") }
+}
+
+/// The model a program opened in a herdr pane starts on, in the order a chat turn takes them (chat/turn.rs): the composer's
+/// choice for this bot, the member's own, the engine's in Settings > Engines.
+pub fn pane_model(app: &App, engine: &str, cwd: &str, member: Option<&WsBot>) -> Option<String> {
+    let kept = models_of(app, engine, cwd);
+    let own = || member.and_then(|b| member::model_for(b, engine)).map(String::from);
+    kept.bot.or_else(own).or(kept.engine).filter(|m| m.contains('/'))
 }
 
 /// The page's name for the bot a folder belongs to (web/src/lib/bots.ts `botKeyOf`): an oracle by its folder's name, a

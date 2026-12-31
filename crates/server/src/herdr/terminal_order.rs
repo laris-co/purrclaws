@@ -106,11 +106,23 @@ async fn attach(app: &App, q: &Asked, pane: &str, cwd: PathBuf) -> Result<Order,
     }
     let mut env = env::clean(app);
     // herdr's program finds its server by these
-    env.extend(["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"].iter().filter_map(|k| Some((k.to_string(), std::env::var(k).ok()?))));
+    let theirs = |k: &str| std::env::var(k).ok();
+    env.extend(herdr_env(theirs, panes::herdr_home(app).dir()));
     let (cols, rows) = size(q.number("cols"), q.number("rows"));
     let key = format!("herdr:{pane}");
     let lane = format!("herdr:{hs}:{pane}");
     Ok(Order { key, lane, session: None, cwd, label, argv, env, ticket: None, pass: None, cols, rows, full_screen: true })
+}
+
+/// What `herdr agent attach` takes over from this server's environment. A socket inside herdr's folder is the one of the
+/// pane this server was started in: the program would attach there, where the same pane id can be another agent. Only a
+/// socket from outside (one mounted into a container) stands for the unnamed session, as `herdr_sdk::Home` reads it.
+fn herdr_env(var: impl Fn(&str) -> Option<String>, dir: &Path) -> Vec<(String, String)> {
+    ["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"]
+        .iter()
+        .filter_map(|k| Some((k.to_string(), var(k)?)))
+        .filter(|(k, v)| k != "HERDR_SOCKET_PATH" || !Path::new(v).starts_with(dir))
+        .collect()
 }
 
 async fn engine(app: &Arc<App>, q: &Asked, session: Option<&str>, cwd: PathBuf, opens: bool) -> Result<Order, Fail> {
@@ -241,6 +253,19 @@ fn soul_args(engine: &str, soul: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_socket_of_the_pane_it_was_started_in_is_not_handed_to_attach() {
+        let dir = Path::new("/home/x/.config/herdr");
+        let with = |socket: &str| {
+            let socket = socket.to_string();
+            let vars = herdr_env(move |k| Some(if k == "HERDR_SOCKET_PATH" { socket.clone() } else { "/bin/herdr".into() }), dir);
+            vars.into_iter().map(|(k, _)| k).collect::<Vec<_>>()
+        };
+        assert_eq!(with("/home/x/.config/herdr/sessions/work/herdr.sock"), ["HERDR_BIN_PATH"]);
+        // one that was mounted into a container
+        assert_eq!(with("/run/herdr.sock"), ["HERDR_SOCKET_PATH", "HERDR_BIN_PATH"]);
+    }
 
     #[test]
     fn the_query_as_the_page_writes_it() {

@@ -397,13 +397,11 @@ impl Crew {
         let cwd = Path::new(&b.cwd);
         let talks = index::list_dir(app, cwd, 100).await;
         let session = talks.iter().find(|r| r.engine == engine.id()).map(|r| r.session_id.clone());
-        let models = prefs::read(app).model;
         let auth = Auth::parse(env::chosen(app, &b.cwd).as_deref());
         let turn = env::for_turn(app, cwd, &auth).await?;
         // our engines' models are provider/id; `sonnet` in an old team file means nothing to them
-        let own = b.model.as_ref().filter(|_| b.engine.as_deref().is_none_or(|e| e == engine.id()));
-        let model = own.or(models.get(&b.cwd)).or(turn.model.as_ref()).filter(|m| m.contains('/'));
-        let model = model.map(String::as_str);
+        let model = prefs::pane_model(app, engine.id(), &b.cwd, Some(b)).or_else(|| turn.model.clone()).filter(|m| m.contains('/'));
+        let model = model.as_deref();
         let is_new = session.is_none();
         let begun = match new.as_deref().filter(|_| is_new) {
             Some(id) => match engine.terminal_on_new(cwd, id, model).await {
@@ -433,14 +431,7 @@ impl Crew {
         if is_new && let Some(file) = self.soul_file(b, engine.id())? {
             line.push_str(&format!(" --append-system-prompt \"$(cat {})\"", handover::quoted(&file)));
         }
-        // herdr knows omp when it sees it and thClaws not: the line says first who sits in the pane, or nothing can attach to
-        // it, the page's Terminal view included (the Bun server's engine-screen.ts types the same)
-        let hello = if engine.id() == "thclaws" {
-            r#"herdr pane report-agent "$HERDR_PANE_ID" --source purrclaws --agent thclaws --state idle; "#
-        } else {
-            ""
-        };
-        let line = format!("{hello}{line}");
+        let line = format!("{}{line}", live::told(engine.id()));
         // quotes hold for a shell, not for the terminal in front of it: a Ctrl-C there ends the line, and what stands
         // behind it is a command of its own. A team file is often somebody else's
         if line.chars().any(char::is_control) {

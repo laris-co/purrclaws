@@ -75,7 +75,7 @@ export function sessionActions({ prefs, herdr, setHerdr, refreshList, setHerdrPi
         {
           label: t("Fork → run in herdr"),
           icon: <GitFork size={14} />,
-          hint: t("new id · long run · WezTerm"),
+          hint: t("new id · long run"),
           onSelect: () => setHerdrPick({ id: s.sessionId, title: titleOf(s) }),
         } as MenuItem,
         {

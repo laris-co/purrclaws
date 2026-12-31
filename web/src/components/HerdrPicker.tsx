@@ -55,7 +55,7 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? t("HTTP @status", { "@status": r.status }));
       setDone(
-        t("Running as @session in herdr @target (@pane). WezTerm opened.", {
+        t("Running as @session in herdr @target (@pane).", {
           "@session": body.sessionId.slice(0, 8),
           "@target": target.ref,
           "@pane": body.pane,
@@ -70,6 +70,9 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
   };
 
   const machines = [...new Set((targets?.sessions ?? []).map((s) => s.machine))];
+  // nothing runs here yet: the unnamed session starts when it is picked
+  const starts = (s: Target) => s.local && !s.ok && s.name === "default" && !targets?.sessions?.some((x) => x.local && x.ok);
+  const startable = Boolean(targets?.sessions?.some(starts));
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center bg-black/25 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="max-h-[78vh] w-[min(640px,92vw)] overflow-hidden rounded-2xl border border-line bg-bg shadow-[0_24px_60px_-20px_rgb(0_0_0/0.45)]">
@@ -84,26 +87,26 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
         <div className="max-h-[60vh] overflow-y-auto px-2 py-2">
           {!targets && !error && <p className="px-3 py-3 text-[13px] text-faint">{t("Reading herdr on every machine…")}</p>}
           {/* no herdr, or none that runs: the server says which, in a sentence */}
-          {targets?.note && !targets.sessions?.some((s) => s.ok) && <p className="px-3 py-3 text-[13px] text-soft">{why(targets.note)}</p>}
+          {targets?.note && !startable && !targets.sessions?.some((s) => s.ok) && <p className="px-3 py-3 text-[13px] text-soft">{why(targets.note)}</p>}
           
           {machines.map((m) => (
             <div key={m} className="mb-2">
               <p className="flex items-center gap-1.5 px-3 pt-2 pb-1 text-[11.5px] font-semibold tracking-[0.04em] text-faint uppercase">
-                <Monitor size={12} /> {m} {m === targets?.machine ? `· ${t("this Mac")}` : ""}
+                <Monitor size={12} /> {m} {m === targets?.machine ? `· ${t("this computer")}` : ""}
               </p>
               {(() => {
-                const stopped = targets!.sessions!.filter((s) => s.machine === m && !s.ok);
+                const stopped = targets!.sessions!.filter((s) => s.machine === m && !s.ok && !starts(s));
                 return stopped.length && !showStopped ? (
                   <button type="button" onClick={() => setShowStopped(true)} className="order-last px-3 py-1 text-[12px] text-faint hover:text-ink">
                     + {t("@n stopped", { "@n": stopped.length })}
                   </button>
                 ) : null;
               })()}
-              {targets!.sessions!.filter((s) => s.machine === m && (s.ok || showStopped)).map((s) => (
+              {targets!.sessions!.filter((s) => s.machine === m && (s.ok || showStopped || starts(s))).map((s) => (
                 <button
                   key={s.ref}
                   type="button"
-                  disabled={!s.ok || !s.local || Boolean(busy) || Boolean(done)}
+                  disabled={(!s.ok && !starts(s)) || !s.local || Boolean(busy) || Boolean(done)}
                   title={!s.local ? t("another machine: the transcript has to travel there first (not built yet)") : undefined}
                   onClick={() => run(s)}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-45 ${s.ref === targets!.suggested ? "bg-[color-mix(in_oklab,var(--ginger-fill)_14%,transparent)]" : "hover:bg-side"}`}
@@ -117,7 +120,7 @@ export function HerdrPicker({ sessionId, title, onClose, onDone }: { sessionId: 
                       {!s.local && s.ok && <span className="rounded-full border border-line px-1.5 py-px text-[10.5px] text-soft">{t("other machine · soon")}</span>}
                     </span>
                     <span className="block truncate text-[12px] text-faint">
-                      {s.ok ? `${t("@n spaces", { "@n": s.spaces })} · ${t("@n agents", { "@n": s.agents })}` : s.error}
+                      {s.ok ? `${t("@n spaces", { "@n": s.spaces })} · ${t("@n agents", { "@n": s.agents })}` : starts(s) ? t("starts when you pick it") : s.error}
                       {s.botSpaces.length
                         ? ` · ${t("this bot: @bots", { "@bots": s.botSpaces.slice(0, 3).join(", ") + (s.botSpaces.length > 3 ? "…" : "") })}`
                         : ""}
