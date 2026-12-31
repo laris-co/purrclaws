@@ -2,7 +2,7 @@
 
 Written by `bun scripts/contract check --parity docs/contract/parity.md ./target/debug/purrclaws`: do not edit it.
 
-Of 1436 questions, 1249 are answered as the Bun server answered them, 187 differ as wanted, 0 differ, 0 are missing.
+Of 1436 questions, 1246 are answered as the Bun server answered them, 190 differ as wanted, 0 differ, 0 are missing.
 [README.md](README.md) says how the answers were recorded and how they are compared.
 
 | group | routes | cases | ok | allowed | differs | missing |
@@ -22,8 +22,8 @@ Of 1436 questions, 1249 are answered as the Bun server answered them, 187 differ
 | `proof` | 5 | 14 | 14 | 0 | 0 | 0 |
 | `teams` | 20 | 99 | 94 | 5 | 0 | 0 |
 | `charter` | 7 | 24 | 23 | 1 | 0 | 0 |
-| `rooms` | 5 | 22 | 22 | 0 | 0 | 0 |
-| `tasks` | 6 | 23 | 22 | 1 | 0 | 0 |
+| `rooms` | 5 | 22 | 21 | 1 | 0 | 0 |
+| `tasks` | 6 | 23 | 20 | 3 | 0 | 0 |
 | `herdr` | 10 | 18 | 14 | 4 | 0 | 0 |
 | `term` | 1 | 9 | 7 | 2 | 0 | 0 |
 | `hub` | 6 | 23 | 19 | 4 | 0 | 0 |
@@ -35,7 +35,7 @@ Of 1436 questions, 1249 are answered as the Bun server answered them, 187 differ
 | `edges` | 85 | 221 | 193 | 28 | 0 | 0 |
 | `chains` | 5 | 7 | 5 | 2 | 0 | 0 |
 | `engine-plugin` | 11 | 19 | 13 | 6 | 0 | 0 |
-| **all** | 158 | 1436 | 1249 | 187 | 0 | 0 |
+| **all** | 158 | 1436 | 1246 | 190 | 0 | 0 |
 
 ## The differences that are wanted
 
@@ -47,13 +47,15 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `shell/origin-null` at `status`, right: `403`: a page with no origin of its own (Origin: null) is another site's page; the old code fell over it with a 500
 - `shell/origin-null` at `body`, right: `{"error":"origin not allowed"}`: a page with no origin of its own (Origin: null) is another site's page; the old code fell over it with a 500
 - `shell/head#HEAD /api/sessions/*` at `headers.etag`: the messages of every engine's session have a version, so the page is told 304; the old code gave one only to Claude Code's (#22)
-- `shell/document` at `body.operations[164]`: the same route in the API document (#111)
+- `shell/document` at `body.operations[165]`: the same route in the API document (#111)
 - `shell/document` at `body.operations[4]`: taking a model service away, in the API document (#115)
-- `shell/document` at `body.operations[43]`: the list of model services, in the API document (#115)
-- `shell/document` at `body.operations[165]`: adding a model service, in the API document (#115)
+- `shell/document` at `body.operations[44]`: the list of model services, in the API document (#115)
+- `shell/document` at `body.operations[167]`: adding a model service, in the API document (#115)
+- `shell/document` at `body.operations[43]`: which model answers in a chat, in the API document (#119)
+- `shell/document` at `body.operations[166]`: choosing it, in the API document (#119)
 - `shell/document` at `body.title`, right: `purrclaws API`: the document has our own title (#20)
-- `shell/document` at `body.operations[71]`: the session tail route is in the API document now; the old server never put it there (#92)
-- `shell/document` at `body.operations[111]`: the route that stops a brain build is in the API document now; the old server never put it there (#92)
+- `shell/document` at `body.operations[72]`: the session tail route is in the API document now; the old server never put it there (#92)
+- `shell/document` at `body.operations[112]`: the route that stops a brain build is in the API document now; the old server never put it there (#92)
 - `shell/sign-in-page` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/sign-in-page` at `body[5]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
 - `shell/waiting-page` at `body[0]`: the app says its own name, purrclaws; the command is still called purrbot (#39)
@@ -78,6 +80,8 @@ the answer, what is right there when it is short, and why. A `*` stands for anyt
 - `roles/the-table` at `body.routes[route=GET /api/model-services]`: models besides Z.ai's are asked at a model service: routes the old backend did not have (#115)
 - `roles/the-table` at `body.routes[route=PUT /api/model-services/:id]`: a model service is added or changed (#115)
 - `roles/the-table` at `body.routes[route=DELETE /api/model-services/:id]`: a model service is taken away (#115)
+- `roles/the-table` at `body.routes[route=GET /api/model-choice]`: the app asks which model answers in a chat: a route the old backend did not have (#119)
+- `roles/the-table` at `body.routes[route=PUT /api/model-choice]`: the app chooses it (#119)
 - `roles/the-table` at `body.routes[route=POST /api/brain/build/stop]`: a build can be stopped: a route the old backend did not have (#23)
 - `roles/a-user-meets-admin-routes#POST /api/plugins/ghost`: a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500
 - `roles/another-sites-page#POST /api/plugins/ghost`: a refusal is a 403 here as on every other admin route; the old answer did not fit the route's schema and became a 500
@@ -241,9 +245,16 @@ todo.md`: what the folder holds, as thClaws' own Ls lists it; the recorded stand
 
 - `charter/charter` at `body.check`, right: `[]`: a long run is not only for Claude Code here: an engine may have a terminal of its own (thClaws and omp have), and one without is still warned of (#27)
 
+### rooms
+
+- `rooms/say-and-be-answered` at `["the first answer (the engine says back what it was sent)"].text`: a task's and a room's first words name purrclaws; the page and the app know the old words and the new
+- `rooms/say-and-be-answered` at `["the room after both"].body.messages[id=<id say-and-be-answered.3>].text`: a task's and a room's first words name purrclaws; the page and the app know the old words and the new
+
 ### tasks
 
 - `tasks/run-where-the-folder-is-gone` at `result`, right: `no such folder: <home>/.purrbot-bots/gamma-oracle`: there is no HTTP call inside the server any more, so no "turn failed: HTTP 400" stands around the reason (#47)
+- `tasks/new-and-run` at `["when it is done"].body.result`: a task's and a room's first words name purrclaws; the page and the app know the old words and the new
+- `tasks/run` at `["when it is done"].body.result`: a task's and a room's first words name purrclaws; the page and the app know the old words and the new
 
 ### herdr
 
