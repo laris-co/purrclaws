@@ -204,6 +204,21 @@ public struct WireTask: Decodable, Sendable {
 /// what purrbot shows for the bot of a folder
 public struct WireLook: Codable, Sendable { public var name: String?; public var color: String?; public var iconUrl: String? }
 public struct WireInfo: Decodable, Sendable { public var machine: String?; public var version: String? }
+/// GET /api/model-choice: which model answers in a chat, and which others could
+public struct WireChoice: Codable, Sendable, Equatable {
+  /// service: who is asked, "Z.ai" or a model service of the settings by its name. context: tokens it takes at once
+  public struct Row: Codable, Sendable, Equatable, Identifiable {
+    public var value: String, name: String, service: String; public var context: Int?
+    public var id: String { value }
+    /// "1M", "262k"
+    public var size: String? { context.map { $0 >= 1_000_000 ? "\($0 / 1_000_000)M" : "\($0 / 1000)k" } }
+  }
+  public var engine: String, engineName: String; public var now: String?; public var isChosen: Bool; public var rows: [Row]
+  /// (one that is not offered any more still has a name)
+  public var current: Row? { now.map { n in rows.first { $0.value == n } ?? Row(value: n, name: n.split(separator: "/").last.map(String.init) ?? n, service: n.split(separator: "/").first.map(String.init) ?? "") } }
+  /// The one that answers now, then what the person has added, then the maker with the long list. The order of the server holds within each
+  public var ordered: [Row] { let c = current; return (c.map { [$0] } ?? []) + rows.filter { $0.value != c?.value && $0.service != "Z.ai" } + rows.filter { $0.value != c?.value && $0.service == "Z.ai" } }
+}
 public struct WireUpload: Codable, Sendable { public var path: String; public var mediaType: String? }
 /// one line of GET /api/events: a name and ids, never data
 public struct WireEvent: Decodable, Sendable { public var type: String; public var ids: [String]?; public var id: String?; public var room: String? }

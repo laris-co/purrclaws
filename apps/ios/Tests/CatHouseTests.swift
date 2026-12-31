@@ -41,6 +41,20 @@ struct CatHouseTests {
     #expect(Transcript.staged("20261231035423-a9761a7968054e3a-purr-list.txt") == "purr-list.txt")
     #expect(Transcript.staged("20261231-notes.txt") == "20261231-notes.txt")
   }
+  @Test func theModelThatAnswersComesFirstThenWhatWasAdded() {
+    let c: WireChoice = read(#"""
+      {"engine":"thclaws","engineName":"thClaws","now":"zai/glm-5.3","isChosen":true,"rows":[
+       {"value":"zai/glm-5.4","name":"GLM-5.4","service":"Z.ai","context":262144},{"value":"zai/glm-5.3","name":"GLM-5.3","service":"Z.ai","context":1000000},
+       {"value":"own/tiny","name":"tiny","service":"The box upstairs"}]}
+      """#)
+    #expect(c.ordered.map(\.name) == ["GLM-5.3", "tiny", "GLM-5.4"] && c.current?.size == "1M")
+    #expect(c.rows[0].size == "262k" && c.rows[2].size == nil)
+    // one that is offered no more still has its name, and stands first
+    var gone = c; gone.now = "old/Qwen/one"
+    #expect(gone.current?.name == "one" && gone.current?.service == "old" && gone.ordered.count == 4 && gone.ordered[0].value == "old/Qwen/one")
+    gone.now = nil
+    #expect(gone.current == nil && gone.ordered.map(\.name) == ["tiny", "GLM-5.4", "GLM-5.3"])
+  }
   @Test func whatPressesMostIsTold() {
     var h = house("[\(row("a", 5, tag: "clowder-siam")),\(row("b", 6, tag: "clowder-siam")),\(row("c", 7, tag: "clowder-siam")),\(row("d", 8, tag: "clowder-siam"))]")
     h.seen = ["a": 5, "b": 6, "c": 7]
