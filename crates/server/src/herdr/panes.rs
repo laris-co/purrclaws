@@ -25,6 +25,9 @@ const GOOD_FOR: Duration = Duration::from_secs(3);
 /// How long one herdr session may take to tell about its panes. It takes milliseconds; one that hangs must not hold up
 /// every page that asks who is live.
 const LOOK_FOR: Duration = Duration::from_secs(4);
+/// How long one herdr session may take when somebody is about to write a talk ([`holding`]): a chat turn waits for it, more
+/// than once.
+pub const WRITER_LOOK: Duration = Duration::from_millis(500);
 /// The same for one question of ours.
 const ANSWER: Duration = Duration::from_secs(6);
 /// herdr restores a session's panes when it starts, without the environment we gave them: for this long a pane found in a
@@ -234,6 +237,47 @@ pub fn invalidate(app: &App) {
     s.changes += 1;
 }
 
+/// The last look, when it is still good: nothing is asked.
+pub fn kept(app: &App) -> Option<Vec<LiveAgent>> {
+    let s = lock(&app.panes.seen);
+    s.at.is_some_and(|(_, done)| done.elapsed() < app.settings.limit(GOOD_FOR)).then(|| s.live.clone())
+}
+
+/// The panes that hold this session now, for whoever is about to write it. Only the panes that can matter are asked what
+/// runs in them: those in the session's `folder` (all, when that is not known), the one herdr itself names for it, and the
+/// one it was last seen in. A herdr session that hangs is waited for [`WRITER_LOOK`], not as long as a page waits. One that
+/// did not say in that time holds what the last look saw in it: a slow herdr never frees a talk that is open in it.
+pub async fn holding(app: &App, id: &str, folder: Option<&str>) -> Vec<LiveAgent> {
+    let folder = folder.map(|f| (f.to_string(), home::real(Path::new(f))));
+    let seen: Vec<LiveAgent> = lock(&app.panes.seen).live.iter().filter(|a| a.session_id == id).cloned().collect();
+    let was = seen.iter().map(|a| (a.hsession.clone(), a.pane.clone())).collect();
+    let only = Only { session: id, folder, was };
+    let names = sessions(app).await;
+    let parts = futures::future::join_all(names.iter().map(|n| in_time(app, n, WRITER_LOOK, Some(&only)))).await;
+    let last = |n: &String| seen.iter().filter(|a| a.hsession == *n).cloned().collect();
+    let parts = names.iter().zip(parts).flat_map(|(n, part)| part.unwrap_or_else(|| last(n)));
+    parts.filter(|a| a.session_id == id).collect()
+}
+
+/// Which panes a look for one session asks about.
+struct Only<'a> {
+    session: &'a str,
+    /// its folder, as it was said and as the disk has it
+    folder: Option<(String, PathBuf)>,
+    /// herdr session and pane
+    was: Vec<(String, String)>,
+}
+impl Only<'_> {
+    fn matters(&self, hsession: &str, pane: &Pane, agent: Option<&Agent>) -> bool {
+        let Some((said, real)) = &self.folder else { return true };
+        let there: Vec<&str> = [&pane.cwd, &pane.foreground_cwd].into_iter().filter_map(|c| c.as_deref()).collect();
+        there.is_empty()
+            || there.iter().any(|c| c == said || home::real(Path::new(c)) == *real)
+            || agent.and_then(Agent::session_id) == Some(self.session)
+            || self.was.iter().any(|(h, p)| h == hsession && *p == pane.pane_id)
+    }
+}
+
 /// Both at once, from one look: [`agents`] and [`waiting`].
 pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAgent>) {
     let p = &app.panes;
@@ -257,8 +301,8 @@ pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAge
         tries += 1;
         let (began, changes) = (Instant::now(), lock(&p.seen).changes);
         let names = sessions(app).await;
-        let parts = futures::future::join_all(names.iter().map(|n| in_time(app, n))).await;
-        let (live, waiting): (Vec<_>, Vec<_>) = parts.into_iter().flatten().partition(|a| !a.session_id.is_empty());
+        let parts = futures::future::join_all(names.iter().map(|n| in_time(app, n, LOOK_FOR, None))).await;
+        let (live, waiting): (Vec<_>, Vec<_>) = parts.into_iter().flatten().flatten().partition(|a| !a.session_id.is_empty());
         let mut s = lock(&p.seen);
         if s.changes == changes {
             (s.at, s.live, s.waiting) = (Some((began, Instant::now())), live.clone(), waiting.clone());
@@ -270,17 +314,19 @@ pub(super) async fn look(app: &App, fresh: bool) -> (Vec<LiveAgent>, Vec<LiveAge
     }
 }
 
-async fn in_time(app: &App, name: &str) -> Vec<LiveAgent> {
-    let limit = app.settings.limit(LOOK_FOR);
-    tokio::time::timeout(limit, in_session(app, name)).await.unwrap_or_else(|_| {
-        let error = format!("no answer within {} s", limit.as_secs());
+/// `None`: it did not say in time.
+async fn in_time(app: &App, name: &str, limit: Duration, only: Option<&Only<'_>>) -> Option<Vec<LiveAgent>> {
+    let limit = app.settings.limit(limit);
+    let found = tokio::time::timeout(limit, in_session(app, name, only)).await.ok();
+    if found.is_none() {
+        let error = format!("no answer within {} s", limit.as_secs_f32());
         app.log.add("herdr.read.failed", None, json!({ "hsession": name, "error": error }));
-        vec![]
-    })
+    }
+    found
 }
 
 /// Our engines in one herdr session, in the order of its panes.
-async fn in_session(app: &App, name: &str) -> Vec<LiveAgent> {
+async fn in_session(app: &App, name: &str, only: Option<&Only<'_>>) -> Vec<LiveAgent> {
     let Ok(herdr) = client(app, name) else { return vec![] };
     let (agents, panes, spaces) = tokio::join!(herdr.agents(), herdr.panes(None), herdr.workspaces());
     let (agents, panes) = match (agents, panes) {
@@ -297,7 +343,9 @@ async fn in_session(app: &App, name: &str) -> Vec<LiveAgent> {
         let space = spaces.iter().find(|w| w.workspace_id == p.workspace_id);
         in_pane(app, &herdr, p, agent, space)
     };
-    let found: Vec<_> = futures::stream::iter(panes).map(one).buffered(8).collect().await;
+    let asked =
+        panes.into_iter().filter(|p| only.is_none_or(|o| o.matters(herdr.name(), p, agents.iter().find(|a| a.pane_id == p.pane_id))));
+    let found: Vec<_> = futures::stream::iter(asked).map(one).buffered(8).collect().await;
     found.into_iter().flatten().collect()
 }
 
@@ -517,6 +565,8 @@ pub async fn close(app: &App, hsession: &str, pane: &str) -> Result<(), Fail> {
     let done = client(app, hsession)?.close_pane(pane).await;
     invalidate(app);
     if done.is_ok() {
+        // the last look still has it: [`holding`] must not take it from there again
+        lock(&app.panes.seen).live.retain(|a| a.hsession != or_default(hsession) || a.pane != pane);
         app.tickets.pane_closed(app, hsession, pane);
     }
     Ok(done?)
@@ -647,6 +697,41 @@ mod tests {
         invalidate(&app);
         agents(&app, false).await;
         assert_eq!(herdr.asked("pane.list").len(), looks + 2);
+    }
+
+    #[tokio::test]
+    async fn who_writes_is_not_held_up_by_a_herdr_that_hangs() {
+        let (app, d, herdr) = demo_with(|s| s.slack = 1);
+        let stuck = FakeHerdr::start(&d.path().join(".config/herdr"), "stuck");
+        stuck.on("pane.list", |_| Value::Null);
+        let ms = |t: Instant| t.elapsed().as_millis();
+
+        let t = Instant::now();
+        assert_eq!(agents(&app, true).await.len(), 2);
+        let (whole, asked) = (ms(t), herdr.asked("pane.process_info").len());
+        invalidate(&app);
+
+        let t = Instant::now();
+        let held = holding(&app, "sess-18f605085b7412b7", Some("/home/purr/demo/api")).await;
+        let (one, of) = (ms(t), herdr.asked("pane.process_info").len() - asked);
+        eprintln!("a page's look: {whole} ms, {asked} panes asked · a chat turn's look: {one} ms, {of} panes asked");
+        assert_eq!(held.iter().map(|a| a.pane.as_str()).collect::<Vec<_>>(), ["w1:p1"]);
+        assert!(whole >= 4000 && one < 2000 && of < asked, "{whole} {one} {of} {asked}");
+        // one that is in no folder we know of is looked for everywhere
+        assert_eq!(holding(&app, OMP, None).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_herdr_too_slow_for_a_turn_does_not_free_a_talk_seen_in_it() {
+        const ID: &str = "sess-18f605085b7412b7";
+        let (app, _d, herdr) = demo_with(|s| s.slack = 1);
+        assert_eq!(agents(&app, true).await.len(), 2);
+        herdr.on("pane.list", |_| Value::Null);
+        let held = async || holding(&app, ID, Some("/home/purr/demo/api")).await;
+        assert_eq!(held().await.iter().map(|a| a.pane.as_str()).collect::<Vec<_>>(), ["w1:p1"]);
+        // one that we closed since is not held on to
+        close(&app, "demo", "w1:p1").await.unwrap();
+        assert!(held().await.is_empty());
     }
 
     #[tokio::test]

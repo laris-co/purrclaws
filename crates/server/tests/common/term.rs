@@ -20,11 +20,11 @@ pub const S1: &str = "11111111-2222-3333-4444-555555555555";
 pub const UNKNOWN: &str = "99999999-2222-3333-4444-555555555555";
 
 /// thClaws, as far as a terminal cares: the script it runs, and a file with one message per line as its own history.
-struct Shell(&'static str, PathBuf);
+struct Shell(&'static str, PathBuf, &'static str);
 #[async_trait]
 impl Engine for Shell {
     fn id(&self) -> &'static str {
-        "thclaws"
+        self.2
     }
     fn label(&self) -> &'static str {
         "thClaws"
@@ -57,7 +57,8 @@ impl Engine for Shell {
     async fn sessions(&self, _: Option<&Path>, _: usize) -> Vec<Kept> {
         let Ok(id) = std::fs::read_to_string(self.1.with_file_name("kept")) else { return vec![] };
         let cwd = self.1.parent().map(PathBuf::from).unwrap_or_default();
-        vec![Kept { id, cwd, title: None, first_prompt: "hello".into(), created_at: 1, modified_at: 1 }]
+        let title = std::fs::read_to_string(self.1.with_file_name("titled")).ok();
+        vec![Kept { id, cwd, title, first_prompt: "hello".into(), created_at: 1, modified_at: 1 }]
     }
     async fn history(&self, s: &str) -> Option<Vec<Msg>> {
         if s == UNKNOWN {
@@ -76,8 +77,13 @@ impl Engine for Shell {
 }
 
 pub async fn server(script: &'static str) -> Server {
+    server_as("thclaws", script).await
+}
+
+/// The same under another engine's name.
+pub async fn server_as(engine: &'static str, script: &'static str) -> Server {
     let s = Server::start().await;
-    s.app.engines.add(Arc::new(Shell(script, s.app.settings.home.join("said"))));
+    s.app.engines.add(Arc::new(Shell(script, s.app.settings.home.join("said"), engine)));
     s
 }
 

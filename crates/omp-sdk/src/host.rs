@@ -102,6 +102,8 @@ pub struct Launch {
     pub patience: Patience,
     /// who is asked for the model instead of Z.ai; then no key goes into the host
     pub door: Option<Door>,
+    /// where the keys are, when they are in files
+    pub closed: Vec<PathBuf>,
 }
 
 /// What a turn hears.
@@ -558,7 +560,12 @@ impl Launch {
             heard: Mutex::new(Instant::now()),
             wanted: Mutex::new(Instant::now()),
         });
-        host.send(&Order::Init { sessions: self.sessions.clone(), keys, door: self.door.as_ref().map(|d| (d.address)()) });
+        host.send(&Order::Init {
+            sessions: self.sessions.clone(),
+            keys,
+            door: self.door.as_ref().map(|d| (d.address)()),
+            closed: self.closed.clone(),
+        });
         tokio::spawn(async move {
             while let Some(line) = queue.recv().await {
                 if stdin.write_all(&line).await.is_err() || stdin.flush().await.is_err() {
@@ -875,6 +882,7 @@ mod tests {
             source: None,
             patience: Patience::default(),
             door: None,
+            closed: vec![],
         };
         let omp = Program { bun: "bun".into(), package: "/opt/omp".into(), version: "omp".into() };
         let cache = |c: &Command| {

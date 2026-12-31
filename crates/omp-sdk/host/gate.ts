@@ -1,5 +1,6 @@
 // Which tool calls ask a person, and which are refused outright. omp has its own idea of what is harmless (a web page,
 // a web search); here everything that writes, runs or leaves the machine asks.
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -53,13 +54,36 @@ const ODD_WORDS = "that is not plainly a path: write the path alone, with nothin
 // the kernel's view of processes: this host's own memory, files and channel are in there. And where a container has its
 // secrets: reading a file asks nobody
 const KERNEL = /^\/(proc|dev|sys|run\/secrets)(\/|$)/;
-async function inKernel(p: string, cwd: string): Promise<boolean> {
+/** Also: is it one of `closed`, the places of the keys that the server named, or in one of them? */
+async function shut(p: string, cwd: string, closed: string[] = []): Promise<boolean> {
   const home = p.startsWith("~/") ? homedir() + p.slice(1) : p;
+  const keys = [...closed, ...(await Promise.all(closed.map((c) => realpath(c).catch(() => c))))];
+  const no = (at: string) => KERNEL.test(at) || keys.some((k) => at === k || at.startsWith(k + path.sep));
   for (const n of [home, home.replace(/:[^/]*$/, ""), home.replace(/:.*$/, "")].flatMap((n) => [n, ...alike(n)])) {
     const abs = path.resolve(cwd, n);
-    if (KERNEL.test(abs) || KERNEL.test(await realpath(abs).catch(() => abs))) return true;
+    if (no(abs) || no(await realpath(abs).catch(() => abs))) return true;
   }
   return false;
+}
+
+/** The keys that are in the closed places now: a search over a folder above one of them would answer with its line. */
+function keysIn(closed: string[]): string[] {
+  const files = (p: string): string[] => {
+    try {
+      const is = statSync(p);
+      return is.isDirectory() ? readdirSync(p).flatMap((n) => files(path.join(p, n))) : is.isFile() && is.size < 65536 ? [p] : [];
+    } catch {
+      return [];
+    }
+  };
+  const first = (f: string) => {
+    try {
+      return readFileSync(f, "utf8").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+    } catch {
+      return "";
+    }
+  };
+  return closed.flatMap(files).map(first).filter((k) => k.length >= 8);
 }
 
 /** The other names omp looks for when a file is not there: letters as a Mac writes them, a curly quote, a shell's backslash. */
@@ -102,7 +126,7 @@ export async function isThere(p: string, cwd: string): Promise<boolean> {
 }
 
 /** What a call does, or why it may not run at all. `also`: files outside the folder that this turn was given. */
-export async function classify(tool: string, input: unknown, cwd: string, also: string[] = []): Promise<{ kind: Kind; no?: string; outside?: boolean }> {
+export async function classify(tool: string, input: unknown, cwd: string, also: string[] = [], closed: string[] = []): Promise<{ kind: Kind; no?: string; outside?: boolean }> {
   const kind = KINDS[tool] ?? "other";
   if (!["read", "search", "edit"].includes(kind)) return { kind };
   const kinds: Kind[] = [kind];
@@ -113,7 +137,7 @@ export async function classify(tool: string, input: unknown, cwd: string, also: 
     const scheme = /^["'`(<]*([a-z][a-z0-9+.-]*):\/\//i.exec(p)?.[1]?.toLowerCase();
     if (scheme) kinds.push(SCHEMES[scheme] ?? "other");
     else if (/^["'`(<]*www\./i.test(p)) kinds.push("fetch");
-    else if (await inKernel(p, cwd)) return { kind, no: "files of the kernel and of other processes (/proc, /dev, /sys) and secrets (/run/secrets) are not readable here" };
+    else if (await shut(p, cwd, closed)) return { kind, no: "files of the kernel and of other processes (/proc, /dev, /sys) and secrets (/run/secrets, the files with model keys) are not readable here" };
   }
   // only what is in the folder is read without a question: a file that came with a repo can tell the model to look anywhere
   for (const p of kind === "edit" ? all : parts(all, cwd)) if (!/^["'`(<]*([a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(p) && (await leadsOut(p, cwd, also))) outside = true;
@@ -146,7 +170,7 @@ export async function inside(root: string, cwd: string, p: unknown, also: string
 }
 
 /** The gate as an omp extension: omp's own permission prompt (mode always-ask) and its last check before a tool runs. */
-export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: string) => string; also?: string[]; fence?: { root: string; also: string[] } }) {
+export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: string) => string; also?: string[]; closed?: string[]; fence?: { root: string; also: string[] } }) {
   return (pi: any) => {
     const allowed = new Set<string>();
     const key = (id: string, input: unknown) => `${id} ${JSON.stringify(input ?? null)}`;
@@ -166,7 +190,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
         ctx.resolveToolApproval(e.approvalId, a.ok ? "once" : "deny", a.ok ? undefined : { reason: a.why });
       };
       void (async () => {
-        const c = await classify(e.toolName, e.input, t.cwd, t.also);
+        const c = await classify(e.toolName, e.input, t.cwd, t.also, t.closed);
         const no = c.no ?? (await refused(e.toolName, e.input, c.outside));
         if (no) return say({ ok: false, why: no });
         // omp thinks a person is needed: then one is, whatever the name says
@@ -177,7 +201,7 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     // 2. the last check, with the input that really runs: what omp calls harmless and we do not (web pages, web search)
     //    asks here; a yes counts only for the very same input
     pi.on("tool_call_final", async (e: any, ctx: any) => {
-      const c = await classify(e.toolName, e.input, t.cwd, t.also);
+      const c = await classify(e.toolName, e.input, t.cwd, t.also, t.closed);
       const no = c.no ?? (await refused(e.toolName, e.input, c.outside));
       if (no) return { block: true, reason: no };
       if (!needsPerson(c.kind) || allowed.delete(key(e.toolCallId, e.input))) return undefined;
@@ -187,9 +211,10 @@ export function gate(t: { ask: Ask; cwd: string; tools: string[]; clean: (s: str
     // 3. a key that a command printed never reaches the model, the session file or the page
     pi.on("tool_result", (e: any) => {
       let cut = false;
+      const keys = keysIn(t.closed ?? []);
       const content = (e.content ?? []).map((b: any) => {
         if (b?.type !== "text") return b;
-        const text = t.clean(b.text ?? "");
+        const text = keys.reduce((s, k) => s.replaceAll(k, "<a model key>"), t.clean(b.text ?? ""));
         if (text !== b.text) cut = true;
         return { ...b, text };
       });
@@ -203,12 +228,12 @@ export const withoutMentions = (prompt: string) => prompt.replace(/(^|[\s([{<"'`
 
 /** The same for every other turn, but for files of its own folder: the words of a turn also come from other agents, from a
  *  room or a task, and none of them may have a file read that the model itself would have to ask for. */
-export async function ownMentions(prompt: string, cwd: string): Promise<string> {
+export async function ownMentions(prompt: string, cwd: string, closed: string[] = []): Promise<string> {
   const names = [...prompt.matchAll(/@(?:"([^"]+)"|'([^']+)'|([^\s@]+))/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
   for (const n of names) {
     // the end of a sentence is not part of a name
     const tries = [n, n.replace(/[.,;:!?)\]}"'`>]+$/, "")];
-    for (const p of tries) if (ODD.test(p) || (await leadsOut(p, cwd, []))) return withoutMentions(prompt);
+    for (const p of tries) if (ODD.test(p) || (await leadsOut(p, cwd, [])) || (await shut(p, cwd, closed))) return withoutMentions(prompt);
   }
   return prompt;
 }

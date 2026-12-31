@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::common::term::{S1, UNKNOWN, Ws, info, server};
+use crate::common::term::{S1, UNKNOWN, Ws, info, server, server_as};
 use crate::common::{REMOTE, Server, error};
 use futures::SinkExt;
 use purrclaws::http::who::Role as Rank;
@@ -209,6 +209,29 @@ async fn what_was_said_there_is_in_the_chat_afterwards() {
     let all: Value = s.get(&format!("/api/sessions/{S1}")).await.json().await.unwrap();
     let said: Vec<_> = all.as_array().unwrap().iter().map(|m| m["blocks"][0]["text"].as_str().unwrap_or_default()).collect();
     assert_eq!(said, ["one", "answer to one", "two", "answer to two"], "{all}");
+}
+
+/// #106: omp names a talk by itself once it was in a terminal, and the History lost the words it was listed under.
+#[tokio::test(flavor = "multi_thread")]
+async fn omps_own_name_does_not_replace_the_one_history_had() {
+    let s = server_as("omp", "read a").await;
+    let home = s.app.settings.home.clone();
+    let (mut t, _) = transcripts::Writer::open(&s.app, "omp", &home, S1).unwrap();
+    t.user(json!([{ "type": "text", "text": "count the boxes" }]), 1).unwrap();
+    let title = async || {
+        let all: Value = s.get("/api/sessions").await.json().await.unwrap();
+        all.as_array().unwrap().iter().find(|r| r["sessionId"] == S1).map(|r| r["summary"].clone())
+    };
+    assert_eq!(title().await, Some(json!("count the boxes")));
+    let mut w = Ws::open(&s, &format!("session={S1}&engine=omp"), &[]).await.unwrap();
+    // what omp does in there
+    std::fs::write(home.join("kept"), S1).unwrap();
+    std::fs::write(home.join("titled"), "Box inventory").unwrap();
+    w.type_in("\r").await;
+    w.ended().await;
+    until_so("free again", || !s.app.terminals.is_running(S1)).await;
+    purrclaws::sessions::index::rebuild(&s.app).await;
+    assert_eq!(title().await, Some(json!("count the boxes")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
