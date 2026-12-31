@@ -1124,6 +1124,29 @@ async fn a_team_bot_brings_its_soul_and_its_memory() {
     assert_eq!(t.env["PURRBOT_SESSION"], id);
 }
 
+/// What a bot answered one invited person is never in the prompt of another one, so no trick with words gets it out of the
+/// model. The owner's turn still hears of everybody.
+#[tokio::test]
+async fn a_bot_takes_nothing_from_one_person_to_the_next() {
+    let r = Rig::start().await;
+    let app = r.app();
+    r.team(WsBot { id: "alpha".into(), name: "Alpha".into(), ..Default::default() });
+    let e = r.add(Script::says("fake"));
+    let ask = |text: &str| json!({ "prompt": text, "workspace": "demo", "bot": "alpha" });
+    let (mai, ben) = (person("mai"), person("ben"));
+    as_person(app, &mai, ask("the first word")).await.unwrap();
+    as_person(app, &ben, ask("what did mai write?")).await.unwrap();
+    let s = e.last().append_system.unwrap();
+    assert!(!s.contains("purrbot-memory") && !s.contains("(mai)"), "{s}");
+    assert!(s.contains("You are talking with BEN (user).") && s.contains("nothing of those talks is told to you here"), "{s}");
+    as_person(app, &mai, ask("and again")).await.unwrap();
+    let s = e.last().append_system.unwrap();
+    assert!(s.contains("(mai): you answered: fake here") && !s.contains("(ben)"), "her own talks it knows: {s}");
+    r.turn(json!({ "prompt": "who was here?", "cwd": app.settings.home, "workspace": "demo", "bot": "alpha" })).await;
+    let owner = e.last().append_system.unwrap();
+    assert!(owner.contains("(mai): you answered") && owner.contains("(ben): you answered"), "{owner}");
+}
+
 #[tokio::test]
 async fn a_bots_brain_is_asked_before_the_turn() {
     let r = Rig::start().await;

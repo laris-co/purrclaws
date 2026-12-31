@@ -176,7 +176,7 @@ export function App() {
         ) : route.page === "chats" ? (
           <MobileChats sessions={wsSessions} loose={loose} working={phoneLive.working} waiting={phoneLive.waiting} onSearch={() => setPalette(true)} />
         ) : phone && route.page === "home" ? (
-          <MobileToday sessions={wsSessions} loose={loose} working={phoneLive.working} waiting={phoneLive.waiting} machine={info?.machine ?? null} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
+          <MobileToday sessions={wsSessions} loose={loose} working={phoneLive.working} waiting={phoneLive.waiting} machine={info?.machine ?? null} team={ws?.bots.length} onSearch={() => setPalette(true)} onLive={() => setLiveSheet(true)} />
         ) : (
         <AppRoutes
           route={route}

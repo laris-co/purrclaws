@@ -196,6 +196,8 @@ const TABLE: &[Row] = &[
     ("GET /api/engines", Access::Admin, Guard::None, Filter::None, false, "engines"),
     ("PUT /api/engines/:id", Access::Admin, Guard::None, Filter::None, false, "engines"),
     ("GET /api/engines/:id/models", Access::Admin, Guard::None, Filter::None, false, "engines"),
+    ("GET /api/model-choice", Access::Admin, Guard::None, Filter::None, false, "which model answers in a chat"),
+    ("PUT /api/model-choice", Access::Admin, Guard::None, Filter::None, false, "which model answers in a chat"),
     ("GET /api/model-services", Access::Admin, Guard::None, Filter::None, false, "where models besides Z.ai's are asked"),
     ("PUT /api/model-services/:id", Access::Admin, Guard::None, Filter::None, false, "where models besides Z.ai's are asked"),
     ("DELETE /api/model-services/:id", Access::Admin, Guard::None, Filter::None, false, "where models besides Z.ai's are asked"),

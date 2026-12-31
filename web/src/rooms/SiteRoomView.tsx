@@ -1,4 +1,5 @@
 // One room drawn in the newer looks, with its day lines, times and @mention helpers.
+import { said } from "../lib/errors";
 import { ArrowUp, ChevronLeft } from "lucide-react";
 import { type WsBot } from "../lib/api";
 import { hintsOf } from "../lib/call";
@@ -172,7 +173,7 @@ export function SiteRoomView({
       continue;
     }
     const html = {
-      __html: markMentions(markdown(m.text, { breaks: true }), re, mark),
+      __html: markMentions(markdown(m.error ? said(m.text) : m.text, { breaks: true }), re, mark),
     };
     items.push(
       <div key={m.id} className="flex flex-col gap-2">

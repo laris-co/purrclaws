@@ -91,6 +91,19 @@ pub async fn give(app: &Arc<App>, id: &str, name: Name) -> Result<(), Fail> {
 pub async fn set_title(app: &Arc<App>, id: &str, title: &str) -> Result<(), Fail> {
     give(app, id, Name { title: Some(title.into()), tag: None }).await
 }
+/// A terminal or a pane is about to be opened on this session. omp then gives it a title of its own, which would stand in
+/// the History where the person's first words stood: the name it has now is written down as ours. Only omp names a
+/// session by itself; a name given to a thClaws session is a person's, and keeps counting.
+pub async fn keep_title(app: &Arc<App>, id: &str) {
+    let Some(r) = index::get(app, id).await else { return };
+    let ours = index::transcript_of(app, id).is_some_and(|t| t.title.is_some()) || all(app).get(id).is_some_and(|n| n.title.is_some());
+    if r.engine != "omp" || ours || r.first_prompt.is_empty() {
+        return;
+    }
+    if let Err(e) = set_title(app, id, r.title()).await {
+        app.log.add("session.title.not-kept", Some(id), json!(e.message));
+    }
+}
 /// File a session under a team's bot (`workspaces::store::session_tag`).
 pub async fn set_tag(app: &Arc<App>, id: &str, tag: &str) -> Result<(), Fail> {
     give(app, id, Name { title: None, tag: Some(tag.into()) }).await

@@ -353,6 +353,9 @@ pub struct Model {
     pub display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// tokens it takes at once, when that is known. The page has it in words, in the line above
+    #[serde(skip)]
+    pub context: Option<u32>,
 }
 
 /// A session the engine keeps in its own store.

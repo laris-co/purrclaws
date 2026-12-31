@@ -10,6 +10,11 @@ test("a task's session is called like the task, a room's like the room", () => {
   for (const plain of ["Task from you: buy tea", 'You are in the purrbot room "x', "Task from you (purrbot task 1): \n\nx", "Good morning"]) expect(subjectOf(plain)).toBeUndefined();
 });
 
+test("sessions begun with the new words are known too, and the old ones still", () => {
+  expect(subjectOf(task.replace("purrbot", "purrclaws"))).toBe("Add up what one of each costs");
+  expect(subjectOf(room("Desk").replace("purrbot", "purrclaws"))).toBe("Desk");
+});
+
 test("a title of its own wins, and a long room name is read from the longer first prompt", () => {
   expect(sessionWords({ customTitle: "Tonight", summary: task.slice(0, 120), firstPrompt: task })).toBe("Tonight");
   const long = "Everything that has to happen before the machine is switched off at midnight";
