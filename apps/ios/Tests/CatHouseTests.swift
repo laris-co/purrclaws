@@ -34,6 +34,13 @@ struct CatHouseTests {
     // and nobody who has a chat stands there a second time without one
     #expect(h.bodies().count == 3)
   }
+  @Test func filesHaveTheirOwnNamesAndStandInNoTitle() {
+    let there = "/home/purr/.cache/purrbot/uploads/20261231035423-a9761a7968054e3a-purr-list.txt"
+    let h = house("[\(row("a", 5, tag: "clowder-siam", said: #"What is in it?\n\nAttached files: \#(there) (20261231035423-a9761a7968054e3a-purr-list.txt)"#))]")
+    #expect(body(h, "a")?.title == "What is in it?")
+    #expect(Transcript.staged("20261231035423-a9761a7968054e3a-purr-list.txt") == "purr-list.txt")
+    #expect(Transcript.staged("20261231-notes.txt") == "20261231-notes.txt")
+  }
   @Test func whatPressesMostIsTold() {
     var h = house("[\(row("a", 5, tag: "clowder-siam")),\(row("b", 6, tag: "clowder-siam")),\(row("c", 7, tag: "clowder-siam")),\(row("d", 8, tag: "clowder-siam"))]")
     h.seen = ["a": 5, "b": 6, "c": 7]
