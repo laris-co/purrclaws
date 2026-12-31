@@ -13,8 +13,8 @@ With one of those, purrclaws runs without a Z.ai key at all.
    ```
 
    A server of your own that asks for no key needs no file. The page never shows a key and never asks for one.
-3. **Pick a model**: in the box under a chat, in a member's settings, or for the whole engine in Settings → Engines. Its name says
-   where it is asked: `anthropic/claude-opus-5-6`, `upstairs/qwen3-8b`.
+3. **Pick a model**: in the box under a chat, in the app by the mark in the head of a chat, in a member's settings, or for the whole
+   engine in Settings → Engines. Its name says where it is asked: `anthropic/claude-opus-5-6`, `upstairs/qwen3-8b`.
 
 People you invited (role user) can use a service only after you say so, with the switch in its row: it is your money, or your
 machine.

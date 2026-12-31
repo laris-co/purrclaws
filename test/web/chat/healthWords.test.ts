@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionHealth } from "../../../web/src/lib/api";
-import { healthRows } from "../../../web/src/chat/healthWords";
+import { healthRows, turnFailed, whyOf } from "../../../web/src/chat/healthWords";
 
 const c = (key: string, level: string, text = "", vars?: Record<string, string>) => ({ key, level, text, vars, from: "transcript", proof: "the line" });
 const rows = (...checks: SessionHealth["checks"]) => healthRows({ level: "bad", checks, at: "" });
@@ -29,4 +29,13 @@ test("every other reason has words and a way out", () => {
   }
   // a check this page does not know yet keeps the server's words
   expect(rows(c("new-one", "bad", "as the server says it"))[0]).toMatchObject({ name: "new-one", say: "as the server says it" });
+});
+
+test("a failed last turn is what asks why, and the worst reason is said under it", () => {
+  expect(turnFailed({ messages: [{}, { failed: true }] })).toBe(true);
+  expect(turnFailed({ messages: [{ failed: true }, {}] })).toBe(false); // answered since
+  expect(turnFailed({ messages: [] })).toBe(false);
+  expect(turnFailed(null)).toBe(false);
+  expect(whyOf(rows(c("quota", "ok"), c("context", "warn", "", { pct: "78" }), c("login", "bad")))?.key).toBe("login");
+  expect(whyOf(rows(c("quota", "ok")))).toBeUndefined();
 });

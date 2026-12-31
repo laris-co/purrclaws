@@ -44,6 +44,8 @@ import SwiftUI
   /// what this cat has to do, in the place of what was said (Jobs.swift)
   var isJobs = false
   func toChat() { isJobs = false }
+  /// the card with the models is open over its field (ModelCard.swift)
+  var wantsModel = false
   /// so far a finger has drawn what is shown under the head, on its way to the tab beside it
   var slide: CGFloat = 0
   @ObservationIgnored var turning = 0
@@ -78,6 +80,7 @@ import SwiftUI
       bags = Self.keptBags.removeValue(forKey: Self.seat(s)) ?? []
       (draft, problem, answering) = (Self.drafts[Self.seat(s)] ?? "", nil, nil)
       (talk, asks, isRead, trouble, mark, shown) = ([], nil, false, nil, ("", nil), Self.some)
+      wantsModel = false
     }
     session = s
     guard opens else { return }
@@ -564,6 +567,7 @@ private struct WatchCard: View {
             Txt(s.isNew && !s.about.isEmpty ? s.about : s.isNew ? L("แชตใหม่", "New chat") : s.about, .row, T.text).lineLimit(1).padding(.trailing, 4)
             Image(systemName: desk.symbol(of: s)).font(.system(size: 12)).foregroundStyle(T.text2); Txt(desk.at(s), .body, T.text2).lineLimit(1).fixedSize()
             Spacer(minLength: 6)
+            ModelMark(desk: desk, w: w, s: s)
           }
         }.padding(.horizontal, 20).padding(.bottom, 10)
       }.contentShape(Rectangle()).holds(desk, s, from: .card)
@@ -571,6 +575,7 @@ private struct WatchCard: View {
       Group {
         if w.isJobs, desk.isCat(s) { JobsOfOne(desk: desk, s: s).frame(maxWidth: column) } else { WatchTalk(desk: desk, w: w, s: s).frame(maxWidth: column).frame(width: torn?.talk).opacity(torn?.hides == true ? 0 : 1).frame(minWidth: 0, maxWidth: .infinity) }
       }.modifier(Slides(w: w))
+      if w.wantsModel, !w.isJobs { ModelCard(desk: desk, w: w, s: s, name: name).padding(.horizontal, 12).padding(.bottom, 10).frame(maxWidth: column).transition(.move(edge: .bottom).combined(with: .opacity)) }
       Rectangle().fill(T.line).frame(height: 1)
       Says(desk: desk, w: w, s: s, name: name).frame(maxWidth: column)
     }
