@@ -82,9 +82,7 @@ struct Times {
     /// `1`: every message says when it was written (`at`, ms). The app shows it; the page never asked
     times: Option<String>,
 }
-async fn messages(
-    State(app): State<Arc<App>>, SessionId(id): SessionId, Q(q): Q<Times>, h: HeaderMap,
-) -> Result<Response, Fail> {
+async fn messages(State(app): State<Arc<App>>, SessionId(id): SessionId, Q(q): Q<Times>, h: HeaderMap) -> Result<Response, Fail> {
     let seen = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     let a = history::of(&app, &id, seen).await?;
     let mut r = match a.body {
