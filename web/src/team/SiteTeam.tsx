@@ -1,4 +1,6 @@
 // The Team page in the newer looks (Purple, the Claude look): the page itself and where its charter lives.
+import { place } from "../lib/place";
+import { said as inWords } from "../lib/errors";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Moon, Plus, Power, RotateCw, Sun, Users } from "lucide-react";
 import { useGithub } from "../components/github";
@@ -80,7 +82,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
     const ask = async <T,>(path: string, init?: RequestInit): Promise<T> => {
       const r = await fetch(path, init);
       const d = (await r.json().catch(() => ({}))) as T & { error?: string };
-      if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      if (!r.ok) throw new Error(inWords(d.error ?? `HTTP ${r.status}`));
       return d;
     };
     try {
@@ -179,7 +181,7 @@ export function SiteTeam({ ws, wsId, live, busy, note, act, chat, load, prefill,
                     </button>
                   </span>
                 ))}
-                <span className="text-[13px] leading-4 text-faint">{said ?? (anyLocal ? t("opens the team's herdr session in a terminal window") : t("paste it in a terminal to open the team's herdr session"))}</span>
+                <span className="text-[13px] leading-4 text-faint">{said ?? (anyLocal ? t("opens the team's herdr session in a terminal window") : place.container ? t("paste it in a terminal inside the container to open the team's herdr session") : t("paste it in a terminal to open the team's herdr session"))}</span>
               </>
             ) : (
               <span className="text-[13px] leading-4 text-faint">{NO_SESSION}</span>

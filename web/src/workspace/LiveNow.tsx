@@ -1,4 +1,5 @@
 // A bot's live herdr pane(s) as cards: where it runs, chat or watch, and the attach command.
+import { place } from "../lib/place";
 import { Check, Copy, SquareTerminal } from "lucide-react";
 import { useState } from "react";
 import { showHerdr, type HerdrAgent, type SessionInfo } from "../lib/api";
@@ -37,7 +38,7 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
           "@pane": a.pane,
         })}${w ? `\n${w.git === false ? t("no git") : `⎇ ${w.branch ?? "?"} · ${t("wt @worktree", { "@worktree": w.worktree ?? "main" })}`}` : ""}`;
         const said = opened[a.pane];
-        const note = said === "failed" ? t("could not open WezTerm") : said === "opened" ? t("window opened") : said ? t("window raised") : "";
+        const note = said === "failed" ? (place.container ? t("no window to open on this server") : t("could not open WezTerm")) : said === "opened" ? t("window opened") : said ? t("window raised") : "";
         const title = (s && sessionWords(s)) || a.title || a.sessionId.slice(0, 8);
         const dot = (
           <span className={`relative flex shrink-0 size-[7px]`}>
@@ -45,7 +46,7 @@ export function LiveNow({ agents, sessions }: { agents: HerdrAgent[]; sessions: 
             <span className={`relative inline-flex size-full rounded-full bg-[#2f8a4c] dark:bg-[#5fc48a]`} />
           </span>
         );
-        const openTitle = t("Open this herdr session in a WezTerm window on this computer (raises it if one is already open)");
+        const openTitle = place.container ? t("Focus this herdr session (this server has no window to open)") : t("Open this herdr session in a WezTerm window on this computer (raises it if one is already open)");
         const watchTitle = t("Watch herdr pane @pane live here (the same pane, nothing restarts)", { "@pane": a.pane });
         return (
           <div key={a.pane + a.sessionId} className="flex flex-col gap-3 rounded-[14px] border border-[#5fc48a59] bg-[#5fc48a0a] sp-px-18 py-4">

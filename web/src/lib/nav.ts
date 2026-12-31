@@ -24,7 +24,7 @@ import {
   Bot,
 } from "lucide-react";
 import type { Route } from "./lib";
-import { t } from "./i18n";
+import { keys, t } from "./i18n";
 
 export type NavId = "home" | "sessions" | "new" | "live" | "office" | "bots" | "newbot" | "team" | "rooms" | "tasks" | "workspaces" | "data" | "pair" | "settings" | "proof" | "plugins" | "today" | "chats";
 
@@ -43,7 +43,7 @@ export const NAV: Record<NavId, NavItem> = {
   home: { label: t("Chats"), route: "/", Icon: MessageCircle, on: ["", "chats", "s", "sessions"] },
   // every session, whose it is and which project / folder (Nat 2026-12-16)
   sessions: { label: t("Sessions"), route: "/sessions", Icon: Table2, on: ["sessions"] },
-  new: { label: t("New chat"), route: "/new", Icon: SquarePen, hint: "⇧⌘O", on: ["new"] },
+  new: { label: t("New chat"), route: "/new", Icon: SquarePen, hint: keys("⇧⌘O"), on: ["new"] },
   // Live: the Live board, the Office and Team are three views of one page (tabs, GROUPS below)
   live: { label: t("Live"), route: "/herdr", Icon: Activity, on: ["herdr", "office", "team"] },
   office: { label: t("Office"), route: "/office", Icon: Building2, on: ["office"] },
@@ -57,7 +57,7 @@ export const NAV: Record<NavId, NavItem> = {
   workspaces: { label: t("Workspaces"), route: "/workspaces", Icon: Layers, on: ["workspaces", "rooms", "tasks"] },
   data: { label: t("Your data"), route: "/data", Icon: HardDrive, on: ["data"] },
   pair: { label: t("Pair a phone"), route: "/pair", Icon: Smartphone, on: ["pair"] },
-  settings: { label: t("Settings"), route: "/settings", Icon: Settings, hint: "⌘,", on: ["settings"] },
+  settings: { label: t("Settings"), route: "/settings", Icon: Settings, hint: keys("⌘,"), on: ["settings"] },
   proof: { label: t("Proof"), route: "/proof", Icon: ShieldCheck, on: ["proof"] },
   // the plugin library (MQTT, a Cloudflare tunnel...): a section of Settings, and a page of its own for the palette
   plugins: { label: t("Plugins"), route: "/plugins", Icon: Puzzle, on: ["plugins"] },
@@ -71,7 +71,7 @@ export const NAV: Record<NavId, NavItem> = {
 // (GROUPS), and their old addresses still open them. Every look draws the same rows; only sizes and colours differ.
 export const SIDEBAR_MAIN: NavId[] = ["new"];
 // Search opens the command palette, so it has no page of its own; every sidebar shows it right after New chat
-export const SEARCH = { label: t("Search"), hint: "⌘K" } as const;
+export const SEARCH = { label: t("Search"), hint: keys("⌘K") } as const;
 export const SIDEBAR_REST: NavId[] = ["home", "live", "bots", "workspaces"];
 export const SIDEBAR_FOOTER: NavId[] = ["settings"];
 // The phone's floating tab bar; More opens the sidebar with everything else.

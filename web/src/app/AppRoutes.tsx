@@ -1,4 +1,5 @@
 // The page under App's top bar for each route; a session or New chat is the Terminal view or the chat with its composer.
+import { place } from "../lib/place";
 import { type Dispatch, type SetStateAction, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { GitFork, Lock, Square, SquareTerminal } from "lucide-react";
 import { type Prefs, type SessionInfo, type WsBot, openInHerdr, stopReading, stopTurn } from "../lib/api";
@@ -242,7 +243,7 @@ export function AppRoutes(p: Props) {
                   <button
                     type="button"
                     onClick={() => openInHerdr(sessionId).catch((e) => alert((e as Error).message))}
-                    title={t("Focus that herdr pane and bring its WezTerm window to the front")}
+                    title={place.container ? t("Focus that herdr pane") : t("Focus that herdr pane and bring its WezTerm window to the front")}
                     className="flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[12.5px] text-soft hover:text-ink"
                   >
                     <SquareTerminal size={13} /> {t("Focus")}
@@ -310,7 +311,7 @@ export function AppRoutes(p: Props) {
                       ? openInHerdr(sessionId).catch((e) => alert((e as Error).message))
                       : setHerdrPick({ id: sessionId, title: current ? titleOf(current) : sessionId.slice(0, 8) })
                   }
-                  title={live ? t("Focus this session's herdr pane (@session › @pane) and bring its WezTerm window to the front", { "@session": live.hsession ?? "", "@pane": live.pane }) : t("Fork this session into a new herdr workspace (long run, stays open); this one stays here")}
+                  title={live ? (place.container ? t("Focus this session's herdr pane (@session › @pane)", { "@session": live.hsession ?? "", "@pane": live.pane }) : t("Focus this session's herdr pane (@session › @pane) and bring its WezTerm window to the front", { "@session": live.hsession ?? "", "@pane": live.pane })) : t("Fork this session into a new herdr workspace (long run, stays open); this one stays here")}
                   className={footBtn}
                 >
                   <SquareTerminal size={12} /> {live ? t("Focus in herdr") : t("Run in herdr")}

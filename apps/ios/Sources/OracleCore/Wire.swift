@@ -136,10 +136,14 @@ extension WireSession {
   /// The words purrbot begins a session with that it opens for a task or for a group's round (its server/workspaces/rooms.ts). It names
   /// such a session itself only when the turn has ended well, and forgets it with the task or the group
   private func begins(_ with: String, _ then: String) -> String? { [firstPrompt, summary].lazy.compactMap { $0 }.first { $0.hasPrefix(with) && $0.contains(then) } }
+  /// the name in those words now, and in the sessions of before
+  private static let houses = ["purrclaws", "purrbot"]
   /// the id of the task it was opened for
-  var task: String? { begins("Task from ", "(purrbot task ").flatMap { t in t.range(of: "(purrbot task ").map { String(t[$0.upperBound...].prefix { $0 != ")" }) } } }
+  var task: String? {
+    Self.houses.lazy.compactMap { h in begins("Task from ", "(\(h) task ").flatMap { t in t.range(of: "(\(h) task ").map { String(t[$0.upperBound...].prefix { $0 != ")" }) } } }.first
+  }
   /// no chat of its own
-  var isErrand: Bool { begins("Task from ", "(purrbot task ") != nil || begins("You are ", " in the purrbot room \"") != nil }
+  var isErrand: Bool { task != nil || Self.houses.contains { begins("You are ", " in the \($0) room \"") != nil } }
 }
 public struct WireSessionState: Decodable, Sendable {
   public var session: String; public var state: String; public var title: String?; public var bot: String?; public var cwd: String?; public var pane: String?; public var hsession: String?
