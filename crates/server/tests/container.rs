@@ -301,6 +301,8 @@ async fn the_program_takes_what_the_image_and_the_entrypoint_set() {
     assert!(r["token"].as_str().is_some_and(|t| t.len() == 32), "{r}");
     let v = get("/api/pair").await;
     assert_eq!((&v["port"], &v["container"]), (&json!(4750), &json!(true)));
+    // the page asks this once, and promises no desktop
+    assert_eq!(get("/api/info").await["container"], true);
     // the team that comes with it
     let teams = get("/api/workspaces").await;
     let charter = teams.as_array().unwrap().iter().find(|w| w["source"]["type"] == "charter").expect("the charter's team");

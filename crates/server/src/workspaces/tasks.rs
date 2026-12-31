@@ -219,7 +219,7 @@ pub fn run(app: &Arc<App>, id: &str) -> Result<Task, Fail> {
     })?;
     // The first words are how the native apps tell a task's session from a bot's own chat.
     let prompt = format!(
-        "Task from {} (purrbot task {}): {}\n\n{}\n\nDo the task. When done, end with a short report: what you did, what came out (files, links, numbers), and anything left open.",
+        "Task from {} (purrclaws task {}): {}\n\n{}\n\nDo the task. When done, end with a short report: what you did, what came out (files, links, numbers), and anything left open.",
         t.by,
         t.id,
         t.title,

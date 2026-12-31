@@ -69,7 +69,7 @@ export const HOW = t("Chat works whether a member is awake or asleep. Open keeps
 export const MANUAL = t("Made by hand: no charter repo. A team charter in git (Workspaces → Import → Team charter) gives it one.");
 export const NO_SESSION = (
   <>
-    {t("No herdr session in this team file: add")} <span className="font-mono">{t("session: <name>")}</span> {t("to it, then Open puts members there.")}
+    {t("This team file names no herdr session: Open puts members in one named after the team.")}
   </>
 );
 
