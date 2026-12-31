@@ -523,9 +523,14 @@ fn found(text: &str, secrets: &[&str]) -> Vec<Range<usize>> {
 }
 
 fn masked(text: &str, found: &[Range<usize>]) -> String {
-    let (mut out, mut done) = (String::with_capacity(text.len()), 0);
+    masked_after(text, found, 0)
+}
+
+/// The same without its first `told` bytes, which were shown before.
+fn masked_after(text: &str, found: &[Range<usize>], told: usize) -> String {
+    let (mut out, mut done) = (String::with_capacity(text.len()), told.min(text.len()));
     for r in found {
-        out.push_str(&text[done..r.start]);
+        out.push_str(&text[done.min(r.start)..r.start]);
         out.push_str("<key>");
         done = r.end;
     }
@@ -539,11 +544,16 @@ fn masked(text: &str, found: &[Range<usize>]) -> String {
 pub struct Cutter {
     secrets: Vec<String>,
     held: String,
+    /// how much of `held` [`Cutter::pause`] has shown already
+    told: usize,
 }
+
+/// A held end shorter than this is most likely the end of an ordinary word ("tests" before a secret that begins with "s").
+const SHORT: usize = 4;
 
 impl Cutter {
     pub fn new(secrets: impl IntoIterator<Item = String>) -> Self {
-        Self { secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(), held: String::new() }
+        Self { secrets: secrets.into_iter().filter(|s| s.len() >= 8).collect(), ..Default::default() }
     }
     /// The next piece: what may be shown now.
     pub fn next(&mut self, piece: &str) -> String {
@@ -562,14 +572,27 @@ impl Cutter {
             at = r.start;
         }
         whole.retain(|r| r.end <= at);
-        let shown = masked(&text[..at], &whole);
+        let shown = masked_after(&text[..at], &whole, self.told);
         self.held.drain(..at);
+        self.told = self.told.saturating_sub(at);
         shown
+    }
+    /// Something else is shown next, a tool call or a card: a word must not end up on both sides of it. A held end of
+    /// fewer than 4 bytes is shown now and still remembered, so what follows of a secret is cut out all the same. A longer
+    /// one stays back.
+    pub fn pause(&mut self) -> String {
+        if self.held.len() >= SHORT {
+            return String::new();
+        }
+        let now = self.held[self.told..].to_string();
+        self.told = self.held.len();
+        now
     }
     /// Nothing comes after it: what was held back.
     pub fn rest(&mut self) -> String {
-        let held = std::mem::take(&mut self.held);
-        without_secrets(&held, &self.secrets.iter().map(String::as_str).collect::<Vec<_>>())
+        let (held, told) = (std::mem::take(&mut self.held), std::mem::take(&mut self.told));
+        let all: Vec<&str> = self.secrets.iter().map(String::as_str).collect();
+        masked_after(&held, &found(&held, &all), told)
     }
 }
 
@@ -741,6 +764,27 @@ mod tests {
         assert_eq!(say(&["made-up-", "keys"]).0, "made-up-keys");
         assert_eq!(say(&["short made-made-up-key-1"]).0, "short made-<key>");
         assert_eq!(Cutter::new([]).next("m"), "m");
+    }
+
+    #[test]
+    fn a_card_shows_a_short_end_and_the_rest_of_a_secret_is_still_cut_out() {
+        let cutter = || Cutter::new(["s3cret-value".to_string()]);
+        let mut c = cutter();
+        assert_eq!((c.next("the tests"), c.pause(), c.pause()), ("the test".into(), "s".into(), String::new()));
+        assert_eq!((c.next(" pass"), c.next(" now"), c.rest()), (" pas".into(), "s now".into(), String::new()));
+        // the secret did go on behind the card
+        let mut c = cutter();
+        assert_eq!(c.next("it is s3c") + &c.pause(), "it is s3c");
+        assert_eq!(c.next("ret-") + &c.next("value, ok") + &c.rest(), "<key>, ok");
+        // nothing follows: nothing is told twice
+        let mut c = cutter();
+        assert_eq!(c.next("yes") + &c.pause() + &c.rest(), "yes");
+        // four bytes of it and more wait
+        let mut c = cutter();
+        assert_eq!((c.next("it is s3cr"), c.pause()), ("it is ".into(), String::new()));
+        // an end that stops being a beginning, while another one starts inside it
+        let mut c = Cutter::new(["aab-made-up".to_string()]);
+        assert_eq!(c.next("aa") + &c.pause() + &c.next("a") + &c.next("b-made-up.") + &c.rest(), "aa<key>.");
     }
 
     #[test]

@@ -385,3 +385,12 @@ async fn a_secret_with_a_thought_and_a_tool_call_between_its_pieces_is_not_told(
     assert!(text(&ev).starts_with("it is <key>, done "), "{ev:?}");
     assert!(!format!("{ev:?}").contains("s3cre"), "{ev:?}");
 }
+
+#[tokio::test]
+async fn a_word_that_ends_as_a_secret_begins_stays_whole_before_a_tool_call() {
+    let h = here("uuid", &[("PURRBOT_SECRET_KEY", "s3cret-value")], WARM);
+    let ev = h.run(h.turn("trailing"), Arc::new(DenyAll)).await;
+    let call = ev.iter().position(|e| matches!(e, Event::ToolStart { .. })).unwrap();
+    assert_eq!(text(&ev[..call]), "all tests pass", "{ev:?}");
+    assert_eq!(text(&ev[call..]), "", "{ev:?}");
+}
