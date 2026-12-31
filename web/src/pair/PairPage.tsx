@@ -49,6 +49,16 @@ export function PairPage() {
   };
   const done = () => (history.length > 1 ? history.back() : (location.hash = "#/"));
   const serve = p ? `tailscale serve --bg --https=${p.port + 1} http://127.0.0.1:${p.port}` : "";
+  // a container answers "only from the computer" to every button of anybody else: they get what to type there instead
+  const away = Boolean(p?.container && !p.here);
+  const line = (text: string, what: string) => (
+    <div className="flex items-center gap-2.5 rounded-[14px] bg-raise py-2.5 pr-2.5 pl-3.5">
+      <code className="min-w-0 flex-1 font-mono text-[12.5px] leading-[18px] break-words text-ink">{text}</code>
+      <button type="button" onClick={() => copy(text, what)} className="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3.5 py-2 text-[13px] leading-4 font-bold text-bg">
+        {copied === what ? <Check size={14} /> : <Copy size={14} />} {copied === what ? t("Copied") : t("Copy")}
+      </button>
+    </div>
+  );
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -107,6 +117,12 @@ export function PairPage() {
                   </span>
                 )}
               </div>
+              {away && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-[13px] leading-[18px] text-soft">{t("A new code is made on the computer that runs purrclaws, in the purrclaws folder:")}</p>
+                  {line("docker compose exec purrclaws purrbot pair --new", "new")}
+                </div>
+              )}
             </>
           )}
 
@@ -115,13 +131,14 @@ export function PairPage() {
               <p className="text-[15px] leading-[22px] text-ink">
                 {t("A phone reaches purrclaws through your tailnet, over HTTPS. Serve it there once, on this computer:")}
               </p>
-              <div className="flex items-center gap-2.5 rounded-[14px] bg-raise py-2.5 pr-2.5 pl-3.5">
-                <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-ink">{serve}</code>
-                <button type="button" onClick={() => copy(serve, "serve")} className="flex shrink-0 items-center gap-1.5 rounded-full bg-ink px-3.5 py-2 text-[13px] leading-4 font-bold text-bg">
-                  {copied === "serve" ? <Check size={14} /> : <Copy size={14} />} {copied === "serve" ? t("Copied") : t("Copy")}
-                </button>
-              </div>
-              {p.container ? (
+              {line(serve, "serve")}
+              {away ? (
+                <div className="flex flex-col gap-3">
+                  <p className="text-[15px] leading-[22px] text-ink">{t("Then put the https address it printed into the file .env in the purrclaws folder, and start purrclaws again:")}</p>
+                  {line(`PURRBOT_PAIR_BASE=https://<machine>.<tailnet>.ts.net:${p.port + 1}`, "env")}
+                  {line("docker compose up -d", "up")}
+                </div>
+              ) : p.container ? (
                 <form className="flex flex-col gap-3" onSubmit={(e) => (e.preventDefault(), void serveAt())}>
                   <label htmlFor="pair-base" className="text-[15px] leading-[22px] text-ink">
                     {t("Then paste the https address it printed:")}
