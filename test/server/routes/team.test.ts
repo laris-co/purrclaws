@@ -9,6 +9,9 @@ import { teamRoutes } from "../../../server/routes/team";
 let h: Awaited<ReturnType<typeof harness>>;
 beforeAll(async () => {
   delete process.env.PURRBOT_PREFS;
+  // a data folder of this file's own: the route files share one otherwise, and rooms.test.ts leaves a "demo-team" in it.
+  // Which file runs first is the filesystem's order, so the first test here passed on one machine and not on another
+  delete process.env.PURRBOT_HARNESS_DIR;
   h = await harness((purr) => teamRoutes(purr));
 });
 
