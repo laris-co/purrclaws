@@ -32,8 +32,7 @@ struct Root: View {
       if let o = desk.opener { NewSession(desk: desk, o: o).transition(.opacity) }
       Sides(desk: desk).opacity(desk.opener == nil ? 1 : 0).allowsHitTesting(desk.opener == nil).ignoresSafeArea(.keyboard)
       Corner(desk: desk).opacity(desk.opener == nil ? 1 : 0).allowsHitTesting(desk.opener == nil)
-      Idea(desk: desk)
-      Turner(desk: desk)
+      Foot(desk: desk)
       if let s = desk.seek { Finder(desk: desk, seek: s).transition(.opacity) }
       MenuLayer(desk: desk)
       Zones(desk: desk).ignoresSafeArea(.keyboard)
@@ -45,7 +44,7 @@ struct Root: View {
     .moves(.easeOut(duration: 0.16), desk.opener == nil)
     .background(T.page.ignoresSafeArea())
     .sheet(isPresented: Bindable(desk).showsSettings) { SettingsView(desk: desk) }
-    .onAppear { Self.shown = desk; Boot.shared.ownChat = { Self.shown?.shows($0) }; Boot.shared.ownWork = { Self.shown?.isSending == true }; Boot.shared.ownStep = { [desk] n, v in if n == "settings" { desk.showsSettings = true; return true }; if n == "thumb" { ThumbSpots.show(v); return true }; return await desk.step(n, v) } }
+    .onAppear { Self.shown = desk; Boot.shared.ownChat = { Self.shown?.shows($0) }; Boot.shared.ownWork = { Self.shown?.isSending == true }; Boot.shared.ownStep = { [desk] n, v in if n == "settings" { desk.showsSettings = true; return true }; return await desk.step(n, v) } }
   }
 }
 

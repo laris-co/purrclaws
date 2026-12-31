@@ -50,6 +50,8 @@ public struct Body: Codable, Identifiable, Equatable, Sendable {
   public var slept: Double?
   /// the same conversation is open in another pane as well: two writers of one transcript
   public var isTwin = false
+  /// it leads its team (CatHouse)
+  public var isLead = false
   public var chat: ChatID { "s:" + id }
   /// "ada@garden/library"
   public var place: String { "\(user)@\(host)/\(hsession)" }

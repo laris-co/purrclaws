@@ -27,10 +27,10 @@ private struct PinChip: View {
         FaceView(desk.face(s), size: Hand.tiny + 4).overlay { if mood == .works { SpinArc(mood.ink, width: 2, part: 0.35, seconds: 1.6).padding(-3) } }
           .overlay(alignment: .bottomTrailing) { if mood != .works { Circle().fill(mood.ink).frame(width: 8, height: 8).padding(2).background(T.card, in: .circle).offset(x: 3, y: 3) } }
         Txt(name, .small.weight(.medium), T.text).lineLimit(1)
-        Txt(p.machine.id, .small, T.text2).lineLimit(1)
+        Txt(p.machine.name, .small, T.text2).lineLimit(1)
         if let heat { HeatBadge(heat: heat, ground: T.card).padding(.horizontal, -2) }
       }.padding(.leading, 7).padding(.trailing, 13).frame(height: Hand.pin).background(T.card, in: .capsule).overlay(Capsule().fill(T.ink(over ? 0.06 : 0))).contentShape(Capsule())
-    }.holdable().hand().onHover { over = $0 }.holds(desk, s).accessibilityLabel("\(name), \(p.machine.id), \(mood.words)" + (heat.map { ", " + $0.spoken } ?? ""))
+    }.holdable().hand().onHover { over = $0 }.holds(desk, s).accessibilityLabel("\(name), \(p.machine.name), \(mood.words)" + (heat.map { ", " + $0.spoken } ?? ""))
   }
 }
 
@@ -90,7 +90,7 @@ struct Working: View {
   @State private var stood: [Busy]?
   @Environment(\.isNarrow) private var narrow
   var body: some View {
-    let still = over || desk.menu.isOpen, all = desk.reminded(desk.line(still: still), still: still), ids = Set(all.map(\.id)), late = (still ? stood : nil).map { $0.filter { !ids.contains($0.id) } } ?? desk.behind(all)
+    let still = over || desk.menu.isOpen, all = desk.line(still: still), ids = Set(all.map(\.id)), late = (still ? stood : nil).map { $0.filter { !ids.contains($0.id) } } ?? desk.behind(all)
     if !all.isEmpty || !late.isEmpty { line(all, late).onChange(of: over) { stood = over ? late : nil } }
   }
   private enum Cell: Identifiable { case work(Busy), more(Int), rest(Busy); var id: String { switch self { case .work(let b), .rest(let b): b.id; case .more: "more" } } }
@@ -109,7 +109,7 @@ struct Working: View {
             }
   }
   private func line(_ all: [Busy], _ late: [Busy]) -> some View {
-    let moods = desk.busy.flatMap(\.all).map { Mood($0.session) }, needs = moods.count { $0 == .needs }, works = moods.count - needs, open = desk.showsWork, due = desk.due.count
+    let moods = desk.busy.flatMap(\.all).map { Mood($0.session) }, needs = moods.count { $0 == .needs }, works = moods.count - needs, open = desk.showsWork
     let side: CGFloat = narrow ? 24 : 40, gap: CGFloat = narrow ? 6 : 10, inside = width - 2 * side, full: CGFloat = narrow ? 104 : Hand.orbit
     // (a little closer where that lets one more stand there)
     let room = min(9, max(2, Int((inside + gap) / (full * (narrow ? 1 : 0.92) + gap)))), one = min(full, (inside - gap * CGFloat(room - 1)) / CGFloat(room))
@@ -122,11 +122,10 @@ struct Working: View {
     return VStack(alignment: .leading, spacing: 14) {
       Button { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { desk.showsWork.toggle() } } label: {
         HStack(spacing: 8) {
-          Txt(moods.isEmpty ? due > 0 ? L("ที่ขอให้เตือน", "You asked for it") : L("เพิ่งเสร็จ", "Just finished") : L("กำลังทำงาน", "At work"), .crew, T.text).fixedSize()
+          Txt(moods.isEmpty ? L("คุยล่าสุด", "Lately") : L("กำลังทำงาน", "At work"), .crew, T.text).fixedSize()
           if works > 0 { Txt("\(works)", .crew.weight(.regular), T.text2).monospacedDigit() }
           // (large, whoever waits says so)
           if needs > 0, !open { Txt(L("รอคุณตอบ \(needs)", "\(needs) waiting for you"), .small.weight(.semibold), T.needsText).lineLimit(1).fixedSize().padding(.leading, 4) }
-          if due > 0 { HStack(spacing: 4) { Image(systemName: "bell.fill").font(.system(size: 10.5)).foregroundStyle(T.accentText); Txt(L("เตือน \(due)", due == 1 ? "1 reminder" : "\(due) reminders"), .small.weight(.semibold), T.accentText).fixedSize() }.padding(.leading, 6) }
           Spacer(minLength: 8)
           // (the words stand whole, and as many faces as there is room for)
           if !open { let who = (all.isEmpty ? late : all).map(\.first); ViewThatFits(in: .horizontal) { ForEach([Faces.most, 4, 2, 1], id: \.self) { Faces(desk: desk, sessions: who, ground: T.page, most: $0) }; Color.clear.frame(width: 0, height: 1) }.layoutPriority(1) }
@@ -169,53 +168,19 @@ private struct More: View {
 }
 
 extension Hand {
-  #if os(macOS)
-  static let small: CGFloat = 13, line: CGFloat = 21
-  #else
   static let small: CGFloat = 15, line: CGFloat = 27
-  #endif
 }
 
-/// One oracle, large, in a ring that turns, with its places as small moons on the ring, in the colours of what goes on there. One that works in several places has them under its
-/// name, a line for each: a click reads there. Everybody is as wide as everybody else
+/// One cat, large, in a ring that turns, with its chats as small moons on the ring, in the colours of what goes on there. Everybody is as wide as everybody else
 private struct Orbit: View {
   let desk: Desk, b: Busy, one: CGFloat
   /// it rests: when it stopped, ms
   var stopped: Double? = nil
   /// one has not talked with it for a while: it stands there in grey
   var isFaint = false
-  /// so many lines have room under a name
-  private static let most = 3
   var body: some View {
-    let spots = desk.spots(of: b.first), at = Set(b.all.map(\.id)), named = b.all.count > 1 ? spots.filter { at.contains($0.id) } : [], rest = named.count - Self.most
-    VStack(spacing: 0) {
-      OrbitFace(desk: desk, b: b, spots: spots, stopped: stopped).grayscale(isFaint ? 1 : 0).opacity(isFaint ? 0.6 : 1).fliesFrom(b.id, desk)
-      if !named.isEmpty {
-        VStack(alignment: .leading, spacing: 0) {
-          ForEach(named.prefix(rest == 1 ? Self.most + 1 : Self.most)) { p in
-            // (its worktree; without one the computer says enough, unless it is there twice)
-            NamedMoon(desk: desk, p: p, name: p.isJob || named.count(where: { !$0.isJob && $0.at == p.at }) > 1 ? p.what : p.at)
-          }
-          if rest > 1 { Txt(L("อีก \(rest) ที่", "\(rest) more"), .small, T.text2).padding(.leading, Hand.small + 6).frame(height: Hand.line) }
-        }.padding(.top, 3).padding(.horizontal, 2)
-      }
-    }
-    .frame(width: one).padding(.vertical, 6).background { if desk.isLooked(b) { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(T.ink(0.08)).overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(T.ink(0.22), lineWidth: 1)) } }.padding(.vertical, -6)
-  }
-}
-
-/// one place at work: a small ring that turns, and what it is called
-private struct NamedMoon: View {
-  let desk: Desk, p: Spot, name: String
-  @State private var over = false
-  var body: some View {
-    let mood = Mood(p.session), on = desk.isLooked(p.session), size = Hand.small
-    Button { if let w = desk.looked(p.session), desk.horn == nil || w !== desk.corner { desk.again(w, beside: Desk.isAside) } else { desk.read(p.session) } } label: {
-      HStack(spacing: 6) {
-        ZStack { if on { Circle().fill(mood.ink).padding(4) }; if mood == .works { SpinArc(mood.ink, width: 2, part: 0.65, seconds: 1.6) } else { Circle().strokeBorder(mood.ink, lineWidth: 2) } }.frame(width: size, height: size)
-        Txt(name, .small.weight(on ? .bold : .medium), over || on ? T.text : mood == .needs ? T.needsText : T.worksText).lineLimit(1)
-      }.frame(height: Hand.line).contentShape(Rectangle())
-    }.holdable().hand().onHover { over = $0 }.holds(desk, p.session, alone: true).help("\(p.words)\n\(p.about)").accessibilityLabel("\(p.words), \(p.about)").accessibilityAddTraits(on ? .isSelected : [])
+    OrbitFace(desk: desk, b: b, spots: desk.spots(of: b.first), stopped: stopped).grayscale(isFaint ? 1 : 0).opacity(isFaint ? 0.6 : 1)
+      .frame(width: one).padding(.vertical, 6).background { if desk.isLooked(b) { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(T.ink(0.08)).overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(T.ink(0.22), lineWidth: 1)) } }.padding(.vertical, -6)
   }
 }
 
@@ -224,25 +189,20 @@ private struct OrbitFace: View {
   let desk: Desk, b: Busy, spots: [Spot], stopped: Double?
   @State private var over = false
   var body: some View {
-    let s = b.first, mood = Mood(s), name = desk.names[s.id] ?? s.soul, many = b.all.count, size = Hand.face, bell = desk.bell(of: b), isDue = bell?.remind.isDue == true, heat = desk.heats[b.id] ?? desk.heat(s)
-    let about = many == 1 ? s.about(desk.me) : L("ทำ \(many) ที่", "\(many) at work")
+    let s = b.first, mood = Mood(s), name = desk.names[s.id] ?? s.soul, size = Hand.face, heat = desk.heats[b.id] ?? desk.heat(s), about = s.about
     Button { desk.look(b) } label: {
       VStack(spacing: 0) {
         ZStack {
           if mood == .works { Comet(T.works) } else { Circle().strokeBorder(mood.ink, lineWidth: 3) }
           FaceView(desk.face(s), size: size - 16)
           if spots.count > 1 { Dots(spots: spots, r: size / 2 - 1.5) }
-        }.frame(width: size, height: size).overlay(alignment: .topTrailing) { if mood == .needs { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 19)).symbolRenderingMode(.palette).foregroundStyle(.white, T.needs).background(T.page, in: .circle) } else if let bell { Bell(isDue: bell.remind.isDue).offset(x: 3, y: -3) } }.overlay(alignment: .topLeading) { if let heat { HeatBadge(heat: heat, ground: T.page).offset(x: -5, y: -2) } }
+        }.frame(width: size, height: size).overlay(alignment: .topTrailing) { if mood == .needs { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 19)).symbolRenderingMode(.palette).foregroundStyle(.white, T.needs).background(T.page, in: .circle) } }.overlay(alignment: .topLeading) { if let heat { HeatBadge(heat: heat, ground: T.page).offset(x: -5, y: -2) } }
           .scaleEffect(over ? 1.04 : 1).animation(.easeOut(duration: 0.14), value: over)
         Txt(name, .row.weight(.semibold), T.text).lineLimit(1).truncationMode(.middle).padding(.top, 8)
-        // (several places tell all of that themselves, under it)
-        if many == 1 {
-          if let stopped, !isDue { Txt(Self.ago(stopped), .small, T.text2).lineLimit(1).fixedSize() } else {
-          Txt(isDue && [.done, .free].contains(mood) ? L("เสร็จแล้ว", "has finished") : mood != .works || about.isEmpty ? mood.words : about, .small, mood == .needs ? T.needsText : mood == .works ? T.worksText : isDue ? T.done : T.text2).lineLimit(1) }
-          if isDue { Txt(L("ที่ขอให้เตือน", "you asked for it"), .small, T.accentText).lineLimit(1).padding(.top, 1) } else { HStack(spacing: 4) { Image(systemName: b.all[0].machine.symbol).font(.system(size: 10.5)).foregroundStyle(T.text3); Txt(b.hosts, .small, T.text2).lineLimit(1) }.padding(.top, 1) }
-        }
+        if let stopped { Txt(Self.ago(stopped), .small, T.text2).lineLimit(1).fixedSize() } else { Txt(mood != .works || about.isEmpty ? mood.words : about, .small, mood == .needs ? T.needsText : mood == .works ? T.worksText : T.text2).lineLimit(1) }
+        HStack(spacing: 4) { Image(systemName: b.all[0].machine.symbol).font(.system(size: 10.5)).foregroundStyle(T.text3); Txt(b.hosts, .small, T.text2).lineLimit(1) }.padding(.top, 1)
       }.frame(maxWidth: .infinity).contentShape(Rectangle())
-    }.holdable().hand().onHover { over = $0 }.holds(desk, s, from: .face).help("\(s.place) · \(s.pane)\n\(s.title)").accessibilityLabel([name, b.hosts, mood.words, about, isDue ? L("ที่ขอให้เตือน", "you asked for it") : bell == nil ? "" : L("ตั้งเตือนไว้", "a reminder is set"), heat?.spoken ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+    }.holdable().hand().onHover { over = $0 }.holds(desk, s, from: .face).accessibilityLabel([name, b.hosts, mood.words, about, heat?.spoken ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
   }
 }
 
@@ -251,17 +211,7 @@ extension OrbitFace {
   fileprivate static func ago(_ ms: Double) -> String { let s = Resting.since(ms); return Date.now.timeIntervalSince1970 * 1000 - ms < 60_000 ? s : L(s + "ก่อน", s + " ago") }
 }
 
-/// the person wants to be reminded of this one. Grey: it is set. Blue: now
-private struct Bell: View {
-  let isDue: Bool
-  var body: some View {
-    let d: CGFloat = isDue ? 21 : 19
-    Image(systemName: "bell.fill").font(.system(size: d * 0.52, weight: .semibold)).foregroundStyle(isDue ? .white : T.text2).frame(width: d, height: d).background(isDue ? T.accent : T.chosen, in: .circle).padding(2).background(T.page, in: .circle)
-      .accessibilityLabel(isDue ? L("ถึงเวลาที่ขอให้เตือน", "you asked to be reminded") : L("ตั้งเตือนไว้", "a reminder is set"))
-  }
-}
-
-/// all the places of an oracle as small moons on the ring round its face, always in the same order
+/// all the chats of a cat as small moons on the ring round its face, the newest first
 private struct Dots: View {
   let spots: [Spot], r: CGFloat
   /// in a bow below the face, from the right to the left
@@ -291,7 +241,7 @@ struct ToldBar: View {
           if let undo = t.undo { Button(L("ย้อน", "Undo")) { undo(); desk.told = nil }.buttonStyle(Pill(height: 32)).padding(.leading, 6) }
           Button { desk.told = nil } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(T.text2).frame(width: 30, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain).hand().accessibilityLabel(L("ปิด", "Close"))
         }.padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 9).background(T.bar, in: .capsule).overlay(Capsule().strokeBorder(T.ink(0.12), lineWidth: 0.5)).shadow(color: .black.opacity(0.25), radius: 18, y: 6)
-          .padding(.horizontal, 20).padding(top ? .top : .bottom, top ? 12 : desk.showsIdea ? 82 : 22).transition(.move(edge: top ? .top : .bottom).combined(with: .opacity)).id(t.id)
+          .padding(.horizontal, 20).padding(top ? .top : .bottom, top ? 12 : desk.opener == nil ? 82 : 22).transition(.move(edge: top ? .top : .bottom).combined(with: .opacity)).id(t.id)
           .task(id: t.id) { try? await Task.sleep(for: .seconds(t.seconds)); if !Task.isCancelled, desk.told?.id == t.id { desk.told = nil } }
       }
     }.padding(.leading, ground.left).padding(.trailing, ground.right).moves(.easeOut(duration: 0.22), ground.isFull ? nil : desk.told?.id)

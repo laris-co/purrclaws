@@ -14,6 +14,7 @@ public struct Folder: Codable, Identifiable, Equatable, Sendable {
   /// the same on every computer: "demo-co/solis-oracle"
   public var soul: String { Soul.key(path) }
   public var isOracle: Bool { soul.lowercased().hasSuffix("oracle") }
+  public init(path: String, used: Double, name: String = "") { (self.path, self.used, self.name) = (path, used, name) }
 }
 
 /// a terminal that was just made for a new session. Until Claude Code talks in it nobody else knows it

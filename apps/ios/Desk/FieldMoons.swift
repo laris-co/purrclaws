@@ -1,17 +1,16 @@
-#if os(iOS)
 import OracleCore
 import OracleKit
 import SwiftUI
 
-// The empty field is held, and what one wants most often there comes up over it, round, as the satellites of a face do: the last picture of the screen, a new state of the mission, a picture on
-// the canvas; and Paste, when there is something to paste. The finger goes on to one and lets go, or lets go at once and taps. (Somebody who has begun to write keeps what iPadOS does with a hold.)
+// The empty field is held, and what one wants most often there comes up over it, round, as the satellites of a face do: the last picture of the screen, talking instead of
+// typing, something to do; and Paste, when there is something to paste. The finger goes on to one and lets go, or lets go at once and taps. (Somebody who has begun to write keeps what iPadOS does with a hold.)
 
 extension Watch {
   /// the last picture of the screen goes into the message that is being written, and the cursor waits behind it. Nothing is sent
   func takesLastShot(_ reach: any Reaching) {
     let of = session?.id
     Task {
-      guard await LastShot.allow() else { tells(L("แอปยังไม่ได้รับอนุญาตให้ดูรูป เปิดได้ที่ Settings > Apps > Oracle Desk > Photos", "This app may not see your photos yet. Settings > Apps > Oracle Desk > Photos")); return }
+      guard await LastShot.allow() else { tells(L("แอปยังไม่ได้รับอนุญาตให้ดูรูป เปิดได้ที่ Settings > Apps > purrclaws > Photos", "This app may not see your photos yet. Settings > Apps > purrclaws > Photos")); return }
       guard let f = await LastShot.file() else { tells(L("ไม่พบภาพแคปหน้าจอ", "There is no picture of the screen")); return }
       // (somebody else is open by now: it is not for them)
       guard session?.id == of else { return }
@@ -23,12 +22,12 @@ extension Watch {
 
 struct FieldMoons: ViewModifier {
   let desk: Desk, w: Watch, s: Session
-  private enum Kind: String, CaseIterable { case shot, mission, canvas, paste }
+  private enum Kind: String, CaseIterable { case shot, voice, task, paste }
   @State private var isOpen = false
   @State private var over: Kind?
   @State private var places: [Kind: CGRect] = [:]
   @State private var look: UIImage?
-  private var kinds: [Kind] { Kind.allCases.filter { $0 != .paste || UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages } }
+  private var kinds: [Kind] { Kind.allCases.filter { $0 == .paste ? UIPasteboard.general.hasStrings || UIPasteboard.general.hasImages : $0 != .task || desk.isCat(s) } }
   func body(content: Content) -> some View {
     content.overlay(alignment: .top) {
       if isOpen {
@@ -62,13 +61,13 @@ struct FieldMoons: ViewModifier {
   private func words(_ k: Kind) -> (short: String, full: String, symbol: String) {
     switch k {
     case .shot: (L("แคปล่าสุด", "Last shot"), L("แนบภาพแคปหน้าจอล่าสุด", "Attach the last picture of the screen"), "camera.viewfinder")
-    case .mission: (L("ภารกิจ", "Mission"), L("ขออัปเดตภารกิจ", "Ask for the state of its mission"), "flag.fill")
-    case .canvas: (L("กระดาน", "Canvas"), L("ขออัปเดตภาพบนกระดาน", "Ask for a new picture on its canvas"), Level.canvas.symbol)
+    case .voice: (L("พูด", "Talk"), L("คุยด้วยเสียง", "Talk instead of typing"), "waveform")
+    case .task: (L("งาน", "Task"), L("ให้งาน", "Give a task"), Level.tasks.symbol)
     case .paste: (L("วาง", "Paste"), L("วาง", "Paste"), "doc.on.clipboard")
     }
   }
   private func moon(_ k: Kind, _ i: Int) -> some View {
-    let t = words(k), on = over == k, last = kinds.count - 1, lift = CGFloat(min(i, last - i)) * 16, isDim = s.isAsleep && (k == .mission || k == .canvas)
+    let t = words(k), on = over == k, last = kinds.count - 1, lift = CGFloat(min(i, last - i)) * 16
     return Button { takes(k) } label: {
       VStack(spacing: 6) {
         ZStack {
@@ -78,7 +77,7 @@ struct FieldMoons: ViewModifier {
         }.frame(width: 58, height: 58).shadow(color: .black.opacity(0.4), radius: 14, y: 6)
         Text(t.short).font(.system(size: 13, weight: .semibold)).foregroundStyle(T.text).lineLimit(1).fixedSize().padding(.horizontal, 9).frame(height: 24).background(T.float.opacity(0.95), in: .capsule)
       }.scaleEffect(on ? 1.12 : 1).frame(width: 74).contentShape(Rectangle())
-    }.buttonStyle(.plain).disabled(isDim).opacity(isDim ? 0.4 : 1).padding(.bottom, lift).accessibilityLabel(t.full)
+    }.buttonStyle(.plain).padding(.bottom, lift).accessibilityLabel(t.full)
       .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places[k] = $0 }.animation(.easeOut(duration: 0.12), value: on)
   }
   private func takes(_ k: Kind) {
@@ -86,10 +85,9 @@ struct FieldMoons: ViewModifier {
     switch k {
     case .shot:
       w.takesLastShot(desk.reach)
-    case .mission: if !s.isAsleep { desk.asksForMission(s, w, isNew: desk.mission(of: s) == nil) }
-    case .canvas: if !s.isAsleep { w.toChat(); w.says(L("ช่วยอัปเดตภาพบนกระดานของคุณ (desk canvas) ให้ตรงกับงานตอนนี้ วาดใหม่หนึ่งภาพที่ดูแล้วเข้าใจว่าทำถึงไหน", "Please bring your canvas (desk canvas) up to date: one new picture that shows at a glance where your work stands."), desk.reach) }
+    case .voice: VoiceDoor.shared.open(w, desk.reach)
+    case .task: desk.giving.to = desk.soul(s); w.isJobs = true
     case .paste: w.focus.pastes()
     }
   }
 }
-#endif

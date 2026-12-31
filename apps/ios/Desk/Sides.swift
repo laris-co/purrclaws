@@ -28,7 +28,6 @@ extension Desk {
   func open(_ w: Watch, beside: Bool = Desk.isAside) {
     guard let s = w.session else { return }
     horn = nil
-    hears(s)
     let w = card(for: s, beside: beside)
     w.stand = .open
     lastAway = nil
@@ -60,10 +59,10 @@ extension Desk {
   /// The card is closed. Somebody who is pinned and stands at the sides goes back there
   func shut(_ w: Watch) {
     guard !w.isPin, let s = w.session else { goes(w) { if w.isPin { w.stand = w.rest } else { leave(w) } }; if w.isPin { lastAway = w }; return }
-    let edge = w.edge, all = w.isAll
+    let edge = w.edge
     goes(w) { leave(w) }
     // (closed by mistake, one wants it back at once, at the side where it was. What was being written there is kept anyway)
-    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("ปิดแล้ว", "is closed"), undo: nil, yes: (L("เปิดกลับ", "Open again"), { [weak self] in guard let self else { return }; if fitsTwo { opens(s, at: edge, alone: !all) } else if all { readAll(s) } else { read(s) } }), seconds: 12)
+    told = Told(face: face(s), who: names[s.id] ?? s.soul, what: L("ปิดแล้ว", "is closed"), undo: nil, yes: (L("เปิดกลับ", "Open again"), { [weak self] in guard let self else { return }; if fitsTwo { opens(s, at: edge, alone: true) } else { read(s) } }), seconds: 12)
   }
   /// a finger put it there
   func put(_ w: Watch, _ side: Watch.Side, high: CGFloat, away: Bool) { (w.side, w.high, w.stand) = (side, min(1, max(0, high)), away ? .away : .small) }
@@ -100,8 +99,8 @@ extension Desk {
 
   // ── what the board says of them, and what is remembered ──
   func meets() {
-    // (somebody who sleeps is still there: the card has the way to wake it)
-    let all = machines.flatMap { $0.sessions + $0.asleep }
+    // (every chat, not only the one that stands for its cat in the list)
+    let all = reach.board.souls.flatMap(\.bodies)
     for w in watches { w.meets(all) }
     comeBack(all)
     if pinsAside { setPins() }
@@ -144,10 +143,8 @@ extension Desk {
 struct Sides: View {
   let desk: Desk
   @State private var carried: Carried?
-  #if os(iOS)
   /// a finger is on its way with one of them. It goes back to false by itself also when the system breaks the drag off, and `onEnded` is never told then
   @GestureState private var isDrawn = false
-  #endif
   /// the mouse is down on one, and has not gone anywhere yet
   @State private var pressed: UUID?
   /// it was held first: until the mouse is up again it belongs to the menu, or goes to a side of the window
@@ -211,9 +208,7 @@ struct Sides: View {
     .onChange(of: desk.placed.map { "\($0.id)\($0.side)\($0.rest)\($0.high)\($0.isPin)" } + desk.two.map { $0.side + $0.spot }) { desk.few(); desk.remember() }
     // (the cross stands where the button for an idea is)
     .onChange(of: carried == nil) { desk.isCarrying = carried != nil }
-    #if os(iOS)
     .onChange(of: isDrawn) { if !isDrawn { Task { try? await Task.sleep(for: .milliseconds(80)); if !isDrawn, carried != nil { carried = nil } } } }
-    #endif
   }
   private func goes(_ w: Watch, _ home: CGPoint, _ cross: CGPoint, _ d: CGSize) {
     // (held still first, its menu came up: the finger is on its way to a line of that)
@@ -233,58 +228,10 @@ struct Sides: View {
     if w.stand == .away, side == w.side, -out > 20, -out < 220, -out > abs(d.height) { return desk.open(w) }
     desk.put(w, side, high: (to.y - span.lowerBound) / max(1, span.upperBound - span.lowerBound), away: past || pushed)
   }
-  #if os(iOS)
   private func drag(_ w: Watch, _ home: CGPoint, _ room: CGRect, _ cross: CGPoint) -> some Gesture {
     DragGesture(minimumDistance: 8, coordinateSpace: .named(Self.space)).updating($isDrawn) { _, on, _ in on = true }.onChanged { goes(w, home, cross, $0.translation) }
       .onEnded { d in ends(w, home, room, d.translation, more: CGSize(width: d.predictedEndTranslation.width - d.translation.width, height: d.predictedEndTranslation.height - d.translation.height)) }
   }
-  #else
-  private func drag(_ w: Watch, _ home: CGPoint, _ room: CGRect, _ cross: CGPoint) -> Carry {
-    Carry { state, d, at in
-      let went = carried?.id == w.id || hypot(d.width, d.height) > 6
-      if went || state != .changed { pressed = nil }
-      // (held still first: its menu, and the way to a side of the window)
-      if state == .began { isTaken = false }
-      if isTaken {
-        switch state {
-        case .began, .changed: if !desk.takes(at) { desk.menu.drag(at) }
-        case .ended: if !desk.letsGo(), let id = desk.menu.lift() { desk.chooses(id) }
-        default: desk.taking.ends(); desk.menu.close()
-        }
-        if state != .began, state != .changed { isTaken = false }
-        return
-      }
-      if state == .began {
-        pressed = w.id
-        Task {
-          try? await Task.sleep(for: .seconds(0.32))
-          guard pressed == w.id, let s = w.session else { return }
-          (pressed, isTaken) = (nil, true)
-          desk.holds(s, alone: false, at: at)
-          desk.openMenu(s, from: .face, box: CGRect(x: home.x - Self.full / 2, y: home.y - Self.full / 2, width: Self.full, height: Self.full), at: at, look: .ring)
-        }
-      }
-      switch state {
-      case .began, .changed: if went { goes(w, home, cross, d) }
-      case .ended: if went { ends(w, home, room, d, more: .zero) } else { desk.open(w) }
-      default: carried = nil
-      }
-    }
-  }
-  /// The mouse takes a face along, and a click is a way of no length. AppKit's own: SwiftUI's hears nothing while another app is in front, and beside another app is where this
-  /// window often stands
-  private struct Carry: NSGestureRecognizerRepresentable {
-    let then: (NSGestureRecognizer.State, _ far: CGSize, _ at: CGPoint) -> Void
-    final class Start { var at = CGPoint.zero }
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Start { Start() }
-    func makeNSGestureRecognizer(context: Context) -> NSPressGestureRecognizer { let r = NSPressGestureRecognizer(); r.minimumPressDuration = 0; r.allowableMovement = 10_000; return r }
-    func handleNSGestureRecognizerAction(_ r: NSPressGestureRecognizer, context: Context) {
-      let at = context.converter.location(in: .named(Sides.space))
-      if r.state == .began { context.coordinator.at = at }
-      then(r.state, CGSize(width: at.x - context.coordinator.at.x, height: at.y - context.coordinator.at.y), at)
-    }
-  }
-  #endif
 }
 
 /// One of them: its picture in a ring in the colour of what it does. A click opens it; what it says meanwhile stands beside it for a moment, and a number stays
@@ -327,11 +274,7 @@ private struct SideFace: View {
 }
 
 private extension View {
-  #if os(iOS)
   func carried(by g: some Gesture) -> some View { highPriorityGesture(g) }
-  #else
-  func carried(by g: some NSGestureRecognizerRepresentable) -> some View { gesture(g) }
-  #endif
 }
 
 /// The pins stand at the sides, or in the bar over the page: a click changes that

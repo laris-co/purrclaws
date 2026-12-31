@@ -65,11 +65,7 @@ extension T {
 /// a tablet lies further from the eye than a window on a Mac
 extension Role {
   private static func of(_ size: CGFloat, _ weight: Font.Weight, _ line: CGFloat, _ thai: CGFloat, mono: Bool = false) -> Role {
-    #if os(iOS)
     let k: CGFloat = 1.14
-    #else
-    let k: CGFloat = 1
-    #endif
     return Role((size * k * 2).rounded() / 2, weight, line: (line * k).rounded(), thai: (thai * k).rounded(), mono: mono)
   }
   static let total = Role(104, .semibold, line: 100, thai: 100)
@@ -130,13 +126,9 @@ struct Chevron: View {
 
 /// what differs between a mouse and a finger
 @MainActor enum Hand {
-  #if os(macOS)
-  static let row: CGFloat = 40, tile: CGFloat = 52, crew: CGFloat = 50, machine: CGFloat = 84, level: CGFloat = 26, tiny: CGFloat = 22, pin: CGFloat = 36, face: CGFloat = 74, orbit: CGFloat = 104, host: CGFloat = 42, hasKeys = true
-  #else
   static let row: CGFloat = 48, tile: CGFloat = 60, crew: CGFloat = 60, machine: CGFloat = 94, level: CGFloat = 34, tiny: CGFloat = 26, pin: CGFloat = 44, face: CGFloat = 88, orbit: CGFloat = 122, host: CGFloat = 52
   /// the screen's own keyboard never comes up unasked
   static var hasKeys: Bool { ComposerFocus.hasKeys }
-  #endif
 }
 extension View {
   @ViewBuilder func hand(_ on: Bool) -> some View { if on { hand() } else { self } }

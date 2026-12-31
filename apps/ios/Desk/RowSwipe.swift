@@ -9,26 +9,19 @@ struct RowDeed: Identifiable { let id: String, symbol: String, words: String, in
 
 extension View {
   @ViewBuilder func swiped(_ desk: Desk, _ id: String, _ deeds: [RowDeed]) -> some View {
-    #if os(iOS)
     if deeds.isEmpty { self } else { modifier(RowSwipe(desk: desk, id: id, deeds: deeds)) }
-    #else
-    self
-    #endif
   }
 }
 
 extension Desk {
-  /// what lies behind a row. start: nil where it is not said on which computer
-  func deeds(_ all: [Session], _ title: String, call: @escaping () -> Void, start: (() -> Void)?) -> [RowDeed] {
-    guard !all.isEmpty else { return [] }
+  /// what lies behind a row. start: nil where no chat can begin
+  func deeds(call: @escaping () -> Void, start: (() -> Void)?) -> [RowDeed] {
     var out = [RowDeed(id: "call", symbol: "megaphone.fill", words: L("บอกทุกตัว", "Tell all"), ink: RGB("#2F6FED").color, then: call)]
-    if !free(all).isEmpty { out.append(RowDeed(id: "sleep", symbol: Resting.moon, words: L("ให้หลับ", "Sleep"), ink: RGB("#6B4FBB").color) { [weak self] in self?.ask(many: all, title) }) }
-    if let start { out.append(RowDeed(id: "new", symbol: "plus", words: L("เปิดใหม่", "New"), ink: RGB("#2E7D5B").color, then: start)) }
+    if let start { out.append(RowDeed(id: "new", symbol: "plus", words: L("แชตใหม่", "New"), ink: RGB("#2E7D5B").color, then: start)) }
     return out
   }
 }
 
-#if os(iOS)
 private struct RowSwipe: ViewModifier {
   let desk: Desk, id: String, deeds: [RowDeed]
   @State private var x: CGFloat = 0
@@ -83,4 +76,3 @@ private struct Sideways: UIGestureRecognizerRepresentable {
   func updateUIGestureRecognizer(_ r: UIPanGestureRecognizer, context: Context) { context.coordinator.isOpen = isOpen }
   func handleUIGestureRecognizerAction(_ r: UIPanGestureRecognizer, context: Context) { then(r.state, r.translation(in: r.view?.window).x, r.velocity(in: r.view?.window).x) }
 }
-#endif

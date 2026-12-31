@@ -15,35 +15,29 @@ struct Satellite: Identifiable {
   var second: String? = nil
   /// the place that all of this is about
   var isHere = false
-  /// in orange: so many questions wait behind it
-  var asks = 0
 }
 
 extension Desk {
   /// Always the same ones in the same order, so that a hand finds them without reading. What is there only now and then stands in the list
   func satellites(_ o: OracleMenu.Open, most: Int = OracleMenu.mostPlaces) -> (deeds: [Satellite], places: [Satellite]) {
-    let s = o.session, many = o.spots.count > 1, here = many ? o.spots.first { $0.id == s.id }.map { " · " + called($0, among: o.spots) } ?? "" : ""
-    func deed(_ id: String, _ symbol: String, _ name: String, _ full: String, asks: Int = 0) -> Satellite { Satellite(id: id, what: .deed(symbol), name: name, full: full, asks: asks) }
+    let s = o.session, many = o.spots.count > 1, name = names[s.id] ?? s.soul
+    func deed(_ id: String, _ symbol: String, _ name: String, _ full: String) -> Satellite { Satellite(id: id, what: .deed(symbol), name: name, full: full) }
     var deeds: [Satellite] = []
     for r in o.rows {
       switch r.what {
-      case .wake: deeds.append(deed("wake", r.symbol, L("ปลุก", "Wake"), r.name + here))
-      case .chat: deeds.append(deed("chat", "bubble.left.fill", r.name, L("เปิดแชท", "Open the chat") + here))
-      case .shot: deeds.append(deed("shot", r.symbol, L("แคปล่าสุด", "Last shot"), L("เปิดแชทพร้อมแคปล่าสุด", "Open the chat with the last shot") + here))
-      case .task: deeds.append(deed("task", r.symbol, L("ให้งาน", "Task"), r.name))
-      case .sprout: deeds.append(deed("sprout", r.symbol, L("แตกงาน", "Worktree"), r.name + here))
-      // (sleep, its screen and Oracle One are on its card, one press away; the pin is brought up by hand. All of them stand in the list, too)
+      case .chat: deeds.append(deed("chat", "bubble.left.fill", r.name, L("เปิดแชต", "Open the chat")))
+      case .fresh: deeds.append(deed("fresh", "plus.bubble.fill", r.name, L("เริ่มแชตใหม่กับ \(name)", "Begin a new chat with \(name)")))
+      case .shot: deeds.append(deed("shot", r.symbol, L("แคปล่าสุด", "Last shot"), L("เปิดแชตพร้อมแคปล่าสุด", "Open the chat with the last shot")))
+      case .task: deeds.append(deed("task", r.symbol, r.name, L("ให้งาน \(name)", "Give \(name) a task")))
+      // (a pin is brought up by hand, and the other side is reached with a finger. Both stand in the list, too)
       default: break
       }
     }
-    let order = ["wake", "chat", "shot", "task", "sprout"]
-    deeds.sort { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
-    deeds.append(deed("list", "ellipsis", L("เพิ่มเติม", "More"), L("เพิ่มเติม", "More"), asks: o.rows.first(where: \.asks).flatMap { Int($0.value ?? "") } ?? 0))
+    deeds.append(deed("list", "ellipsis", L("เพิ่มเติม", "More"), L("เพิ่มเติม", "More")))
     guard many else { return (deeds, []) }
     let some = o.spots.count > most ? Array(o.spots.prefix(most - 1)) : o.spots
-    var places = some.map { p in Satellite(id: "spot:" + p.id, what: .spot(p), name: p.at, full: p.what, second: [p.at, Mood(p.session).words].joined(separator: " · "), isHere: p.id == s.id) }
-    if some.count < o.spots.count { places.append(Satellite(id: "places", what: .others("+\(o.spots.count - some.count)"), name: L("อีก \(o.spots.count - some.count) ที่", "\(o.spots.count - some.count) more"), full: L("ดูทั้งหมด \(o.spots.count) ที่", "See all \(o.spots.count) places"))) }
-    places.append(deed("tell", "megaphone.fill", L("บอกทุกที่", "Tell all"), L("บอกทั้ง \(o.spots.count) ที่", "Tell all \(o.spots.count)")))
+    var places = some.map { p in Satellite(id: "spot:" + p.id, what: .spot(p), name: p.what, full: p.what, second: [Self.ago(said(p.session)), Mood(p.session).words].joined(separator: " · "), isHere: p.id == s.id) }
+    if some.count < o.spots.count { places.append(Satellite(id: "places", what: .others("+\(o.spots.count - some.count)"), name: L("อีก \(o.spots.count - some.count) แชต", "\(o.spots.count - some.count) more"), full: L("ดูทั้ง \(o.spots.count) แชต", "See all \(o.spots.count) chats"))) }
     return (deeds, places)
   }
   /// Where they stand in a window of this size, and nil where there is no room for them: the list has it then
@@ -60,7 +54,6 @@ extension Desk {
   }
   private static func wide(_ s: Satellite, _ k: CGFloat) -> CGFloat {
     func w(_ words: String, _ bold: Bool) -> CGFloat { ceil((words as NSString).size(withAttributes: [.font: Hand.font(Role.small.size * k, bold: bold)]).width) + 2 }
-    if case .spot(let p) = s.what { return max(w(p.at, true), w(p.what, false)) }
     return w(s.name, true)
   }
 }
@@ -72,18 +65,11 @@ extension OracleMenu.Open {
 }
 
 extension Hand {
-  #if os(macOS)
-  static func font(_ size: CGFloat, bold: Bool) -> NSFont { .systemFont(ofSize: size, weight: bold ? .semibold : .regular) }
-  /// (under the window's own buttons)
-  static let top: CGFloat = 34
-  static func ring(isSlim: Bool, _ k: CGFloat) -> MoonRing.Size { MoonRing.Size(moon: 46, line: 21 * k, two: 39 * k, name: 74 * k, beside: 124 * k, least: 128 + 20 * (k - 1), most: 260) }
-  #else
   static func font(_ size: CGFloat, bold: Bool) -> UIFont { .systemFont(ofSize: size, weight: bold ? .semibold : .regular) }
   static let top: CGFloat = 6
   static func ring(isSlim: Bool, _ k: CGFloat) -> MoonRing.Size {
     isSlim ? MoonRing.Size(moon: 50, line: 24 * k, two: 45 * k, name: 70 * k, beside: 104 * k, least: 124, most: 240) : MoonRing.Size(moon: 56, line: 24 * k, two: 45 * k, name: 86 * k, beside: 140 * k, least: 150 + 24 * (k - 1), most: 300)
   }
-  #endif
 }
 
 /// the face in the middle, and all of them round it
@@ -101,7 +87,7 @@ struct Satellites: View {
           .animation(Motion.isLess ? .easeOut(duration: 0.12) : .spring(duration: 0.32, bounce: 0.34).delay(Double(i) * 0.011), value: out)
       }
       // (it is a button, too: a click on a face opens its chat, here as on the page)
-      Button { desk.chooses("chat") } label: { planet }.buttonStyle(.plain).hand().accessibilityLabel(L("เปิดแชทกับ \(name)", "Open the chat with \(name)"))
+      Button { desk.chooses("chat") } label: { planet }.buttonStyle(.plain).hand().accessibilityLabel(L("เปิดแชตกับ \(name)", "Open the chat with \(name)"))
         .position(out ? ring.c : from).animation(Motion.isLess ? nil : .spring(duration: 0.3, bounce: 0.2), value: out).zIndex(1)
       if let on { lens(ring.moons[on], all[on]).zIndex(3).allowsHitTesting(false).accessibilityHidden(true) }
     }
@@ -137,7 +123,7 @@ struct Satellites: View {
   private var planet: some View {
     let w = MenuWho(desk, o.session), mood = w.mood, isSide = o.from == .face && !o.isTall, size: CGFloat = isSide ? Hand.bubble + 20 : Hand.face
     let isLow = ring.c.y + size / 2 + 54 > room.height, wide = min(ring.r * 1.12, 2 * (min(ring.c.x, room.width - ring.c.x) - 8))
-    return FaceView(desk.face(o.session), size: size - (isSide ? 20 : 16)).opacity(o.session.isAsleep ? 0.5 : 1).frame(width: size, height: size)
+    return FaceView(desk.face(o.session), size: size - (isSide ? 20 : 16)).frame(width: size, height: size)
       .background { Circle().fill(T.page) }
       .overlay { if mood == .works { Comet(T.works) } else { Circle().strokeBorder(mood == .free ? T.ink(0.25) : mood.ink, lineWidth: 3) } }
       .overlay(alignment: .topTrailing) { if mood == .needs, !isSide { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 19)).symbolRenderingMode(.palette).foregroundStyle(.white, T.needs).background(T.page, in: .circle) } }
@@ -162,14 +148,12 @@ struct Satellites: View {
     switch s.what {
     case .deed(let symbol):
       Circle().fill(isOn ? T.accent : T.text).frame(width: z, height: z).overlay { Image(systemName: symbol).font(.system(size: z * 0.38, weight: .semibold)).foregroundStyle(isOn ? .white : T.onText) }
-        .overlay(alignment: .topTrailing) { if s.asks > 0 { Text("\(s.asks)").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20).background(T.needs, in: .capsule).overlay(Capsule().strokeBorder(T.page, lineWidth: 2).padding(-1)).offset(x: 5, y: -4) } }
         .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
     case .spot(let p):
       let mood = Mood(p.session)
       Circle().fill(LinearGradient(colors: [T.moonTop, T.moonLow], startPoint: .top, endPoint: .bottom)).frame(width: z, height: z)
         .overlay { Image(systemName: p.symbol).font(.system(size: z * 0.36)).foregroundStyle(T.text) }
         .overlay { if mood == .works, !isOn { SpinArc(mood.ink, width: 3, part: 0.7, seconds: 1.8); Circle().strokeBorder(mood.ink.opacity(0.35), lineWidth: 3) } else { Circle().strokeBorder(isOn ? T.text : mood.ink, lineWidth: 3) } }
-        .overlay(alignment: .bottomTrailing) { if p.isJob { Image(systemName: "arrow.triangle.branch").font(.system(size: 9, weight: .bold)).foregroundStyle(T.onText).frame(width: 18, height: 18).background(T.text2, in: .circle).overlay(Circle().strokeBorder(T.page, lineWidth: 2).padding(-1.5)).offset(x: 2, y: 2) } }
         .shadow(color: isOn ? mood.ink.opacity(0.6) : .black.opacity(0.3), radius: isOn ? 14 : 8, y: isOn ? 0 : 3)
     case .others(let n):
       Circle().fill(LinearGradient(colors: [T.moonTop, T.moonLow], startPoint: .top, endPoint: .bottom)).frame(width: z, height: z).overlay { Text(n).font(.system(size: z * 0.34, weight: .semibold)).foregroundStyle(T.text) }
@@ -181,7 +165,7 @@ struct Satellites: View {
     let isBeside = m.side == .left || m.side == .right, away = ring.size.moon + (isBeside ? 8 : 1), w = m.name.width
     return VStack(alignment: m.side == .left ? .trailing : m.side == .right ? .leading : .center, spacing: 0) {
       Txt(s.name, .small.weight(s.isHere || s.second == nil ? .semibold : .medium), T.text).lineLimit(1)
-      if case .spot(let p) = s.what { Txt(p.what, .small, s.isHere ? T.text : T.text2).lineLimit(1) }
+      if case .spot(let p) = s.what { Txt(Desk.ago(desk.said(p.session)), .small, s.isHere ? T.text : T.text2).lineLimit(1) }
     }.frame(width: w, alignment: m.side == .left ? .trailing : m.side == .right ? .leading : .center).fixedSize()
       .offset(x: m.side == .right ? away : m.side == .left ? -away : 0, y: m.side == .over ? -away - 2 : m.side == .under ? away + 2 : 0)
   }

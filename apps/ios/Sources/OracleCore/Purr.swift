@@ -5,6 +5,7 @@ public struct PurrError: Error, Equatable, Sendable, LocalizedError {
   public var status: Int
   public var message: String
   public var writer: String?
+  public init(status: Int, message: String, writer: String? = nil) { (self.status, self.message, self.writer) = (status, message, writer) }
   public var errorDescription: String? { message }
   /// purrbot did not answer at all. The kit has the words for a person (Say.problem)
   public static let noConnection = PurrError(status: 0, message: "no connection")

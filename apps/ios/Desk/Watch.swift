@@ -35,121 +35,29 @@ import SwiftUI
   static let roomy: CGFloat = 740
   /// it stands open, and has its own place in a window with room for it
   var isBeside: Bool { session != nil && stand == .open }
-  private(set) var session: Session? { didSet { if oldValue?.id != session?.id { version += 1 } } }
+  private(set) var session: Session?
   var stand = Stand.open { didSet { if stand == .open { news = 0; word = nil } else { Self.count += 1; used = Self.count; if !isKept { came = Self.count }; (isKept, rest, stays) = (true, stand, false) } } }
   private static var count = 0
-  private(set) var talk: [Message] = [] { didSet { version += 1 } }
+  private(set) var talk: [Message] = []
 
   // ── all its places at once ──
-  /// What was said in every place of this oracle, one after the other by the clock; or in one of them alone
-  private(set) var isAll = false
-  /// a place beside the one that is looked at, as it was read last. trouble: why it could not be read
-  private struct Other { var session: Session, talk: [Message] = [], etag: String? = nil, trouble: String? = nil }
-  private var others: [String: Other] = [:] { didSet { version += 1 } }
-  /// a message, where it was said, and when
-  struct Line: Identifiable { let message: Message, from: Session, at: Date; var id: String { message.id } }
-  /// its terminal instead of what was said, until one goes back to the chat: of the place the words go to, also while all of them are looked at
-  var isScreen = false { didSet { if isScreen { (isCanvas, isMission) = (false, false) } } }
-  /// what it is after, and how far it is (MissionView.swift)
-  var isMission = false { didSet { if isMission { (isScreen, isCanvas) = (false, false) } } }
-  func toChat() { (isScreen, isCanvas, isMission) = (false, false, false) }
-  /// its card about tokens was asked for by hand (TokenCard.swift)
-  var wantsToken = false
+  /// what this cat has to do, in the place of what was said (Jobs.swift)
+  var isJobs = false
+  func toChat() { isJobs = false }
   /// so far a finger has drawn what is shown under the head, on its way to the tab beside it
   var slide: CGFloat = 0
   @ObservationIgnored var turning = 0
-  /// what lies on its canvas, in the place of what was said
-  var isCanvas = false { didSet { if isCanvas { (isScreen, isMission) = (false, false) } } }
-  func turn(all: Bool) {
-    guard all != isAll else { return }
-    (isAll, shown) = (all, Self.some)
-    scroller.waitsAbove(false); scroller.jump(animated: false)
-  }
-  /// how many of its other places were not read yet
-  func unread(_ places: [Session]) -> Int { places.count { $0.id != session?.id && others[$0.id] == nil } }
-  /// why nothing new can be read there
-  func trouble(at p: Session) -> String? { p.id == session?.id ? trouble : others[p.id]?.trouble }
-  /// the last thing it began there
-  func doing(at p: Session) -> String { Self.doing(p.id == session?.id ? talk : others[p.id]?.talk ?? []) }
-
-  /// counts whatever `everywhere` is made of: it is put together once for each change, and not each time somebody asks
-  private var version = 0
-  @ObservationIgnored private var joined: (version: Int, lines: [Line])?
-  /// Everything by the clock. A place that was read only from some point on says so there: before it something may be missing
-  var everywhere: [Line] {
-    let now = version
-    if let j = joined, j.version == now { return j.lines }
-    let all = join()
-    joined = (now, all)
-    return all
-  }
-  func join() -> [Line] {
-    guard let s = session else { return [] }
-    var out: [Line] = [], seen: Set<String> = []
-    for (p, all) in [(s, lines)] + others.values.filter({ $0.session.id != s.id }).sorted(by: { $0.session.id < $1.session.id }).map({ ($0.session, $0.talk.filter(Self.isRead)) }) {
-      var before = Date.distantPast
-      for (i, m) in all.enumerated() {
-        // (what has no time of its own stands with what follows it, or else with what came before)
-        let at = m.said ?? m.at ?? all[i...].lazy.compactMap { $0.at }.first ?? before
-        before = at
-        var m = m
-        if Self.isCut(m) { m.id += "·" + p.id }
-        // (a worktree's conversation may begin as a copy of another one: that part stands there once)
-        if seen.insert(m.id).inserted { out.append(Line(message: m, from: p, at: at)) }
-      }
-    }
-    return out.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
-  }
-  /// Reads the places beside this one for as long as all of them are looked at, each by itself: a computer that takes long holds up nobody. One at work is asked
-  /// every two seconds and the others now and then; where nothing is new that costs a line
-  func followOthers(_ reach: any Reaching, places: @escaping () -> [Session], isSeen: @escaping () -> Bool) async {
-    let ids = places().map(\.id).filter { $0 != session?.id }
-    if others.keys.contains(where: { !ids.contains($0) }) { others = others.filter { ids.contains($0.key) } }
-    await withTaskGroup(of: Void.self) { g in
-      for id in ids {
-        g.addTask { @MainActor in
-          var last = Date.distantPast, fine = true
-          while !Task.isCancelled {
-            if isSeen(), let p = places().first(where: { $0.id == id }), Date.now.timeIntervalSince(last) > Thrift.shared.wait(!fine ? 20 : Mood(p) == .works ? 1.5 : 12) {
-              fine = await self.readOther(p, reach)
-              last = .now
-            }
-            try? await Task.sleep(for: .seconds(Thrift.shared.wait(2)))
-          }
-        }
-      }
-    }
-  }
-  /// false: that did not work
-  @discardableResult private func readOther(_ p: Session, _ reach: any Reaching) async -> Bool {
-    let was = others[p.id], soul = session?.soul
-    var o = was ?? Other(session: p), isNew = was == nil
-    do {
-      if let got = try await reach.transcript(p.id, etag: o.etag) { (o.etag, o.talk, isNew) = (got.etag, await Self.messages(got.messages), true) }
-      o.trouble = nil
-    } catch { o.trouble = (error as? PurrError)?.message ?? error.localizedDescription }
-    // (somebody else is looked at by now, or that place itself)
-    guard !Task.isCancelled, let s = session, s.soul == soul, s.id != p.id else { return true }
-    if isNew || o.trouble != was?.trouble { others[p.id] = o }
-    return o.trouble == nil
-  }
   private static func isRead(_ m: Message) -> Bool {
     m.author == .note ? isCut(m) : !m.text.isEmpty || !m.files.isEmpty || m.failure != nil || m.steps.contains { $0.kind == .tool || $0.kind == .say && $0.text?.isEmpty == false }
   }
 
-  /// the question on its screen while it waits for the person
+  /// what it asks while it waits for the person: a card to allow, or a question of its own
   private(set) var asks: WireMenu?
-  /// herdr says that it asks, and no question can be read there: what stands on its screen instead. (Looked at again every few seconds, for one may come)
-  private(set) var instead: String?
-  /// it works in truth: Claude Code says so at the foot of its screen
-  var isAtWork: Bool { asks == nil && instead?.localizedCaseInsensitiveContains("esc to interrupt") == true }
   /// the first look at it is over
   private(set) var isRead = false
   /// steps that are unfolded, and what is unfolded in them (Steplines.swift)
   var unfolded: Set<String> = []
   private(set) var trouble: String?
-  /// what its terminal shows, where there is no transcript that could be read
-  private(set) var terminal: String?
   /// where the card is scrolled to, and how many of its messages are there by now: further up more of them come
   let scroller = ChatScroller()
   private(set) var shown = Watch.some
@@ -160,21 +68,16 @@ import SwiftUI
   /// what was read last, and of whom: it is asked for again only when it has changed
   @ObservationIgnored private var mark: (of: String, etag: String?) = ("", nil)
   /// a conversation begun anew in the same pane is still the one that is looked at
-  /// (those who sleep have no pane: each is one by itself)
-  private static func seat(_ s: Session) -> String { "\(s.place) \(s.pane.isEmpty ? s.session : s.pane)" }
+  private static func seat(_ s: Session) -> String { "\(s.place) \(s.pane)" }
 
   /// where the one stands that is looked at
   var seat: String { session.map(Self.seat) ?? "" }
   func look(_ s: Session, opens: Bool = true) {
     if session.map(Self.seat) != Self.seat(s) {
-      let known = others[s.id]
       if let old = session { (Self.drafts[Self.seat(old)], Self.keptBags[Self.seat(old)]) = (draft, bags) }
       bags = Self.keptBags.removeValue(forKey: Self.seat(s)) ?? []
-      // from one place of an oracle to another: both are there already
-      if let old = session, old.soul == s.soul { if isRead { others[old.id] = Other(session: old, talk: talk, etag: mark.of == old.id ? mark.etag : nil, trouble: trouble) }; others[s.id] = nil } else { others = [:] }
-      (draft, problem, answering, ticked, terminal) = (Self.drafts[Self.seat(s)] ?? "", nil, nil, [], nil)
+      (draft, problem, answering) = (Self.drafts[Self.seat(s)] ?? "", nil, nil)
       (talk, asks, isRead, trouble, mark, shown) = ([], nil, false, nil, ("", nil), Self.some)
-      if let known, !known.talk.isEmpty { (talk, isRead, mark) = (known.talk, true, (s.id, known.etag)) }
     }
     session = s
     guard opens else { return }
@@ -183,7 +86,7 @@ import SwiftUI
     // (the cursor goes there by itself only where that brings up no keyboard)
     focus.take()
   }
-  func close() { if let old = session { (Self.drafts[Self.seat(old)], Self.keptBags[Self.seat(old)]) = (draft, bags) }; (draft, problem, bags, wantsToken) = ("", nil, [], false); toChat(); focus.drop(); (session, talk, asks, isRead, trouble, news, word, mark) = (nil, [], nil, false, nil, 0, nil, ("", nil)); others = [:] }
+  func close() { if let old = session { (Self.drafts[Self.seat(old)], Self.keptBags[Self.seat(old)]) = (draft, bags) }; (draft, problem, bags) = ("", nil, []); toChat(); focus.drop(); (session, talk, asks, isRead, trouble, news, word, mark) = (nil, [], nil, false, nil, 0, nil, ("", nil)) }
   /// what the board says of it by now. It stays as it was last seen when it is there no more
   func meets(_ all: [Session]) { if let s = session, let now = all.first(where: { $0.id == s.id }) ?? all.first(where: { Self.seat($0) == Self.seat(s) }), now != s { session = now } }
 
@@ -193,15 +96,11 @@ import SwiftUI
       if let s = session, isSeen() {
         do {
           try await read(s, reach)
-          // hours of work and hardly a word in them: once further up by itself, so that there is something to read
-          if lines.count < 8, lines.prefix(2).contains(where: Self.isCut), !isRead, reach.readsMore(s.id) { try await read(s, reach) }
           let asks = Mood(s) == .needs ? try? await reach.menu(s.id) : nil
-          let shows = Mood(s) == .needs && asks == nil ? (try? await reach.screen(s.id)).map(Self.trimmed) : nil
-          if session?.id == s.id { stands(asks); (isRead, trouble, terminal) = (true, nil, nil); if instead != shows { instead = shows } }
+          if session?.id == s.id { stands(asks); (isRead, trouble) = (true, nil) }
         } catch {
           if Task.isCancelled { return }
-          let why = (error as? PurrError)?.message ?? error.localizedDescription, text = why == "no transcript" ? try? await reach.screen(s.id) : nil
-          if session?.id == s.id { (isRead, trouble, terminal) = (true, why, text.map(Self.trimmed)) }
+          if session?.id == s.id { (isRead, trouble) = (true, (error as? PurrError)?.message ?? error.localizedDescription) }
         }
       }
       if stand == .open, isSeen(), let s = session { reach.sees(s.id) }
@@ -292,8 +191,6 @@ import SwiftUI
     guard session != nil else { return }
     // (an answer takes words alone)
     guard asks == nil else { problem = Say.problem(PurrError.asks); return }
-    // (the beginning that the empty canvas puts there says nothing yet)
-    guard draft.trimmingCharacters(in: .whitespaces) != Self.draws.trimmingCharacters(in: .whitespaces) || !bags.isEmpty else { problem = L("พิมพ์ต่อว่าอยากให้วาดอะไร", "Say what it shall draw"); return }
     guard bags.count < 10 else { problem = Say.problem(PurrError.tooMany.message); return }
     problem = nil
     bags.append(Bag(name, local, reach, fetch))
@@ -304,23 +201,22 @@ import SwiftUI
   func files(of m: Message) -> [Attachment] { sentFiles[m.id].flatMap { $0.count == m.files.count ? $0 : nil } ?? m.files }
 
   // ── writing back ──
-  let focus = ComposerFocus(), slash = Slash()
+  let focus = ComposerFocus()
   /// what one is writing to them. Everybody has a draft of their own for as long as the app is open
   var draft = ""
   private static var drafts: [String: String] = [:]
   /// words that went out and do not stand in the transcript yet. known: messages of the same words that stood there before
   /// session: one that was asleep has another pane when it has heard them
   private struct Mine { let seat: String, session: String; var message: Message; let known: Set<String> }
-  private var mine: [Mine] = [] { didSet { version += 1 } }
+  private var mine: [Mine] = []
   /// words, pictures or an answer are still on their way
   var isSending: Bool { answering != nil || mine.contains { $0.message.delivery == .sending } }
   /// why the last words, or the last answer, did not get there
   private(set) var problem: String?
   func tells(_ p: String) { problem = p }
-  /// the answer that is on its way, and what is ticked where a question takes several
+  /// the answer that is on its way
   private(set) var answering: Int?
-  var ticked: Set<Int> = []
-  /// since when the question stands there, and the one that was answered just now: its terminal still shows it for a moment
+  /// since when the question stands there, and the one that was answered just now: it may still be told of for a moment
   @ObservationIgnored private var asked = Date.distantPast
   @ObservationIgnored private var done: (question: WireMenu, at: Date)?
   private static func same(_ a: String, _ b: String) -> Bool { a.filter { !$0.isWhitespace } == b.filter { !$0.isWhitespace } }
@@ -329,16 +225,9 @@ import SwiftUI
     if let d = done, d.at.timeIntervalSinceNow > -4, d.question.asks(now) { return }
     if let now, now.asks(asks) { return }
     if now == nil, asks == nil { return }
-    (asks, asked, ticked) = (now, .now, Set(now?.options.filter { $0.on == true }.map(\.n) ?? []))
+    (asks, asked) = (now, .now)
   }
-  /// The same way as from Oracle One: into its terminal, also while it works. While it asks something the words are the answer, if the question takes some
-  /// It shall make a picture of itself. What stands in the field stays there
-  func asksForFace(_ reach: any Reaching) {
-    guard asks == nil, session != nil, !hasAskedForFace else { return }
-    toChat()
-    says(L("ช่วยตั้งรูปประจำตัวของคุณเองหน่อย ในแอปคุณยังเป็นแค่ตัวอักษรอยู่ ใช้ \(Self.facePart) ถ้ามีรูปเดิมอยู่แล้วใช้รูปนั้นได้เลย ถ้าไม่มีวาดใหม่ให้เป็นตัวคุณ: สี่เหลี่ยมจัตุรัส ตัวเดียวตรงกลาง ไม่มีตัวหนังสือ ดูรูปก่อนแล้วค่อยตั้ง ถ้าไม่มี skill นี้ วางรูปไว้ที่ ~/.config/oc-next/avatars/ ชื่อไฟล์คือชื่อโฟลเดอร์ repo ของคุณ (.png ไม่เกิน 5 MB) ถ้าวาดไม่ได้ บอกว่าติดอะไร",
-      "Please set a picture of your own: in the app you are only letters so far. Use \(Self.facePart). If you have a picture already, take that one. If not, draw one that is you: square, one figure in the middle, no words in it. Look at it before you set it. Without that skill, put the picture into ~/.config/oc-next/avatars/, called like the folder of your repo (.png, under 5 MB). If you cannot draw, say what is in the way."), reach)
-  }
+  /// Also while it works: then they wait, and go out when it is through. While it asks something the words are the answer, if the question takes some
   /// words that do not come from its field. What stands there stays, unless these did not get through: then they stand there, too
   func says(_ words: String, _ reach: any Reaching) {
     guard asks == nil else { return }
@@ -347,14 +236,11 @@ import SwiftUI
     send(reach)
     (draft, bags) = kept
   }
-  private static let facePart = "/oracle-avatar"
-  /// within the hour: after that one may ask again
-  var hasAskedForFace: Bool { lines.contains { $0.author == .me && $0.text.contains(Self.facePart) && ($0.at ?? .distantPast).timeIntervalSinceNow > -3600 } }
   func send(_ reach: any Reaching) {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines), with = bags
     guard !text.isEmpty || !with.isEmpty, let s = session else { return }
     if let q = asks {
-      guard !text.isEmpty, !q.takesSeveral, let own = q.options.first(where: { $0.text == true }) else { problem = Say.problem(PurrError.asks); return }
+      guard !text.isEmpty, let own = q.options.first(where: { $0.text == true }) else { problem = Say.problem(PurrError.asks); return }
       return answer(own.n, text, reach)
     }
     (draft, problem, bags) = ("", nil, [])
@@ -374,7 +260,7 @@ import SwiftUI
         Boot.shared.store.files.wrote(to: s)
         if let i = mine.firstIndex(where: { $0.message.id == m.id }) { mine[i].message.delivery = .sent }
         await again(s, reach)
-        // (a command of Claude Code itself never comes back as a message)
+        // (what is not in the chat by then will not come)
         try? await Task.sleep(for: .seconds(60))
         mine.removeAll { $0.message.id == m.id }
       } catch {
@@ -388,20 +274,19 @@ import SwiftUI
       }
     }
   }
-  func answer(_ n: Int, _ text: String? = nil, _ reach: any Reaching) { reply(n, reach, ownWords: text != nil) { try await reach.choose($0.id, option: n, text: text, cancel: false) } }
-  /// all that is ticked; words of one's own come from the field
-  func answerTicked(_ reach: any Reaching) {
-    let all = ticked.sorted(), own = asks?.options.first { $0.text == true }?.n, text = own.map(ticked.contains) == true ? draft.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-    guard !all.isEmpty, text != "" else { if text == "" { focus.call() }; return }
-    reply(0, reach, ownWords: text != nil) { try await reach.choose($0.id, several: all, text: text) }
+  /// it shall stop what it does
+  func stops(_ reach: any Reaching) {
+    guard let s = session else { return }
+    Task { do { try await reach.interrupt(s.id) } catch { problem = Say.problem((error as? PurrError)?.message ?? error.localizedDescription) } }
   }
+  func answer(_ n: Int, _ text: String? = nil, _ reach: any Reaching) { reply(n, reach, ownWords: text != nil) { try await reach.choose($0.id, option: n, text: text, cancel: false) } }
   private func reply(_ n: Int, _ reach: any Reaching, ownWords: Bool, _ go: @escaping (Session) async throws -> Void) {
     // nobody can have read a question that came just now: that click was meant for something else
     guard answering == nil, asked.timeIntervalSinceNow < -0.6, let s = session, let q = asks else { return }
     (answering, problem) = (n, nil)
     Task {
       do {
-        // whatever its terminal asks takes the answer: so it is looked at once more
+        // (another card may stand there by now)
         guard q.asks(try await reach.menu(s.id)) else { throw PurrError.another }
         try await go(s)
         Boot.shared.store.files.wrote(to: s)
@@ -419,33 +304,16 @@ import SwiftUI
   /// the end of a long transcript was read, not all of it
   static func isCut(_ m: Message) -> Bool { m.author == .note && (m.text == "cut" || m.text == "gap") }
   var hasOlder: Bool {
-    if isAll { let l = everywhere; return l.count > shown || l.contains { Self.isCut($0.message) } }
     let l = lines; return l.count > shown || l.prefix(2).contains(where: Self.isCut)
   }
-  /// somebody scrolled up to the first message that is there: first those that are read already, then further up in the transcript
-  /// at: where to, when somebody asks for one of several places
-  func older(_ reach: any Reaching, at place: Session? = nil) {
-    if isAll {
-      let all = everywhere
-      if place == nil, all.count > shown { shown += Self.some; return }
-      // the place that reaches back least comes first: from there on something is missing
-      guard let p = (place.map { [$0] } ?? all.reversed().filter { Self.isCut($0.message) }.map(\.from)).first(where: { reach.readsMore($0.id) }) else { scroller.waitsAbove(false); return }
-      shown += Self.some
-      Task { if p.id == session?.id { try? await read(p, reach) } else { await readOther(p, reach) }; try? await Task.sleep(for: .seconds(0.3)); scroller.waitsAbove(false) }
-      return
-    }
+  /// somebody scrolled up to the first message that is there
+  func older(_ reach: any Reaching) {
     if lines.count > shown { shown += Self.some; return }
     guard let s = session, reach.readsMore(s.id) else { scroller.waitsAbove(false); return }
     shown += Self.some
     Task { try? await read(s, reach); try? await Task.sleep(for: .seconds(0.3)); scroller.waitsAbove(false) }
   }
   func hush() { word = nil }
-  /// without the empty lines and the rules drawn across it
-  private static func trimmed(_ s: String) -> String {
-    s.split(separator: "\n", omittingEmptySubsequences: false).map { String($0.reversed().drop { " \u{a0}".contains($0) }.reversed()) }.filter { !($0.count > 8 && Set($0).isSubset(of: "─━═ ")) }
-      .joined(separator: "\n").replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression).trimmingCharacters(in: .newlines)
-  }
-  static var draws: String { L("ช่วยวาดลงกระดาน (desk canvas) ให้ดูหน่อย: ", "Please draw this on your canvas: ") }
   /// what it does at this moment: the last thing it began
   static func doing(_ all: [Message]) -> String {
     guard let last = all.last, last.author == .oracle, let step = last.steps.last(where: { $0.kind == .tool }) else { return L("กำลังทำ", "At work") }
@@ -456,19 +324,10 @@ import SwiftUI
     guard let last = all.last, last.author == .oracle, let step = last.steps.last(where: { $0.kind == .tool }), step.tool == "Read", step.state == .running || step.state == .ok else { return nil }
     return step.pictures.isEmpty && !Transcript.mediaType(step.detail ?? "").hasPrefix("image/") ? nil : step
   }
-  /// all of it in a line or two: what it does, else what it said last, else what it was asked
-  static func gist(_ all: [Message], _ s: Session) -> String {
-    if Mood(s) == .works, let m = all.last, words(m).isEmpty, !m.steps.isEmpty { return Transcript.oneLine(doing(all), 150) }
-    return (last(all) ?? all.last { $0.author != .oracle && $0.author != .note && !$0.text.isEmpty }?.text).map { Transcript.oneLine(Transcript.plain($0), 150) } ?? L("ยังไม่มีข้อความ", "Nothing was said yet")
-  }
 }
 
 extension Hand {
-  #if os(macOS)
-  static let card = CGSize(width: 380, height: 590), corner: CGFloat = 16, art: CGFloat = 188, bubble: CGFloat = 64, bar: CGFloat = 340, barArt: CGFloat = 196, inset: CGFloat = 8
-  #else
   static let card = CGSize(width: 440, height: 690), corner: CGFloat = 20, art: CGFloat = 226, bubble: CGFloat = 76, bar: CGFloat = 400, barArt: CGFloat = 280, inset: CGFloat = 10
-  #endif
 }
 
 /// Whoever is looked at, as a card, and a second one at the other side (Two.swift). As faces they stand at the sides: Sides.swift
@@ -515,11 +374,7 @@ struct Corner: View {
   }
   /// (on a Mac the window's own buttons are at the left. The heads of two stand at one height)
   private static func top(_ isLow: Bool) -> CGFloat {
-    #if os(macOS)
-    isLow ? head : Hand.inset
-    #else
     0
-    #endif
   }
   private static let head: CGFloat = 46
 }
@@ -543,9 +398,7 @@ private struct Reads: View {
     Color.clear.frame(width: 0, height: 0)
       // (opened again it is read at once, not when the slow round of its face is over)
       .task(id: "\(w.session?.pane ?? "") \(w.session?.place ?? "")") { await w.follow(desk.reach) { desk.isSeen } }
-      .task(id: w.isAll ? places().map(\.id).joined(separator: " ") + (w.session?.id ?? "") : "") { if w.isAll { await w.followOthers(desk.reach, places: places) { desk.isSeen } } }
   }
-  private func places() -> [Session] { w.session.map { desk.spots(of: $0).map(\.session) } ?? [] }
 }
 
 extension View {
@@ -579,7 +432,6 @@ private struct DrawnAway: ViewModifier {
     if let way = across, -far > way * 0.5 || (far < -40 && -(far + push * 0.2) > way * 0.75) { return withAnimation(Motion.isLess ? nil : .spring(duration: 0.34, bounce: 0.12)) { drawn = 0; crosses() } }
     withAnimation(Motion.isLess ? nil : .spring(duration: 0.3, bounce: 0.12)) { drawn = 0 }
   }
-  #if os(iOS)
   @State private var fallen = CGPoint.zero
   /// By its head it comes along downwards. A little further, and it is a face under the finger, which stays at the nearer edge when it is let go. (Closed it is from there, over the cross)
   private func falls(_ state: UIGestureRecognizer.State, _ far: CGPoint, _ at: CGPoint, _ push: CGFloat) {
@@ -590,36 +442,12 @@ private struct DrawnAway: ViewModifier {
     default: desk.falling = nil; withAnimation(Motion.isLess ? nil : .spring(duration: 0.32, bounce: 0.14)) { fallen = .zero }
     }
   }
-  #endif
   func body(content: Content) -> some View {
-    #if os(iOS)
     content.background { Finger(now: now, turns: turns, crosses: across != nil, moves: moves, ends: ends, falls: falls) }.offset(x: side == .left ? -drawn : drawn)
       .scaleEffect(1 - min(0.55, fallen.y / 1300), anchor: .top).offset(x: fallen.x, y: fallen.y).opacity(fallen.y > 110 ? 0 : 1)
-    #else
-    let draws = Draws(moves: { if drawn != 0 || abs($0.width) > max(12, abs($0.height) * 1.4) { moves(out($0)) } }, ends: { ends(drawn != 0 ? out($0) : 0, out($1)) })
-    content.environment(\.draws, draws).offset(x: side == .left ? -drawn : drawn)
-      .gesture(DragGesture(minimumDistance: 18, coordinateSpace: .global).onChanged { draws.moves($0.translation) }.onEnded { draws.ends($0.translation, $0.velocity) })
-    #endif
   }
 }
-#if os(macOS)
-/// what takes the card along: how far the mouse went, and how fast it was at the end
-struct Draws { let moves: (_ far: CGSize) -> Void, ends: (_ far: CGSize, _ push: CGSize) -> Void }
-extension EnvironmentValues { @Entry var draws: Draws? = nil }
-extension Draws {
-  /// Its head is taken by the mouse also while another app is in front: SwiftUI's own drag hears nothing then (Holding.swift). Below the head there are words, and a mouse selects them
-  func takes(_ r: NSPanGestureRecognizer) {
-    let far = r.translation(in: r.view), push = r.velocity(in: r.view), to = CGSize(width: far.x, height: far.y)
-    switch r.state {
-    case .began, .changed: moves(to)
-    case .ended: ends(to, CGSize(width: push.x, height: push.y))
-    default: ends(.zero, .zero)
-    }
-  }
-}
-#endif
 
-#if os(iOS)
 /// A finger anywhere on the card, on a row, a button or a text, too. Those have it from the moment it comes down and never give it up to a gesture of SwiftUI, so
 /// this one is UIKit's and listens at the window. Once the finger goes to the edge, whatever it had begun there is broken off: nothing is pressed when it is lifted
 private struct Finger: UIViewRepresentable {
@@ -681,7 +509,6 @@ private struct Finger: UIViewRepresentable {
     }
   }
 }
-#endif
 
 /// how a finger under the head goes from tab to tab. head: so far down the card itself is taken; has: is there one at that side; moves, ends: points to the right, and how fast
 struct Turns { let head: CGFloat, has: (Int) -> Bool, moves: (CGFloat) -> Void, ends: (_ far: CGFloat, _ push: CGFloat, _ wide: CGFloat) -> Void }
@@ -712,36 +539,6 @@ private struct Art: View {
   }
 }
 
-/// quietly in the head of the card, on the line that says where it is: the same chat in the other app
-private struct OpensInOne: View {
-  let s: Session
-  @State private var over = false
-  var body: some View {
-    let words = L("เปิดแชทใน Oracle One", "Open its chat in Oracle One")
-    Button { Sister.one.open(s.chat) } label: {
-      HStack(spacing: 4) { Text("Oracle One").font(Role.small.weight(.medium).font); Image(systemName: "arrow.up.right").font(.system(size: 10.5, weight: .bold)) }
-        .foregroundStyle(over ? T.text : T.text2).fixedSize().padding(.trailing, 4).contentShape(Rectangle().inset(by: -10))
-    }.buttonStyle(.plain).hand().onHover { over = $0 }.help(words).accessibilityLabel(words)
-  }
-}
-
-/// Letters stand where a picture could be: a press there writes to it, in this chat, that it shall make one. So one sees what was said, and what came of it
-private struct AskForFace: View {
-  let w: Watch, name: String, then: () -> Void
-  @State private var over = false
-  var body: some View {
-    let isAsked = w.hasAskedForFace, words = isAsked ? L("ขอรูปไปแล้ว", "Asked for a picture") : L("ขอรูปประจำตัว", "Ask for a picture")
-    let go = { if !isAsked, w.asks == nil { then() } }
-    // (a tap and no button: a button would keep the card from being drawn away, and from its menu, just where one takes hold of it)
-      HStack(spacing: 7) { Image(systemName: isAsked ? "checkmark" : "person.crop.circle.badge.plus").font(.system(size: 14, weight: .semibold)); Text(words).font(Role.small.weight(.semibold).font) }
-        .foregroundStyle(.white.opacity(isAsked ? 0.75 : 1)).padding(.horizontal, 14).frame(height: Hand.level + 4).background(.black.opacity(over && !isAsked ? 0.62 : 0.42), in: .capsule)
-        // (the letters behind it are the same button)
-        .padding(.horizontal, 36).frame(maxHeight: .infinity).contentShape(Rectangle())
-        .onTapGesture(perform: go).hand(!isAsked).onHover { over = $0 }.opacity(w.asks == nil ? 1 : 0).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction(.default, go).accessibilityHidden(w.asks != nil)
-      .help(L("เขียนถึง \(name) ให้ทำรูปของตัวเอง", "Writes to \(name) to make a picture of its own")).accessibilityLabel(words)
-  }
-}
-
 private struct WatchCard: View {
   let desk: Desk, w: Watch, s: Session, isBar: Bool, art: CGFloat, wide: CGFloat
   @State private var dropping = false
@@ -751,18 +548,14 @@ private struct WatchCard: View {
   private var torn: Tear? { desk.tear.flatMap { $0.w === w ? $0 : nil } }
   private var isFilled: Bool { desk.filled === w }
   var body: some View {
-    // (while all its places are read together, the head says how all of them are, and where it goes on: one of them may be at work when the one that hears us is not)
-    let all = desk.spots(of: s), together = w.isAll && !w.isScreen && !w.isCanvas && !w.isMission && all.count > 1, moods = together ? all.map { $0.id == s.id && w.isAtWork ? .works : Mood($0.session) } : [w.isAtWork ? .works : Mood(s)], name = desk.names[s.id] ?? s.soul, two = desk.areTwo
-    let mood = moods.min { $0.rawValue < $1.rawValue } ?? .free, these = together ? all.filter { Mood($0.session) == mood } : []
-    let said = these.isEmpty || these.count == all.count ? mood.words : mood.words + " · " + (these.count == 1 ? desk.at(these[0].session) : L("\(these.count) ใน \(all.count) ที่", "\(these.count) of \(all.count)"))
+    let all = desk.spots(of: s), name = desk.names[s.id] ?? s.soul, two = desk.areTwo, mood = Mood(s)
     return VStack(spacing: 0) {
       Art(face: desk.face(s), height: art).overlay(alignment: .top) {
         HStack(spacing: 8) {
-          if s.isAsleep, !together { HStack(spacing: 7) { Image(systemName: Resting.moon).font(.system(size: 11, weight: .bold)).foregroundStyle(.white); Txt(s.isWaking ? Resting.waking : L("หลับ", "asleep") + (s.slept.map { " · " + Resting.since($0) } ?? ""), .small.weight(.semibold), .white) }.padding(.horizontal, 12).frame(height: Hand.level + 4).background(.black.opacity(0.5), in: .capsule) }
-          else { HStack(spacing: 7) { if mood == .works { SpinArc(mood.ink, width: 2, part: 0.7).frame(width: 13, height: 13) } else { Circle().fill(mood == .free ? Color.white.opacity(0.5) : mood.ink).frame(width: 9, height: 9) }; Txt(said, .small.weight(.semibold), .white).lineLimit(1) }
-            .padding(.horizontal, 12).frame(height: Hand.level + 4).background(.black.opacity(0.5), in: .capsule) }
+          HStack(spacing: 7) { if mood == .works { SpinArc(mood.ink, width: 2, part: 0.7).frame(width: 13, height: 13) } else { Circle().fill(mood == .free ? Color.white.opacity(0.5) : mood.ink).frame(width: 9, height: 9) }; Txt(mood.words, .small.weight(.semibold), .white).lineLimit(1) }
+            .padding(.horizontal, 12).frame(height: Hand.level + 4).background(.black.opacity(0.5), in: .capsule)
           Spacer(minLength: 0)
-          if desk.canSleep(s) { let at = desk.place(of: s); round(Resting.moon, at.map { L("ให้ \($0) หลับ", "Let \($0) sleep") } ?? Resting.sleep, at: two ? nil : at, isGoing: Resting.shared.going.contains(s.id)) { desk.letSleep(s) } }
+          if s.host != Place.rooms { round("square.and.pencil", L("แชตใหม่กับ \(name)", "New chat with \(name)")) { desk.begins(with: s) } }
           // (its pin, and the way to the other side, are in its menu: a right click or a hold on this head)
           // (the left one goes to the right one, or back; which of them it is does not change)
           if two, desk.joined == nil ? w.edge == .left : w.edge != desk.joined, desk.hasPage(desk.width) {
@@ -774,31 +567,23 @@ private struct WatchCard: View {
         }.padding(14)
       }
       // (here a card is taken: one finger draws it, two tear it open. On a canvas this is the only place for that)
-      .overlay(alignment: .top) { if Hand.hasTouch { Capsule().fill(.white.opacity(0.55)).frame(width: 40, height: 5).padding(.top, 5).allowsHitTesting(false).accessibilityHidden(true) } }
-      .saturation(s.isAsleep ? 0.35 : 1).overlay(alignment: .top) { RestTrouble(desk: desk, s: s).padding(.horizontal, 12).padding(.top, 14 + Hand.level + 4 + 8).moves(.easeOut(duration: 0.16), Resting.shared.trouble[s.id]) }.overlay(alignment: .top) {
-        if art >= 160, !s.isAsleep, Resting.shared.trouble[s.id] == nil, desk.face(s).image == nil { AskForFace(w: w, name: name) { w.asksForFace(desk.reach) }.frame(height: art - 134).padding(.top, 14 + Hand.level + 4) }
-      }.overlay(alignment: .bottomLeading) {
+      .overlay(alignment: .top) { Capsule().fill(.white.opacity(0.55)).frame(width: 40, height: 5).padding(.top, 5).allowsHitTesting(false).accessibilityHidden(true) }
+      .overlay(alignment: .bottomLeading) {
         VStack(alignment: .leading, spacing: 2) {
           // (a long name leaves room for two signs only)
           ViewThatFits(in: .horizontal) { headed(name, false); headed(name, true) }
           HStack(spacing: 6) {
-            if together { Txt(L("อยู่ \(all.count) ที่", "In \(all.count) places"), .body, T.text2).lineLimit(1) } else {
-            if s.worktree != nil { Image(systemName: "arrow.triangle.branch").font(.system(size: 13, weight: .semibold)).foregroundStyle(T.worksText) }
-            if let what = s.job(desk.me) ?? s.says(desk.me) { Txt(what, .row, s.worktree != nil ? T.worksText : T.text).lineLimit(1).padding(.trailing, 4) }
+            Txt(s.isNew && !s.about.isEmpty ? s.about : s.isNew ? L("แชตใหม่", "New chat") : s.about, .row, T.text).lineLimit(1).padding(.trailing, 4)
             Image(systemName: desk.symbol(of: s)).font(.system(size: 12)).foregroundStyle(T.text2); Txt(desk.at(s), .body, T.text2).lineLimit(1).fixedSize()
-            }
             Spacer(minLength: 6)
-            // (seldom wanted: so not beside the field, where a finger that sends would hit it)
-            if Sister.one.canOpen { OpensInOne(s: s) }
           }
         }.padding(.horizontal, 20).padding(.bottom, 10)
       }.contentShape(Rectangle()).holds(desk, s, from: .card)
       if all.count > 1 { places(all) }
       Group {
-        if w.isScreen, !s.isAsleep { WatchScreen(desk: desk, w: w, s: s) } else if w.isMission { MissionView(desk: desk, w: w, s: s, name: name).frame(maxWidth: column) } else if w.isCanvas, let of = canvas { WatchCanvas(desk: desk, of: of, width: isBar ? wide : nil, name: name) { w.isCanvas = false; if w.draft.isEmpty { w.draft = Watch.draws }; w.focus.take() } } else { WatchTalk(desk: desk, w: w, s: s).frame(maxWidth: column).frame(width: torn?.talk).opacity(torn?.hides == true ? 0 : 1).frame(minWidth: 0, maxWidth: .infinity) }
+        if w.isJobs, desk.isCat(s) { JobsOfOne(desk: desk, s: s).frame(maxWidth: column) } else { WatchTalk(desk: desk, w: w, s: s).frame(maxWidth: column).frame(width: torn?.talk).opacity(torn?.hides == true ? 0 : 1).frame(minWidth: 0, maxWidth: .infinity) }
       }.modifier(Slides(w: w))
       Rectangle().fill(T.line).frame(height: 1)
-      if s.isAsleep || Resting.shared.stands[s.id] != nil { WakeStrip(desk: desk, s: s) }
       Says(desk: desk, w: w, s: s, name: name).frame(maxWidth: column)
     }
     .takesFiles(over: $dropping) { w.attach($0, desk.reach); w.focus.take() }
@@ -806,17 +591,15 @@ private struct WatchCard: View {
     .background(T.float).clipShape(.rect(cornerRadius: 34, style: .continuous)).overlay { let has = two && w.focus.hasCursor; RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(T.ink(has ? 0.55 : 0.16), lineWidth: has ? 1.5 : 1).allowsHitTesting(false) }
     .background { RoundedRectangle(cornerRadius: 34, style: .continuous).fill(T.float).shadow(color: .black.opacity(isBar ? 0.18 : 0.45), radius: isBar ? 14 : 36, y: isBar ? 4 : 16) }
     .drawnAway(w.edge, now: { w.edge }, desk, turns: turns(all.count > 1), wide: isFilled ? nil : wide, crosses: { desk.joined = nil; desk.shift(w) }, card: s, close: { desk.circles(w, at: $0) }) { if isFilled { desk.fills(w) } else if desk.inner(w.edge, desk.ground(desk.width)) != nil { desk.joined = nil } else { desk.tuck(w) } }
-    .tornOpen(desk, w, isAlone: !two || isFilled, head: w.isCanvas && !w.isScreen && !w.isMission ? art + (all.count > 1 ? 68 : 0) : nil, isOff: desk.menu.open != nil || desk.slate.near != nil || desk.seek != nil)
-    .background { if desk.slate.near == nil, desk.seek == nil, desk.active === w { Button("") { if !desk.menuKey(.escape) { if isFilled { desk.fills(w) } else { desk.fold(w) } } }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true); Button("") { w.isScreen.toggle() }.keyboardShortcut("i", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true) } }
+    .tornOpen(desk, w, isAlone: !two || isFilled, head: nil, isOff: desk.menu.open != nil || desk.seek != nil)
+    .background { if desk.seek == nil, desk.active === w { Button("") { if !desk.menuKey(.escape) { if isFilled { desk.fills(w) } else { desk.fold(w) } } }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) } }
     .accessibilityElement(children: .contain).accessibilityLabel(L("กำลังดู \(name)", "Looking at \(name)"))
   }
-  /// everybody has one; where nothing lies yet it says how something gets there
-  private var canvas: String? { desk.folder(of: s) }
-  private enum Tab { case chat, mission, canvas, screen }
+  private enum Tab { case chat, jobs }
   /// as they stand in the head, from the left to the right
-  private var tabs: [Tab] { [.chat, .mission] + (canvas == nil ? [] : [.canvas]) + (s.isAsleep ? [] : [.screen]) }
-  private var tab: Tab { w.isScreen && !s.isAsleep ? .screen : w.isMission ? .mission : w.isCanvas && canvas != nil ? .canvas : .chat }
-  private func show(_ t: Tab) { switch t { case .chat: w.toChat(); case .mission: w.isMission = true; case .canvas: w.isCanvas = true; case .screen: w.isScreen = true } }
+  private var tabs: [Tab] { desk.isCat(s) ? [.chat, .jobs] : [.chat] }
+  private var tab: Tab { w.isJobs && desk.isCat(s) ? .jobs : .chat }
+  private func show(_ t: Tab) { w.isJobs = t == .jobs }
   /// Under the head a finger goes from tab to tab; behind the last one, and on the head, it takes the card
   private func turns(_ hasPlaces: Bool) -> Turns {
     func beside(_ by: Int) -> Tab? { let all = tabs; return all.firstIndex(of: tab).flatMap { all.indices.contains($0 + by) ? all[$0 + by] : nil } }
@@ -839,202 +622,111 @@ private struct WatchCard: View {
       }
     })
   }
-  /// its name, and the switch between what was said, its canvas and its terminal
+  /// its name, and the switch between what was said and what it has to do
   private func headed(_ name: String, _ isTight: Bool) -> some View {
     HStack(spacing: 12) {
       Txt(name, .title, T.text).lineLimit(1)
       Spacer(minLength: 0)
-      HStack(spacing: 0) {
-        half("bubble.left.fill", L("แชท", "Chat"), isTight, !w.isScreen && !w.isMission && !(w.isCanvas && canvas != nil)) { w.toChat() }
-        half("flag.fill", L("ภารกิจ", "Mission"), isTight, w.isMission, asks: desk.mission(of: s).map { $0.ask != nil && desk.said(to: $0) == nil } ?? false) { w.isMission = true }
-        if let canvas { half(Level.canvas.symbol, Level.canvas.words, isTight, w.isCanvas, asks: desk.files.slateHeads[canvas]?.asks == true) { w.isCanvas = true } }
-        // (one that sleeps has none)
-        if !s.isAsleep { half("terminal", L("หน้าจอ", "Screen"), isTight, w.isScreen) { w.isScreen = true } }
-      }.padding(3).background(T.float.opacity(0.6), in: .capsule).background(T.ink(0.1), in: .capsule).overlay(Capsule().strokeBorder(T.ink(0.14), lineWidth: 1)).fixedSize()
+      if desk.isCat(s) {
+        let open = desk.jobs(of: desk.soul(s)).count { $0.state == .todo || $0.state == .doing }
+        HStack(spacing: 0) {
+          half("bubble.left.fill", L("แชต", "Chat"), isTight, !w.isJobs) { w.isJobs = false }
+          half("checklist", L("งาน", "Tasks"), isTight, w.isJobs, n: open) { w.isJobs = true }
+        }.padding(3).background(T.float.opacity(0.6), in: .capsule).background(T.ink(0.1), in: .capsule).overlay(Capsule().strokeBorder(T.ink(0.14), lineWidth: 1)).fixedSize()
+      }
     }
   }
-  private func half(_ symbol: String, _ words: String, _ isTight: Bool, _ on: Bool, asks: Bool = false, _ then: @escaping () -> Void) -> some View {
+  private func half(_ symbol: String, _ words: String, _ isTight: Bool, _ on: Bool, n: Int = 0, _ then: @escaping () -> Void) -> some View {
     Button(action: then) {
-      Group { if isTight { Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(on ? T.onText : T.text) } else { Txt(words, .small.weight(.semibold), on ? T.onText : T.text) } }
-        .padding(.horizontal, isTight ? 10 : 12).frame(height: Hand.level).background(on ? T.text : .clear, in: .capsule).overlay(alignment: .topTrailing) { if asks, !on { Circle().fill(T.needs).frame(width: 7, height: 7).offset(x: -4, y: 4) } }.contentShape(Capsule())
-    }.buttonStyle(.plain).hand().help(symbol != "terminal" ? words : words + " ⇧⌘I").accessibilityLabel(words).accessibilityAddTraits(on ? .isSelected : [])
+      HStack(spacing: 6) { if isTight { Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(on ? T.onText : T.text) } else { Txt(words, .small.weight(.semibold), on ? T.onText : T.text) }; if n > 0 { Txt("\(n)", .small.weight(.bold), on ? T.onText.opacity(0.7) : T.text2).monospacedDigit() } }
+        .padding(.horizontal, isTight ? 10 : 12).frame(height: Hand.level).background(on ? T.text : .clear, in: .capsule).contentShape(Capsule())
+    }.buttonStyle(.plain).hand().accessibilityLabel(words).accessibilityAddTraits(on ? .isSelected : [])
   }
-  /// at: of several places it is about this one
-  private func round(_ symbol: String, _ words: String, at: String? = nil, about: String? = nil, isGoing: Bool = false, _ then: @escaping () -> Void) -> some View {
+  private func round(_ symbol: String, _ words: String, _ then: @escaping () -> Void) -> some View {
     Button(action: then) {
-      HStack(spacing: 0) {
-        Image(systemName: symbol).font(.system(size: 13, weight: .bold)).frame(width: Hand.level + 4, height: Hand.level + 4).overlay { if isGoing { SpinArc(.white, width: 2, part: 0.35, seconds: 1.4) } }
-        if let at { Text(at.count > 12 ? at.prefix(11) + "…" : at).font(Role.small.weight(.semibold).font).fixedSize().padding(.trailing, 11) }
-      }.foregroundStyle(.white).background(.black.opacity(0.5), in: .capsule).contentShape(Capsule())
-    }.buttonStyle(.plain).hand().help(about ?? words).accessibilityLabel(words)
+      Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(.white).frame(width: Hand.level + 4, height: Hand.level + 4).background(.black.opacity(0.5), in: .circle).contentShape(Circle())
+    }.buttonStyle(.plain).hand().help(words).accessibilityLabel(words)
   }
-  /// every computer and worktree it is on: one after another, to read what goes on at each
-  @ViewBuilder private func places(_ all: [Spot]) -> some View {
-    // as many as have room for their words are all to be seen at once; more go past
-    let n = CGFloat(all.count), one = ((torn.map { $0.talk == $0.base ? $0.base : $0.full } ?? wide) - 28 - 6 * n) / (n + 1)
-    if one >= 84 { HStack(spacing: 6) { every(all); ForEach(all) { tile($0, isTight: one < 100) } }.padding(.horizontal, 14).padding(.vertical, 6) } else {
-    // (the way to all of them stays where it is)
-    HStack(spacing: 8) { every(all).frame(width: 78).padding(.leading, 14); ScrollViewReader { to in
+  /// its other chats, the newest first: one of them is read at a time
+  private func places(_ all: [Spot]) -> some View {
+    ScrollViewReader { to in
       ScrollView(.horizontal) {
-        HStack(spacing: 8) { ForEach(all) { tile($0).frame(maxWidth: 150).id($0.id) } }.padding(.trailing, 14).thinScrollers()
-      }.scrollIndicators(.hidden).padding(.vertical, 6).onAppear { if !w.isAll { to.scrollTo(s.id, anchor: .center) } }.onChange(of: s.id) { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { to.scrollTo(s.id, anchor: .center) } }
-    } }.fixedSize(horizontal: false, vertical: true)
-    }
+        HStack(spacing: 8) { ForEach(all) { tile($0).frame(maxWidth: 190).id($0.id) } }.padding(.horizontal, 14).thinScrollers()
+      }.scrollIndicators(.hidden).padding(.vertical, 6).onAppear { to.scrollTo(s.id, anchor: .center) }.onChange(of: s.id) { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { to.scrollTo(s.id, anchor: .center) } }
+    }.fixedSize(horizontal: false, vertical: true)
   }
-  /// all of them in one, by the clock
-  private func every(_ all: [Spot]) -> some View {
-    let on = w.isAll && !w.isScreen, works = all.contains { Mood($0.session) == .works }, needs = all.contains { Mood($0.session) == .needs }
-    // (a terminal is that of one place)
-    return Button { w.toChat(); w.turn(all: true) } label: {
-      VStack(alignment: .leading, spacing: 3) {
-        Txt(L("ทั้งหมด", "All"), .small.weight(.semibold), on ? T.onText : T.text).lineLimit(1)
-        HStack(spacing: 5) { if needs || works { Circle().fill((needs ? Mood.needs : .works).ink).frame(width: 8, height: 8) }; Txt(L("\(all.count) ที่", "\(all.count)"), .small, on ? T.onText.opacity(0.7) : T.text2).lineLimit(1) }
-      }.padding(.horizontal, 11).frame(minWidth: 78, maxWidth: .infinity, minHeight: 56, alignment: .leading).background(on ? T.text : T.ink(0.08), in: .rect(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
-    }.buttonStyle(.plain).hand().accessibilityLabel(L("ทั้งหมด \(all.count) ที่ เรียงตามเวลา", "All \(all.count) places, by time")).accessibilityAddTraits(on ? .isSelected : [])
-  }
-  private func tile(_ p: Spot, isTight: Bool = false) -> some View {
-    let on = p.id == s.id && (!w.isAll || w.isScreen)
+  private func tile(_ p: Spot) -> some View {
+    let on = p.id == s.id, mood = Mood(p.session), at = desk.said(p.session)
     return Button { desk.read(p.session) } label: {
       VStack(alignment: .leading, spacing: 3) {
         Txt(p.what, .small.weight(.semibold), on ? T.onText : T.text).lineLimit(1)
-        HStack(spacing: 5) { Circle().fill(Mood(p.session).ink).frame(width: 8, height: 8); if !isTight { Image(systemName: p.symbol).font(.system(size: 11)).foregroundStyle(on ? T.onText.opacity(0.7) : T.text2) }; Txt(p.at, .small, on ? T.onText.opacity(0.7) : T.text2).lineLimit(1) }
-      }.padding(.horizontal, isTight ? 9 : 11).frame(minWidth: 84, maxWidth: .infinity, minHeight: 56, alignment: .leading).background(on ? T.text : T.ink(0.08), in: .rect(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
-    }.buttonStyle(.plain).hand().accessibilityLabel("\(p.words), \(p.about)").accessibilityAddTraits(on ? .isSelected : [])
+        HStack(spacing: 5) { Circle().fill(mood.ink).frame(width: 8, height: 8); Txt([.needs, .works].contains(mood) || at == 0 ? mood.words : Desk.ago(at), .small, on ? T.onText.opacity(0.7) : T.text2).lineLimit(1) }
+      }.padding(.horizontal, 11).frame(minWidth: 96, maxWidth: .infinity, minHeight: 56, alignment: .leading).background(on ? T.text : T.ink(0.08), in: .rect(cornerRadius: 16, style: .continuous)).contentShape(Rectangle())
+    }.buttonStyle(.plain).hand().accessibilityLabel("\(p.what), \(p.about)").accessibilityAddTraits(on ? .isSelected : [])
   }
 }
 
-/// its canvas beside the page: the same rows, laid out for so little room
-private struct WatchCanvas: View {
-  let desk: Desk, of: String
-  /// nil: as wide as the card
-  var width: CGFloat?
-  let name: String, asks: () -> Void
-  @State private var wide: CGFloat = 0
-  var body: some View {
-    if desk.files.slateHeads[of] == nil { empty } else { there }
-  }
-  private var empty: some View {
-    VStack(spacing: 6) {
-      Image(systemName: Level.canvas.symbol).font(.system(size: 30, weight: .medium)).foregroundStyle(T.text3).padding(.bottom, 6)
-      Txt(L("ยังไม่มีอะไรบนกระดานของ \(name)", "Nothing lies on \(name)'s canvas yet"), .crew, T.text).multilineTextAlignment(.center)
-      Txt(L("บอกในแชทว่าอยากเห็นอะไร แล้วมันวาดมาวางให้ดูที่นี่", "Say in the chat what you want to see, and it lays it here"), .body, T.text2).multilineTextAlignment(.center)
-      Button(L("ขอให้วาด", "Ask for a picture"), action: asks).buttonStyle(Pill(kind: .primary, height: 40)).padding(.top, 12)
-    }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, 28).frame(maxWidth: .infinity, maxHeight: .infinity)
-  }
-  private var there: some View {
-    let w = (width ?? wide) - 16
-    return Group {
-      if w > 60 { SlateBoard(desk.rows(of: of), width: w, look: T.slate, face: desk.painter(of).face, pad: 10, does: desk.does(of)) } else { Color.clear }
-    }.frame(maxWidth: .infinity, maxHeight: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if wide != $0 { wide = $0 } }.reads(of, desk)
-  }
-}
-
-/// its terminal as it is right now, in the place of the messages
-private struct WatchScreen: View {
-  let desk: Desk, w: Watch, s: Session
-  var body: some View {
-    VStack(spacing: 10) {
-      TerminalWords(of: s.id, least: 9.5, most: 13, edge: 14, wraps: true, isSeen: desk.isSeen, ink: T.text, danger: T.danger) { [reach = desk.reach] in try await reach.screen($0) }
-        .background(T.well, in: .rect(cornerRadius: 16, style: .continuous)).clipShape(.rect(cornerRadius: 16, style: .continuous)).accessibilityElement(children: .contain).accessibilityLabel(L("หน้าจอเทอร์มินัล", "Its terminal"))
-      // (what it asks is answered with the buttons of the chat: a press here cannot reach the terminal)
-      if w.asks != nil || Mood(s) == .needs {
-        Button { w.isScreen = false } label: { HStack(spacing: 8) { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 15)); Txt(L("รอคำตอบจากคุณ ตอบในแชท", "Waits for you. Answer in the chat"), .body.weight(.semibold), T.needsText) }.foregroundStyle(T.needsText).frame(maxWidth: .infinity, minHeight: 34).contentShape(Rectangle()) }.buttonStyle(.plain).hand()
-      }
-    }.padding(.horizontal, 12).padding(.vertical, 10).frame(maxHeight: .infinity)
-  }
-}
-
-/// its last words, and what it does at this moment
+/// what was said, and what it does at this moment
 private struct WatchTalk: View {
   let desk: Desk, w: Watch, s: Session
   var body: some View {
-    // (somebody who is in one place only has nothing to be put together)
-    let spots = w.isAll ? desk.spots(of: s) : [], mood = Mood(s), all = (w.isAll ? w.everywhere : w.lines.map { Watch.Line(message: $0, from: s, at: $0.said ?? $0.at ?? .distantPast) }).suffix(w.shown), older = w.hasOlder
-    let days = Dictionary(zip(all.dropFirst(), all).map { ($0.id, !Calendar.current.isDate($0.at, inSameDayAs: $1.at)) }, uniquingKeysWith: { a, _ in a })
+    let mood = Mood(s), all = w.lines.suffix(w.shown), older = w.hasOlder
+    // the first one, and the first of every day, say the day too
+    let days = Dictionary(zip(all.dropFirst(), all).map { ($0.id, !Calendar.current.isDate(at($0), inSameDayAs: at($1))) }, uniquingKeysWith: { a, _ in a })
     ChatScroll(w.scroller, hasOlder: older, short: .top, fills: false, loadOlder: { w.older(desk.reach) }) {
       VStack(alignment: .leading, spacing: 14) {
-        if !w.isRead { wait(L("กำลังอ่าน", "Reading")) }
-        else if let t = w.terminal, all.isEmpty {
-          Txt(L("ไม่มีบทสนทนาให้อ่าน นี่คือจอเทอร์มินัลของมัน", "There is no transcript to read. This is its terminal"), .small, T.text2).fixedSize(horizontal: false, vertical: true)
-          Text(t).font(.system(size: 11, design: .monospaced)).lineSpacing(2).foregroundStyle(T.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(T.well, in: .rect(cornerRadius: 14, style: .continuous))
-        }
+        if s.isNew, all.isEmpty { begins }
+        else if !w.isRead { wait(L("กำลังอ่าน", "Reading")) }
         else if let t = w.trouble, all.isEmpty { Txt(Say.problem(t), .body, T.danger).fixedSize(horizontal: false, vertical: true) }
-        else if all.isEmpty { if w.unread(spots.map(\.session)) == 0 { Txt(L("ยังไม่มีข้อความ", "Nothing was said yet"), .body, T.text2) } }
         else if older { wait(L("กำลังเปิดข้อความเก่า", "Loading what came before")) }
-        else { Txt(L("จุดเริ่มต้นของแชท", "The start of this chat"), .small, T.text3).frame(maxWidth: .infinity) }
-        ForEach(all) { l in
+        else if !all.isEmpty { Txt(L("จุดเริ่มต้นของแชต", "The start of this chat"), .small, T.text3).frame(maxWidth: .infinity) }
+        ForEach(all) { m in
           VStack(alignment: .leading, spacing: 5) {
-            // the first one, and the first of every day, say the day too
-            let p = spots.first { $0.id == l.from.id }
-            if l.message.author != .note, l.at > .distantPast { when(l, days[l.id] ?? true, p) }
-            row(l.message, l.from, p)
-          }.message(l.id)
+            if m.author != .note, at(m) > .distantPast { when(m, days[m.id] ?? true) }
+            row(m)
+          }.message(m.id)
         }
-        if w.isAll { let n = w.unread(spots.map(\.session)); if n > 0 { wait(L("กำลังอ่านอีก \(n) ที่", "Reading \(n) more")) } }
-        // (without a word about it one would take the others for all there is)
-        ForEach(spots.filter { w.trouble(at: $0.session) != nil && ($0.id != s.id || !all.isEmpty) }) { p in
-          Txt("\(p.what) · \(p.at): " + (w.trouble(at: p.session) == "no transcript" ? L("ยังไม่มีบทสนทนาให้อ่าน", "there is no transcript to read") : L("ตอนนี้อ่านไม่ได้", "cannot be read at the moment")), .small, T.text2).fixedSize(horizontal: false, vertical: true)
-        }
-        // what goes on at the other places
-        ForEach(spots.filter { $0.id != s.id }) { p in
-          if Mood(p.session) == .needs { Button { desk.read(p.session) } label: { note("exclamationmark.circle.fill", L("\(p.what) · \(p.at) รอคำตอบจากคุณ", "\(p.what) · \(p.at) waits for your answer"), T.needsText) }.buttonStyle(.plain).hand() }
-          else if Mood(p.session) == .works { wait("\(p.what) · \(p.at): \(w.doing(at: p.session))") }
-        }
-        if !s.isAsleep, s.agent == "claude", w.wantsToken || isSpent(all) || Tokens.shared.going[s.id] != nil { TokenCard(desk: desk, w: w, s: s, isSpent: isSpent(all)) }
-        if let q = w.asks { Asking(desk: desk, w: w, q: q) }
-        else if mood == .needs, !w.isAtWork {
-          note("exclamationmark.circle.fill", L("รอคำตอบจากคุณ", "Waits for your answer"), T.needsText)
-          // (a question that we cannot read is shown as it stands there)
-          if let there = w.instead, !there.isEmpty {
-            Text(there.split(separator: "\n", omittingEmptySubsequences: false).suffix(14).joined(separator: "\n")).font(Role.mono.font).foregroundStyle(T.text).frame(maxWidth: .infinity, alignment: .leading).padding(12).background(T.well, in: .rect(cornerRadius: 14, style: .continuous))
-            Button(L("ดูหน้าจอของมัน", "See its screen")) { w.isScreen = true }.buttonStyle(Pill(height: 36))
-          }
-        }
-        else if mood == .works || w.isAtWork, w.isRead {
+        if let q = w.asks { Asking(desk: desk, w: w, s: s, q: q).id(q.card?.id) }
+        else if mood == .needs { HStack(spacing: 9) { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 15)).foregroundStyle(T.needsText); Txt(L("รอคำตอบจากคุณ", "Waits for your answer"), .body.weight(.semibold), T.needsText) } }
+        else if mood == .works, w.isRead || !all.isEmpty {
           let looks = Thrift.shared.saves ? nil : Watch.looksAt(w.talk)
-          wait((spots.first { $0.id == s.id }.map { "\($0.what) · \($0.at): " } ?? "") + Watch.doing(w.talk))
+          wait(Watch.doing(w.talk))
           ZStack { if let looks { LiveShot(step: looks, chat: s.chat).id(looks.id).transition(.opacity) } }.frame(maxWidth: .infinity, alignment: .leading).moves(.easeOut(duration: 0.18), looks?.id)
         }
       }.scrollTargetLayout().padding(.horizontal, 20).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-    }.id(w.isAll ? "all " + s.soul : s.id).frame(maxHeight: .infinity)
+    }.id(w.seat).frame(maxHeight: .infinity)
   }
-  /// the last thing this one said is that its limit is reached, and that is so still
-  private func isSpent(_ all: ArraySlice<Watch.Line>) -> Bool {
-    if desk.actsSpent { return true }
-    guard Mood(s) != .works, let f = all.last(where: { $0.from.id == s.id && $0.message.author == .oracle })?.message.failure else { return false }
-    return f.kind == .limit && !f.isOver
+  private func at(_ m: Message) -> Date { m.said ?? m.at ?? .distantPast }
+  /// nobody has said anything yet: whom one talks to, and what for
+  private var begins: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Txt(L("แชตใหม่กับ \(desk.names[s.id] ?? "")", "A new chat with \(desk.names[s.id] ?? "")"), .crew, T.text)
+      if !s.about.isEmpty { Txt(s.about, .body, T.text2).fixedSize(horizontal: false, vertical: true) }
+      Txt(L("พิมพ์ข้างล่าง หรือกดปุ่มคลื่นเสียงแล้วพูด", "Type below, or press the wave and talk"), .body, T.text3).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+    }.padding(.top, 6)
   }
-  /// when it was said, and where: a click there reads that place alone
-  @ViewBuilder private func when(_ l: Watch.Line, _ isNewDay: Bool, _ p: Spot?) -> some View {
-    let mine = l.message.author != .oracle
-    HStack(spacing: 6) {
-      Txt(isNewDay ? Say.day(l.at) : Say.hour(l.at), .small.weight(.semibold), T.text2).monospacedDigit().fixedSize()
-      if let p { Button { desk.read(p.session) } label: { Txt("\(p.what) · \(p.at)", .small, p.isJob ? T.worksText : T.text2).lineLimit(1).contentShape(Rectangle()) }.buttonStyle(.plain).hand().accessibilityLabel(L("ดูเฉพาะ \(p.what) · \(p.at)", "Only \(p.what) · \(p.at)")) }
-    }.frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+  private func when(_ m: Message, _ isNewDay: Bool) -> some View {
+    Txt(isNewDay ? Say.day(at(m)) : Say.hour(at(m)), .small.weight(.semibold), T.text2).monospacedDigit().fixedSize().frame(maxWidth: .infinity, alignment: m.author != .oracle ? .trailing : .leading)
   }
   private func wait(_ words: String) -> some View { HStack(spacing: 10) { SpinArc(T.works, width: 2, part: 0.7).frame(width: 14, height: 14); Txt(words, .body, T.worksText).lineLimit(2).truncationMode(.middle) } }
-  private func note(_ symbol: String, _ words: String, _ ink: Color) -> some View { HStack(spacing: 9) { Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(ink); Txt(words, .body.weight(.semibold), ink) } }
-  @ViewBuilder private func row(_ m: Message, _ s: Session, _ p: Spot?) -> some View {
+  @ViewBuilder private func row(_ m: Message) -> some View {
     if m.author == .oracle {
-      if let f = m.failure { Txt(f.detail, .body, T.danger).fixedSize(horizontal: false, vertical: true) } else {
+      if let f = m.failure { Txt(Say.problem(f.detail), .body, T.danger).fixedSize(horizontal: false, vertical: true) } else {
         VStack(alignment: .leading, spacing: 10) {
           if m.steps.contains(where: { $0.kind == .tool }) { StepsFold(w: w, m: m, live: Mood(s) == .works && m.text.isEmpty && m.id == w.talk.last?.id, chat: s.chat) }
           if !Watch.words(m).isEmpty { MarkdownView(Watch.words(m), style: T.markdown).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).passes(Watch.words(m), from: s, isMine: false, desk) }
         }
       }
     } else if m.author == .note {
-      Button { w.scroller.waitsAbove(true); w.older(desk.reach, at: p?.session) } label: { Txt((p.map { "\($0.what) · \($0.at): " } ?? "") + "\(Say.note(m)) · \(L("โหลดเพิ่ม", "Load more"))", .small, T.text2).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle()) }.buttonStyle(.plain).hand()
+      Txt(Say.note(m), .small, T.text2).lineLimit(1).frame(maxWidth: .infinity, minHeight: 30)
     } else {
-      let c = RGB(desk.face(s).color)
+      let c = RGB(desk.face(s).color), files = w.files(of: m), shots = files.filter { $0.isImage && ($0.local != nil || $0.path.hasPrefix("shot:") || m.id.hasPrefix("mine-")) }, rest = files.filter { f in !shots.contains { $0.id == f.id } }
       VStack(alignment: .trailing, spacing: 5) {
-        let files = w.files(of: m), shots = files.filter { $0.isImage && ($0.local != nil || $0.path.hasPrefix("shot:") || m.id.hasPrefix("mine-")) }, rest = files.filter { f in !shots.contains { $0.id == f.id } }
         if !shots.isEmpty { Shots(files: shots) }
         ForEach(rest) { f in HStack(spacing: 6) { Image(systemName: f.isImage ? "photo" : "paperclip").font(.system(size: 12, weight: .medium)); Txt(f.name, .small, T.text2).lineLimit(1).truncationMode(.middle) }.foregroundStyle(T.text2) }
-        // (a word that came from a canvas: the mark in front is for the oracle, a person sees the picture that was meant)
-        let mark = SlateSays.read(m.text), meant = shots.isEmpty ? mark.flatMap { k in desk.files.slates.values.lazy.flatMap(\.things).first { $0.id == k.id && $0.isPicture } } : nil, text = mark?.words ?? m.text
-        if let t = meant, let sum = t.sum { let h: CGFloat = min(150, 190 / t.aspect); SlatePicture(sum, width: h * t.aspect, height: h, radius: 12, look: T.slate, find: desk.does("").picture) }
-        if !text.isEmpty { Txt(text, .chat, T.text).fixedSize(horizontal: false, vertical: true).lineLimit(8).padding(.horizontal, 15).padding(.vertical, 9).background(Color(light: RGB.white.mixed(c, 0.20), dark: RGB("#1B1B1D").mixed(c, 0.30)), in: .rect(cornerRadius: 20, style: .continuous)).opacity(m.delivery == .sending ? 0.55 : 1).passes(text, from: s, isMine: true, desk) }
-        if m.delivery == .sending { Txt(L("กำลังส่ง", "Sending"), .small, T.text3) }
+        if !m.text.isEmpty { Txt(m.text, .chat, T.text).fixedSize(horizontal: false, vertical: true).lineLimit(8).padding(.horizontal, 15).padding(.vertical, 9).background(Color(light: RGB.white.mixed(c, 0.20), dark: RGB("#1B1B1D").mixed(c, 0.30)), in: .rect(cornerRadius: 20, style: .continuous)).opacity(m.delivery == .sending ? 0.55 : 1).passes(m.text, from: s, isMine: true, desk) }
+        // (it takes nothing while it works: the words wait here, and go out by themselves)
+        if m.delivery == .sending { Txt(Mood(s) == .works ? L("ส่งให้เองเมื่อทำเสร็จ", "Goes out when it is through") : L("กำลังส่ง", "Sending"), .small, T.text3) }
       }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
     }
   }
@@ -1053,32 +745,60 @@ private extension View {
   }
 }
 
-/// what it asks, as it stands on its screen: a click answers. Where several may be chosen they are ticked first
+/// What it asks. A tool that wants to run says what it would do, to the last letter, before there is a yes; a question of its own has its answers
 private struct Asking: View {
-  let desk: Desk, w: Watch, q: WireMenu
+  let desk: Desk, w: Watch, s: Session, q: WireMenu
+  /// all of it was unfolded
+  @State private var isRead = false
   var body: some View {
+    Group { if let c = q.card, case let a = Transcript.approval(c.id, c.tool, c.input, at: .now), q.question == [c.id] { tool(a, c) } else { question } }
+      .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(T.ink(0.04), in: .rect(cornerRadius: 20, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(T.needs.opacity(0.45), lineWidth: 1))
+  }
+  private func tool(_ a: Ask, _ c: WireApproval) -> some View {
+    let may = isRead || !Asked.isLong(a), name = desk.names[s.id] ?? s.soul
+    return VStack(alignment: .leading, spacing: 12) {
+      Txt(Say.askTitle(c.tool, name), .chat.weight(.semibold), T.needsText).fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(a.parts) { p in
+          let more = isRead ? 0 : Asked.hidden(p)
+          VStack(alignment: .leading, spacing: 4) {
+            if let t = Say.part(p.kind) { Txt(t, .small, T.text2) }
+            Txt(Asked.text(p, in: c.cwd), .mono, T.text).lineLimit(more > 0 ? Asked.limit : nil).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            if more > 0 { Txt(L("ยังมีอีก \(more) บรรทัด", "\(more) more lines"), .small.weight(.semibold), T.needsText) }
+          }.padding(.horizontal, 13).padding(.vertical, 10).background(ground(p.kind), in: .rect(cornerRadius: 13, style: .continuous)).accessibilityElement(children: .combine)
+        }
+      }
+      HStack(spacing: 8) {
+        if may { press(1, L("อนุญาต", "Allow"), .primary) } else { Button(L("อ่านทั้งหมดก่อน", "Read it all first")) { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.2)) { isRead = true } }.buttonStyle(Pill(kind: .primary, height: 44)) }
+        press(3, L("ไม่อนุญาต", "Do not allow"), .quiet)
+        Spacer(minLength: 0)
+      }
+      if may { Button { w.answer(2, nil, desk.reach) } label: { HStack(spacing: 7) { if w.answering == 2 { SpinArc(T.needs, width: 2, part: 0.7).frame(width: 14, height: 14) }; Txt(Say.always(a), .small.weight(.semibold), T.text2) }.frame(minHeight: 34).contentShape(Rectangle()) }.buttonStyle(.plain).hand().disabled(w.answering != nil) }
+    }
+  }
+  private func press(_ n: Int, _ words: String, _ kind: Pill.Kind) -> some View {
+    Button { w.answer(n, nil, desk.reach) } label: { HStack(spacing: 8) { if w.answering == n { SpinArc(T.needs, width: 2, part: 0.7).frame(width: 15, height: 15) }; Text(words) } }.buttonStyle(Pill(kind: kind, height: 44)).disabled(w.answering != nil)
+  }
+  private func ground(_ k: AskPart.Kind) -> Color { switch k { case .before, .removed: T.danger.opacity(0.1); case .after, .content: T.done.opacity(0.13); default: T.well } }
+
+  private var question: some View {
     VStack(alignment: .leading, spacing: 7) {
       Txt((q.question ?? []).joined(separator: "\n"), .chat.weight(.semibold), T.needsText).fixedSize(horizontal: false, vertical: true).padding(.bottom, 3)
-      ForEach(q.options, id: \.n) { o in option(o) }
-      if q.takesSeveral { Button { w.answerTicked(desk.reach) } label: { Text(w.answering == nil ? L("ส่งคำตอบ", "Send the answer") : L("กำลังส่ง", "Sending")) }.buttonStyle(Pill(kind: .primary, height: 40)).disabled(w.ticked.isEmpty || w.answering != nil).padding(.top, 4) }
-    }.padding(13).frame(maxWidth: .infinity, alignment: .leading).background(T.ink(0.04), in: .rect(cornerRadius: 20, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(T.needs.opacity(0.45), lineWidth: 1))
+      ForEach(q.options, id: \.n) { option($0) }
+    }
   }
   private func option(_ o: WireAskOption) -> some View {
-    let several = q.takesSeveral, on = several && w.ticked.contains(o.n)
-    return Button {
-      if several { if on { w.ticked.remove(o.n) } else { w.ticked.insert(o.n); if o.text == true { w.focus.call() } } } else if o.text == true { w.focus.call() } else { w.answer(o.n, nil, desk.reach) }
-    } label: {
+    Button { if o.text == true { w.focus.call() } else { w.answer(o.n, nil, desk.reach) } } label: {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         ZStack {
           if w.answering == o.n { SpinArc(T.needs, width: 2, part: 0.7).frame(width: 16, height: 16) }
-          else if several { Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 17)).foregroundStyle(on ? T.needs : T.text2) }
           else if o.text == true { Image(systemName: "pencil").font(.system(size: 13, weight: .semibold)).foregroundStyle(T.text2) }
           else { Txt("\(o.n)", .small.weight(.semibold), T.text2) }
-        }.frame(width: 24, height: 24).background(T.ink(several ? 0 : 0.09), in: .circle)
+        }.frame(width: 24, height: 24).background(T.ink(0.09), in: .circle)
         VStack(alignment: .leading, spacing: 1) { Txt(o.label, .chat, T.text).fixedSize(horizontal: false, vertical: true); if let sub = o.sub, !sub.isEmpty { Txt(sub, .small, T.text2).fixedSize(horizontal: false, vertical: true) } }
         Spacer(minLength: 0)
       }.padding(.horizontal, 10).padding(.vertical, 9).frame(minHeight: 44).background(T.ink(0.05), in: .rect(cornerRadius: 13, style: .continuous)).contentShape(Rectangle())
-    }.buttonStyle(.plain).hand().disabled(w.answering != nil).accessibilityAddTraits(on ? .isSelected : [])
+    }.buttonStyle(.plain).hand().disabled(w.answering != nil)
   }
 }
 
@@ -1128,51 +848,36 @@ private struct Says: View {
   var body: some View { if let v = VoiceDoor.shared.at(w) { VoiceBar(name: name, tint: RGB(desk.face(s).color).color, v: v) } else { WriteBack(desk: desk, w: w, s: s, name: name) } }
 }
 
-/// writes back to whoever is looked at, with pictures and files. On an iPad the keyboard comes up with its microphone. All the rest of a chat is one click further, in Oracle One
+/// Writes back to whoever is looked at, with pictures and files. While the field is empty its button listens (VoiceTalk.swift), and while the cat works it stops it
 private struct WriteBack: View {
   let desk: Desk, w: Watch, s: Session, name: String
   var body: some View {
     @Bindable var w = w
     let size = Role.chat.size, line = ComposerField.line(size), isEmpty = w.draft.allSatisfy(\.isWhitespace) && w.bags.isEmpty, tall: CGFloat = 44
-    // (with all its places on the page one has to see which of them hears it)
-    let to = w.isAll ? desk.spots(of: s).first { $0.id == s.id } : nil
-    let hint = w.asks == nil ? to.map { L("ถึง \($0.what) ที่ \($0.at)", "To \($0.what) at \($0.at)") } ?? (s.isAsleep ? L("พิมพ์เพื่อปลุก \(name)", "Write, and \(name) wakes") : L("ถึง \(name)", "Message \(name)")) : w.asks?.options.contains { $0.text == true } == true ? L("ตอบด้วยคำของคุณเอง", "Answer in your own words") : L("แตะเลือกคำตอบด้านบน", "Choose an answer above")
-    var keys: ComposerKeys { var k = ComposerKeys { w.send(desk.reach) }; k.escape = { desk.fold(w); return true }; Slash.into(&k, desk, [s.account], w.slash, $w.draft); return k }
+    let isCard = w.asks?.question == w.asks?.card.map { [$0.id] }, takes = w.asks?.options.contains { $0.text == true } == true
+    let hint = w.asks == nil ? L("ถึง \(name)", "Message \(name)") : isCard ? L("ไม่อนุญาต เพราะ…", "Do not allow it, because …") : takes ? L("ตอบด้วยคำของคุณเอง", "Answer in your own words") : L("แตะเลือกคำตอบด้านบน", "Choose an answer above")
+    // (what is on its way is not stopped by the button that would send more)
+    let does: (symbol: String, words: String, isOn: Bool, then: () -> Void) = !isEmpty ? ("arrow.up", L("ส่ง", "Send"), true, { w.send(desk.reach) }) : w.asks != nil ? ("arrow.up", L("ส่ง", "Send"), false, {}) : Mood(s) == .works ? ("stop.fill", L("หยุด \(name)", "Stop \(name)"), true, { w.stops(desk.reach) }) : ("waveform", L("คุยด้วยเสียง", "Talk instead of typing"), true, { VoiceDoor.shared.open(w, desk.reach) })
+    var keys: ComposerKeys { var k = ComposerKeys { w.send(desk.reach) }; k.escape = { desk.fold(w); return true }; return k }
     VStack(alignment: .leading, spacing: 8) {
       if let p = w.problem { HStack(alignment: .firstTextBaseline, spacing: 7) { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 13)).foregroundStyle(T.danger); Txt(p, .small, T.danger).fixedSize(horizontal: false, vertical: true) }.padding(.horizontal, 6) }
-      SlashList(desk: desk, accounts: [s.account], slash: w.slash, focus: w.focus, words: $w.draft)
       if !w.bags.isEmpty { ScrollView(.horizontal) { HStack(spacing: 8) { ForEach(w.bags) { BagView(w: w, b: $0) } }.padding(.horizontal, 4).thinScrollers() }.scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true) }
       HStack(alignment: .bottom, spacing: 8) {
         HStack(alignment: .bottom, spacing: 4) {
           plus.padding(.bottom, 5).disabled(w.asks != nil).opacity(w.asks == nil ? 1 : 0.35)
           ComposerField(text: $w.draft, focus: w.focus, placeholder: hint, size: size, color: T.text, hint: T.text3, maxHeight: line * 6, keys: keys, onFiles: { w.attach($0, desk.reach) }).padding(.vertical, (tall - line) / 2)
-          Button { w.send(desk.reach) } label: { Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundStyle(isEmpty ? T.text3 : T.onText).frame(width: 34, height: 34).background(isEmpty ? T.ink(0.1) : T.text, in: .circle).contentShape(Circle()) }
-            .buttonStyle(.plain).hand(!isEmpty).disabled(isEmpty).padding(.bottom, 5).help(L("ส่ง", "Send")).accessibilityLabel(L("ส่ง", "Send"))
+          Button(action: does.then) { Image(systemName: does.symbol).font(.system(size: 15, weight: .bold)).foregroundStyle(does.isOn ? T.onText : T.text3).frame(width: 34, height: 34).background(does.isOn ? T.text : T.ink(0.1), in: .circle).contentShape(Circle()) }
+            .buttonStyle(.plain).hand(does.isOn).disabled(!does.isOn).padding(.bottom, 5).accessibilityLabel(does.words)
         }.padding(.leading, 5).padding(.trailing, 5).frame(minHeight: tall).background(T.ink(0.06), in: .rect(cornerRadius: tall / 2, style: .continuous)).overlay(RoundedRectangle(cornerRadius: tall / 2, style: .continuous).strokeBorder(T.ink(0.14), lineWidth: 1))
       }
     }.padding(.horizontal, 12).padding(.vertical, 11).moves(.easeOut(duration: 0.18), w.bags.count)
-      #if os(iOS)
       .modifier(FieldMoons(desk: desk, w: w, s: s))
-      #endif
   }
   /// a picture or a file: camera, photos and files on an iPad, a file on a Mac. Pasting one into the field, or dropping it on the card, does the same
   private var plus: some View {
     let mark = Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(T.text).frame(width: 34, height: 34).contentShape(Circle())
-    #if os(iOS)
     return AttachMenu(add: { name, fetch in w.attach(name, nil, desk.reach, fetch) }, done: { w.focus.take() }) { mark }.tint(T.text)
-    #else
-    let words = L("แนบรูปหรือไฟล์", "Attach a picture or a file")
-    return Button { Mac.pickFiles { w.attach($0, desk.reach); w.focus.take() } } label: { mark }.buttonStyle(.plain).hand().help(words).accessibilityLabel(words)
-    #endif
   }
 }
 
-extension WireMenu { var takesSeveral: Bool { options.contains { $0.on != nil } } }
 
-#if os(macOS)
-/// (no keyboard comes up on a Mac: to put the cursor there and to want it there is the same)
-extension ComposerFocus {
-  func call() { take() }
-  func drop() { NSApp.keyWindow?.makeFirstResponder(nil) }
-}
-#endif

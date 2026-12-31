@@ -71,7 +71,6 @@ extension Desk {
       withAnimation(Motion.isLess || !moved ? nil : .easeOut(duration: 0.14)) { t.hides = false } completion: {
         guard ours() else { return }
         still { self.filling = to == 1 ? t.w : nil; self.tear = nil }
-        if !Hand.hasTouch { t.w.focus.call() }
       }
     }
     // (The end of an animation is not always told: another card may have come into its place, or the app was away. It must not stay in between, with words as wide as the screen in a small card)
@@ -113,27 +112,11 @@ extension View {
 private struct TornOpen: ViewModifier {
   let desk: Desk, w: Watch, isAlone: Bool, head: CGFloat?, isOff: Bool
   @State private var was: CGFloat?
-  #if os(macOS)
-  @State private var last: (at: Date, far: CGFloat, push: CGFloat)?
-  #endif
   func body(content: Content) -> some View {
-    #if os(iOS)
     content.background { TwoFingers(isAlone: isAlone, head: head, isOff: isOff, begins: { was = desk.tears(w); return was != nil }, moves: { if let was { desk.tears(by: $0, since: was) } }, ends: { was = nil; if desk.tear?.w === w { desk.letsGo($0, grew: $1) } }) }
-    #else
-    // (a trackpad says how much larger, not how far: twice as large is about the whole way)
-    content.simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.02).onChanged { g in
-      if was == nil, let head, g.startLocation.y > head { return }
-      if was == nil { was = desk.tears(w); last = nil }
-      guard let was, let t = desk.tear else { return }
-      let far = (g.magnification - 1) * t.span * (g.magnification < 1 ? 1.6 : 1), now = Date.now
-      if let l = last, now.timeIntervalSince(l.at) > 0.004 { last = (now, far, (far - l.far) / now.timeIntervalSince(l.at)) } else if last == nil { last = (now, far, 0) }
-      desk.tears(by: far, since: was)
-    }.onEnded { _ in if was != nil { was = nil; desk.letsGo(last?.push ?? 0) } }, isEnabled: !isOff)
-    #endif
   }
 }
 
-#if os(iOS)
 /// It listens at the window, as the one finger does that draws a card away (Watch.swift): rows, texts and buttons under the fingers would keep them else
 private struct TwoFingers: UIViewRepresentable {
   let isAlone: Bool, head: CGFloat?, isOff: Bool, begins: () -> Bool, moves: (CGFloat) -> Void, ends: (_ push: CGFloat, _ grew: CGFloat) -> Void
@@ -192,4 +175,3 @@ private struct TwoFingers: UIViewRepresentable {
     }
   }
 }
-#endif

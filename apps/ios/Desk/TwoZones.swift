@@ -111,7 +111,7 @@ extension Desk {
       if w.edge != to { shift(w) }
       if !alone { w.focus.take(); return }
     } else if let there = opened.first(where: { $0.edge == to }) { tuck(there) }
-    if alone { read(s, beside: true) } else { readAll(s, beside: true) }
+    read(s, beside: true)
     guard let w = looked(s) else { return }
     // (nobody else is open: it stands where it was put, and whoever comes next leaves it there)
     if w.edge != to { w.edge = to; if !w.isKept { w.side = to } }
@@ -125,7 +125,7 @@ struct Zones: View {
   let desk: Desk
   /// side: which of the two the new one will be, the left or the right one; at: where the zone lies
   struct Beside { let side: Watch.Side, at: ClosedRange<CGFloat> }
-  static let wide: CGFloat = Hand.hasTouch ? 112 : 96
+  static let wide: CGFloat = 112
   static func zone(_ p: CGPoint, _ width: CGFloat) -> Watch.Side? { p.x < wide ? .left : p.x > width - wide ? .right : nil }
   var body: some View {
     let t = desk.taking
@@ -177,11 +177,7 @@ struct Zones: View {
   }
   /// (under the window's own buttons)
   static var top: CGFloat {
-    #if os(macOS)
-    46
-    #else
     10
-    #endif
   }
   /// what the card is when it is let go now
   private struct Falling: View {

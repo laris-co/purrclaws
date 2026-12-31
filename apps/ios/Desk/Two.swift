@@ -1,9 +1,6 @@
 import OracleCore
 import OracleKit
 import SwiftUI
-#if os(macOS)
-import AppKit
-#endif
 
 // Two can be open at the same time, one at each side of the window, and never more. Whoever is pressed next takes the place of the one that was opened last; the other one stays
 // until it is closed or drawn away. `corner` is the one that was opened last, or a card that is alone; `other` stands beside it.
@@ -38,7 +35,7 @@ extension Desk {
   /// (closed or made small it fills nothing any more)
   var filled: Watch? { horn == nil ? opened.first { $0 === filling } : nil }
   /// (on glass the keys would come up and take half of what was just won: only who writes already keeps them)
-  func fills(_ w: Watch) { filling = filled === w ? nil : w; if !Hand.hasTouch || w.focus.hasCursor { w.focus.call() } }
+  func fills(_ w: Watch) { filling = filled === w ? nil : w; if w.focus.hasCursor { w.focus.call() } }
   var areTwo: Bool { cards.count + (horn == nil ? 0 : 1) == 2 }
   var hornEdge: Watch.Side { corner.isBeside ? corner.edge : side }
   /// Esc and the keys for its terminal are meant for this one: the one that has the cursor, else the last one
@@ -66,14 +63,10 @@ extension Desk {
   }
 
   /// "Open beside": at the free side, and whoever is open stays. With two of them, or no room for two, it takes the place of the last one, as a press does
-  func beside(_ s: Session) { if let w = looked(s), horn == nil || w !== corner { w.focus.call() } else { readAll(s, beside: true) } }
+  func beside(_ s: Session) { if let w = looked(s), horn == nil || w !== corner { w.focus.call() } else { read(s, beside: true) } }
   /// Option is down while somebody is clicked: that one shall stand beside whoever is open
   nonisolated static var isAside: Bool {
-    #if os(macOS)
-    MainActor.assumeIsolated { NSApp.currentEvent?.modifierFlags.contains(.option) == true }
-    #else
     false
-    #endif
   }
   /// Somebody who is open is pressed again. Alone the card becomes a face; one of two is not opened twice, the cursor goes into its field
   func again(_ w: Watch, beside: Bool) { if beside || areTwo { w.focus.call() } else { fold(w) } }
@@ -158,7 +151,7 @@ extension Desk {
     guard waitingTwo.count == 2, width >= Self.twoFrom, !corner.isBeside, horn == nil, opener == nil else { return }
     let found = waitingTwo.compactMap { t in all.first { $0.spot == t.spot }.map { ($0, Watch.Side(rawValue: t.side) ?? .right) } }
     guard found.count == 2 || !found.isEmpty && !reach.board.accounts.contains(where: { $0.answer == .asking }) else { return }
-    for (s, _) in found { readAll(s, beside: true) }
+    for (s, _) in found { read(s, beside: true) }
     for (s, edge) in found { if let w = looked(s) { w.edge = edge; if !w.isKept { w.side = edge } } }
     evens()
   }

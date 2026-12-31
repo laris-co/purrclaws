@@ -15,7 +15,7 @@ struct StepsFold: View {
           Txt(live ? L("ทำไปแล้ว \(n) ขั้น", n == 1 ? "1 step so far" : "\(n) steps so far") : Say.folded(m), .small.weight(.medium), T.text2).lineLimit(1)
           if let failed, !live { Txt("· " + failed, .small, T.needsText).lineLimit(1) }
           Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(T.text2).rotationEffect(.degrees(open ? 180 : 0))
-        }.padding(.horizontal, 12).frame(height: Hand.hasTouch ? 36 : 28).background(T.ink(0.06), in: .capsule).contentShape(Capsule())
+        }.padding(.horizontal, 12).frame(height: 36).background(T.ink(0.06), in: .capsule).contentShape(Capsule())
       }.buttonStyle(.plain).hand().accessibilityValue(open ? L("กางอยู่", "unfolded") : "")
       if open {
         // (while it works the newest count; afterwards one reads from the start)
@@ -29,19 +29,19 @@ struct StepsFold: View {
     }.frame(maxWidth: .infinity, alignment: .leading)
   }
   private func turn(_ id: String) { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.16)) { w.unfolded.formSymmetricDifference([id]) } }
-  private func more(_ n: Int) -> some View { Button { turn(m.id + " all") } label: { Txt(L("ดูทั้ง \(n) ขั้น", "Show all \(n) steps"), .small.weight(.semibold), T.accentText).padding(.leading, StepLine.sign + 10).frame(maxWidth: .infinity, minHeight: Hand.hasTouch ? 40 : 30, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).hand() }
+  private func more(_ n: Int) -> some View { Button { turn(m.id + " all") } label: { Txt(L("ดูทั้ง \(n) ขั้น", "Show all \(n) steps"), .small.weight(.semibold), T.accentText).padding(.leading, StepLine.sign + 10).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain).hand() }
 }
 
 private struct StepLine: View {
   let w: Watch, chat: ChatID, id: String, step: Step, isFirst: Bool, isLast: Bool
-  static let sign: CGFloat = Hand.hasTouch ? 28 : 24
-  private static let tall: CGFloat = Hand.hasTouch ? 44 : 34
+  static let sign: CGFloat = 28
+  private static let tall: CGFloat = 44
   var body: some View {
     let s = Say.step(step), open = w.unfolded.contains(id), opens = !step.pictures.isEmpty || [step.input, step.text].contains { $0?.isEmpty == false }, bad = step.state == .failed, looks = open ? nil : looked
     VStack(alignment: .leading, spacing: 0) {
       Button { withAnimation(Motion.isLess ? nil : .easeOut(duration: 0.16)) { w.unfolded.formSymmetricDifference([id]) } } label: {
         HStack(spacing: 10) {
-          Image(systemName: bad ? "xmark" : step.pictures.isEmpty ? s.symbol : "photo").font(.system(size: Hand.hasTouch ? 12 : 10.5, weight: .medium)).foregroundStyle(bad ? T.danger : T.text2).frame(width: Self.sign, height: Self.sign).background(T.float, in: .circle).background(T.ink(0.08), in: .circle).overlay(Circle().fill(T.ink(0.07)))
+          Image(systemName: bad ? "xmark" : step.pictures.isEmpty ? s.symbol : "photo").font(.system(size: 12, weight: .medium)).foregroundStyle(bad ? T.danger : T.text2).frame(width: Self.sign, height: Self.sign).background(T.float, in: .circle).background(T.ink(0.08), in: .circle).overlay(Circle().fill(T.ink(0.07)))
           Txt(s.text, .body, bad ? T.danger : T.text).lineLimit(1).truncationMode(.middle)
           Spacer(minLength: 4)
           if looks != nil { Color.clear.frame(width: StepGlance.room, height: 1) }
@@ -73,7 +73,7 @@ private struct StepLine: View {
     return VStack(alignment: .leading, spacing: 4) {
       HStack { Txt(title, .small, T.text2); Spacer(minLength: 0); StepCopy(text: text) }
       Text(all || !long ? text : String(text.prefix(1200))).font(Role.mono.font).foregroundStyle(T.text).lineLimit(all || !long ? nil : 8).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-      if long { Button { w.unfolded.formSymmetricDifference([id + part]) } label: { Txt(all ? L("ย่อ", "Show less") : L("ดูทั้งหมด", "Show all"), .small.weight(.semibold), T.accentText).frame(minHeight: Hand.hasTouch ? 34 : 24).contentShape(Rectangle()) }.buttonStyle(.plain).hand() }
+      if long { Button { w.unfolded.formSymmetricDifference([id + part]) } label: { Txt(all ? L("ย่อ", "Show less") : L("ดูทั้งหมด", "Show all"), .small.weight(.semibold), T.accentText).frame(minHeight: 34).contentShape(Rectangle()) }.buttonStyle(.plain).hand() }
     }.padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 10).background(T.well, in: .rect(cornerRadius: 12, style: .continuous))
   }
 }
@@ -81,7 +81,7 @@ private struct StepLine: View {
 /// A picture in the line of its step, as large as the line is high. Where power or data is saved it does not come by itself: the line opens as before
 private struct StepGlance: View {
   let file: Attachment
-  static let box = CGSize(width: Hand.hasTouch ? 48 : 38, height: Hand.hasTouch ? 34 : 26)
+  static let box = CGSize(width: 48, height: 34)
   @MainActor static var room: CGFloat { Thrift.shared.saves ? 0 : box.width }
   @State private var isSeen = false
   @State private var isGone = false
@@ -97,7 +97,7 @@ private struct StepGlance: View {
 /// no store: gone from the screen it is gone from memory. (The file it was fetched into stays, so that the step can be opened later without fetching it again)
 struct LiveShot: View {
   let step: Step, chat: ChatID
-  static let high: CGFloat = Hand.hasTouch ? 168 : 132
+  static let high: CGFloat = 168
   @State private var picture: PlatformImage?
   @State private var isGone = false
   var body: some View {
@@ -141,7 +141,7 @@ private struct StepShots: View {
       } else {
         Button { w.unfolded.formUnion([id + " shots"]) } label: {
           HStack(spacing: 9) { Image(systemName: "photo").font(.system(size: 14, weight: .medium)); Txt(files.count == 1 ? L("ดูรูป", "Show the picture") : L("ดูรูป \(files.count) รูป", "Show \(files.count) pictures"), .small.weight(.semibold), T.text).lineLimit(1).fixedSize(); Txt(L("ประหยัดอยู่", "saving power or data"), .small, T.text2).lineLimit(1) }.foregroundStyle(T.text)
-            .padding(.horizontal, 14).frame(minHeight: Hand.hasTouch ? 44 : 32).background(T.well, in: .rect(cornerRadius: 12, style: .continuous)).contentShape(Rectangle())
+            .padding(.horizontal, 14).frame(minHeight: 44).background(T.well, in: .rect(cornerRadius: 12, style: .continuous)).contentShape(Rectangle())
         }.buttonStyle(.plain).hand()
       }
     }.frame(maxWidth: .infinity, alignment: .leading).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 60, room != $0 { room = $0; Self.lastRoom = $0 } }.onScrollVisibilityChange(threshold: 0.01) { if $0 { isSeen = true } }
@@ -153,13 +153,9 @@ private struct StepCopy: View {
   @State private var done = false
   var body: some View {
     Button {
-      #if os(macOS)
-      NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-      #else
       UIPasteboard.general.string = text
-      #endif
       done = true
       Task { try? await Task.sleep(for: .seconds(1.2)); done = false }
-    } label: { Image(systemName: done ? "checkmark" : "doc.on.doc").font(.system(size: 12, weight: .medium)).foregroundStyle(done ? T.done : T.text2).frame(width: 30, height: Hand.hasTouch ? 34 : 24).contentShape(Rectangle()) }.buttonStyle(.plain).hand().accessibilityLabel(done ? L("คัดลอกแล้ว", "Copied") : L("คัดลอก", "Copy"))
+    } label: { Image(systemName: done ? "checkmark" : "doc.on.doc").font(.system(size: 12, weight: .medium)).foregroundStyle(done ? T.done : T.text2).frame(width: 30, height: 34).contentShape(Rectangle()) }.buttonStyle(.plain).hand().accessibilityLabel(done ? L("คัดลอกแล้ว", "Copied") : L("คัดลอก", "Copy"))
   }
 }

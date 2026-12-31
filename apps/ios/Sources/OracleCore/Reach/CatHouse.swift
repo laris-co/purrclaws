@@ -11,7 +11,7 @@ struct CatHouse: Sendable {
   struct Draft: Sendable, Equatable { var id: String, whose: Whose }
   /// whose chat it is: a cat's in its team, or that of a folder that belongs to nobody
   struct Whose: Sendable, Equatable {
-    var space: String, place: String, bot: String?, team: String, cwd: String, name: String, about = ""
+    var space: String, place: String, bot: String?, team: String, cwd: String, name: String, about = "", isLead = false
     var key: String { space + " " + (bot ?? cwd) }
   }
   /// The places that are no workspace. (Ids, not words: a pin has them in its name. The pages have the words)
@@ -33,7 +33,7 @@ struct CatHouse: Sendable {
   var seen: [String: Double] = [:]
 
   // ── who there is ──
-  var cats: [Whose] { spaces.flatMap { p in p.bots.map { b in Whose(space: p.id, place: p.name, bot: b.id, team: b.team ?? p.name, cwd: b.cwd ?? "/\(p.id)/\(b.id)", name: b.name, about: b.title ?? "") } } }
+  var cats: [Whose] { spaces.flatMap { p in p.bots.map { b in Whose(space: p.id, place: p.name, bot: b.id, team: b.team ?? p.name, cwd: b.cwd ?? "/\(p.id)/\(b.id)", name: b.name, about: b.title ?? "", isLead: b.chief == true) } } }
   /// by the mark the server puts on a chat, or else by its folder
   func whose() -> (WireSession) -> Whose {
     let all = cats, byTag = Dictionary(all.map { ("purrbot:\($0.space):\($0.bot!)", $0) }) { a, _ in a }, byFolder = Dictionary(all.map { ($0.cwd, $0) }) { a, _ in a }
@@ -73,7 +73,7 @@ struct CatHouse: Sendable {
     return out
   }
   private func body(_ id: String, _ w: Whose, seat: String, title: String, engine: String?, status: String, changed: Double) -> Body {
-    Body(id: id, session: id, account: Account(w.space), user: "", host: w.place, hsession: w.team, pane: seat, name: w.name, title: title, agent: engine ?? "", status: status, cwd: w.cwd, changed: changed)
+    Body(id: id, session: id, account: Account(w.space), user: "", host: w.place, hsession: w.team, pane: seat, name: w.name, title: title, agent: engine ?? "", status: status, cwd: w.cwd, changed: changed, isLead: w.isLead)
   }
   private func title(_ s: WireSession) -> String {
     if let t = s.task { return tasks.first { $0.id == t }?.title ?? Transcript.oneLine(s.title, 90) }
