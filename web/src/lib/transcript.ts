@@ -1,6 +1,7 @@
 // Turn SDK blocks (history or live) into the items the chat view draws.
 import type { Block, HistoryMessage } from "./api";
 import type { Hints } from "./call";
+import { t } from "./i18n";
 
 export type Item =
   | { kind: "user"; id: string; text: string }
@@ -84,4 +85,11 @@ export function toolSummary(name: string, input: unknown): string {
   if (typeof pick === "string") return pick.split("\n")[0].slice(0, 160);
   const s = JSON.stringify(input ?? "");
   return s.length > 160 ? `${s.slice(0, 160)}…` : s;
+}
+
+/** the status line while a card waits: nothing runs then, so it says whom the turn waits for */
+export function waitsFor(items: Item[], phase: { label: string; since: number } | null) {
+  const card = items.find((i) => i.kind === "approval" && i.state === "waiting");
+  if (card?.kind !== "approval") return phase;
+  return { since: phase?.since ?? Date.now(), label: card.forAdmin ? t("Waiting for an admin's OK") : t("Waiting for your OK") };
 }

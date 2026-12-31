@@ -152,7 +152,8 @@ export function useLive(types: readonly BusEventType[], fn: (e?: BusMessage) => 
     let last = 0;
     let trail: ReturnType<typeof setTimeout> | null = null;
     const run = (e?: BusMessage) => {
-      const wait = (o.gapMs ?? MIN_GAP_MS) - (Date.now() - last);
+      // back after a gap (a restart, a sleep): at once, whatever the gap between reads is
+      const wait = e?.type === "reconnected" ? 0 : (o.gapMs ?? MIN_GAP_MS) - (Date.now() - last);
       if (wait > 0) {
         trail ??= setTimeout(() => ((trail = null), run(e)), wait);
         return;

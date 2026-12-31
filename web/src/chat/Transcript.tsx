@@ -2,7 +2,7 @@
 import { CircleAlert } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
-import { type Item } from "../lib/transcript";
+import { type Item, waitsFor } from "../lib/transcript";
 import { markdown } from "../lib/util";
 import { zoom } from "../components/Lightbox";
 import { apiUrl } from "../lib/host";
@@ -54,7 +54,7 @@ export const Transcript = memo(function Transcript({
         {items.map((it, i) => (
           <Row key={it.id} item={it} latest={i === latest} />
         ))}
-        {busy && <LiveStatus phase={phase} />}
+        {busy && <LiveStatus phase={waitsFor(items, phase)} />}
         <div ref={end} />
       </div>
     </div>

@@ -224,7 +224,7 @@ export function AppRoutes(p: Props) {
                 {/* a phone has no room for these words beside the buttons; the message box says the same */}
                 <span className={`truncate ${liveWriter && !remoteTurn ? "max-sm:hidden" : ""}`}>
                   {remoteTurn
-                    ? t("A turn is still writing this session")
+                    ? items.some((i) => i.kind === "approval" && i.state === "waiting") ? t("This turn waits for your OK") : t("A turn is still writing this session")
                     : t("@where is writing this session", { "@where": liveWriter?.by === "herdr" ? t("herdr pane @pane", { "@pane": liveWriter.pane ?? "" }) : t("The Terminal view") })}
                 </span>
                 {remoteTurn && (

@@ -82,7 +82,7 @@ export function App() {
   const termLive = Boolean(sessionId && info?.terminals.some((t) => t.key === sessionId && t.running));
   const { liveWriter, forkHere, remoteTurn, remoteSince, live } = useSessionLive({ sessionId, view, busy, setWriter, hadWriter, setItems, setModel, writer, refreshList, queue, setQueue, sendRef, herdr });
   const { auth, setAuth, modelChoice, modelDefault, permission, engineNow, engineName, engineChoice, engineOwner, setEngine, setPermission, setModelChoice } = useTurnSettings({ cwd, route, wsBot, config, authOpts, setAuthOpts, prefs, savePrefs, current, setModels });
-  useRouteHistory({ setLoading, setItems, setModel, abort, turn, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo });
+  useRouteHistory({ setLoading, setItems, setModel, abort, turn, busy, setBusy, route, setNewCwd, setView, view, sessionId, refreshInfo });
   const send = useSendTurn({ setWriter, view, setInject, busyRef, setQueue, sessionId, liveWriter, setItems, abort, turn, setBusy, setPhase, setModel, route, setRoute, cwd, auth, modelChoice: modelChoice || modelDefault, engineName, wsBot, wsId, permission, refreshList });
   sendRef.current = send;
 
